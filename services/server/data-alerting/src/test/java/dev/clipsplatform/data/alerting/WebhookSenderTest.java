@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
 
 class WebhookSenderTest {
 
-    static final String SECRET = "dev-not-a-real-signing-secret-0123456789";
+    // 서명 키는 실행마다 만든다 — 저장소에 키 모양 글자를 남기지 않는다(gitleaks).
+    static final String SECRET = AlertingFixture.randomSecret();
 
     static Channels.Channel channel(String url) {
         return new Channels.Channel("ch-1", 0, "hook", Channels.WEBHOOK, true,

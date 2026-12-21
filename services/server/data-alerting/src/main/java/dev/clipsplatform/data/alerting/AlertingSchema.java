@@ -36,8 +36,10 @@ public final class AlertingSchema {
                     .createSchemas(true)
                     .table(HISTORY_TABLE)
                     .locations(LOCATION)
-                    // data 스키마에 이미 다른 모듈의 표가 있어도 이 이력 표는 처음부터 쌓는다(baseline 없이).
-                    .baselineOnMigrate(false)
+                    // data 스키마는 수신 설정(data-ingest-config)이 먼저 채운다. 그러면 Flyway는 "비지 않은 스키마인데 이 이력 표가
+                    // 없다"로 보고 거절한다. 판 0으로 기준선을 찍고 V1부터 적용한다 — 기준선 0은 이 모듈의 어떤 판도 건너뛰지 않는다.
+                    .baselineOnMigrate(true)
+                    .baselineVersion("0")
                     .cleanDisabled(true)
                     .load()
                     .migrate();

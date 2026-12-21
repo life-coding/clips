@@ -46,6 +46,13 @@ final class AlertingFixture {
     private AlertingFixture() {
     }
 
+    /** 시험용 서명 키(32바이트 난수의 16진수 64자). */
+    static String randomSecret() {
+        byte[] bytes = new byte[32];
+        new java.security.SecureRandom().nextBytes(bytes);
+        return java.util.HexFormat.of().formatHex(bytes);
+    }
+
     /** 비운 DB(data·platform 스키마를 통째로 지운다 — clips_h30은 이 작업만 쓴다) + 감사 표. */
     static DataSource fresh() throws SQLException {
         DataSource dataSource = connect();
