@@ -888,6 +888,68 @@ components:
             (S28) 알람 처리·통지 지표(alerting.md §4.2.1 "끝(t1)", AL-D25). 알람 저장소·통지 발송기를 가진 프로세스(v0는 server)만 담는다.
             `query`처럼 server는 HTTP로 다시 긁지 않고 같은 모양으로 `PipelineSnapshot.alerting`에 넣어도 된다.
           $ref: '#/components/schemas/AlertingMetrics'
+        realtime:
+          description: |
+            (S29) 실시간 룰 평가 지표(R1 할 일 5). realtime만 담는다. 소비자 지연은 `consumers[]`의 `realtime` 행이다(여기에 두 번 싣지 않는다).
+          $ref: '#/components/schemas/RealtimeMetrics'
+
+    RealtimeMetrics:
+      title: 실시간 룰 평가 지표
+      description: |
+        realtime이 로그를 평가하는 시간과 발동 수. 지표 이름은 README §3.8(`data.realtime.*`). 누적값은 프로세스 시작부터다 — 재시작하면 0부터 다시 센다(`started_at`).
+        `handover`는 realtime이 판정한 순간부터 server가 `POST /internal/alerting/firings`에 200으로 답한 순간까지다
+        (`AlertingMetrics.first_handover_*`는 server가 받은 뒤 채널까지라 구간이 겹치지 않는다).
+      type: object
+      additionalProperties: false
+      properties:
+        records_evaluated_total:
+          description: 평가한 레코드 수(누적).
+          $ref: '#/components/schemas/Count'
+        batches_total:
+          description: 평가한 묶음 수(누적).
+          $ref: '#/components/schemas/Count'
+        batch_ms_avg:
+          description: 묶음 하나를 평가하는 데 걸린 평균 시간(ms, 프로세스 시작부터).
+          $ref: '#/components/schemas/Millis'
+        batch_ms_max:
+          description: 가장 오래 걸린 묶음의 평가 시간(ms).
+          $ref: '#/components/schemas/Millis'
+        fires_total:
+          description: 새 발동 수(누적).
+          $ref: '#/components/schemas/Count'
+        updates_total:
+          description: 열린 알람에 더한 갱신 발동 수(누적).
+          $ref: '#/components/schemas/Count'
+        clears_total:
+          description: 조건 해소(`clear_filter`) 발동 수(누적).
+          $ref: '#/components/schemas/Count'
+        keys_dropped_total:
+          description: 묶음 키 상한(메모리 예산)에 닿아 버린 키 수(누적).
+          $ref: '#/components/schemas/Count'
+        handover_total:
+          description: server가 받은(200) 발동 수(누적).
+          $ref: '#/components/schemas/Count'
+        handover_ms_last:
+          description: 마지막 넘김의 지연(ms).
+          $ref: '#/components/schemas/Millis'
+        handover_ms_max:
+          description: 가장 긴 넘김 지연(ms).
+          $ref: '#/components/schemas/Millis'
+        send_failures_total:
+          description: 발동 전송 실패 수(누적).
+          $ref: '#/components/schemas/Count'
+        updates_dropped_total:
+          description: 전송 대기 중 버린 갱신(UPDATE) 발동 수(누적, 큐가 차거나 server가 막힌 동안 — 새 발동·해소는 버리지 않는다).
+          $ref: '#/components/schemas/Count'
+        batches_rejected_total:
+          description: server가 거절해 보내지 못한 발동 묶음 수(누적, 영구 거절).
+          $ref: '#/components/schemas/Count'
+        records_skipped_total:
+          description: 깨져서 건너뛴 레코드 수(누적).
+          $ref: '#/components/schemas/Count'
+        recv_lag_ms:
+          description: 마지막으로 평가한 레코드의 수신 시각과 그때 벽시계의 차(ms). 모르면 생략한다. 5초 예산(AL-N5)에서 판정 앞 단계의 입력이다.
+          $ref: '#/components/schemas/Millis'
 
     ConfigApplyState:
       title: 설정 스냅샷 적용 상태
@@ -1644,8 +1706,47 @@ components:
             강제 삭제(소비자를 기다리지 않고 지운) 누적 수. **0이 아니면 유실이 있었다는 뜻이다**
             (spec/journal/streams.md §3.2).
           $ref: '#/components/schemas/Count'
+        segments_deleted_bytes_total:
+          description: 지운 `.seg`+`.idx` 바이트(누적, G2). 지표 `data.journal.segments.deleted_bytes_total`.
+          $ref: '#/components/schemas/Bytes'
+        segments_force_deleted_bytes_total:
+          description: 그 가운데 강제 삭제로 지운 바이트(누적). 지표 `data.journal.segments.force_deleted_bytes_total`.
+          $ref: '#/components/schemas/Bytes'
+        records_force_deleted_unconsumed_total:
+          description: |
+            필수 소비자(`store` 등)가 지나가지 않은 채 강제 삭제한 **레코드 수**(누적, G2). **0이 아니면 저장되지 않은 로그를 잃었다**
+            (spec/journal/streams.md §3.2). 지표 `data.journal.records.force_deleted_unconsumed_total`.
+          $ref: '#/components/schemas/Count'
+        hold_bytes:
+          description: 마지막 보관 때 보류 소비자(`forward-*`) 때문에만 남은 바이트. 지표 `data.journal.hold.bytes`.
+          $ref: '#/components/schemas/Bytes'
+        hold_limit_bytes:
+          description: 보류 크기 한도(`hold_max_bytes`). 0이면 크기 한도를 모른다(시간 한도만 쓴다). 지표 `data.journal.hold.limit_bytes`.
+          $ref: '#/components/schemas/Bytes'
+        hold_released:
+          description: 보류 해제(보류 소비자가 아직 지나가지 않은 세그먼트를 지움)한 세그먼트 수(누적), 소비자·이유별. 지표 `data.journal.hold.released_total`.
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/HoldRelease'
         bytes_used:
           $ref: '#/components/schemas/Bytes'
+
+    HoldRelease:
+      title: 보류 해제 횟수 (소비자·이유별)
+      type: object
+      additionalProperties: false
+      required: [consumer, reason, total]
+      properties:
+        consumer:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+        reason:
+          description: '`hold_max_age`(시간 한도) / `hold_max_bytes`(크기 한도) / `forced`(강제 삭제) — streams.md §3.4.'
+          type: string
+          enum: [hold_max_age, hold_max_bytes, forced]
+        total:
+          $ref: '#/components/schemas/Count'
 
     ConsumerLag:
       title: 소비자 적체
@@ -2356,10 +2457,9 @@ components:
       required: [from_offset, to_offset, records, detected_at]
       properties:
         generation:
-          description: 세대(spec/journal/segment-format.md §8.1). 모르면 `null`.
-          type: ['integer', 'null']
-          format: int64
-          minimum: 0
+          description: 세대 ID(spec/journal/segment-format.md §8.1) — 16바이트 무작위 값을 소문자 16진수 32자로 쓴다. 모르면 `null`.
+          type: ['string', 'null']
+          pattern: '^[0-9a-f]{32}$'
         from_offset:
           description: 잃은 첫 offset(포함).
           type: integer
