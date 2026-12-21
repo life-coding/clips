@@ -38,15 +38,7 @@ final class ConfigStore implements AutoCloseable {
      */
     static ConfigStore open(ServerConfig.DatabaseSettings settings, Optional<QueryEngine> clickhouse, Clock clock)
             throws IOException {
-        PGSimpleDataSource postgres = new PGSimpleDataSource();
-        postgres.setUrl(settings.url());
-        if (!settings.user().isEmpty()) {
-            postgres.setUser(settings.user());
-        }
-        settings.password().ifPresent(postgres::setPassword);
-        postgres.setConnectTimeout(CONNECT_TIMEOUT_SECONDS);
-        postgres.setApplicationName("server");
-        BoundedDataSource bounded = new BoundedDataSource(postgres, settings.maxConnections());
+        BoundedDataSource bounded = new BoundedDataSource(postgres(settings, "server"), settings.maxConnections());
         IngestConfig config = IngestConfig.start(bounded, new IngestConfig.Settings(settings.maxDevices(),
                 settings.maxListeners(), settings.seedFile()), clock);
         DatabaseHealth health = new DatabaseHealth(bounded, clickhouse, clock);
@@ -59,6 +51,23 @@ final class ConfigStore implements AutoCloseable {
             config.close();
             throw e;
         }
+    }
+
+    /**
+     * 연결 상한 없는 데이터 소스. 서버 밖에서 잠깐 붙는 관리 명령(복구, ServerMain)도 쓴다.
+     *
+     * @param applicationName PostgreSQL에 보일 이름(누가 붙었는지 가른다)
+     */
+    static PGSimpleDataSource postgres(ServerConfig.DatabaseSettings settings, String applicationName) {
+        PGSimpleDataSource postgres = new PGSimpleDataSource();
+        postgres.setUrl(settings.url());
+        if (!settings.user().isEmpty()) {
+            postgres.setUser(settings.user());
+        }
+        settings.password().ifPresent(postgres::setPassword);
+        postgres.setConnectTimeout(CONNECT_TIMEOUT_SECONDS);
+        postgres.setApplicationName(applicationName);
+        return postgres;
     }
 
     /** 내부 포트에 알람 발동 경로(/internal/alerting/firings)를 꽂는다. */

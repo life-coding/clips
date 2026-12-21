@@ -67,22 +67,16 @@ final class QueryServer implements AutoCloseable {
      * @param ops 운영 API. 이 서버가 닫을 때 함께 닫는다(바인딩에 실패해도 닫는다)
      * @param metrics server 자신의 지표({@code /internal/metrics})
      * @param aborts 첫 바이트 뒤에 끊은 응답 수. 바인딩이 센다
+     * @param afterClose 이 서버를 닫을 때 맨 끝에 닫을 설정 저장소. 바인딩에 실패해도 닫는다
+     * @param jobs 작업 실행기. 설정 저장소보다 먼저 닫는다
+     * @param alerting 알람 모듈. 설정 저장소보다 먼저 닫는다
+     * @param access 인증·권한 필터와 계정 API(작업 P3)
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
      * @throws IOException 바인딩할 수 없다(포트 사용 중 등)
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
-            StreamAbortCounter aborts) throws IOException {
-        return start(http, api, ops, metrics, aborts, Optional.empty(), Optional.empty(), Optional.empty());
-    }
-
-    /**
-     * @param afterClose 이 서버를 닫을 때 맨 끝에 닫을 설정 저장소. 바인딩에 실패해도 닫는다
-     * @param jobs 작업 실행기. 설정 저장소보다 먼저 닫는다
-     * @param alerting 알람 모듈. 설정 저장소보다 먼저 닫는다
-     */
-    static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs,
-            Optional<AlertingAssembly> alerting) throws IOException {
+            Optional<AlertingAssembly> alerting, AccessAssembly access) throws IOException {
         HttpServer server;
         try {
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
@@ -94,7 +88,7 @@ final class QueryServer implements AutoCloseable {
             throw e;
         }
         ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
-                alerting.map(AlertingAssembly::api));
+                alerting.map(AlertingAssembly::api), access);
         server.createContext("/", apiHandler);
         server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, metrics));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();

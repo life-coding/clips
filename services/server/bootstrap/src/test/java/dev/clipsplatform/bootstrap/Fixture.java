@@ -47,6 +47,8 @@ final class Fixture {
         // 운영 API가 개발 PC에 떠 있는 실제 ingest·loggen(기본 주소)을 부르지 않게 비운다. 테스트가 필요하면 덮어쓴다.
         values.put(ServerConfig.OPS_TARGETS, "");
         values.put(ServerConfig.OPS_LOADGEN_URL, "");
+        // 이 설정을 쓰는 테스트는 검색·운영 API의 HTTP 모양을 본다. 인증·권한은 AccessHttpIT·AccessGateTest가 따로 본다(작업 P3).
+        values.put(ServerConfig.IAM_DEVELOPMENT_NO_AUTH, "true");
         values.putAll(extra);
         return ServerConfig.from(values, Map.of());
     }
