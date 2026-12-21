@@ -1,7 +1,8 @@
 {
   "settings": {
-    "data.journal.root": "/var/lib/ingest/journal",
-    "data.journal.mode": "durable",
+    "data.journal.mode": "performance",
+    "data.journal.root": "/dev/shm/ingest/journal",
+    "data.journal.spill_root": "/var/lib/ingest/journal",
     "data.forwarding.server_url": "http://127.0.0.1:8081",
     "data.forwarding.metrics_addr": "127.0.0.1:9401",
     "data.forwarding.config.dir": "/var/lib/forwarder/config",

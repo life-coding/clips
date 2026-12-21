@@ -1,7 +1,10 @@
 {
   "settings": {
-    "data.journal.root": "/var/lib/ingest/journal",
-    "data.journal.mode": "durable",
+    "data.journal.mode": "performance",
+    "data.journal.root": "/dev/shm/ingest/journal",
+    "data.journal.spill_root": "/var/lib/ingest/journal",
+    "data.ingest.config.dir": "/var/lib/ingest/ingest-config",
+    "data.ingest.quarantine.dir": "/var/lib/ingest/ingest-quarantine",
     "data.ingest.metrics_addr": "127.0.0.1:9101",
     "data.ingest.config.server_url": "http://127.0.0.1:8081",
     "data.ingest.config.wait": "30s",

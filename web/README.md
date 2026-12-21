@@ -78,7 +78,7 @@ System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만
 - 리스너 추가·중지, 부하 생성 `start`/`update`/`stop` 상태 전이가 남는다
 - 응답을 `spec/openapi`의 스키마로 검증하는 **적합성 테스트**가 `mock-server/src/__tests__/spec-conformance.test.ts`에 있다
 
-목 데이터는 예약 문서용 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`)과 `example.com`만 쓴다.
+목 데이터는 예약 문서용 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`)·벤치마크 대역(`198.18.0.0/15`)·사설 대역(RFC 1918)과 `example.com`만 쓴다.
 실제 고객 로그를 넣지 않는다 (AGENTS.md §8).
 
 ### 환경변수
@@ -89,6 +89,7 @@ System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만
 | `MOCK_HOST` | `127.0.0.1` | 바인드 주소 |
 | `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[/<instance>][:<상태>]`를 쉼표로 이은 것 |
 | `MOCK_INGEST_INSTANCES` | – | ingest를 여럿 띄운 구성 재현(S4 언어 스파이크). 예: `go,java`. 비우면 ingest 하나(`instance` 생략) |
+| `MOCK_SESSION` | `admin` | 로그인 세션 상황(J31). `admin` 일반 관리자(개발 우회처럼 늘 로그인), `readonly` 읽기 관리자(알람 처리 요청 `403`, 화면은 처리 단추를 숨긴다), `none` 세션 없음(세션·알람 경로 `401`) |
 | `MOCK_CONTENT_UNAVAILABLE` | – | 지금 못 하는 콘텐츠 기능(spec/content/README.md §4.5). 예: `store.category.metrics`(카운터 저장 전 = F11 전 실제 상태), `ir.metric.min,ir.metric.max`. 그 기능을 쓰는 위젯은 `availability: unavailable`로 나가고 화면은 "데이터 없음 — <이유>"를 그린다 |
 
 ```bash
@@ -134,6 +135,8 @@ cd web && pnpm generate
 | `api-client/src/generated/ops-metrics.ts` | `spec/openapi/ops-metrics.yaml` |
 | `api-client/src/generated/ir-examples.ts` | `spec/ir/examples/*` (예제 질의 Q1~Q12) |
 | `api-client/src/generated/content.ts` | `spec/openapi/content.yaml` (보안 콘텐츠 화면 API) |
+| `api-client/src/generated/alerting.ts` | `spec/openapi/alerting.yaml` (알람 목록·처리, J31) |
+| `api-client/src/generated/access.ts` | `spec/openapi/access.yaml` (내 세션·권한 집합, J31) |
 | `api-client/src/generated/content-viz.ts` | `spec/content/widget.schema.json#/$defs/Viz`(+ common) — content.yaml이 `viz`를 `x-json-schema`로 맡겨 OpenAPI 생성물에서는 열린 객체라, 같은 JSON Schema에서 부품 타입을 만든다 |
 
 - 생성물은 **커밋한다.** 그래야 `spec/` 변경이 web 쪽 diff로 드러난다.
@@ -215,6 +218,24 @@ Dashboard·Monitor·Analysis의 장비별 화면은 **코드가 아니라 콘텐
 | 위젯 데이터 | `content/useWidgetData.ts` — 실행 API 직접 호출(SC-D6), 자동 간격 사다리, 이전 기간 비교, 탭 숨김이면 멈춤(SC-N3) |
 | 부품 9종 | `design-system/src/viz/` — `StatCompare`·`TimeSeriesChart`(line·stacked·mirror)·`GanttChart`·`RankTable`(top_table·list)·`HeatMatrix`·`CategoryBarChart`. SVG·HTML로 직접 그린다(마크마다 누를 수 있고 키보드·화면 낭독기가 닿게). 차트는 "표" 단추로 같은 값을 표로 본다 |
 
+## 6b. Monitor › 알람 (J31)
+
+침해 확인 흐름(docs/ui/core-flow.md 확정 v1, 시안 `docs/ui/mockups/core-flow/`). 알람 행 → IP 값 → 로그 행 **3번**에 원본·앞뒤 로그까지 가고,
+화면은 바뀌지 않고 오른쪽 옆 패널 안에서만 바뀐다. 전역 종도 이 화면으로 온다(`#/monitor/alerts`, `?alert=<id>`면 그 알람의 패널).
+
+| 무엇 | 어디 |
+|---|---|
+| 규칙(정렬·타일·거르기·패널 쌓기·IR 조립) | `apps/poc-console/src/alerts/model.ts`(순수 함수, 테스트 `j31-alerts.test.tsx`) |
+| 목록 폴링(5초, `X-Background: 1`)·세션·장비 대장·칸 하나 | `alerts/data.ts` — 실시간은 **폴링**이다(콘솔 WebSocket 계약 없음, lead 결정 2026-12-22) |
+| 화면 | `AlertsPage.tsx`(목록·처리 줄), `AlertPanel.tsx`(요약·근거 로그·처리 기록), `EntityPanel.tsx`(개체 — IP), `LogPanel.tsx`(원본·앞뒤) |
+| 전역 종 | `monitor/useBellAlerts.ts` — 열린 알람. 알람 API를 못 쓰면 예전 파이프라인 신호로 |
+| 목 | `mock-server/src/alerts.ts`(전이 표·세션 상황), `incident.ts`(사건 하나: 방화벽 대량 차단 + 허용 + IPS 탐지 + WAS→DB, 원본 줄 포함) |
+
+- **`fire_count`(묶인 건수, CF-D12)는 아직 명세에 없다.** H33 spec PR이 `AlertFields`에 더한다(lead 결정). 그 전까지 임시 확장 타입은
+  `api-client/src/alerting.ts` 한 곳(`TODO(H33)`), 목 적합성 검사는 `mock-server/src/spec-schemas.ts` `PENDING_PROPERTIES`에서만 그 칸을 받는다.
+- 읽기 관리자(권한 집합에 `change` 없음)는 처리 단추·메모·일괄 처리를 **숨긴다**(access.md AC-R11). 막는 것은 server다.
+- 주의 상자(CF-D13)는 계약(S30) 전이라 자리만 두고 숨겼다(`data-slot="cf-d13-callout"`).
+
 ## 7. 로그 값은 적대적 입력이다
 
 보안 장비 로그의 URL·사용자명·공격명·파일명은 공격자가 넣은 문자열일 수 있다
@@ -244,5 +265,5 @@ PoC에 필요한 최소만 둔다. 새로 더하면 PR에 이유와 라이선스
 
 ## 9. 범위 밖 (PoC에서 하지 않는 것)
 
-인증·로그인 화면, 사용자가 고르는 대시보드 위젯(콘텐츠 화면은 J14에 있다), 저장 검색, 보고서, 알람, 장비별 분석 팩, Live Tail,
+인증·로그인 화면, 사용자가 고르는 대시보드 위젯(콘텐츠 화면은 J14에 있다), 저장 검색, 보고서, 알람 룰 편집·통지 채널 설정(알람 목록·처리는 J31), 장비별 분석 팩, Live Tail,
 자동완성·필드 설명 툴팁, 기존 web 프로젝트 이관. 디자인 완성도는 **읽기 쉬운 수준**까지다 (J1 범위 밖).

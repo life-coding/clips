@@ -5,6 +5,7 @@
  * 서버 생성 시 주입한다.
  */
 import type { OpsMetricsComponents } from '@web/api-client';
+import { buildIncidentEvents } from './incident.ts';
 import {
   DEFAULT_STORE_OPTIONS,
   buildCounterEvents,
@@ -56,6 +57,10 @@ export interface MockScenario {
    * `availability: unavailable`로 나간다. 예: `store.category.metrics`(F11 전 실제 상태).
    */
   readonly contentUnavailable?: readonly string[];
+  /**
+   * 로그인 세션 상황(J31, alerts.ts): `admin`(기본 — 개발 우회처럼 늘 로그인), `readonly`(읽기 관리자), `none`(세션 없음 → 세션·알람 경로 `401`).
+   */
+  readonly session?: 'admin' | 'readonly' | 'none';
 }
 
 export const DEFAULT_SCENARIO: MockScenario = { processStatusOverrides: {} };
@@ -141,7 +146,29 @@ export class MockState {
 
   /** 목 로그(event_time 내림차순). 카운터(`metrics`)는 담지 않는다 — {@link eventsFor}. */
   get events(): readonly MockEvent[] {
-    return this.current().events;
+    return this.withLiveIncident(this.current());
+  }
+
+  /** 저장소를 만든 뒤 들어온 사건 로그(초 단위 기억). {@link withLiveIncident}. */
+  private live: { readonly key: string; readonly events: readonly MockEvent[] } | null = null;
+
+  /**
+   * J31: 진행 중 사건(incident.ts)은 저장소를 다시 만드는 5분을 기다리지 않고 **초마다** 들어온다 — 알람 목록의 건수·마지막 시각이
+   * 실시간으로 오르고 근거 로그 검색과 같은 수를 보이게. 새 레코드는 저장소의 어떤 레코드보다 새로우므로 앞에 붙이면 내림차순이 유지된다.
+   * 테스트(시각 고정, `refreshStore: false`)에서는 붙이지 않는다.
+   */
+  private withLiveIncident(store: MockState['store']): readonly MockEvent[] {
+    if (!this.refreshStore) return store.events;
+    const nowMs = Math.floor(Date.now() / 1000) * 1000;
+    if (nowMs <= store.builtAtMs) return store.events;
+    const key = `${store.builtAtMs}:${nowMs}`;
+    if (this.live?.key !== key) {
+      const extra = buildIncidentEvents(nowMs, store.builtAtMs).sort(
+        (a, b) => Date.parse(String(b['event_time'])) - Date.parse(String(a['event_time'])),
+      );
+      this.live = { key, events: extra.length === 0 ? store.events : [...extra, ...store.events] };
+    }
+    return this.live.events;
   }
 
   /**
@@ -151,7 +178,7 @@ export class MockState {
     const ir = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['ir'] : undefined;
     const filter = typeof ir === 'object' && ir !== null ? (ir as Record<string, unknown>)['filter'] : undefined;
     const store = this.current();
-    return pinsCategory(filter, 'metrics') ? store.counters : store.events;
+    return pinsCategory(filter, 'metrics') ? store.counters : this.withLiveIncident(store);
   }
 
   /** 콘텐츠 펼치기의 테넌트 사정(content.ts): 등록 장비 유형과 못 하는 기능. */

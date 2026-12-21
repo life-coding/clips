@@ -107,6 +107,15 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	}
 	jcfg.Logger = log
 	openStart := time.Now()
+	// 모드를 바꿔 다시 띄웠으면 옛 모드 자리의 Journal을 writer를 열기 전에 옮긴다(C10, docs/poc/journal-mode-compare.md §5.3·§6.2).
+	// 리스너는 아래 설정 복원(a.sync.Start)에서 처음 열리므로 **옮긴 뒤에 받는다.** 그동안 포트가 닫혀 있어 UDP는 받지 못하고
+	// TCP 장비는 다시 접속한다 — 옮기기 전에 받으면 레코드가 옛 자리와 새 자리로 갈라진다. 옮기지 못하면 MigrateMode가 돌려준
+	// 옛 모드 설정으로 열어 옛 자리를 그대로 읽는다(결과 로그는 journal이 남긴다). 걸린 시간은 last_recovery_ms에 들어간다.
+	configuredRoot := jcfg.Root
+	jcfg, _, err = journal.MigrateMode(jcfg)
+	if err != nil {
+		return nil, fmt.Errorf("journal 모드 전환: %w", err)
+	}
 	w, err := journal.OpenWriter(jcfg)
 	if err != nil {
 		return nil, fmt.Errorf("journal writer 열기: %w", err)
@@ -135,7 +144,7 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 
 	qdir := cfg.Ingest.QuarantineDir
 	if qdir == "" {
-		qdir = siblingDir(jcfg.Root, "ingest-quarantine")
+		qdir = siblingDir(configuredRoot, "ingest-quarantine")
 	}
 	if a.quarantine, err = quarantine.Open(quarantine.Config{Dir: qdir, Retention: cfg.Ingest.QuarantineRetention,
 		MaxBytes: cfg.Ingest.QuarantineMaxBytes, Logger: log}); err != nil {
@@ -164,7 +173,7 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 
 	cdir := cfg.Ingest.ConfigDir
 	if cdir == "" {
-		cdir = siblingDir(jcfg.Root, "ingest-config")
+		cdir = siblingDir(configuredRoot, "ingest-config")
 	}
 	a.sync = confsync.New(confsync.Options{ServerURL: strings.TrimRight(cfg.Ingest.ConfigServerURL, "/"), Dir: cdir,
 		Wait: cfg.Ingest.ConfigWait, MaxBytes: cfg.Ingest.ConfigMaxSnapshotBytes, Process: metrics.ProcessName,
@@ -207,6 +216,7 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 }
 
 // siblingDir는 Journal 디렉터리 옆 디렉터리다(같은 볼륨, ingest-config.md §4.10 "Journal과 같은 볼륨, 별도 디렉터리").
+// 설정한 root를 기준으로 한다 — 모드 전환 이전이 실패해 옛 자리로 열어도 격리·설정 디렉터리는 옮겨 다니지 않는다.
 func siblingDir(journalRoot, name string) string {
 	return filepath.Join(filepath.Dir(filepath.Clean(journalRoot)), name)
 }

@@ -33,6 +33,8 @@ export interface NavScreen {
    */
   readonly dimmed?: boolean;
   readonly note?: string;
+  /** 메뉴 글자 옆 건수 배지(예: 알람의 열린 알람 수, 시안 core-flow ①). 0이나 없으면 그리지 않는다. */
+  readonly badge?: number;
 }
 
 export interface NavSection {
@@ -55,6 +57,8 @@ export const PATHS = {
   investigate: '/analysis/investigate',
   /** Monitor › 보안 관제(화면 하나 + 탭, SC2-D15) — `?tab=<보기>`. */
   monitorSecurity: '/monitor/security',
+  /** Monitor › 알람(J31, CF-D1) — 전역 종도 여기로 온다. `?alert=<id>`면 그 알람의 옆 패널을 연다. */
+  monitorAlerts: '/monitor/alerts',
   monitorDevices: '/monitor/devices',
   monitorSystem: '/monitor/system',
   report: '/report',
@@ -130,6 +134,8 @@ export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection
       // 보안 관제 = 장비 유형별 하위 메뉴(Firewall·IPS·DDoS)를 대신하는 화면 하나 + 탭(SC2-D15, navigation.md §1).
       screens: [
         { path: PATHS.monitorSecurity, label: '보안 관제', icon: 'activity' },
+        // 알람 목록·처리(J31, core-flow CF-D1). 관제 요원이 띄워 두는 Monitor 묶음에 있다.
+        { path: PATHS.monitorAlerts, label: '알람', icon: 'bell' },
         { path: PATHS.monitorDevices, label: 'Devices', icon: 'shield' },
         { path: PATHS.monitorSystem, label: 'System', icon: 'heart-pulse' },
       ],
