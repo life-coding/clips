@@ -173,6 +173,7 @@ final class FilterTranslator {
             case TIMESTAMP -> stored == FieldValueType.TIMESTAMP
                     ? Optional.of(LongField.newExactQuery(field, LuceneQueries.micros(literal.timestampValue())))
                     : Optional.empty();
+            case CIDR -> Optional.empty(); // IrReader가 cidr를 받지 않는다(S28 계약만, 엔진 미지원)
         };
     }
 
@@ -270,6 +271,7 @@ final class FilterTranslator {
                 }
                 default -> Optional.empty();
             };
+            case CIDR -> Optional.empty(); // IrReader가 cidr를 받지 않는다(S28 계약만, 엔진 미지원)
         };
     }
 
@@ -345,6 +347,7 @@ final class FilterTranslator {
                 default -> Optional.empty();
             };
             case BOOL -> Optional.empty();
+            case CIDR -> Optional.empty(); // IrReader가 cidr를 받지 않는다(S28 계약만, 엔진 미지원)
         };
     }
 
