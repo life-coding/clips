@@ -3,6 +3,7 @@ go 1.27.4
 use (
 	./journal/go
 	./schema/gen/go
+	./services/forwarder/go
 	./services/ingest/go
 	./spec/verify
 	./tools
