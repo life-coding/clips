@@ -238,11 +238,13 @@
 
 | 상황 | 동작 |
 |---|---|
-| 같은 룰·같은 묶음 키 값으로 **열린 알람**(해결 전)이 있다 | 새 알람 없음. 건수 +1, 마지막 시각 갱신. **통지 안 함**(AL-K2 "같은 일로 알림 1건") |
-| 알람이 해결된 뒤 **억제 창 안**에 다시 발동 | 해결된 알람을 다시 연다(재발 횟수 +1). 통지 안 함 |
+| 같은 룰·같은 묶음 키 값으로 **열린 알람**(해결 전)이 있다 | 새 알람 없음. `count`(이벤트 수 합)에 이번 발동의 건수를 더하고 `fire_count`(발동 횟수)를 +1, 마지막 시각 갱신. **통지 안 함**(AL-K2 "같은 일로 알림 1건") |
+| 알람이 해결된 뒤 **억제 창 안**에 다시 발동 | 해결된 알람을 다시 연다(재발 횟수 +1, `count`에 건수를 더하고 `fire_count` +1). 통지 안 함 |
 | 억제 창이 지난 뒤 발동 | 새 알람, 통지 |
 | 열린 알람의 **심각도가 올라감**(예: 같은 키가 더 높은 단계 룰에 걸림) | 다시 통지한다(AL-Q13) |
 | 유지보수 창 안 | 알람은 만들고 "유지보수 중", 통지 안 함(AL-D3) |
+
+`count`와 `fire_count`는 다른 수다 — `count`는 묶인 발동들의 **이벤트 수 합**(룰 `count_gte`를 넘은 뒤에도 계속 센다), `fire_count`는 이 알람으로 묶인 **발동 횟수**(알람을 만든 발동이 1, realtime이 억제 중 건수만 올리는 갱신은 세지 않는다)이고 화면의 "묶인 건수"(CF-D12)다. 출처: lead 2026-12-22, J31 #325 CF-D12.
 
 realtime은 발동 후 같은 키에 대해 **억제 창 동안 다시 넘기지 않고** 건수만 모아 10초마다 한 번 server에 올린다 — server 호출이 이벤트 수만큼 늘지 않게.
 
@@ -367,7 +369,7 @@ realtime은 발동 후 같은 키에 대해 **억제 창 동안 다시 넘기지
 |---|---|---|
 | `alert_rule` | id, tenant_id, kind, applies_to, filter(IR JSON), threshold, group_by, aggregation, suppress, severity, auto_resolve, channels, enabled, version, 만든 사람·시각 | 사용자 룰 |
 | `alert_rule_override` | content_rule_id, tenant_id, enabled, threshold, suppress, channels | 기본 룰 덮어쓰기(§4.4.2) |
-| `alert` | id, tenant_id, site_id, rule_id, rule_version, scope_type, scope_id, group_key(정규화 문자열), severity, **handling_state**, **condition_state**, **assignee**, first_at, last_at, count, reopen_count, in_maintenance, evidence(시각 범위 + IR + 묶음 키 값), parent_alert_id(AL-D14 자리), late_evaluated | **열린 알람에 `(tenant_id, rule_id, group_key)` 부분 유일 색인** — 묶기의 기준 |
+| `alert` | id, tenant_id, site_id, rule_id, rule_version, scope_type, scope_id, group_key(정규화 문자열), severity, **handling_state**, **condition_state**, **assignee**, first_at, last_at, count, **fire_count**, reopen_count, in_maintenance, evidence(시각 범위 + IR + 묶음 키 값), parent_alert_id(AL-D14 자리), late_evaluated | **열린 알람에 `(tenant_id, rule_id, group_key)` 부분 유일 색인** — 묶기의 기준 |
 | `alert_activity` | alert_id, at, actor, kind(`state`·`assign`·`memo`·`count`), 이전·다음 값, memo | 메모와 전이 이력. 감사로그와 별도로 화면에 보인다 |
 | `notification_channel` | id, tenant_id, channel_type(`email`·`webhook`·`console`, AL-D13), config(JSON, 비밀은 암호화), enabled | |
 | `notification_log` | alert_id, channel_id, at, attempt, result, latency_ms, error_code | **AL-N5 측정의 근거 자료**. 보관 30일(추정) |
@@ -479,6 +481,7 @@ ID는 lead가 붙인다. 순서는 위에서 아래(선행 칸 참고). **이 �
 | 2026-12-21 | AL-D25 | "5초"는 첫 채널에 넘긴 시각까지(SMTP 수락, Webhook 2xx, 화면 송신) | AL-Q15 추천 |
 | 2026-12-21 | AL-D26 | 7일 미리보기는 60초 상한, 넘으면 24시간 결과 × 7 환산을 환산이라고 표시 | AL-Q16 추천 |
 | 2026-12-21 | AL-D27 | 유지보수 창은 **단발**(시작·끝)만. **반복은 MVP 밖** — 이 명세에 반복의 형식이 없어서 정하지 않았다. 필요하면 창을 여러 개 만든다. 나중에 더할 때는 선택 칸으로(추가 변경) | **lead 결정**(S28 작업 문서 할 일 2) |
+| 2026-12-22 | AL-D28 | 알람에 **`fire_count`**(묶인 발동 횟수)를 `count`(이벤트 수 합)와 따로 둔다. 화면의 "묶인 건수"는 `fire_count`다 | **lead 2026-12-22, J31 #325 CF-D12** |
 
 **v2에서 바뀐 결정(요약):** AL-D1·D8은 대체, AL-D4·D7·D12는 고침, AL-N1은 삭제. 이유는 모두 MVP 목표 v2(MG-D4·D12·D13)다.
 AL-D16~D18은 사용자가 이미 정한 것을 옮겨 적은 것이고, AL-D19~D26은 §7 질문에 사용자가 추천안대로 답한 것이다(2026-12-21).
