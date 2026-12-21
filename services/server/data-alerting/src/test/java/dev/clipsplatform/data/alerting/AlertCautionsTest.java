@@ -12,7 +12,6 @@ import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryCaller;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.QueryExecutor;
-import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonNull;
@@ -35,8 +34,7 @@ import org.junit.jupiter.api.Test;
 class AlertCautionsTest {
 
     private static final Instant AT = Instant.parse("2026-12-22T01:00:00Z");
-    private static final AlertCautions.FieldTypes TYPES = field -> SchemaFieldRegistry.load().find(field)
-            .map(definition -> definition.type().literalType());
+    private static final TypedConditions TYPES = PeriodicFixture.CONDITIONS;
 
     private static BuiltinRules builtin;
 
@@ -151,6 +149,6 @@ class AlertCautionsTest {
                 scope(List.of(new Firing.GroupValue("no_such_field", "x")))));
         assertInstanceOf(JsonNull.class, counting.compute(caution("fw.mass_block_same_src"),
                 new AlertCautions.Scope(0, "device", "not-a-number", List.of(), AT, AT.plusSeconds(1))));
-        assertTrue(AlertCautions.literal(dev.clipsplatform.data.query.ir.LiteralType.DOUBLE, "NaN").isEmpty());
+        assertTrue(TypedConditions.literal(dev.clipsplatform.data.query.ir.LiteralType.DOUBLE, "NaN").isEmpty());
     }
 }

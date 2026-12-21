@@ -9,7 +9,6 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.IrReader;
-import dev.clipsplatform.data.query.ir.LiteralType;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
@@ -44,12 +43,6 @@ final class AlertCautions {
         long count(long tenantId, CountQuery query, Duration timeout) throws QueryException;
     }
 
-    /** 필드 이름 → 리터럴 타입. 묶음 키 값은 문자열로 저장돼 있어 IR 리터럴로 되돌릴 때 필드 타입이 필요하다(IR README §4.3). */
-    @FunctionalInterface
-    interface FieldTypes {
-        Optional<LiteralType> literalOf(String field);
-    }
-
     /**
      * 알람 하나의 근거 범위.
      *
@@ -69,11 +62,11 @@ final class AlertCautions {
     }
 
     private final Counter counter;
-    private final FieldTypes types;
+    private final TypedConditions conditions;
 
-    AlertCautions(Counter counter, FieldTypes types) {
+    AlertCautions(Counter counter, TypedConditions conditions) {
         this.counter = counter;
-        this.types = types;
+        this.conditions = conditions;
     }
 
     /**
@@ -122,65 +115,16 @@ final class AlertCautions {
      * @return 조건. 묶음 키 필드의 타입을 모르거나 값이 그 타입으로 읽히지 않으면 빈 값 — 틀린 리터럴로 세면 엉뚱한 0이 나온다
      */
     Optional<JsonObject> scopedFilter(JsonObject cautionFilter, Scope scope) {
-        List<Json> nodes = new ArrayList<>();
-        nodes.add(cautionFilter);
-        Optional<String> scopeField = switch (scope.scopeType()) {
-            case "device" -> Optional.of("device_id");
-            case "site" -> Optional.of("site_id");
-            default -> Optional.empty();
-        };
-        if (scopeField.isPresent()) {
-            Optional<JsonObject> eq = eq(scopeField.get(), scope.scopeId());
-            if (eq.isEmpty()) {
-                return Optional.empty();
-            }
-            nodes.add(eq.get());
-        }
-        for (Firing.GroupValue value : scope.groupValues()) {
-            Optional<JsonObject> eq = eq(value.field(), value.value());
-            if (eq.isEmpty()) {
-                return Optional.empty();
-            }
-            nodes.add(eq.get());
-        }
-        return Optional.of(nodes.size() == 1 ? cautionFilter
-                : JsonObject.builder().put("op", "and").put("nodes", JsonArray.of(nodes)).build());
-    }
-
-    private Optional<JsonObject> eq(String field, String text) {
-        return types.literalOf(field).flatMap(type -> literal(type, text))
-                .map(literal -> JsonObject.builder().put("op", "eq").put("field", field).put("value", literal).build());
-    }
-
-    /** 저장된 문자열 → IR 리터럴(spec/ir common.schema.json Literal). 읽히지 않으면 빈 값. */
-    static Optional<JsonObject> literal(LiteralType type, String text) {
-        JsonObject.Builder literal = JsonObject.builder().put("type", type.wireName());
-        try {
-            switch (type) {
-                case STRING, IP, COUNTRY, TIMESTAMP -> literal.put("value", text);
-                case INT64 -> literal.put("value", Long.parseLong(text));
-                case DOUBLE -> {
-                    double number = Double.parseDouble(text);
-                    if (!Double.isFinite(number)) {
-                        return Optional.empty();
-                    }
-                    literal.put("value", Json.of(number));
-                }
-                case BOOL -> {
-                    if (!"true".equals(text) && !"false".equals(text)) {
-                        return Optional.empty();
-                    }
-                    literal.put("value", Boolean.parseBoolean(text));
-                }
-                // 대역은 묶음 키 값이 될 수 없다(엔진도 아직 평가하지 않는다 — LiteralType.CIDR).
-                case CIDR -> {
-                    return Optional.empty();
-                }
-            }
-        } catch (NumberFormatException e) {
-            // 필드 타입과 맞지 않는 저장 값 — 세지 않는다(빈 칸). 값은 찍지 않는다.
+        Optional<List<Json>> scoped = conditions.scope(scope.scopeType(), scope.scopeId(), scope.groupValues());
+        if (scoped.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(literal.build());
+        if (scoped.get().isEmpty()) {
+            return Optional.of(cautionFilter);
+        }
+        List<Json> nodes = new ArrayList<>();
+        nodes.add(cautionFilter);
+        nodes.addAll(scoped.get());
+        return Optional.of(JsonObject.builder().put("op", "and").put("nodes", JsonArray.of(nodes)).build());
     }
 }

@@ -39,10 +39,13 @@ final class AlertQueries {
 
     private final DataSource dataSource;
     private final OperatorDirectory operators;
+    private final TypedConditions conditions;
 
-    AlertQueries(DataSource dataSource, OperatorDirectory operators) {
+    /** @param conditions H34 전에 저장된 근거 필터를 읽을 때 고친다(TypedConditions.repair) */
+    AlertQueries(DataSource dataSource, OperatorDirectory operators, TypedConditions conditions) {
         this.dataSource = dataSource;
         this.operators = operators;
+        this.conditions = conditions;
     }
 
     static boolean validId(String id) {
@@ -205,7 +208,9 @@ final class AlertQueries {
                     .put("time_range", JsonObject.builder().put("from", firstAt.toString())
                             // 근거 구간은 last_at + 1초까지(alerting.yaml AlertEvidence) — 끝이 열린 구간이라 마지막 로그가 빠지지 않게.
                             .put("to", lastAt.plusSeconds(1).toString()).build())
-                    .put("filter", evidence.isPresent() ? Rules.jsonObject(evidence.get()) : Json.ofNull())
+                    // H34 전에 저장된 알람은 묶음 키 값이 늘 string 리터럴이다 — 읽을 때 필드 타입으로 고친다(마이그레이션 없이, #342).
+                    .put("filter", evidence.isPresent() ? conditions.repair(Rules.jsonObject(evidence.get()))
+                            : Json.ofNull())
                     .build());
             activities(tx, operator.tenantId(), alertId, detail);
             detail.put("notifications", notifications(tx, alertId));

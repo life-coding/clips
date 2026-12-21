@@ -10,6 +10,7 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.data.query.json.JsonString;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import javax.sql.DataSource;
 
 /** 발동 처리기. 스레드 안전하다(상태는 DB에만 있다). */
@@ -35,12 +37,21 @@ final class FiringIntake {
     private final DataSource dataSource;
     private final Rules rules;
     private final Clock clock;
+    private final TypedConditions conditions;
+    private final DeviceTypeCodes deviceTypes;
     private final SecureRandom random = new SecureRandom();
 
-    FiringIntake(DataSource dataSource, Rules rules, Clock clock) {
+    /**
+     * @param conditions 근거 구간 조건의 묶음 키 값을 필드 타입 리터럴로 만든다(H34)
+     * @param deviceTypes 근거 구간 조건에 룰의 {@code applies_to}를 넣을 때 쓴다(모르는 이름이면 넣지 않는다)
+     */
+    FiringIntake(DataSource dataSource, Rules rules, Clock clock, TypedConditions conditions,
+            DeviceTypeCodes deviceTypes) {
         this.dataSource = dataSource;
         this.rules = rules;
         this.clock = clock;
+        this.conditions = conditions;
+        this.deviceTypes = deviceTypes;
     }
 
     /** 발동 하나의 결과(alerting.yaml FiringBatchResult.results[]). */
@@ -337,7 +348,7 @@ final class FiringIntake {
             statement.setTimestamp(16, Timestamp.from(firing.lastRecvTime()));
             statement.setBoolean(17, maintenance);
             statement.setBoolean(18, firing.late());
-            Optional<JsonObject> evidence = evidenceFilter(rule, firing);
+            Optional<JsonObject> evidence = evidenceFilter(conditions, deviceTypes, rule, firing);
             if (evidence.isPresent()) {
                 statement.setString(19, evidence.get().toJson());
             } else {
@@ -351,22 +362,56 @@ final class FiringIntake {
     }
 
     /**
-     * 근거 구간의 필터(AlertEvidence, AL-R13): 룰 필터 + 묶음 키 값 {@code eq}. 장애 알람은 로그 조건이 없어 빈 값이다.
-     * TODO(H30-후속): 장비 유형(applies_to)·대상 장비(device_id)도 묶는다 — 장비 유형 이름 → IR 필드·값 대응이 schema 콘텐츠에 서면.
+     * 근거 구간의 필터(AlertEvidence, AL-R13): 룰 필터 + 장비 유형({@code applies_to}) + 대상(장비·사이트) + 묶음 키 값 {@code eq}.
+     * 장애 알람은 로그 조건이 없어 빈 값이다.
+     *
+     * <p>값은 필드 정의의 타입 리터럴로 넣는다(H34) — 화면이 이 필터를 그대로 logs/search·stats에 넣고, 질의 검증은 ip·정수 필드의
+     * string 리터럴을 거절한다(#342). 타입을 모르는 필드·타입으로 읽히지 않는 값(엔진이 돌려준 값이라 생기지 않아야 한다)은 string으로
+     * 둔다 — 조건을 빼면 다른 키의 로그까지 근거로 보인다. 거절되면 화면이 실패를 알린다.
      */
-    static Optional<JsonObject> evidenceFilter(RuleDefinition rule, Firing firing) {
+    static Optional<JsonObject> evidenceFilter(TypedConditions conditions, DeviceTypeCodes deviceTypes,
+            RuleDefinition rule, Firing firing) {
         if (rule.filter().isEmpty()) {
             return Optional.empty();
         }
         List<Json> nodes = new ArrayList<>();
         nodes.add(rule.filter().get());
+        appliesTo(rule, deviceTypes).ifPresent(nodes::add);
+        TypedConditions.scopeField(rule.scope()).ifPresent(field -> nodes.add(typedEq(conditions, field,
+                firing.scopeId())));
         for (Firing.GroupValue value : firing.groupValues()) {
-            nodes.add(JsonObject.builder().put("op", "eq").put("field", value.field())
-                    .put("value", JsonObject.builder().put("type", "string").put("value", value.value()).build())
-                    .build());
+            nodes.add(typedEq(conditions, value.field(), value.value()));
         }
         return Optional.of(nodes.size() == 1 ? rule.filter().get()
                 : JsonObject.builder().put("op", "and").put("nodes", JsonArray.of(nodes)).build());
+    }
+
+    private static JsonObject typedEq(TypedConditions conditions, String field, String value) {
+        return conditions.eq(field, value).orElseGet(() -> JsonObject.builder().put("op", "eq").put("field", field)
+                .put("value", JsonObject.builder().put("type", "string").put("value", value).build()).build());
+    }
+
+    /**
+     * 룰의 장비 유형 → {@code device_type in [코드…]}. {@code "*"}이거나 이름 하나라도 코드로 풀리지 않으면 빈 값 — 실시간 룰 스냅샷도
+     * 풀리지 않는 룰은 싣지 않으므로(DeviceTypeCodes) 그런 룰의 발동은 장비 유형으로 걸러지지 않았다. 근거만 좁히면 센 것과 어긋난다.
+     */
+    static Optional<JsonObject> appliesTo(RuleDefinition rule, DeviceTypeCodes deviceTypes) {
+        if (!(rule.appliesTo() instanceof JsonArray names) || names.size() == 0) {
+            return Optional.empty();
+        }
+        List<Json> codes = new ArrayList<>(names.size());
+        for (Json name : names.items()) {
+            if (!(name instanceof JsonString text)) {
+                return Optional.empty();
+            }
+            OptionalLong code = deviceTypes.codeOf(text.value());
+            if (code.isEmpty()) {
+                return Optional.empty();
+            }
+            codes.add(JsonObject.builder().put("type", "int64").put("value", code.getAsLong()).build());
+        }
+        return Optional.of(JsonObject.builder().put("op", "in").put("field", "device_type")
+                .put("values", JsonArray.of(codes)).build());
     }
 
     static JsonArray groupValuesJson(List<Firing.GroupValue> values) {
