@@ -1,0 +1,222 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "stat_lw_traffic",
+  "module_label": "LW VPN 트래픽 (LW_VPN_Traffic)",
+  "device": "NGFW",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": "traffic",
+    "confidence": "low",
+    "scores": {
+      "traffic": 6,
+      "metrics": 6,
+      "auth_vpn": 4,
+      "system": 1,
+      "threat": 0,
+      "ddos": 0,
+      "file_malware": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 4001,
+    "activity_id": 6,
+    "evidence": [
+      "카테고리 traffic (6점: 키워드 '트래픽' +3, 카테고리 필드에 맞는 칸 3개 +3); 다음 metrics 6점",
+      "class_uid 4001: 카테고리 traffic의 유일한 클래스",
+      "activity_id 6: 클래스 4001의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 12,
+    "promote": 4,
+    "path_only": 1,
+    "unmapped": 7,
+    "high": 4,
+    "medium": 3,
+    "low": 5
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "epoch_s",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "policy",
+        "transform": "copy",
+        "from": "policy_name",
+        "confidence": "high"
+      },
+      {
+        "target": "rx_bytes",
+        "transform": "copy",
+        "from": "rx_bytes",
+        "confidence": "high"
+      },
+      {
+        "target": "tx_bytes",
+        "transform": "copy",
+        "from": "tx_bytes",
+        "confidence": "high"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "timestamp",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "epoch_s",
+      "confidence": "high",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: epoch 초 10자리"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "host_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 4001에 있음)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "vs_uid",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_uid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "vs_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_flag",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_flag",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "remote_lwvpn_device_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.remote_lwvpn_device_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "remote_gateway_public_key",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.remote_gateway_public_key",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "remote_gateway_ip",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.remote_gateway_ip",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "policy_name",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "policy",
+      "target_type": "string",
+      "ocsf_path": "firewall_rule.uid",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: policy_name → policy",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "rx_bytes",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "rx_bytes",
+      "target_type": "int64",
+      "ocsf_path": "traffic.bytes_in",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "tx_bytes",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "tx_bytes",
+      "target_type": "int64",
+      "ocsf_path": "traffic.bytes_out",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    }
+  ]
+}

@@ -59,3 +59,21 @@ tasks.register<JavaExec>("ocsfSnapshot") {
         listOf(ocsfDir.get(), ocsfOut.get(), ocsfTag.get(), ocsfCommit.get())
     })
 }
+
+// 매핑 초안과 검토 보고서를 만든다(작업 A7). 출력은 schema/model/mappings-draft/ — 생성기·빌드는 이 디렉터리를 읽지 않는다.
+// 규칙 기반·결정적이고 네트워크를 쓰지 않는다. 사용법은 schema/generator/README.md.
+tasks.register<JavaExec>("mappingDraft") {
+    group = "build"
+    description = "log-schema.json의 모듈마다 매핑 초안과 검토 보고서(REPORT.md)를 다시 만든다"
+    mainClass.set("dev.clipsplatform.schema.suggest.MappingDraftMain")
+    classpath = sourceSets["main"].runtimeClasspath
+    args(schemaDir.asFile.absolutePath, "write")
+}
+
+tasks.register<JavaExec>("mappingDraftCheck") {
+    group = "verification"
+    description = "커밋된 매핑 초안·보고서가 지금 콘텐츠로 다시 만든 것과 바이트 단위로 같은지 본다"
+    mainClass.set("dev.clipsplatform.schema.suggest.MappingDraftMain")
+    classpath = sourceSets["main"].runtimeClasspath
+    args(schemaDir.asFile.absolutePath, "check")
+}

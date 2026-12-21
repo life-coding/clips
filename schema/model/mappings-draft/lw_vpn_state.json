@@ -1,0 +1,212 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "lw_vpn_state",
+  "module_label": "LW VPN 상태 로그 (LW_VPN_STATE)",
+  "device": "NGFW",
+  "confirmed_mapping_exists": true,
+  "category": {
+    "candidate": "auth_vpn",
+    "confidence": "medium",
+    "scores": {
+      "auth_vpn": 7,
+      "metrics": 5,
+      "system": 1,
+      "traffic": 0,
+      "threat": 0,
+      "ddos": 0,
+      "file_malware": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 3002,
+    "activity_id": 99,
+    "evidence": [
+      "카테고리 auth_vpn (7점: 키워드 'vpn' +4, 키워드 'vpn_state' +3); 다음 metrics 5점",
+      "class_uid 3002: 카테고리 auth_vpn의 유일한 클래스",
+      "activity_id 99: 클래스 3002의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 12,
+    "promote": 3,
+    "path_only": 1,
+    "unmapped": 8,
+    "high": 1,
+    "medium": 4,
+    "low": 7
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "epoch_s",
+        "confidence": "high"
+      },
+      {
+        "target": "dst_ip",
+        "transform": "copy",
+        "from": "remote_ip_address",
+        "confidence": "medium"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "status_detail",
+        "transform": "copy",
+        "from": "description",
+        "confidence": "low"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "timestamp",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "epoch_s",
+      "confidence": "high",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: epoch 초 10자리"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "host_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 3002에 있음)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "vs_uid",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_uid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "vs_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_flag",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_flag",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "type",
+      "source_type": "int32",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "result",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.result",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "initiator_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.initiator_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "responder_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.responder_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "remote_ip_address",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "dst_ip",
+      "target_type": "ip",
+      "ocsf_path": "dst_endpoint.ip",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: remote_ip → dst_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "description",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "status_detail",
+      "target_type": "string",
+      "ocsf_path": "status_detail",
+      "transform": "copy",
+      "confidence": "low",
+      "evidence": [
+        "이름 규칙: description → status_detail",
+        "example 모양: 문자열"
+      ]
+    }
+  ]
+}

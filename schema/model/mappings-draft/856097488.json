@@ -1,0 +1,200 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "856097488",
+  "module_label": "탐지 전송 로그",
+  "device": "SYSTEM",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": "threat",
+    "confidence": "high",
+    "scores": {
+      "threat": 6,
+      "traffic": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0,
+      "metrics": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 2004,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 threat (6점: 키워드 '탐지' +5, 카테고리 필드에 맞는 칸 1개 +1)",
+      "class_uid 2004: 카테고리 threat의 유일한 클래스",
+      "activity_id 1: 클래스 2004의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 12,
+    "promote": 2,
+    "path_only": 0,
+    "unmapped": 10,
+    "high": 1,
+    "medium": 1,
+    "low": 10
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "severity",
+        "transform": "dict",
+        "from": "Severity",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "detect_pkts",
+        "transform": "copy",
+        "from": "DetectCount",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "recvBackLogDateTime",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.recv_back_log_date_time",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "Sender IP",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.sender_ip",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "Version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.version",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "Id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "startDetectDateTime",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.start_detect_date_time",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "endDetectDateTime",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.end_detect_date_time",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "Name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "Severity",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "severity",
+      "target_type": "int32",
+      "ocsf_path": "severity_id",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "TotalDetectCount",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.total_detect_count",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "Threshold",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.threshold",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "DetectCount",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "detect_pkts",
+      "target_type": "int64",
+      "ocsf_path": "unmapped.detect_packets",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: detect_count → detect_pkts",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "BackLog.Message",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.back_log_message",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    }
+  ]
+}

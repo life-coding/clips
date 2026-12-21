@@ -1,0 +1,390 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "vmCallback",
+  "module_label": "VM_Callback 로그",
+  "device": "ATP",
+  "confirmed_mapping_exists": true,
+  "category": {
+    "candidate": "threat",
+    "confidence": "high",
+    "scores": {
+      "threat": 6,
+      "file_malware": 1,
+      "traffic": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "system": 0,
+      "metrics": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 2004,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 threat (6점: 키워드 'callback' +3, 카테고리 필드에 맞는 칸 3개 +3); 다음 file_malware 1점",
+      "class_uid 2004: 카테고리 threat의 유일한 클래스",
+      "activity_id 1: 클래스 2004의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 23,
+    "promote": 8,
+    "path_only": 0,
+    "unmapped": 15,
+    "high": 4,
+    "medium": 9,
+    "low": 10
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "src_ip",
+        "transform": "copy",
+        "from": "attacker_ip",
+        "confidence": "medium"
+      },
+      {
+        "target": "dst_port",
+        "transform": "copy",
+        "from": "service_port",
+        "confidence": "medium"
+      },
+      {
+        "target": "proto",
+        "transform": "dict",
+        "from": "proto",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      },
+      {
+        "target": "severity",
+        "transform": "dict",
+        "from": "severity",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      },
+      {
+        "target": "action",
+        "transform": "dict",
+        "from": "action",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "signature",
+        "transform": "copy",
+        "from": "detect_name",
+        "confidence": "medium"
+      },
+      {
+        "target": "threat_category",
+        "transform": "copy",
+        "from": "detect_category",
+        "confidence": "medium"
+      },
+      {
+        "target": "signature_id",
+        "transform": "copy",
+        "from": "sid",
+        "confidence": "high"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "leefversion",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.leefversion",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "vendor",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vendor",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "product",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.product",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.version",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "eventid",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.eventid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "delimiter",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.delimiter",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "device_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "sensor_event_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.sensor_event_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "obj_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.obj_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "attacker",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.attacker",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "attacker_domain",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.attacker_domain",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "attacker_ip",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "src_ip",
+      "target_type": "ip",
+      "ocsf_path": "src_endpoint.ip",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: attacker_ip → src_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "service_port",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "dst_port",
+      "target_type": "int32",
+      "ocsf_path": "dst_endpoint.port",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: service_port → dst_port",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "proto",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "proto",
+      "target_type": "int32",
+      "ocsf_path": "connection_info.protocol_num",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "severity",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "severity",
+      "target_type": "int32",
+      "ocsf_path": "severity_id",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 15,
+      "name": "vm_detect_type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vm_detect_type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 16,
+      "name": "detect_name",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "signature",
+      "target_type": "string",
+      "ocsf_path": "finding_info.title",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: detect_name → signature",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 17,
+      "name": "detect_category",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "threat_category",
+      "target_type": "string",
+      "ocsf_path": "finding_info.types",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: detect_category → threat_category",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 18,
+      "name": "analysis_type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.analysis_type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 19,
+      "name": "sid",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "signature_id",
+      "target_type": "int64",
+      "ocsf_path": "finding_info.uid",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: signatureid → signature_id",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 20,
+      "name": "cnc_type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.cnc_type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 21,
+      "name": "action",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "action",
+      "target_type": "string",
+      "ocsf_path": "",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 22,
+      "name": "info_path",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.info_path",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    }
+  ]
+}
