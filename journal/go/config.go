@@ -138,6 +138,10 @@ type Config struct {
 	// 줄어들지 않은 블록은 이 값과 무관하게 비압축으로 저장하고, reader는 블록마다
 	// 자기 헤더를 따르므로 이 값을 바꿔도 기존 세그먼트는 그대로 읽힌다
 	// (segment-format.md §4.4).
+	//
+	// **Go 제로값은 none이지만 설정에서 온 기본값은 LZ4다**(LoadConfig). 제로값이
+	// 곧 none이라 withDefaults()가 "미설정"을 알아볼 수 없기 때문이다. Config를
+	// 손으로 만드는 쪽(테스트, 라이브러리 사용자)은 이 칸을 직접 정한다.
 	Compression format.Compression
 
 	// MaxRecordBytes는 record_len 상한이다. 읽기 쪽에서는 손상된 길이로 큰
