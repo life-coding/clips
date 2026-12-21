@@ -53,6 +53,7 @@ public final class ExportEndpoints {
     private final ExportStore store;
     private final ExportLimits limits;
     private final EstimateBytes estimate;
+    private final ExportJobHandler.RetentionWindow retention;
 
     /** 조건에 걸리는 바이트를 미리 어림한다. */
     @FunctionalInterface
@@ -68,10 +69,21 @@ public final class ExportEndpoints {
     }
 
     public ExportEndpoints(JobService jobs, ExportStore store, ExportLimits limits, EstimateBytes estimate) {
+        // 보관 기간을 모르면 사전에 거절하지 않는다 — 핸들러가 실행할 때 다시 본다.
+        this(jobs, store, limits, estimate, tenantId -> Long.MIN_VALUE);
+    }
+
+    /**
+     * @param retention 보관 시작 시각. 요청 기간 <b>전체</b>가 그 앞이면 작업을 만들기 전에
+     *     {@code 422 logs.export.out-of-retention}으로 거절한다(SS-D15). 일부만 앞이면 핸들러가 잘라 내보낸다
+     */
+    public ExportEndpoints(JobService jobs, ExportStore store, ExportLimits limits, EstimateBytes estimate,
+            ExportJobHandler.RetentionWindow retention) {
         this.jobs = java.util.Objects.requireNonNull(jobs, "jobs");
         this.store = java.util.Objects.requireNonNull(store, "store");
         this.limits = java.util.Objects.requireNonNull(limits, "limits");
         this.estimate = java.util.Objects.requireNonNull(estimate, "estimate");
+        this.retention = java.util.Objects.requireNonNull(retention, "retention");
     }
 
     /** 이 경로가 내보내기·작업 엔드포인트인가. */
@@ -93,6 +105,15 @@ public final class ExportEndpoints {
         } catch (IllegalArgumentException e) {
             return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST,
                     e.getMessage(), caller.requestId()));
+        }
+
+        // 보관 기간(SS-D15). 전체가 밖이면 작업을 만들어 봐야 실패할 뿐이다 — 지금 알려 준다.
+        // 모르면(Long.MIN_VALUE) 통과한다. 일부만 밖이면 핸들러가 잘라 내보내고 range_clamped를 적는다.
+        long oldest = retention.oldestAvailableMicros(caller.tenantId());
+        if (oldest != Long.MIN_VALUE && oldest >= parsed.toMicros()) {
+            return ApiResponse.problem(Problems.of("urn:problem:logs.export.out-of-retention",
+                    "요청 기간 전체가 보관 기간 밖이다. 내보낼 수 있는 기간: " + instant(oldest) + " 이후",
+                    caller.requestId()));
         }
 
         // 사전 검사(SS-D16). 넘으면 거절하고 **얼마나 넘는지와 어떻게 좁힐지**를 함께 알려준다 —
@@ -122,7 +143,12 @@ public final class ExportEndpoints {
     private ApiResponse tooLarge(String requestId, long estimated) {
         String detail = "내보낼 크기가 상한을 넘는다(어림 " + mib(estimated) + ", 상한 " + mib(limits.maxBytes())
                 + "). 기간을 좁히거나 조건을 더하세요.";
-        Problem problem = Problems.of("urn:problem:logs.export.too-large", detail, requestId);
+        // 확장 멤버 이름은 계약(data-query.yaml 422 logs.export.too-large)이 정했다. 화면이 문장을 파싱하지 않고
+        // "얼마나 줄여야 하나"를 계산하게 숫자로도 준다.
+        java.util.Map<String, Json> sizes = new java.util.LinkedHashMap<>();
+        sizes.put("estimated_bytes", Json.of(estimated));
+        sizes.put("limit_bytes", Json.of(limits.maxBytes()));
+        Problem problem = Problems.of("urn:problem:logs.export.too-large", detail, requestId).withExtensions(sizes);
         return ApiResponse.problem(problem);
     }
 
@@ -297,6 +323,10 @@ public final class ExportEndpoints {
         } catch (java.time.format.DateTimeParseException e) {
             throw new IllegalArgumentException("time_range." + name + "이 RFC 3339가 아니다: " + text);
         }
+    }
+
+    private static Instant instant(long micros) {
+        return Instant.EPOCH.plus(java.time.Duration.ofNanos(micros * 1000L));
     }
 
     private static long micros(Instant value) {
