@@ -1,0 +1,20 @@
+{
+  "$comment": "예제(S24). alerting.md §4.4.1 #9·AL-D24: 공격 시작 로그 1건 이상, 묶음 키 = 대상. 종료 로그는 clear_filter로 같은 알람에 메모·조건 해소. 필드 이름은 추정 — A가 확인한다.",
+  "version": "v0",
+  "id": "ddos.attack_start",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "realtime",
+  "title": "DDoS: 공격 시작",
+  "help": "DDoS 공격이 시작되면 보호 대상의 서비스가 바로 영향을 받는다",
+  "applies_to": ["DDOS"],
+  "scope": "tenant",
+  "filter": { "op": "eq", "field": "attack_phase", "value": { "type": "string", "value": "start" } },
+  "threshold": { "window": "1m", "count_gte": 1 },
+  "group_by": ["dst_ip"],
+  "clear_filter": { "op": "eq", "field": "attack_phase", "value": { "type": "string", "value": "end" } },
+  "suppress": "15m",
+  "severity": "critical",
+  "auto_resolve": false,
+  "default_enabled": true
+}

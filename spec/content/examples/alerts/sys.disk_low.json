@@ -1,0 +1,23 @@
+{
+  "$comment": "예제(S24). alerting.md §4.4.1 #2: 데이터 파티션(Journal 영역 포함) 사용률 >= 85% 중간, >= 95% 심각. 묶음 키 = 프로세스·파티션.",
+  "version": "v0",
+  "id": "sys.disk_low",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "health",
+  "title": "디스크 부족",
+  "help": "디스크가 차면 오래된 로그부터 지워지고 수신이 밀린다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": {
+    "check": "disk.usage",
+    "levels": [
+      { "gte": 0.85, "severity": "medium" },
+      { "gte": 0.95, "severity": "critical" }
+    ]
+  },
+  "suppress": "15m",
+  "severity": "medium",
+  "auto_resolve": true,
+  "default_enabled": true
+}

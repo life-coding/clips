@@ -1,0 +1,1208 @@
+# 로그 전송 API v0 (작업 S24)
+#
+# 명세: docs/spec/forwarding.md **확정 v1** (2026-12-21) — §4.2 규칙 데이터 모델, §4.3 전달 보장, §4.4 프로토콜, §4.6 범위 필터,
+#       §4.7 형식, §4.9 설정 저장과 전달, §4.10 미리 보기·테스트 전송, §4.11 보안, §4.12 지표, §4.13 API 경로 목록, 결정 FW-D1~D13
+# 구현: server(T5 — 규칙 저장·검증·스냅샷·중계·상태), forwarder(T3 — 스냅샷 따라가기·내부 preview/test), 콘솔(T6)
+# 지표 모양: ops-metrics.yaml `ForwarderMetrics`(이름 등록부 README §3.6). Journal 보류 소비자는 spec/journal(S23)이 정한다.
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 데이터 플랫폼 — 로그 전송
+  version: 0.0.0
+  summary: 전송 규칙(대상·범위·형식) 관리, 미리 보기, 테스트 전송, 상태. forwarder 설정 스냅샷(long-poll)·적용 보고·내부 미리 보기/테스트
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다.
+    - 같은 메이저 버전에서는 **추가만** 허용한다 (ADR-0008). `/internal/...`도 같다 — server와 forwarder가 따로 올라갈 수 있다.
+    - 경로·이름에 제품명을 쓰지 않는다(ADR-0008). 설정 키 접두는 `data.forwarding.*`(forwarding.md §4.2).
+    - 연동 REST API는 MVP 밖이다(MG-D7) — 이 경로들은 콘솔용이다.
+
+    # 흐름 (forwarding.md §4.1·§4.9·§4.10)
+
+    ```
+    콘솔 ─▶ /api/v1/forwarding/rules ─▶ server(PostgreSQL data, 전송 리비전 +1, NOTIFY)
+                                             │
+    forwarder ── GET /internal/forwarding/snapshot?since=&wait=30 ◀─┘  (long-poll, IC-D6과 같은 모양)
+       ├─ 검증(IR 지원 범위·TLS 자료) → 규칙별 차이 반영(새 규칙 latest, 지운 규칙 offset 삭제, 바뀐 규칙은 배치 경계에서)
+       └─ POST /internal/forwarding/applied
+    콘솔 ─▶ POST /api/v1/forwarding/preview|test ─▶ server(권한·입력 검사) ─▶ forwarder POST /internal/forwarding/preview|test (FW-D12)
+    콘솔 ─▶ GET /api/v1/forwarding/status ◀─ server ◀─ forwarder GET /internal/metrics (`forwarding`, ops-metrics.yaml)
+    ```
+
+    # 전송 리비전 (FW-D7)
+
+    전송 설정 **전용** 리비전이다 — 수신 설정 리비전(ingest-config.yaml)과 따로 간다. 수신 리비전은 레코드 `schema_version`에 찍히는데,
+    전송 규칙을 바꿀 때 수신 해석 번호가 오를 이유가 없다. 규칙·이름 표(장비·장비 유형·사용자 로그 유형 필드)가 바뀌는 트랜잭션 하나가 1 올린다.
+    스냅샷은 늘 전체이고, 무결성 `digest`는 ingest-config.yaml "무결성"과 같은 방법(RFC 8785 + SHA-256)이다.
+
+    # 상한
+
+    | 대상 | 상한 | 강제하는 곳 |
+    |---|---|---|
+    | 켜진 규칙 | **8**(S 프로파일, FW-D4, 설정 `data.forwarding.max_enabled_rules`) | server 만들기·켜기·고치기 → `422 data.forwarding.rule-limit`. forwarder는 스냅샷 검증 때 다시 본다 |
+    | 범위 조건 노드 | 64, `in` 값 1,000(forwarding.md §4.6) | server → `422 data.forwarding.unsupported-filter` |
+    | 범위 조건 연산 | FW-D8: `and`·`or`·`not`, `eq`·`ne`·`in`·`lt`·`lte`·`gt`·`gte`·`range`·`exists`, IP·CIDR 리터럴. **정규식·와일드카드·`contains` 등 문자열 무늬 없음** | server → `422 data.forwarding.unsupported-filter`(`errors[].pointer`) |
+    | 메시지 크기 | UDP 8,192 · TCP/TLS 65,536 기본, 넘으면 자르고 센다(FW-N8) | forwarder |
+    | 테스트 전송 | 사용자 × 대상(호스트:포트)마다 5초에 1번, 최대 10건(forwarding.md §4.10) | server → `429 common.rate-limited` |
+    | 스냅샷 본문 | 16 MiB | forwarder가 읽을 때. 넘으면 적용하지 않고 `snapshot_too_large` 보고 |
+
+    # 전달 보장 (FW-D3, FW-D6)
+
+    새 규칙은 **저장한 순간 이후**부터 보낸다(`latest`, FW-D6). TCP·TLS는 **최소 1회**(중복 가능, 빠짐 없음 — 보류 한도 안), UDP는 **최선 노력**이다(FW-D3).
+    중복 식별자: 정규화 JSON은 `metadata.uid = "<stream>:<offset>"`, syslog 5424는 구조화 데이터 `[fwd@0 off="<offset>"]`(forwarding.md §4.3). 원본 그대로는 원문을 바꾸지 않는다.
+    대상이 끊겨도 보류 한도(기본 4시간 또는 spill 한도의 50% — FW-D1) 안에서는 잃지 않고, 넘은 구간은 건너뛰고 **잃은 구간**으로 기록한다(FW-D2).
+
+    # 기본 알람과 대상 템플릿
+
+    - **기본 알람(FW-D11)** — 대상 끊김 60초(UDP 제외), 보류 80%, 잃은 구간 발생, forwarder 멈춤 30초 — 은 알람 경로(alerting.yaml, `health` 룰)로 낸다.
+      이 계약은 판정 **입력**만 준다: ops-metrics.yaml `ForwardRuleMetrics`의 `disconnected_since`·`hold_ratio`·`gaps_total`, forwarder 멈춤은 프로세스 수집 상태.
+      판정 이름(`HealthCheckName`)과 콘텐츠는 알람 연결 작업(forwarding.md §5 T8)이 더한다.
+    - **대상 템플릿(FW-D13)** 3개 — "syslog TCP 514", "syslog TLS 6514", "JSON over TCP" — 는 화면이 `ForwardRuleSpec`을 미리 채우는 값이다. API가 없다
+      (제품별 템플릿이 생기면 그때 조회 경로를 더한다).
+
+    # 보안 (forwarding.md §4.11)
+
+    - 규칙 관리·미리 보기·테스트 전송은 **관리자**(`forwarding:rule:write`·`forwarding:rule:test`), 조회는 운영자도(`forwarding:rule:read`). `x-permission`은 ADR-0003 형식의 제안이다.
+    - 만들기·고치기·지우기·켜기/끄기·테스트 전송은 감사 이벤트(ADR-0006)를 남긴다 — 대상 주소는 남기고 **키는 남기지 않는다**.
+    - TLS 검증을 끄는 칸은 **없다**(FW-D9). 자체 서명 인증서는 CA로 올린다. 클라이언트 개인 키(`client_key_pem`)는 **쓰기 전용** — 응답·로그·지표·감사에 나오지 않고
+      server가 비밀 저장 방식으로 암호화해 둔다(FW-N9). 스냅샷에는 평문으로 싣는다 — `/internal/`은 루프백·mTLS로만 열리고, forwarder의 로컬 스냅샷 파일은
+      forwarder 계정만 읽게 둔다(ingest-config.yaml "무결성"의 로컬 파일 규칙과 같다).
+    - 테스트 전송 결과는 **분류만** 준다 — 대상의 응답 본문을 돌려주지 않는다(내부 포트 탐색 도구가 되지 않게).
+    - forwarder는 규칙의 `tenant_id`와 레코드 `tenant_id`가 같을 때만 보낸다(ADR-0002).
+    - `/internal/...`은 외부 노출 금지(ADR-0008). 인증 스킴을 걸지 않고 전송 계층에서 막는다.
+
+servers:
+  - url: /
+    description: server
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+tags:
+  - name: forwarding
+    description: 로그 전송 규칙 (FW-R1~R17)
+  - name: internal
+    description: server ↔ forwarder 내부 경로. 외부 노출 금지 (ADR-0008)
+
+paths:
+
+  /api/v1/forwarding/rules:
+    get:
+      tags: [forwarding]
+      operationId: listForwardRules
+      summary: 전송 규칙 목록
+      description: 상태·지표는 `GET /api/v1/forwarding/status`에 있다(목록 화면은 둘을 `rule_id`로 잇는다).
+      x-permission: 'forwarding:rule:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 규칙 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardRuleListResponse'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+    post:
+      tags: [forwarding]
+      operationId: createForwardRule
+      summary: 전송 규칙 만들기 (대상·범위·형식 — FW-R1)
+      description: |
+        | 거절 | 응답 |
+        |---|---|
+        | 켜진 규칙이 이미 8개(FW-D4)이고 `enabled: true` | `422 data.forwarding.rule-limit` |
+        | 범위 조건이 FW-D8 밖(정규식·와일드카드 등), 노드·값 상한 초과 | `422 data.forwarding.unsupported-filter`, `errors[].pointer` |
+        | TLS 자료를 읽을 수 없다(PEM 모양, 키와 인증서 불일치), `udp`에 `tls`·`octet`, `stream: event`(MVP 화면 밖이지만 받는다 — FW-R17) 외 모르는 값 | `422 data.forwarding.rule-rejected` |
+        | IR 모양이 틀렸다, 모르는 필드 | `400`(data-query.yaml과 같은 `data.query.*` 유형) |
+        | 같은 이름 | `409 common.conflict` |
+
+        만든 규칙은 **지금부터** 보낸다(FW-D6). 본문 상한 1 MiB(CA·인증서 PEM 포함, `413`).
+      x-permission: 'forwarding:rule:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardRuleSpec'
+      responses:
+        '201':
+          description: 만든 규칙
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardRule'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/forwarding/rules/{ruleId}:
+    parameters:
+      - $ref: '#/components/parameters/ForwardRuleIdParam'
+    get:
+      tags: [forwarding]
+      operationId: getForwardRule
+      summary: 전송 규칙 하나
+      x-permission: 'forwarding:rule:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 규칙
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardRule'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    put:
+      tags: [forwarding]
+      operationId: updateForwardRule
+      summary: 전송 규칙 고치기 (전체 바꾸기, 위치 유지 — FW-R14)
+      description: |
+        범위·형식·대상을 바꿔도 **Journal 위치를 지킨다** — forwarder가 다음 배치 경계에서 바꾼다(끊김 없이 새 대상으로 이어 감).
+        `tls.client_key_pem`을 생략하면 지금 키를 그대로 둔다(화면이 키를 다시 받지 않아도 되게). 거절은 만들기와 같다.
+      x-permission: 'forwarding:rule:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardRuleSpec'
+      responses:
+        '200':
+          description: 고친 규칙
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardRule'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+    delete:
+      tags: [forwarding]
+      operationId: deleteForwardRule
+      summary: 전송 규칙 지우기
+      description: |
+        forwarder가 다음 스냅샷에서 그 규칙을 멈추고 **offset 파일을 지운다** — 보류가 바로 풀린다(forwarding.md §4.5). `rule_id`는 다시 쓰지 않는다.
+      x-permission: 'forwarding:rule:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지웠다
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/forwarding/rules/{ruleId}/enable:
+    parameters:
+      - $ref: '#/components/parameters/ForwardRuleIdParam'
+    post:
+      tags: [forwarding]
+      operationId: enableForwardRule
+      summary: 켜기 (꺼 둔 동안의 위치부터 이어 보낸다 — FW-R13)
+      description: 이미 켜져 있으면 `200` 그대로. 켜진 규칙이 8개면 `422 data.forwarding.rule-limit`.
+      x-permission: 'forwarding:rule:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 켠 규칙
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardRule'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/forwarding/rules/{ruleId}/disable:
+    parameters:
+      - $ref: '#/components/parameters/ForwardRuleIdParam'
+    post:
+      tags: [forwarding]
+      operationId: disableForwardRule
+      summary: 끄기 (일시 정지 — 위치를 지키고 보류도 한다, FW-R13)
+      description: 이미 꺼져 있으면 `200` 그대로.
+      x-permission: 'forwarding:rule:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 끈 규칙
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardRule'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/forwarding/preview:
+    post:
+      tags: [forwarding]
+      operationId: previewForwardRule
+      summary: 초안 미리 보기 — 나갈 메시지 ≤ 3건, 최근 일치 건수, 예상 전송량 (FW-R5)
+      description: |
+        server가 권한·입력을 검사하고(만들기와 같은 거절) forwarder `POST /internal/forwarding/preview`를 부른다(FW-D12 — 형식 코드는 forwarder에 한 벌).
+        forwarder가 꺼져 있거나 답하지 않으면 `503 data.forwarding.forwarder-unavailable` — 그때는 전송 자체가 안 되므로 그 사실을 보인다(forwarding.md §7 FW-Q12).
+        저장된 규칙의 미리 보기도 같은 경로다(규칙 본문을 보낸다). 대상에 연결하지 않는다.
+      x-permission: 'forwarding:rule:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardDraftRequest'
+      responses:
+        '200':
+          description: 미리 보기
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardPreviewResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/forwarding/test:
+    post:
+      tags: [forwarding]
+      operationId: testForwardRule
+      summary: 초안 테스트 전송 — 대상에 지금 연결해 미리 보기 메시지를 보낸다 (FW-R6)
+      description: |
+        server → forwarder `POST /internal/forwarding/test`. 맨 앞에 테스트 표시 한 줄(`forward test rule=<이름>`)을 보내고 미리 보기 메시지를 이어 보낸다.
+        결과는 성공·실패 모두 `200`이고 **분류**(`category`)로 다음 행동을 알려 준다(forwarding.md §2.3). 상한: 사용자 × 대상마다 5초에 1번, 최대 10건(`429`).
+        감사 이벤트를 남긴다(어디로 보냈나, 키 제외).
+      x-permission: 'forwarding:rule:test'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardDraftRequest'
+      responses:
+        '200':
+          description: 테스트 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardTestResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: 'common.yaml#/components/responses/TooManyRequests'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/forwarding/status:
+    get:
+      tags: [forwarding]
+      operationId: getForwardingStatus
+      summary: 규칙별 상태·지표·잃은 구간, 적용 리비전 (FW-R11)
+      description: |
+        server가 forwarder `GET /internal/metrics`(`forwarding`)와 적용 보고를 합친다. 화면: System › Forwarding 목록 칸, Monitor › System "전송" 카드(가장 나쁜 규칙).
+        forwarder 지표를 받지 못하면 규칙 행의 `metrics`가 `null`이고 `collect_status`가 그 이유다 — 0으로 채우지 않는다(common.yaml §6).
+      x-permission: 'forwarding:rule:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 전송 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardingStatus'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  # ---------------------------------------------------------------- 내부
+
+  /internal/forwarding/snapshot:
+    get:
+      tags: [internal]
+      operationId: getForwardingSnapshot
+      summary: forwarder가 전송 설정 스냅샷을 가져간다 (long-poll, server가 연다)
+      description: |
+        ingest-config.yaml `GET /internal/config/snapshot`과 **같은 규칙**이다(IC-D6 재사용 — forwarding.md §4.9): `since` 생략은 최신, 리비전 > `since`면 바로,
+        아니면 `wait`초 기다렸다 `304`, `since` > 리비전이면 `X-Config-Revision-Reset: true`와 최신, PostgreSQL을 못 읽으면 `503`.
+
+        **기동 복원(forwarding.md §4.9):** server → 실패하면 로컬에 남긴 마지막 스냅샷(`digest`가 맞을 때만) → 둘 다 없으면 **아무것도 보내지 않는다**
+        (설정을 모르면 보내지 않는 쪽이 안전하다 — 데이터 외부 유출).
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          description: server 내부 전용 포트(`platform.http.internal_port`, 기본 8081). forwarder 설정 `data.forwarding.server_url`이 이 주소다.
+          variables:
+            port:
+              default: '8081'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: since
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: wait
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 60
+            default: 0
+        - name: instance
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 전송 설정 스냅샷
+          headers:
+            ETag:
+              description: '`"<revision>"`'
+              schema:
+                type: string
+            X-Config-Revision-Reset:
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardingSnapshot'
+        '304':
+          description: '`wait`초 안에 새 리비전이 없었다'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /internal/forwarding/applied:
+    post:
+      tags: [internal]
+      operationId: reportForwardingApplied
+      summary: forwarder가 스냅샷 적용 결과를 보고한다 (server가 연다)
+      description: |
+        ingest-config.yaml `POST /internal/config/applied`와 같은 모양·규칙(적용을 시도할 때마다, 멱등, server는 마지막 하나만 메모리에)에 **규칙별 결과**와
+        **남은 offset 파일**(`orphan_consumers` — 스냅샷에 없는 `forward-*` 소비자, forwarding.md §4.5 "지운 규칙")을 더한다.
+        실패한 규칙만 앞 판을 유지하고 나머지는 적용한다(forwarding.md §4.9 "적용").
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          variables:
+            port:
+              default: '8081'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardingApplyReport'
+      responses:
+        '204':
+          description: 받았다
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+
+  /internal/forwarding/preview:
+    post:
+      tags: [internal]
+      operationId: runForwardPreview
+      summary: server가 forwarder에 미리 보기를 시킨다 (forwarder가 연다)
+      description: |
+        forwarder가 Journal 꼬리(최근 최대 60초 또는 10만 건)를 **위치를 확정하지 않는 읽기**로 훑어(offset 파일을 만들거나 고치지 않는다) 범위에 맞는 것을 세고,
+        최대 3건을 형식대로 만든다(forwarding.md §4.10 3단계). 예상 EPS = 일치 건수 ÷ 훑은 시간. 대상에 연결하지 않는다. 응답 시간 상한 5초.
+        "확정 없는 꼬리 읽기"는 journal 작업(T2)이 만든다.
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          description: forwarder의 내부 포트(`/internal/metrics`와 같다, 기본 9401 — ops-metrics.yaml).
+          variables:
+            port:
+              default: '9401'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardDraftCommand'
+      responses:
+        '200':
+          description: 미리 보기
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardPreviewResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /internal/forwarding/test:
+    post:
+      tags: [internal]
+      operationId: runForwardTest
+      summary: server가 forwarder에 테스트 전송을 시킨다 (forwarder가 연다)
+      description: |
+        초안 대상에 **새로** 연결해(실행 중인 규칙의 연결을 쓰지 않는다) 테스트 표시 한 줄 + 미리 보기 메시지(≤ 10건)를 보낸다. 연결·이름 풀이·TLS 검증·쓰기 각각
+        시간 상한은 규칙과 같고 전체 응답 상한 15초. 상한(5초에 1번)은 server가 건다 — forwarder는 동시에 하나만 돌리고 겹치면 `409`.
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          variables:
+            port:
+              default: '9401'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForwardDraftCommand'
+      responses:
+        '200':
+          description: 테스트 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForwardTestResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
+    bearerAuth:
+      $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+
+  parameters:
+    ForwardRuleIdParam:
+      name: ruleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ForwardRuleId'
+
+  schemas:
+
+    ForwardRuleId:
+      description: |
+        전송 규칙 번호. server가 매기는 **다시 쓰지 않는 정수**다 — Journal 소비자 이름이 `forward-<ruleId>`라서, 번호를 다시 쓰면 지운 규칙의 옛 offset이
+        새 규칙에 붙는다(forwarding.md §4.1).
+      type: integer
+      format: int64
+      minimum: 1
+
+    Revision:
+      description: 전송 설정 리비전(info "전송 리비전"). 0은 "아직 없음".
+      type: integer
+      format: int64
+      minimum: 0
+
+    # ---------- 규칙 ----------
+
+    ForwardDestination:
+      title: 대상 (FW-R2)
+      type: object
+      additionalProperties: false
+      required: [host]
+      properties:
+        host:
+          description: IP 또는 이름. 연결할 때마다 다시 푼다(forwarding.md §4.4). 고객 내부망 주소가 주 대상이다.
+          type: string
+          minLength: 1
+          maxLength: 253
+        port:
+          description: 생략하면 `udp`·`tcp` 514, `tls` 6514.
+          type: integer
+          minimum: 1
+          maximum: 65535
+        protocol:
+          description: 'RFC 5426(UDP) · RFC 6587(TCP) · RFC 5425(TLS 1.2 이상). 기본 `tcp`(UDP는 도착을 보장하지 않는다 — FW-D3).'
+          type: string
+          enum: [udp, tcp, tls]
+          default: tcp
+        tls:
+          $ref: '#/components/schemas/ForwardTls'
+
+    ForwardTls:
+      title: TLS 자료 (FW-D9)
+      description: |
+        서버 인증서 검증은 **늘 켠다** — 끄는 칸이 없다. `ca_pem`이 없으면 시스템 CA로 검증한다. `client_cert_pem` + `client_key_pem`이면 mTLS.
+        `client_key_pem`은 **쓰기 전용**(응답은 `client_key_set`만). PEM 하나 64 KiB.
+      type: object
+      additionalProperties: false
+      properties:
+        ca_pem:
+          type: ['string', 'null']
+          maxLength: 65536
+        client_cert_pem:
+          type: ['string', 'null']
+          maxLength: 65536
+        client_key_pem:
+          type: string
+          maxLength: 65536
+          writeOnly: true
+        client_key_set:
+          description: 응답에만. 클라이언트 키가 저장돼 있나.
+          type: boolean
+          readOnly: true
+        server_name:
+          description: 확인할 서버 이름(SNI·인증서 이름). 생략하면 `host`.
+          type: ['string', 'null']
+          maxLength: 253
+
+    ForwardFormat:
+      title: 형식 (FW-R4, forwarding.md §4.7)
+      description: |
+        `raw` 원본 그대로(기본 — FW-D5. 대상에는 출발지가 이 장비로 보인다 → 미리 보기 `notices`에 `source_is_appliance`) /
+        `json` 정규화 JSON(키 = OCSF 경로, `metadata.uid` 포함) / `syslog` 원본 앞에 RFC 5424(기본)·3164 머리.
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [raw, json, syslog]
+          default: raw
+        syslog:
+          type: object
+          additionalProperties: false
+          properties:
+            rfc:
+              type: string
+              enum: ['5424', '3164']
+              default: '5424'
+            facility:
+              description: 0~23. 기본 16(local0).
+              type: integer
+              minimum: 0
+              maximum: 23
+              default: 16
+        json:
+          type: object
+          additionalProperties: false
+          properties:
+            include_raw:
+              description: '`raw_data`에 원본을 함께 싣는다.'
+              type: boolean
+              default: false
+
+    ForwardAdvanced:
+      title: 고급 (FW-R1 — 화면에서 접어 둔다)
+      type: object
+      additionalProperties: false
+      properties:
+        framing:
+          description: 'TCP·TLS 메시지 구분. `lf` 줄바꿈(RFC 6587, TCP 기본 — 원본 안의 CR·LF는 공백으로 바꾼다) / `octet` 길이 접두(RFC 5425, TLS 기본). UDP에는 없다.'
+          type: string
+          enum: [lf, octet]
+        max_message_bytes:
+          description: 넘으면 잘라 보내고 센다(FW-N8). 기본 UDP 8,192 · TCP/TLS 65,536.
+          type: integer
+          minimum: 480
+          maximum: 1048576
+        catchup_max_eps:
+          description: 따라잡기 속도 상한(FW-R9). 0 = 자동(평소 전송률의 3배, 최소 1만 EPS — 추정값).
+          type: integer
+          minimum: 0
+          default: 0
+
+    ForwardRuleSpec:
+      title: 전송 규칙 (만들기·고치기 본문)
+      description: 사용자가 고르는 세 칸(대상·범위·형식)과 접힌 고급(forwarding.md §4.2).
+      allOf:
+        - $ref: '#/components/schemas/ForwardRuleFields'
+      unevaluatedProperties: false
+
+    ForwardRuleFields:
+      title: 전송 규칙의 칸 (조합용 — 닫지 않는다)
+      description: '`ForwardRuleSpec`·`ForwardRule`이 함께 쓰는 칸. 닫는 일은 잎 스키마가 `unevaluatedProperties: false`로 한다.'
+      type: object
+      required: [dest]
+      properties:
+        name:
+          description: 화면 이름. 생략하면 `"<대상 호스트> 전송"`.
+          type: string
+          minLength: 1
+          maxLength: 64
+        enabled:
+          type: boolean
+          default: true
+        stream:
+          description: 원본 스트림(FW-R17). MVP 화면은 `received`만 보인다.
+          type: string
+          enum: [received, event]
+          default: received
+        dest:
+          $ref: '#/components/schemas/ForwardDestination'
+        scope:
+          description: |
+            범위(FW-R3) — IR 필터 노드 하나(spec/ir/filter.schema.json), `null`이면 **전체**(미등록 장비·파싱 실패 포함 — FW-D10).
+            화면의 장비·장비 유형·로그 유형·검색 조건 고르기는 `device_id in […]`·`device_type in […]`·`module_id in […]`·검색 필터 AST를 `and`로 묶은 것이다(§4.6).
+            연산은 FW-D8 범위만(info "상한").
+          type: ['object', 'null']
+          x-json-schema: ../ir/filter.schema.json
+        format:
+          $ref: '#/components/schemas/ForwardFormat'
+        advanced:
+          $ref: '#/components/schemas/ForwardAdvanced'
+
+    ForwardRule:
+      title: 전송 규칙 (응답)
+      description: '`ForwardRuleSpec`의 칸(기본값을 채운 값) + 번호·감사 칸. 비밀 값은 없다.'
+      unevaluatedProperties: false
+      allOf:
+        - $ref: '#/components/schemas/ForwardRuleFields'
+        - type: object
+          required: [rule_id, tenant_id, name, enabled, stream, format]
+          properties:
+            rule_id:
+              $ref: '#/components/schemas/ForwardRuleId'
+            tenant_id:
+              type: integer
+              minimum: 0
+              maximum: 4294967295
+            consumer:
+              description: 이 규칙의 Journal 소비자 이름(`forward-<rule_id>`).
+              type: string
+              pattern: '^forward-[0-9]+$'
+            created_at:
+              $ref: 'common.yaml#/components/schemas/Timestamp'
+            created_by:
+              type: string
+              maxLength: 128
+            updated_at:
+              $ref: 'common.yaml#/components/schemas/Timestamp'
+            updated_by:
+              type: string
+              maxLength: 128
+
+    ForwardRuleListResponse:
+      type: object
+      additionalProperties: false
+      required: [rules, max_enabled_rules]
+      properties:
+        rules:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/ForwardRule'
+        max_enabled_rules:
+          description: 켜진 규칙 상한(FW-D4). 화면이 "8개 중 3개"를 보인다.
+          type: integer
+          minimum: 1
+
+    # ---------- 미리 보기·테스트 ----------
+
+    ForwardDraftRequest:
+      title: 미리 보기·테스트 요청 (콘솔 → server)
+      type: object
+      additionalProperties: false
+      required: [rule]
+      properties:
+        rule:
+          $ref: '#/components/schemas/ForwardRuleSpec'
+        rule_id:
+          description: 저장된 규칙을 고치는 중이면 그 번호. `client_key_pem`을 생략했을 때 server가 저장된 키를 쓴다.
+          $ref: '#/components/schemas/ForwardRuleId'
+
+    ForwardDraftCommand:
+      title: 미리 보기·테스트 명령 (server → forwarder)
+      description: server가 검증을 마치고 기본값·저장된 키를 채운 초안. 이름 표는 forwarder가 적용한 스냅샷의 것을 쓴다.
+      type: object
+      additionalProperties: false
+      required: [tenant_id, rule]
+      properties:
+        tenant_id:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        rule:
+          $ref: '#/components/schemas/SnapshotForwardRule'
+        max_messages:
+          description: 테스트 전송에서 보낼 미리 보기 메시지 수(테스트 표시 줄 제외).
+          type: integer
+          minimum: 0
+          maximum: 10
+          default: 3
+
+    ForwardSample:
+      type: object
+      additionalProperties: false
+      required: [message, size_bytes, truncated]
+      properties:
+        message:
+          description: |
+            실제로 나갈 메시지(형식을 입힌 것). 화면 표시용으로 잘못된 UTF-8은 U+FFFD로 바꾸고 8,192자에서 자른다. **적대적 입력** — 화면은 글자로만 보인다.
+          type: string
+          maxLength: 8192
+        size_bytes:
+          description: 실제로 나갈 바이트 수(framing 제외).
+          type: integer
+          minimum: 0
+        truncated:
+          description: '`max_message_bytes`에서 잘려 나간다.'
+          type: boolean
+        sanitized:
+          description: LF 구분 때문에 CR·LF를 공백으로 바꿨다.
+          type: boolean
+        received_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    ForwardPreviewResult:
+      title: 미리 보기 결과 (FW-R5)
+      type: object
+      additionalProperties: false
+      required: [samples, matched_records, scanned_records, scanned_seconds, notices]
+      properties:
+        samples:
+          type: array
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/ForwardSample'
+        matched_records:
+          description: 훑은 구간에서 범위에 맞은 건수.
+          type: integer
+          format: int64
+          minimum: 0
+        scanned_records:
+          type: integer
+          format: int64
+          minimum: 0
+        scanned_seconds:
+          description: 훑은 시간 폭(최대 60초).
+          type: number
+          minimum: 0
+        estimated_eps:
+          description: 일치 건수 ÷ 훑은 시간. 훑은 시간이 0이면 `null`.
+          type: ['number', 'null']
+          minimum: 0
+        estimated_bytes_per_sec:
+          type: ['number', 'null']
+          minimum: 0
+        notices:
+          description: |
+            화면이 미리 보기 아래에 한 줄씩 보일 안내(열린 값): `source_is_appliance`(원본 그대로 — 대상에는 출발지가 이 장비로 보인다, FW-D5) ·
+            `udp_best_effort`(FW-D3) · `lf_sanitizes`(줄바꿈 구분은 원본 안 CR·LF를 공백으로 바꾼다 — 원문 그대로면 `octet`).
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 64
+
+    ForwardTestResult:
+      title: 테스트 전송 결과 (FW-R6)
+      description: |
+        `category`(열린 값, 성공이면 `null`): `dns`(이름 풀이) · `connect_refused`(거부) · `timeout`(시간 초과) · `tls`(인증서 검증) · `write_failed`(쓰기 실패).
+        대상의 응답 본문을 담지 않는다(§4.11).
+      type: object
+      additionalProperties: false
+      required: [result, latency_ms, messages_sent, attempted_at]
+      properties:
+        result:
+          type: string
+          enum: [ok, failed]
+        category:
+          type: ['string', 'null']
+          maxLength: 64
+        latency_ms:
+          description: 연결부터 마지막 메시지를 쓴 때까지.
+          type: integer
+          minimum: 0
+        messages_sent:
+          description: 쓴 메시지 수(테스트 표시 줄 포함). UDP는 "썼다"일 뿐 도착은 모른다.
+          type: integer
+          minimum: 0
+        attempted_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        message:
+          description: 사람이 읽는 한 줄(예 "인증서의 이름이 대상과 다릅니다"). 비밀 값을 담지 않는다.
+          type: ['string', 'null']
+          maxLength: 512
+
+    # ---------- 상태 ----------
+
+    ForwardingStatus:
+      title: 전송 상태 (화면)
+      type: object
+      additionalProperties: false
+      required: [server_revision, forwarders, rules]
+      properties:
+        server_revision:
+          $ref: '#/components/schemas/Revision'
+        forwarders:
+          description: forwarder 프로세스마다 적용 리비전(보통 하나).
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/ForwarderApplyState'
+        rules:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/ForwardRuleStatus'
+        orphan_consumers:
+          description: 규칙 표에 없는데 offset 파일이 남은 `forward-*` 소비자(forwarder 보고). 보류를 잡고 있을 수 있어 화면이 정리를 알린다.
+          type: array
+          maxItems: 256
+          items:
+            type: string
+            pattern: '^forward-[0-9]+$'
+
+    ForwarderApplyState:
+      type: object
+      additionalProperties: false
+      required: [process, state, applied_revision]
+      properties:
+        process:
+          $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        state:
+          $ref: 'ops-metrics.yaml#/components/schemas/ConfigSyncState'
+        applied_revision:
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        last_error:
+          type: ['string', 'null']
+          maxLength: 1024
+        last_report_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_poll_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    ForwardRuleStatus:
+      type: object
+      additionalProperties: false
+      required: [rule_id, enabled, collect_status, metrics]
+      properties:
+        rule_id:
+          $ref: '#/components/schemas/ForwardRuleId'
+        enabled:
+          type: boolean
+        apply_error:
+          description: forwarder가 이 규칙을 적용하지 못한 이유(적용 보고의 규칙별 결과). 없으면 `null`.
+          type: ['string', 'null']
+          maxLength: 512
+        collect_status:
+          $ref: 'ops-metrics.yaml#/components/schemas/CollectStatus'
+        metrics:
+          description: forwarder 지표(ops-metrics.yaml `ForwardRuleMetrics`). 받지 못했으면 `null`.
+          oneOf:
+            - $ref: 'ops-metrics.yaml#/components/schemas/ForwardRuleMetrics'
+            - type: 'null'
+
+    # ---------- 스냅샷과 적용 보고 ----------
+
+    SnapshotForwardRule:
+      title: 스냅샷의 전송 규칙
+      description: |
+        server가 기본값을 모두 채운 규칙. 꺼진 규칙도 담는다(`enabled: false`) — forwarder가 offset 파일을 지키고 보류하도록(FW-R13). 스냅샷에 없는
+        규칙은 지운 것이다(offset 파일 삭제).
+      type: object
+      additionalProperties: false
+      required: [rule_id, tenant_id, name, enabled, stream, dest, scope, format, framing, max_message_bytes, catchup_max_eps]
+      properties:
+        rule_id:
+          $ref: '#/components/schemas/ForwardRuleId'
+        tenant_id:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        name:
+          type: string
+          maxLength: 64
+        enabled:
+          type: boolean
+        stream:
+          type: string
+          enum: [received, event]
+        dest:
+          type: object
+          additionalProperties: false
+          required: [host, port, protocol]
+          properties:
+            host:
+              type: string
+              maxLength: 253
+            port:
+              type: integer
+              minimum: 1
+              maximum: 65535
+            protocol:
+              type: string
+              enum: [udp, tcp, tls]
+            tls:
+              description: '`tls`일 때만. 클라이언트 키는 평문 PEM이다(info "보안" — 내부 채널로만).'
+              type: ['object', 'null']
+              additionalProperties: false
+              properties:
+                ca_pem:
+                  type: ['string', 'null']
+                  maxLength: 65536
+                client_cert_pem:
+                  type: ['string', 'null']
+                  maxLength: 65536
+                client_key_pem:
+                  type: ['string', 'null']
+                  maxLength: 65536
+                server_name:
+                  type: string
+                  maxLength: 253
+        scope:
+          type: ['object', 'null']
+          x-json-schema: ../ir/filter.schema.json
+        format:
+          $ref: '#/components/schemas/ForwardFormat'
+        framing:
+          description: UDP면 `null`.
+          type: ['string', 'null']
+          enum: [lf, octet, null]
+        max_message_bytes:
+          type: integer
+          minimum: 480
+          maximum: 1048576
+        catchup_max_eps:
+          type: integer
+          minimum: 0
+
+    ForwardingSnapshot:
+      title: 전송 설정 스냅샷 (server → forwarder)
+      description: |
+        forwarding.md §4.9 "스냅샷 내용": 규칙 전부 + forwarder가 형식을 만드는 데 필요한 **이름 표만**(수신 스냅샷을 따로 읽지 않게).
+        syslog HOSTNAME = 장비 이름(없으면 출발지 IP), APP-NAME = 장비 유형 이름, JSON 키 = OCSF 경로.
+      type: object
+      additionalProperties: false
+      required: [revision, created_at, max_enabled_rules, rules, devices, device_types, log_type_fields, digest]
+      properties:
+        revision:
+          $ref: '#/components/schemas/Revision'
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        max_enabled_rules:
+          description: forwarder가 검증 때 다시 보는 켜진 규칙 상한(FW-D4). 넘으면 적용하지 않고 `invalid_snapshot` 보고.
+          type: integer
+          minimum: 1
+        rules:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/SnapshotForwardRule'
+        devices:
+          description: 삭제되지 않은 장비의 이름·출발지(모든 테넌트, ingest 스냅샷과 같은 상한).
+          type: array
+          maxItems: 10000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, tenant_id, name]
+            properties:
+              id:
+                $ref: 'device-registry.yaml#/components/schemas/DeviceId'
+              tenant_id:
+                type: integer
+                minimum: 0
+                maximum: 4294967295
+              name:
+                type: string
+                maxLength: 64
+              source_ip:
+                description: 대표 출발지 IP(식별 키 중 첫 IP). 없으면 `null`.
+                type: ['string', 'null']
+                maxLength: 45
+        device_types:
+          description: 장비 유형 코드 → 이름(내장 + 사용자 정의, 폐기 포함).
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, name]
+            properties:
+              code:
+                $ref: 'device-registry.yaml#/components/schemas/DeviceTypeCode'
+              name:
+                type: string
+                maxLength: 32
+        log_type_fields:
+          description: |
+            **사용자 등록 로그 유형**의 필드 번호 → 이름·OCSF 경로(정규화 JSON 키). 내장 필드는 forwarder 빌드의 생성 표(`schemagen.ModelFields`)에 있어 담지 않는다.
+            칸은 A(forwarding.md §5 T4)가 더할 수 있다(추가만).
+          type: array
+          maxItems: 65536
+          items:
+            type: object
+            additionalProperties: false
+            required: [field_id, name]
+            properties:
+              field_id:
+                type: integer
+                minimum: 0
+              name:
+                $ref: 'common.yaml#/components/schemas/FieldName'
+              ocsf_path:
+                description: OCSF 경로. 대응이 없으면 `null`(그 필드는 이름 그대로 `unmapped.` 아래로 — 생성 표와 같은 규칙).
+                type: ['string', 'null']
+                maxLength: 256
+        digest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+
+    ForwardingApplyReport:
+      title: 적용 보고 (forwarder → server)
+      type: object
+      additionalProperties: false
+      required: [process, result, attempted_revision, applied_revision, source, rules, reported_at]
+      properties:
+        process:
+          $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        result:
+          description: '`applied` 스냅샷을 적용했다(규칙 일부가 실패했어도 — `rules[]`) / `failed` 스냅샷 전체를 적용하지 못해 앞 판을 유지한다'
+          type: string
+          enum: [applied, failed]
+        attempted_revision:
+          $ref: '#/components/schemas/Revision'
+        applied_revision:
+          $ref: '#/components/schemas/Revision'
+        source:
+          description: '`server` / `local`(로컬 스냅샷으로 기동) / `none`(설정 없음 — 아무것도 보내지 않는다)'
+          type: string
+          enum: [server, local, none]
+        reason:
+          description: '스냅샷 실패 분류(열린 값): `digest_mismatch` · `snapshot_too_large` · `invalid_snapshot` · `internal`'
+          type: ['string', 'null']
+          maxLength: 64
+        rules:
+          type: array
+          maxItems: 256
+          items:
+            type: object
+            additionalProperties: false
+            required: [rule_id, result]
+            properties:
+              rule_id:
+                $ref: '#/components/schemas/ForwardRuleId'
+              result:
+                description: '`applied` / `failed`(이 규칙만 앞 판 유지 또는 멈춤 — `reason`)'
+                type: string
+                enum: [applied, failed]
+              reason:
+                description: 사람이 읽는 이유(지원 밖 IR 연산, TLS 자료 등). 키·원본을 담지 않는다.
+                type: ['string', 'null']
+                maxLength: 512
+        orphan_consumers:
+          type: array
+          maxItems: 256
+          items:
+            type: string
+            pattern: '^forward-[0-9]+$'
+        reported_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'

@@ -1,0 +1,27 @@
+{
+  "$comment": "예제(S24). alerting.md §4.4.1 #8: 심각도 >= 높음(4·5·6) 탐지 1건 이상, 묶음 키 = 공격명 × 출발지 IP. 필드 이름은 추정 — A가 확인한다.",
+  "version": "v0",
+  "id": "ips.high_severity_attack",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "realtime",
+  "title": "IPS: 높은 심각도 공격 탐지",
+  "help": "IPS가 높은 심각도로 본 공격은 한 건이라도 바로 확인해야 한다",
+  "applies_to": ["IPS"],
+  "scope": "tenant",
+  "filter": {
+    "op": "in",
+    "field": "severity",
+    "values": [
+      { "type": "int64", "value": 4 },
+      { "type": "int64", "value": 5 },
+      { "type": "int64", "value": 6 }
+    ]
+  },
+  "threshold": { "window": "1m", "count_gte": 1 },
+  "group_by": ["signature", "src_ip"],
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": false,
+  "default_enabled": true
+}
