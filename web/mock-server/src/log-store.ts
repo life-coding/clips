@@ -10,6 +10,7 @@
  */
 import { ENTITY_FIELDS } from './entities.ts';
 import { ATTACK_FIELDS } from './attacks.ts';
+import { buildIncidentEvents } from './incident.ts';
 import {
   CATALOG_FIELDS,
   FIELDS_BY_NAME,
@@ -268,6 +269,8 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
 
   events.push(...buildAttackEvents(options));
   events.push(...plantNewcomers(events, options));
+  // J31: 침해 확인 흐름의 사건 하나(incident.ts). 알람 목(alerts.ts)의 근거 로그가 여기서 나온다.
+  events.push(...buildIncidentEvents(options.nowMs));
 
   // event_time 내림차순. 기본 정렬이 최신순이다 (data-query.yaml SearchRequestDsl.sort).
   return events.sort(

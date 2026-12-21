@@ -5,14 +5,15 @@
  * 정리 함수에서 닫는다 (usePipelineStream 계약). 전역 바의 알림 벨은 앱 수준 구독 하나를 쓴다(useAlerts).
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { AppShell, PATHS, buildNavSections, contentBoardId, useHashRoute } from '@web/shell';
+import { AppShell, PATHS, buildNavSections, contentBoardId, useHashRoute, type NavSection } from '@web/shell';
 import { BoardPage } from './content/BoardPage.tsx';
 import { ContentEnvContext, useContentEnvLoader } from './content/environment.tsx';
 import { mergeContentMenu } from './content/menu.ts';
 import { entityOfPage, rewriteBoardHref } from './content/routes.ts';
 import { DashboardScreen, InvestigateScreen, ReportScreen, SecurityMonitorScreen } from './content/screens.tsx';
 import { describeContext, readContext, subscribeContext } from './context/console-context.ts';
-import { useAlerts } from './monitor/useAlerts.ts';
+import { AlertsPage } from './alerts/AlertsPage.tsx';
+import { useBellAlerts } from './monitor/useBellAlerts.ts';
 import { DevicesPage } from './pages/DevicesPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
 import { ListenersPage } from './pages/ListenersPage.tsx';
@@ -29,6 +30,15 @@ const SECTIONS = buildNavSections({ loggenUrl: resolveLoggenUrl(bundleToolsEnv()
 
 /** 콘텐츠를 그리는 내장 화면(J16). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
 const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate]);
+
+/** 메뉴의 Monitor › 알람 항목에 열린 알람 수를 단다. 모르면(`null`) 그대로. */
+function withAlertBadge(sections: readonly NavSection[], openCount: number | null): readonly NavSection[] {
+  if (openCount === null) return sections;
+  return sections.map((section) => ({
+    ...section,
+    screens: section.screens.map((screen) => (screen.path === PATHS.monitorAlerts ? { ...screen, badge: openCount } : screen)),
+  }));
+}
 
 /** 알림을 보여 주는 시간(ms). */
 const TOAST_MS = 4000;
@@ -47,6 +57,8 @@ function Route({ path }: { readonly path: string }) {
       return <SearchPage />;
     case PATHS.stats:
       return <StatsPage />;
+    case PATHS.monitorAlerts:
+      return <AlertsPage />;
     case PATHS.monitorDevices:
       return <MonitorDevicesPage />;
     case PATHS.monitorSystem:
@@ -71,7 +83,12 @@ export function App() {
   const { path, navigate } = useHashRoute();
   const env = useContentEnvLoader(path);
   const { boards, entities, boardTitles, pageParams } = env;
-  const sections = useMemo(() => mergeContentMenu(SECTIONS, boards, entities), [boards, entities]);
+  const alerts = useBellAlerts();
+  // Monitor › 알람 메뉴 옆에 열린 알람 수(시안 core-flow ①).
+  const sections = useMemo(
+    () => withAlertBadge(mergeContentMenu(SECTIONS, boards, entities), alerts.openCount),
+    [boards, entities, alerts.openCount],
+  );
 
   useEffect(() => {
     // 새 정보 구조로 옮겨 간 콘텐츠 화면 주소(J16): 탭 화면 → 보안 관제, Dashboard 화면 → #/dashboard, 개체 전체 화면(v1 대상 조사) → 조사.
@@ -86,7 +103,6 @@ export function App() {
   }, [path, boards, entities, pageParams]);
   // 검색·통계가 고른 기간·범위(P1). 전역 바에 보여 주어 화면을 옮겨도 같은 조건이라는 것을 알린다.
   const context = useSyncExternalStore(subscribeContext, readContext);
-  const alerts = useAlerts();
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -115,15 +131,26 @@ export function App() {
       {...(contentBoardId(path) !== null || CONTENT_SCREENS.has(path)
         ? {}
         : { context: <span title="검색·통계 화면이 함께 쓰는 기간과 범위">공유 조건: {describeContext(context)}</span> })}
-      alerts={{
-        items: alerts.items,
-        pending: alerts.pending,
-        source: '파이프라인·시스템 이상 신호',
-        // 가장 나쁜 신호가 있는 화면으로 보낸다: 어플라이언스 쪽이면 Monitor › System, 아니면 파이프라인 전 구간(Ingestion › Status).
-        ...(alerts.items[0]?.scope === 'system'
-          ? { moreHref: `#${PATHS.monitorSystem}`, moreLabel: 'Monitor › System에서 보기' }
-          : { moreHref: `#${PATHS.ingestionStatus}`, moreLabel: 'Ingestion › Status에서 보기' }),
-      }}
+      alerts={
+        alerts.fromAlerts
+          ? {
+              items: alerts.items,
+              pending: alerts.pending,
+              source: '열린 알람',
+              // 전역 종 → Monitor › 알람(CF-D1).
+              moreHref: `#${PATHS.monitorAlerts}`,
+              moreLabel: 'Monitor › 알람에서 보기',
+            }
+          : {
+              items: alerts.items,
+              pending: alerts.pending,
+              source: '파이프라인·시스템 이상 신호',
+              // 알람 API를 못 쓸 때: 가장 나쁜 신호가 있는 화면으로 보낸다(J6).
+              ...(alerts.systemFirst
+                ? { moreHref: `#${PATHS.monitorSystem}`, moreLabel: 'Monitor › System에서 보기' }
+                : { moreHref: `#${PATHS.ingestionStatus}`, moreLabel: 'Ingestion › Status에서 보기' }),
+            }
+      }
     >
       <ContentEnvContext.Provider value={env}>
         <Route path={path} />

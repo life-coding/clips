@@ -89,10 +89,11 @@ describe('메뉴 구조(nav.ts, J10)', () => {
     ]);
   });
 
-  it('Monitor는 보안 관제 · Devices · System(J16), System은 Ingestion 묶음(Listeners·Log types·Status) · Devices다(Health 없음)', () => {
+  it('Monitor는 보안 관제 · 알람(J31) · Devices · System(J16), System은 Ingestion 묶음(Listeners·Log types·Status) · Devices다(Health 없음)', () => {
     const monitor = NAV_SECTIONS.find((section) => section.id === 'monitor');
     expect(monitor?.screens.map((screen) => [screen.label, screen.path])).toEqual([
       ['보안 관제', '/monitor/security'],
+      ['알람', '/monitor/alerts'],
       ['Devices', '/monitor/devices'],
       ['System', '/monitor/system'],
     ]);

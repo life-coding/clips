@@ -25,6 +25,8 @@ export const SPEC_FILES = [
   'device-registry.yaml',
   'ingest-config.yaml',
   'content.yaml',
+  'alerting.yaml',
+  'access.yaml',
 ] as const;
 export type SpecFile = (typeof SPEC_FILES)[number];
 
@@ -57,6 +59,22 @@ const ALLOF_BASE_SCHEMAS: readonly { file: SpecFile; schema: string }[] = [
  */
 const RELAXED_MAXIMUM: readonly { file: SpecFile; path: readonly string[] }[] = [
   { file: 'content.yaml', path: ['DeviceStatusWidgetSource', 'properties', 'query', 'properties', 'limit'] },
+];
+
+/**
+ * 명세에 **곧 더해질** 칸(lead 결정, 아직 spec PR 전). 목·화면이 먼저 쓰고, 검증할 때만 그 칸을 명세에 넣어 본다.
+ *
+ * - `alerting.yaml` `AlertFields.fire_count`: 이 알람으로 묶인 발동 횟수(CF-D12 "묶인 건수", AL-K2). H33 spec PR이 더한다(J31, 2026-12-22).
+ *
+ * TODO(H33): spec PR이 머지되면 이 목록을 지운다(명세에 이미 있으면 아래에서 멈춘다 — 낡은 목록을 알린다).
+ */
+const PENDING_PROPERTIES: readonly { file: SpecFile; schema: string; property: string; definition: Record<string, unknown> }[] = [
+  {
+    file: 'alerting.yaml',
+    schema: 'AlertFields',
+    property: 'fire_count',
+    definition: { type: 'integer', format: 'int64', minimum: 0 },
+  },
 ];
 
 interface SpecDocument {
@@ -115,6 +133,12 @@ export function buildSpecValidators(): SpecValidators {
     documents.set(file, withSchemaId(loadSpec(file), file));
   }
   relaxAllOfBase(documents);
+  for (const { file, schema, property, definition } of PENDING_PROPERTIES) {
+    const target = (documents.get(file)?.['components'] as { schemas?: Record<string, { properties?: Record<string, unknown> }> } | undefined)?.schemas?.[schema];
+    if (target?.properties === undefined) throw new Error(`명세 결함 목록이 낡았다: ${file} ${schema}`);
+    if (property in target.properties) throw new Error(`${file} ${schema}.${property}가 이제 명세에 있다 — PENDING_PROPERTIES에서 지워라(H33).`);
+    target.properties[property] = definition;
+  }
   for (const { file, path } of RELAXED_MAXIMUM) {
     let node = (documents.get(file)?.['components'] as { schemas?: Record<string, unknown> } | undefined)?.schemas as Record<string, unknown> | undefined;
     for (const key of path) node = node?.[key] as Record<string, unknown> | undefined;
