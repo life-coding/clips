@@ -22,6 +22,8 @@ var contentSchemaFiles = []string{
 	"widget.schema.json",
 	"board.schema.json",
 	"constants.schema.json",
+	// S24: 알람 룰(docs/spec/alerting.md §4.4.2 — 기본 알람은 콘텐츠다, AN-K3)
+	"alert-rule.schema.json",
 }
 
 // 콘텐츠 디렉터리 안의 자리 -> 그 파일을 검증할 스키마. 예제(spec/content/examples)와
@@ -32,6 +34,7 @@ var contentLayout = []struct {
 	{"constants.json", "constants.schema.json"},
 	{filepath.Join("widgets", "*.json"), "widget.schema.json"},
 	{filepath.Join("boards", "*.json"), "board.schema.json"},
+	{filepath.Join("alerts", "*.json"), "alert-rule.schema.json"},
 }
 
 func contentDir() string { return filepath.Join(specRoot(), "content") }

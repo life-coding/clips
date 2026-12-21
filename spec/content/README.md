@@ -28,6 +28,7 @@
 | [widget.schema.json](widget.schema.json) | 위젯 하나 | `widgets/<id>.json` |
 | [board.schema.json](board.schema.json) | 화면 하나 | `boards/<id>.json` |
 | [constants.schema.json](constants.schema.json) | 이름 있는 조건(SC-D9 고위험) | `constants.json` |
+| [alert-rule.schema.json](alert-rule.schema.json) | **S24.** 알람 룰 하나(기본 알람 — alerting.md §4.4, AN-K3). 사용자 룰도 같은 칸을 API로 받는다(openapi/alerting.yaml) | `alerts/<id>.json` |
 
 - `$id` 네임스페이스 `https://clipsplatform.dev/spec/content/v0/`는 **임시값**이다(spec/ir/README.md §2와 같다).
 - IR은 `$id`(`https://clipsplatform.dev/spec/ir/v0/...`)로 가리킨다. 콘텐츠의 질의 부분은 **IR 스키마 그대로** 검증된다 — 두 곳에 적지 않는다.
@@ -810,6 +811,37 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 
 예 — BH1([fw.scan_sources.json](examples/widgets/fw.scan_sources.json)): 고유 포트 ≥ 20 + 고유 목적지 ≤ 3 = 포트 스캔, 반대 = 호스트 훑기, 둘 중 하나만 ≥ 20 = 넓게 두드림 + `row_filter scan_kind in [...]`.
 
+### 4.33 알람 룰 (`alerts/<id>.json`, S24)
+
+> 기준: [docs/spec/alerting.md](../../docs/spec/alerting.md) 확정 v2 §4.3·§4.4. 예제: [examples/alerts/](examples/alerts/) — 기본 알람 9개(시스템 6 + 위협 3) 전부.
+
+**장비 지식은 `applies_to`와 IR의 필드·값에만 있다**(ADR-0009). 새 장비 유형의 대표 위협 알람은 파일 하나를 더하면 되고 엔진 코드를 고치지 않는다(AN-K3).
+
+| 칸 | 뜻 |
+|---|---|
+| `version` / `rule_version` | 콘텐츠 형식 버전(`v0`) / 룰의 판(1부터). 명세 예시의 `version: 1`은 `rule_version`이다 — 위젯·화면 파일과 같은 자리에 형식 버전을 두려고 이름을 나눴다 |
+| `kind` | `realtime`(realtime, 5초) · `periodic`(server 스케줄러, 30초) · `health`(server 상태 평가기, 5초) — AL-D17 |
+| `applies_to` | `"*"` 또는 장비 유형 이름 목록. 엔진은 `device_type in [코드…]`로만 쓴다 |
+| `scope` | 알람 대상 종류(AL-R5). 위협 룰은 `tenant`·`site`·`device`만 — 그 단위 **안에서** 묶음 키마다 센다 |
+| `filter`·`threshold`·`group_by` | 로그 룰: IR 필터 그대로 + "창 동안 N건 이상"(미끄럼 창) + 묶음 키(realtime ≤ 2) |
+| `clear_filter` | realtime만: 이 로그가 오면 열린 알람에 메모·조건 해소(AL-D24, DDoS 종료) |
+| `aggregation` + `condition`, `evaluate_every` | periodic만: IR 집계 + 지표 칸 비교, 평가 간격(≥ 10초) |
+| `health` | `check`(판정 이름) + `params` + `levels`(단계별 심각도) |
+| `suppress`·`severity`·`auto_resolve`·`default_enabled` | 억제 창(기본 15m — AL-D6), OCSF 심각도 이름(AL-D5), 자동 해결(**health만** — AL-D20), 설치 때 켜짐(AL-R15) |
+
+채널은 콘텐츠에 없다 — 받는 사람은 설치 때 비어 있고(화면 알림만), 사용자가 덮어쓰기(`PUT /api/v1/alert-rules/{id}/override`)로 정한다(§4.4.2).
+
+**장애 판정(`health.check`) v0** — 판정은 server 코드이고 룰은 임계만 정한다. 값은 열린 문자열이다(전송 기본 알람 FW-D11은 알람 연결 작업이 더한다).
+
+| `check` | 대상(`scope`)·묶음 키 | `params` | `levels`의 판정 값 |
+|---|---|---|---|
+| `device.log_gap` | `device` | `gap`(학습 전 고정 임계, 길이 — G4), `learned`(학습 뒤 MO-R2 판정을 쓸지) | – |
+| `disk.usage` | `process` × 파티션 | – | 사용률 0~1 |
+| `ingest.backlog` | `process` | `store_lag_seconds`(store 소비자 지연), `drop_for`(역압·UDP 버림이 이어진 길이) | – |
+| `process.down` | `process` | `consecutive_failures`(연속 수집 실패 수) | – |
+| `realtime.lag` | `process` | `lag_seconds`, `for`(이어진 길이) | – |
+| `notify.failure` | `channel` | – (재시도까지 실패하면 발동). **화면 알림으로만** 보낸다 — 덮어쓰기의 `channels`를 무시한다 | – |
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -850,6 +882,8 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | V31 | 사건 띠(§4.31): 원천 `time_series` + `group_by`에 `lane`, 계열 `limit` ≤ 8, `value.column`·`where` 칸이 결과 칸, `spans.input`이 검색 질의이고 칸이 그 결과에 있다 | Go(모양·예제) + 생성기(시간 축 부품·`lane` 칸은 이 PR, 나머지 **A 후속**) |
 | V32 | 행 꼬리표(§4.32): `name`이 원천·계산한 칸과 겹치지 않는다, `when` 칸이 꼬리표 전의 표에 있다, `value`가 규칙끼리 같은 `label`·`tone`을 쓴다 | Go(모양·예제) + 생성기(`when` 칸·표에 더하기는 이 PR, 나머지 **A 후속**) |
 
+| V33 | 알람 룰(§4.33): 파일 이름 = `<id>.json`, `id`가 `user.`로 시작하지 않는다(사용자 룰 자리), 종류별 칸 조합·`auto_resolve`·위협 룰 `scope`·realtime `group_by` ≤ 2(스키마). `realtime`이면 `threshold.window` ≤ 15분이고 `filter`·`clear_filter`가 alerting.md §4.3.2 범위(정규식 없음 — AL-D21, `wildcard`는 앞 고정 + `*` 하나, 집계 없음). `applies_to`가 사전에 있다. 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법). `health.check`가 server가 아는 판정이다. 골든: 룰마다 걸리는·안 걸리는 표본 로그(`log-schema.json` `example`) | Go(스키마·예제 — `s24_contract_test.go`) + 생성기(**A 후속**, alerting.md §5.2 #3) |
+
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
 
@@ -885,6 +919,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 ## 8. 버전과 변경 규칙
 
 - 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
+- **S24 (2026-12-21)** — 새 파일 종류 추가라 **v0 그대로**: `alert-rule.schema.json`(`alerts/<id>.json`, §4.33). 위젯·화면·상수 형식은 바뀌지 않는다. 묶음 생성물(§7)에 알람 룰을 넣을지는 A(alerting.md §5.2 #3)가 server(H) 적재 방식과 함께 정한다.
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.

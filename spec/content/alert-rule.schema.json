@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/content/v0/alert-rule.schema.json",
+  "title": "알람 룰 v0",
+  "description": "알람 룰 하나(S24). 기본 알람(AL-R15)은 이 형식의 콘텐츠 파일 `schema/content/alerts/<id>.json`이고, 사용자 룰(AL-R11)은 같은 칸을 API(spec/openapi/alerting.yaml `AlertRuleSpec`)로 받아 PostgreSQL에 둔다(AL-D2). 칸은 docs/spec/alerting.md 확정 v2 §4.3.1·§4.4.2와 같다. 뜻과 검사 규칙은 README §4.33·§5 V33이다.\n\n**장비 지식은 `applies_to`와 IR의 필드·값에만 있다**(ADR-0009, AN-K3) — 새 장비 유형의 알람은 이 파일을 더하는 것으로 끝나고 엔진 코드를 고치지 않는다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "rule_version", "kind", "title", "help", "applies_to", "scope", "severity", "suppress", "auto_resolve", "default_enabled"],
+  "properties": {
+    "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+    "version": { "$ref": "common.schema.json#/$defs/Version" },
+    "id": { "$ref": "#/$defs/AlertRuleId" },
+    "rule_version": {
+      "description": "룰의 판 번호(alerting.md §4.4.2 \"버전\"). 뜻이 바뀌면 1 올린다. 알람은 발동 당시 `id` + `rule_version`을 남긴다. 콘텐츠 형식 버전(`version`, `v0`)과 다르다 — 위젯·화면 파일과 같은 자리에 형식 버전을 두려고 이름을 나눴다.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "spec_ref": { "$ref": "common.schema.json#/$defs/SpecRef" },
+    "kind": { "$ref": "#/$defs/AlertRuleKind" },
+    "title": { "$ref": "common.schema.json#/$defs/Title" },
+    "help": {
+      "description": "화면 ⓘ에 쓰는 한 줄 — 왜 이 알람이 필요한가(alerting.md §4.4.2).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "description": {
+      "description": "자세한 설명(선택).",
+      "type": "string",
+      "maxLength": 2048
+    },
+    "applies_to": { "$ref": "#/$defs/AppliesTo" },
+    "scope": { "$ref": "#/$defs/AlertScopeType" },
+    "filter": {
+      "description": "`realtime`·`periodic`: 무엇을 셀지. **IR `FilterNode` 그대로**(AL-R11 — 검색 IR에서 `time_range`·`sort`·`limit`을 떼고 `filter`만). `realtime`이면 IR 범위가 alerting.md §4.3.2로 줄어든다(정규식 없음 — AL-D21, 와일드카드는 앞 고정 + `*` 하나). 범위 밖은 생성기(V33)가 거절한다.",
+      "$ref": "https://clipsplatform.dev/spec/ir/v0/filter.schema.json"
+    },
+    "threshold": { "$ref": "#/$defs/Threshold" },
+    "group_by": {
+      "description": "묶음 키 필드(AL-R3·R5). 알람 하나 = 룰 하나 × 묶음 키 값 하나. `realtime`은 2개까지(AL-D22 자동 결정 기준). 없으면 룰 전체가 키 하나다.",
+      "type": "array",
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
+    },
+    "clear_filter": {
+      "description": "`realtime`만, 선택. 이 조건에 맞는 로그가 오면 **같은 묶음 키의 열린 알람**에 \"종료됨\" 메모를 붙이고 조건 상태를 `cleared`로 바꾼다. 새 알람·통지는 없다(AL-D24 — DDoS 공격 종료 로그). `group_by` 필드가 이 로그에도 있어야 같은 알람을 찾는다.",
+      "$ref": "https://clipsplatform.dev/spec/ir/v0/filter.schema.json"
+    },
+    "aggregation": {
+      "description": "`periodic`만, 선택. 건수 임계 대신 **IR 집계 질의**(spec/ir aggregation.schema.json `Aggregation`)와 `condition`으로 판정한다(alerting.md §4.3.1). 이것이 있으면 `threshold`를 두지 않는다.",
+      "$ref": "https://clipsplatform.dev/spec/ir/v0/aggregation.schema.json#/$defs/Aggregation"
+    },
+    "condition": { "$ref": "#/$defs/AggregationCondition" },
+    "evaluate_every": {
+      "description": "`periodic`만, 선택. 평가 간격. **최소 10초**(alerting.md §4.2.4 #6). 생략하면 server 기본값(S24 PR \"남은 문제\").",
+      "$ref": "#/$defs/Duration"
+    },
+    "health": { "$ref": "#/$defs/HealthRef" },
+    "suppress": {
+      "description": "억제 창(AL-D6, 기본 15분). 해결된 알람이 이 창 안에 다시 발동하면 다시 연다(새 알람·통지 없음 — alerting.md §4.3.3).",
+      "$ref": "#/$defs/Duration"
+    },
+    "severity": {
+      "description": "알람 심각도(AL-D5). `health`에 `levels`가 있으면 단계별 심각도가 이 값을 대신한다.",
+      "$ref": "#/$defs/Severity"
+    },
+    "auto_resolve": {
+      "description": "조건이 해소되고 아무도 손대지 않았으면(처리 상태 `new`) 행위자 `system`으로 해결한다(AL-D20). **장애 알람(`health`)만** `true`일 수 있다 — 위협 알람은 공격이 멈춰도 처리가 남는다(alerting.md §4.4.1).",
+      "type": "boolean"
+    },
+    "default_enabled": {
+      "description": "설치 때 켜져 있나(AL-R15 — 기본 알람은 처음부터 켠다). 사용자는 덮어쓰기(alerting.yaml `AlertRuleOverride`)로 끈다.",
+      "type": "boolean"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "realtime" } } },
+      "then": {
+        "required": ["filter", "threshold"],
+        "properties": { "group_by": { "maxItems": 2 } },
+        "not": { "anyOf": [
+          { "required": ["aggregation"] }, { "required": ["condition"] },
+          { "required": ["evaluate_every"] }, { "required": ["health"] }
+        ] }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "periodic" } } },
+      "then": {
+        "required": ["filter"],
+        "not": { "anyOf": [{ "required": ["health"] }, { "required": ["clear_filter"] }] },
+        "oneOf": [
+          { "required": ["threshold"], "not": { "anyOf": [{ "required": ["aggregation"] }, { "required": ["condition"] }] } },
+          { "required": ["aggregation", "condition"], "not": { "required": ["threshold"] } }
+        ]
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "health" } } },
+      "then": {
+        "required": ["health"],
+        "not": { "anyOf": [
+          { "required": ["filter"] }, { "required": ["threshold"] }, { "required": ["group_by"] },
+          { "required": ["clear_filter"] }, { "required": ["aggregation"] }, { "required": ["condition"] },
+          { "required": ["evaluate_every"] }
+        ] }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "enum": ["realtime", "periodic"] } } },
+      "then": { "properties": {
+        "auto_resolve": { "const": false },
+        "scope": { "enum": ["tenant", "site", "device"] }
+      } }
+    }
+  ],
+
+  "$defs": {
+    "AlertRuleId": {
+      "title": "알람 룰 ID",
+      "description": "기본 룰은 `<묶음>.<이름>`(예: `sys.device_log_gap`, `fw.mass_block_same_src`), 파일 이름 = `<id>.json`. 묶음 `sys`는 시스템 장애 알람이다. 사용자 룰 ID는 server가 발급하고 `user.` 묶음을 쓴다(alerting.yaml `AlertRuleId`) — 콘텐츠는 `user.`로 시작하는 ID를 쓰지 않는다(V33).",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]{0,31}(\\.[a-z0-9][a-z0-9_]{0,47}){1,3}$"
+    },
+
+    "AlertRuleKind": {
+      "title": "룰 종류 (평가 엔진)",
+      "description": "AL-R7·AL-D17: `realtime` = realtime 서비스(Journal 읽기, 5초 — AL-N5), `periodic` = server 스케줄러(ClickHouse, 30초 — AL-N6), `health` = server 상태 평가기(1초 지표, 5초). 사용자 룰은 `realtime`·`periodic`만이고 server가 조건을 보고 고른다(AL-D22).",
+      "type": "string",
+      "enum": ["realtime", "periodic", "health"]
+    },
+
+    "AppliesTo": {
+      "title": "적용 장비 유형",
+      "description": "`\"*\"`(모든 장비) 또는 장비 유형 **이름** 목록(spec/content common `DeviceTypeName`). 룰의 IR 조건과 **and**로 합쳐지는 범위이자, 그 유형 장비가 없는 테넌트에서 룰을 \"쓸 수 없음\"으로 보이는 근거다. 엔진은 이 값을 `device_type in [...]` 조건으로만 쓴다(ADR-0009).",
+      "oneOf": [
+        { "const": "*" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/DeviceTypeName" }
+        }
+      ]
+    },
+
+    "AlertScopeType": {
+      "title": "알람 대상 종류",
+      "description": "AL-R5: 알람이 무엇에 붙는가. 대상 값(`scope_id`)은 발동이 정한다 — `device`면 레코드의 `device_id`, `process`면 프로세스 이름(+ instance), `tenant`면 테넌트 전체. 위협 룰(`realtime`·`periodic`)은 `tenant`·`site`·`device`만 쓰고, 그 대상 **안에서** 묶음 키 값마다 센다(`device`면 장비 × 묶음 키). `channel`은 통지 실패(`notify.failure`)의 대상이다(alerting.md §4.4.1 #6 묶음 키 = 채널). 열거값 추가는 같은 버전에서 허용한다.",
+      "type": "string",
+      "enum": ["tenant", "site", "device", "listener", "process", "log_type", "channel"]
+    },
+
+    "Duration": {
+      "title": "길이",
+      "description": "`<양수><단위>`, 단위 s·m·h·d(예: `1m`, `15m`, `7d`).",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,3}[smhd]$"
+    },
+
+    "Severity": {
+      "title": "심각도",
+      "description": "OCSF `severity_id` 눈금의 이름(AL-D5, schema/dictionaries/severity.json): `informational`(1)·`low`(2)·`medium`(3)·`high`(4)·`critical`(5)·`fatal`(6). `unknown`(0)·`other`(99)는 알람에 쓰지 않는다. 숫자가 필요하면 이 표로 바꾼다.",
+      "type": "string",
+      "enum": ["informational", "low", "medium", "high", "critical", "fatal"]
+    },
+
+    "Threshold": {
+      "title": "건수 임계",
+      "description": "\"`window` 동안 `count_gte`건 이상\"(alerting.md §4.3.1). 단건 일치는 `count_gte: 1`. `realtime`은 **미끄럼 창**이라 창이 끝나기를 기다리지 않고 `count_gte`번째 로그를 본 순간 발동한다(§4.2.2). `realtime`은 `window` ≤ 15분(V33).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["window", "count_gte"],
+      "properties": {
+        "window": { "$ref": "#/$defs/Duration" },
+        "count_gte": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        }
+      }
+    },
+
+    "AggregationCondition": {
+      "title": "집계 판정",
+      "description": "`periodic` + `aggregation`일 때 결과 행마다 본다: `column`(지표 칸 — spec/ir README §5의 결과 칸 이름) `op` `value`이면 발동. 묶음 키는 집계의 `group_by` 차원이다. \"평소 대비 ×배\"(alerting.md §4.3.1)는 기준선 정의가 정해지면 같은 버전에서 `op`를 더한다(S24 PR \"남은 문제\").",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "op", "value"],
+      "properties": {
+        "column": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" },
+        "op": { "type": "string", "enum": ["gt", "gte", "lt", "lte"] },
+        "value": { "type": "number" }
+      }
+    },
+
+    "HealthCheckName": {
+      "title": "장애 판정 이름",
+      "description": "server 상태 평가기의 판정(alerting.md §4.3.1 `health_ref`). v0 값: `device.log_gap`·`disk.usage`·`ingest.backlog`·`process.down`·`realtime.lag`·`notify.failure`. 판정마다 `params`·`levels`의 뜻과 묶음 키가 README §4.33 표에 있다. **열린 값**이다 — 전송 기본 알람(FW-D11)처럼 판정을 더할 때 이 형식을 고치지 않는다. server가 모르는 판정의 룰은 싣지 않고 룰 상태에 이유를 보인다.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+    },
+
+    "HealthRef": {
+      "title": "장애 판정 참조",
+      "description": "`health`만. 판정 이름 + 임계. 판정 자체(무엇을 어떻게 재나)는 server 코드이고 룰은 임계만 바꾼다(AL-R9 판정과 알림 분리).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check"],
+      "properties": {
+        "check": { "$ref": "#/$defs/HealthCheckName" },
+        "params": {
+          "description": "판정별 임계(README §4.33 표). 값은 수·문자열(길이는 `Duration`)·불리언.",
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "number" },
+              { "type": "string", "maxLength": 64 },
+              { "type": "boolean" }
+            ]
+          }
+        },
+        "levels": {
+          "description": "단계별 심각도(예: 디스크 ≥ 85% `medium`, ≥ 95% `critical`). 판정 값이 `gte` 이상인 것 중 **가장 높은 단계**가 알람 심각도다. 열린 알람의 단계가 오르면 다시 통지한다(AL-D23). 없으면 룰 `severity` 하나다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["gte", "severity"],
+            "properties": {
+              "gte": { "type": "number" },
+              "severity": { "$ref": "#/$defs/Severity" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

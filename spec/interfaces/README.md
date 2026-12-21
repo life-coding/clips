@@ -8,6 +8,7 @@
 | 파일 | 경계 | 선언 | 구현 |
 |---|---|---|---|
 | [store-writer.md](store-writer.md) | Journal 배치 → 저장소 | C 흐름의 소비자 런너가 호출 | F(`store-clickhouse`), G(`store-lucene`) |
+| [realtime-alerting.md](realtime-alerting.md) | **S24.** realtime ↔ server 알람: 룰 적재(long-poll 스냅샷), 발동 넘김, 룰 상태. 본문 모양은 [alerting.yaml](../openapi/alerting.yaml) `internal` 경로 | R(realtime)이 부르고 H(server)가 연다 | R, H |
 | [query-engine.md](query-engine.md) | IR → 검색·집계·건수 | H(`services/server/data-query`) | F(`ClickHouseEngine`), G(`LuceneEngine` — 원격 어댑터, §9·[remote-query.yaml](../openapi/remote-query.yaml)), H(`InMemoryQueryEngine`) |
 
 규칙:
