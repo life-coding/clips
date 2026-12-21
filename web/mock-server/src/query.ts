@@ -14,6 +14,7 @@ import { entityRows } from './entities.ts';
 import { parseMockDsl } from './dsl.ts';
 import { checkFilterPatterns, evaluateFilter } from './ir-filter.ts';
 import { KNOWN_FIELDS, type MockEvent } from './log-store.ts';
+import { RAW_TEXT } from './incident.ts';
 import {
   badRequest,
   engineUnavailable,
@@ -163,13 +164,15 @@ function applySort(rows: MockEvent[], sort: readonly SortKey[]): MockEvent[] {
 
 /** `fields` 투영. `time_range.field`는 투영에서 빠뜨려도 엔진이 넣는다 (data-query.yaml LogRow). */
 function project(event: MockEvent, fields: readonly string[] | undefined, timeField: string): LogRow {
-  if (fields === undefined) return { fields: { ...event }, raw: null };
+  // 원본은 사건 레코드(incident.ts)에만 있다. 나머지는 저장소가 원본을 보관하지 않는 경우(`null`)다.
+  const raw = RAW_TEXT.get(event) ?? null;
+  if (fields === undefined) return { fields: { ...event }, raw };
   const picked: Record<string, unknown> = {};
   for (const field of fields) {
     if (field in event) picked[field] = event[field];
   }
   picked[timeField] = event[timeField];
-  return { fields: picked, raw: null };
+  return { fields: picked, raw };
 }
 
 /**

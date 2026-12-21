@@ -186,7 +186,7 @@ export interface paths {
             header?: never;
             path: {
                 deviceId: components["parameters"]["DeviceId"];
-                tokenId: components["schemas"]["DeviceTokenId"];
+                tokenId: components["schemas"]["DeviceTokenId"]; // gitleaks:allow — 타입 선언(값이 아니다)
             };
             cookie?: never;
         };
@@ -1117,7 +1117,7 @@ export interface operations {
             };
             path: {
                 deviceId: components["parameters"]["DeviceId"];
-                tokenId: components["schemas"]["DeviceTokenId"];
+                tokenId: components["schemas"]["DeviceTokenId"]; // gitleaks:allow — 타입 선언(값이 아니다)
             };
             cookie?: never;
         };
