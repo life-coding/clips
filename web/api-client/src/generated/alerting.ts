@@ -148,6 +148,7 @@ export interface paths {
         /**
          * 알람 상세 — 활동(전이·메모), 통지 기록, 근거 구간
          * @description `evidence`가 관련 로그 검색으로 가는 길이다(AL-R13): `time_range` + `filter`를 그대로 `POST /api/v1/logs/search`에 넣으면 된다.
+         *     `caution`은 이 요청 때 server가 근거 범위로 세어 채운다(`AlertCaution` — 상한·시간 제한, 실패하면 `null`이고 상세는 그대로 준다).
          *
          */
         get: operations["getAlert"];
@@ -533,12 +534,42 @@ export interface components {
             assignee: string;
             memo?: string;
         };
+        /**
+         * 주의 문장 (CF-D13, S30)
+         * @description 판단을 바꾸는 사실 한 줄(docs/ui/core-flow.md CF-D13 — 예: "차단 알람인데 허용 214건이 섞여 있다"). 무엇을 셀지는 룰 콘텐츠의
+         *     `caution`(spec/content alert-rule.schema.json `Caution`)이 정하고 server는 세기만 한다(ADR-0009).
+         *
+         *     **계산** — 알람 상세(`GET /api/v1/alerts/{alertId}`)를 줄 때마다:
+         *     1. 범위: `AlertEvidence`의 `time_range`(수신 시각)와 같은 기간, `AlertEvidence.filter`에서 룰 `filter`만 `caution.filter`로 바꾼 조건
+         *        (대상·묶음 키 값 `eq`는 그대로). 룰 `filter`는 넣지 않는다 — 차단 룰 안에서 허용을 세면 늘 0이다.
+         *     2. 기간이 **7일**보다 길면 끝에서 7일만 센다(긴 알람이 상세마다 큰 질의를 내지 않게). 실제로 센 기간이 `time_range`다.
+         *     3. 질의 하나, 시간 상한 **2초**. 넘기거나 실패하면 `caution`은 `null`이고 상세의 나머지는 그대로 준다(주의 상자는 덧붙이는 정보다).
+         *     4. 건수 ≥ `caution.count_gte`(기본 1)일 때만 `text`의 `{count}`를 천 단위 쉼표 정수로 채워 준다.
+         *
+         *     사용자 룰은 v0에 `caution`이 없다(`AlertRuleSpec`) — 기본 룰만 주의 문장이 있다.
+         *
+         */
+        AlertCaution: {
+            /**
+             * Format: int64
+             * @description 센 건수.
+             */
+            count: number;
+            /** @description 센 조건(IR 필터 노드). `time_range`와 함께 `POST /api/v1/logs/search`에 넣으면 센 로그가 나온다. */
+            filter: Record<string, unknown>;
+            /** @description 채운 문장. 글자 그대로 보인다(HTML 아님). */
+            text: string;
+            /** @description 실제로 센 기간(수신 시각). 7일 상한에 걸리면 `AlertEvidence.time_range`보다 짧다. */
+            time_range: components["schemas"]["TimeRange"];
+        };
         /** 알람 상세 */
         AlertDetail: components["schemas"]["AlertFields"] & {
             /** @description 최근 순 200개까지. */
             activities: components["schemas"]["AlertActivity"][];
             /** @description 활동 전체 수. `activities`보다 크면 잘렸다. */
             activities_total: number;
+            /** @description 주의 상자 한 줄(S30). 없으면 `null` — 룰에 `caution`이 없다, 건수가 보일 조건 미만이다, 계산이 실패했거나 시간 안에 끝나지 않았다. */
+            caution: components["schemas"]["AlertCaution"] | null;
             evidence: components["schemas"]["AlertEvidence"];
             /** @description 최근 순 50개까지. */
             notifications: components["schemas"]["NotificationRecord"][];

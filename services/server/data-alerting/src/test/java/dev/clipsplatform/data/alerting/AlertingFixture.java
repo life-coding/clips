@@ -32,7 +32,11 @@ final class AlertingFixture {
             "{\"version\":\"v0\",\"id\":\"fw.mass_block_same_src\",\"rule_version\":1,\"kind\":\"realtime\","
                     + "\"title\":\"방화벽: 같은 출발지 대량 차단\",\"applies_to\":[\"NGFW\"],\"scope\":\"tenant\","
                     + "\"filter\":{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\",\"value\":\"deny\"}},"
-                    + "\"threshold\":{\"window\":\"1m\",\"count_gte\":1000},\"group_by\":[\"src_ip\"],\"suppress\":\"15m\","
+                    + "\"threshold\":{\"window\":\"1m\",\"count_gte\":1000},\"group_by\":[\"src_ip\"],"
+                    // 주의 질문(S30): 같은 출발지의 허용 로그 — spec 예제와 같다.
+                    + "\"caution\":{\"filter\":{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\","
+                    + "\"value\":\"allow\"}},\"text\":\"차단 알람인데 같은 출발지에서 허용된 로그 {count}건이 섞여 있다\"},"
+                    + "\"suppress\":\"15m\","
                     + "\"severity\":\"high\",\"auto_resolve\":false,\"default_enabled\":true}",
             "{\"version\":\"v0\",\"id\":\"sys.notify_failure\",\"rule_version\":1,\"kind\":\"health\","
                     + "\"title\":\"통지 실패\",\"applies_to\":\"*\",\"scope\":\"channel\","

@@ -31,6 +31,7 @@ import java.util.Optional;
  * @param condition 집계 비교
  * @param evaluateEvery 주기 룰 평가 간격
  * @param health 장애 판정 참조(기본 룰 health)
+ * @param caution 주의 질문(기본 로그 룰만 — S30, CF-D13). 사용자 룰은 v0에 없다(alerting.yaml AlertRuleSpec)
  * @param suppress 억제 창 표기
  * @param severity 심각도
  * @param autoResolve 조건 해소 때 자동 해결(AL-D20 — 장애 룰만 뜻이 있다)
@@ -58,6 +59,7 @@ record RuleDefinition(
         Optional<JsonObject> condition,
         Optional<String> evaluateEvery,
         Optional<JsonObject> health,
+        Optional<Caution> caution,
         String suppress,
         Wire.Severity severity,
         boolean autoResolve,
@@ -78,6 +80,16 @@ record RuleDefinition(
         JsonObject toJson() {
             return JsonObject.builder().put("window", window).put("count_gte", countGte).build();
         }
+    }
+
+    /**
+     * 주의 질문(alert-rule.schema.json {@code Caution}). 생성기(V33)가 필드·자리표시를 이미 봤다.
+     *
+     * @param filter 근거 범위 안에서 셀 로그(IR 필터)
+     * @param text 문구 틀 — 자리표시 {@code {count}}
+     * @param countGte 보일 조건(이 건수 이상일 때만 문장을 준다)
+     */
+    record Caution(JsonObject filter, String text, long countGte) {
     }
 
     /** 만든·고친 기록. 기본 룰은 덮어쓴 적이 없으면 모두 빈 값이다. */

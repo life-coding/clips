@@ -2,7 +2,8 @@
  * ② 알람 옆 패널(core-flow §2 ②, 시안 02·05): 머리(심각도·이름·조건·처리·담당·룰·실시간/주기·억제) + 탭(요약·근거 로그·처리 기록).
  *
  * - 요약 "무슨 일인가": 누가·어디로·얼마나·언제부터·어디서 봄. 개체 값은 파란 글자(패널이 그 개체로), 장비는 범주(목록 거르기).
- * - 주의 상자(CF-D13)는 계약(S30) 전이라 **자리만 두고 숨긴다**(작업 문서 할 일 7).
+ * - 주의 상자(CF-D13, S30): server가 근거 범위에서 룰 콘텐츠의 주의 질문으로 센 한 줄(`AlertDetail.caution`)을 글자 그대로 보인다.
+ *   `null`(질문 없음·건수 미만·계산 실패)이면 상자를 그리지 않는다. 화면은 무엇을 셀지 모른다(ADR-0009).
  * - 근거 로그: 대상 + 묶음 키 값 조건으로 읽고 **드문 처분 먼저**(차단 알람 옆의 허용). 행 = 원본·앞뒤(이 패널 안).
  * - 처리 기록: 처리 단계(사람)와 조건(엔진)을 따로, 기록은 시간선(발생·통지·사람의 처리·메모). 고치지 않고 덧붙인다.
  */
@@ -139,6 +140,20 @@ function evidenceRange(detail: AlertDetail, nowMs: number): { fromMs: number; to
   return { fromMs, toMs: Math.max(given, live), field: 'recv_time' };
 }
 
+/** CF-D13 주의 상자. 문장은 server가 채운 것을 텍스트로만 넣는다(HTML로 해석하지 않는다 — coding-rules §3.2). */
+function Caution({ caution }: { readonly caution: AlertDetail['caution'] }) {
+  if (caution === null) return null;
+  const range = { fromMs: Date.parse(caution.time_range.from), toMs: Date.parse(caution.time_range.to), field: 'recv_time' as const };
+  return (
+    <div className="al-callout" data-slot="cf-d13-callout" role="note" aria-label="주의">
+      <b>주의</b> {caution.text}{' '}
+      <a className="al-small" href={searchLink(caution.filter as IrNode, range)}>
+        {formatCount(caution.count)}건 검색에서 열기 ↗
+      </a>
+    </div>
+  );
+}
+
 function SummaryTab({ detail, rule, onTab }: { readonly detail: AlertDetail; readonly rule: AlertRule | null; readonly onTab: (tab: AlertTabId) => void }) {
   const screen = useAlertScreen();
   const range = evidenceRange(detail, screen.nowMs);
@@ -238,8 +253,7 @@ function SummaryTab({ detail, rule, onTab }: { readonly detail: AlertDetail; rea
             <Where0 detail={detail} />
           </dd>
         </dl>
-        {/* CF-D13 주의 상자: 룰 콘텐츠 형식(S30) 계약 전이라 자리만 둔다(작업 문서 J31 할 일 7). 계약이 오면 엔진이 고른 사실 하나를 여기 그린다. */}
-        <div className="al-callout" data-slot="cf-d13-callout" hidden />
+        <Caution caution={detail.caution} />
       </div>
 
       {hasLogs && (

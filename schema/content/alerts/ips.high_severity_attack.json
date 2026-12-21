@@ -1,5 +1,5 @@
 {
-  "$comment": "기본 알람(A24). alerting.md §4.4.1 #8. 필드·값은 매핑으로 확인했다: IPS(AIPS) 탐지 로그 Aips_Event·Aips_Blacklist는 category = threat이고, priority(Very_LOW~Very_HIGH)를 공통 severity 코드 1~5로 바꾼다(dictionaries/severity.json aips_priority — HIGH = 4, Very_HIGH = 5). '높음 이상'은 OCSF 눈금 4 이상이라 gte 4(6 fatal도 포함). 같은 IPS 장비의 지표 로그(Aips_System_* 등, category metrics)는 severity가 없지만 category로도 막는다. 공격명은 category 필드 signature(원천 attackname).",
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #8. 필드·값은 매핑으로 확인했다: IPS(AIPS) 탐지 로그 Aips_Event·Aips_Blacklist는 category = threat이고, priority(Very_LOW~Very_HIGH)를 공통 severity 코드 1~5로 바꾼다(dictionaries/severity.json aips_priority — HIGH = 4, Very_HIGH = 5). '높음 이상'은 OCSF 눈금 4 이상이라 gte 4(6 fatal도 포함). 같은 IPS 장비의 지표 로그(Aips_System_* 등, category metrics)는 severity가 없지만 category로도 막는다. 공격명은 category 필드 signature(원천 attackname). 주의 질문(S30, CF-D13): 같은 공격명·출발지 중 막지 않고 탐지만 한 로그 — Aips_Event block ALLOW는 '탐지만'이라 action 'detect'다(dictionaries/action.json aips_block). 탐지만 했으면 공격이 목적지에 닿았을 수 있어 판단이 바뀐다.",
   "version": "v0",
   "id": "ips.high_severity_attack",
   "rule_version": 1,
@@ -18,6 +18,16 @@
   },
   "threshold": { "window": "1m", "count_gte": 1 },
   "group_by": ["signature", "src_ip"],
+  "caution": {
+    "filter": {
+      "op": "and",
+      "nodes": [
+        { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } },
+        { "op": "eq", "field": "action", "value": { "type": "string", "value": "detect" } }
+      ]
+    },
+    "text": "같은 출발지·공격 중 {count}건은 막지 않고 탐지만 했다"
+  },
   "suppress": "15m",
   "severity": "high",
   "auto_resolve": false,

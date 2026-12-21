@@ -52,7 +52,7 @@ final class PeriodicFixture {
         return new RuleDefinition(id, false, Wire.RuleKind.PERIODIC, List.of("window_too_long"), version, "대량 차단",
                 Optional.empty(), Optional.empty(), Json.of("*"), scope, Optional.of(DENY),
                 Optional.of(new RuleDefinition.Threshold(window, countGte)), groupBy, Optional.empty(),
-                Optional.empty(), Optional.empty(), Optional.of("10s"), Optional.empty(), suppress,
+                Optional.empty(), Optional.empty(), Optional.of("10s"), Optional.empty(), Optional.empty(), suppress,
                 Wire.Severity.HIGH, false, List.of(), true, Optional.empty(), RuleDefinition.AuditStamp.NONE);
     }
 }

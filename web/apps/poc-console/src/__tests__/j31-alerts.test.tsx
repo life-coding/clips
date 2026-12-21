@@ -156,6 +156,16 @@ function detailOf(row: Alert): AlertDetail {
     activities: [],
     activities_total: 0,
     notifications: [],
+    // 주의 문장(S30): A-1042만 있다. 나머지는 null(질문 없음·건수 미만·계산 실패)
+    caution:
+      row.id === 'A-1042'
+        ? {
+            text: '차단 알람인데 같은 출발지에서 허용된 로그 214건이 섞여 있다',
+            count: 214,
+            time_range: { from: row.first_at, to: row.last_at, field: 'recv_time' },
+            filter: { op: 'and', nodes: [{ op: 'eq', field: 'action', value: { type: 'string', value: 'allow' } }, { op: 'eq', field: 'src_ip', value: { type: 'ip', value: '198.18.0.45' } }] },
+          }
+        : null,
   };
 }
 
@@ -246,6 +256,20 @@ describe('Monitor › 알람 화면', () => {
     expect(within(foot).getByRole('button', { name: '확인' })).toBeTruthy();
     expect(within(foot).getByRole('button', { name: '나에게 담당' })).toBeTruthy();
     expect(within(foot).getByRole('button', { name: '해결…' })).toBeTruthy();
+  });
+
+  it('주의 상자(CF-D13): 상세의 caution 문장을 그대로 보이고, null이면 상자가 없다', async () => {
+    installFake('admin');
+    renderPage();
+    const table = await screen.findByRole('table', { name: '알람 목록' });
+    fireEvent.click((await within(table).findByText('A-1042')).closest('tr') as HTMLTableRowElement);
+    const note = await screen.findByRole('note', { name: '주의' });
+    expect(note.textContent).toContain('차단 알람인데 같은 출발지에서 허용된 로그 214건이 섞여 있다');
+    expect(within(note).getByRole('link').getAttribute('href')).toContain('allow');
+
+    fireEvent.click((await within(table).findByText('A-1041')).closest('tr') as HTMLTableRowElement);
+    await screen.findByLabelText('알람 A-1041 처리');
+    await waitFor(() => expect(screen.queryByRole('note', { name: '주의' })).toBeNull());
   });
 
   it('"나에게 담당" 한 번 = 확인 + 담당(CF-D7): 발생 상태면 ack를 먼저 보낸다', async () => {

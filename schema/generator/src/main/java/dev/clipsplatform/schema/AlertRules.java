@@ -44,6 +44,9 @@ public final class AlertRules {
     /** 실행 계층이 주입하는 필드(SC-N6). 룰이 걸면 테넌트 격리를 콘텐츠가 건드리게 된다. */
     static final Set<String> INJECTED_FIELDS = ContentPack.INJECTED_FIELDS;
 
+    /** 주의 문구 틀의 자리표시 이름(spec/content alert-rule.schema.json {@code Caution.text}). */
+    static final String CAUTION_PLACEHOLDER = "count";
+
     /**
      * realtime에서 쓰는 IR 연산(alerting.md §4.3.2). 집계·정규식이 없다 — 2만 eps에서 이벤트마다 정규식은 지연 예산(AL-N7)을
      * 깨고, 적대적 입력으로 역추적이 폭발할 수 있다(AL-D21). {@code wildcard}는 따로 모양을 본다.
@@ -281,7 +284,7 @@ public final class AlertRules {
                 }
                 case "health" -> {
                     forbid(rule, where, kind, "filter", "threshold", "group_by", "clear_filter", "aggregation",
-                            "condition", "evaluate_every");
+                            "condition", "evaluate_every", "caution");
                     checkHealth(rule, where);
                 }
                 default -> throw new IllegalStateException(where + " / kind: 모르는 종류 '" + kind + "'(V33)");
@@ -347,6 +350,13 @@ public final class AlertRules {
             for (JsonNode g : rule.path("group_by")) {
                 field(g.asText(), where + " / group_by[" + i++ + "]", scopes, labels);
             }
+            JsonNode caution = rule.get("caution");
+            if (caution != null) {
+                // 주의 질문은 server가 ClickHouse로 센다 — realtime 범위 제한(§4.3.2)은 걸지 않고 필드·리터럴 타입만 본다(S30).
+                filterFields(Content.requireNode(caution, "filter", where + " / caution"), where + " / caution / filter",
+                        scopes, labels);
+                cautionText(Content.requireText(caution, "text", where + " / caution"), where + " / caution / text");
+            }
             JsonNode agg = rule.get("aggregation");
             if (agg != null) {
                 agg.findValues("field").forEach(f -> {
@@ -354,6 +364,39 @@ public final class AlertRules {
                         field(f.asText(), where + " / aggregation", scopes, labels);
                     }
                 });
+            }
+        }
+
+        /**
+         * 주의 문구 틀(S30, alert-rule.schema.json {@code Caution.text}): 자리표시는 {@code {count}} 하나뿐이고 한 번 이상 쓴다.
+         * 다른 {@code {…}}는 server가 채우지 않아 화면에 중괄호가 그대로 보이게 된다.
+         */
+        static void cautionText(String text, String where) {
+            int at = 0;
+            boolean hasCount = false;
+            while (true) {
+                int open = text.indexOf('{', at);
+                int close = text.indexOf('}', at);
+                if (open < 0 && close < 0) {
+                    break;
+                }
+                if (open < 0 || close < open) {
+                    throw new IllegalStateException(where + ": 짝이 없는 '}'이다(V33)");
+                }
+                int end = text.indexOf('}', open);
+                if (end < 0) {
+                    throw new IllegalStateException(where + ": 짝이 없는 '{'이다(V33)");
+                }
+                String name = text.substring(open + 1, end);
+                if (!CAUTION_PLACEHOLDER.equals(name)) {
+                    throw new IllegalStateException(where + ": 자리표시는 {" + CAUTION_PLACEHOLDER + "}뿐이다 — '{" + name
+                            + "}'(V33)");
+                }
+                hasCount = true;
+                at = end + 1;
+            }
+            if (!hasCount) {
+                throw new IllegalStateException(where + ": {" + CAUTION_PLACEHOLDER + "}가 없다(V33)");
             }
         }
 

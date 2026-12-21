@@ -5,6 +5,8 @@
  *   이미 그 상태면 `200` + 바뀌지 않음(활동 없음). 메모는 고치지 않고 덧붙인다.
  * - 진행 중 사건 알람(incident.ts)의 건수·마지막 시각은 **목 로그에서 센다** — 근거 로그 검색과 숫자가 어긋나지 않게.
  * - `fire_count`(묶인 발동 횟수)는 alerting.yaml AlertFields에 있다(H33, AL-D28).
+ * - 주의 문장 `caution`(S30, alerting.yaml AlertCaution)은 **목 로그에서 센다**: 근거 구간 + 대상·묶음 키 값으로, 룰 조건 대신 주의 질문
+ *   조건을 건다. 질문은 schema/content/alerts의 방화벽 룰과 같은 뜻이다(목 룰은 다른 위협 룰의 조건이 콘텐츠와 달라 방화벽 하나만 둔다).
  * - 세션 상황(`MOCK_SESSION`): `admin`(기본, 개발 우회처럼 늘 로그인), `readonly`(읽기 관리자 — 처리 요청은 `403`),
  *   `none`(로그인 세션 없음 — 세션·알람 경로가 `401`). 다른 경로는 PoC처럼 인증을 보지 않는다.
  * - 값은 전부 가짜다(사설·문서용·벤치마크 대역, example.com).
@@ -78,6 +80,13 @@ function strEq(field: string, value: string): unknown {
 }
 
 // ---------------------------------------------------------------- 룰
+
+/** 주의 질문(alert-rule.schema.json Caution). 키 = 룰 id. */
+const CAUTIONS: Readonly<Record<string, { readonly filter: unknown; readonly text: string; readonly countGte: number }>> = {
+  'fw.mass_block_same_src': { filter: strEq('action', 'allow'), text: '차단 알람인데 같은 출발지에서 허용된 로그 {count}건이 섞여 있다', countGte: 1 },
+};
+/** 세는 기간 상한(alerting.yaml AlertCaution #2). */
+const CAUTION_MAX_RANGE_MS = 7 * 24 * 3_600_000;
 
 function rule(partial: Partial<AlertRule> & Pick<AlertRule, 'id' | 'kind' | 'title' | 'scope' | 'severity'>): AlertRule {
   return {
@@ -461,7 +470,31 @@ export class AlertStore {
       activities: record.activities.slice(0, 200),
       activities_total: record.activities.length,
       notifications: record.notifications.slice(0, 50),
+      caution: this.caution(alert, firstMs, lastMs + 1000),
     });
+  }
+
+  /** alerting.yaml AlertCaution: 근거 범위(기간·대상·묶음 키)에서 주의 질문 조건으로 센다. 보일 조건 미만이면 `null`. */
+  private caution(alert: Alert, fromMs: number, toMs: number): AlertDetail['caution'] {
+    const question = CAUTIONS[alert.rule_id];
+    if (question === undefined) return null;
+    const from = Math.max(fromMs, toMs - CAUTION_MAX_RANGE_MS);
+    const nodes: unknown[] = [question.filter];
+    if (alert.scope_type === 'device') nodes.push(intEq('device_id', Number(alert.scope_id)));
+    for (const group of alert.group_values) nodes.push(group.field.endsWith('_ip') ? ipEq(group.field, group.value) : strEq(group.field, group.value));
+    const filter = { op: 'and', nodes };
+    let count = 0;
+    for (const event of this.events()) {
+      const recv = Date.parse(String(event['recv_time']));
+      if (recv >= from && recv < toMs && evaluateFilter(filter, event)) count += 1;
+    }
+    if (count < question.countGte) return null;
+    return {
+      text: question.text.replace('{count}', count.toLocaleString('en-US')),
+      count,
+      time_range: { from: iso(from), to: iso(toMs), field: 'recv_time' },
+      filter: filter as NonNullable<AlertDetail['caution']>['filter'],
+    };
   }
 
   rule(id: string): AlertRule {

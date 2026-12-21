@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonNull;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.memory.MemoryRecord;
 import dev.clipsplatform.platform.job.Job;
@@ -168,6 +169,42 @@ class PeriodicAlarmIT {
                 "learned: false면 고정 임계");
         // 한 시간 안에는 다시 배우지 않는다.
         assertEquals(0, baselines.learnIfDue(PeriodicFixture.queries(PeriodicFixture.executor(records))));
+    }
+
+    @Test
+    void alertDetailCarriesCautionCountedInEvidenceRange() throws Exception {
+        // 근거 구간 = [발동 시각, +1초). 같은 출발지의 허용 2건은 세고, 다른 출발지·구간 밖 허용은 세지 않는다(alerting.yaml AlertCaution).
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MILLIS).minusSeconds(60);
+        List<MemoryRecord> records = new ArrayList<>();
+        records.add(deny("10.0.0.9", 7, at));
+        records.add(allow("10.0.0.9", at));
+        records.add(allow("10.0.0.9", at.plusMillis(500)));
+        records.add(allow("10.0.0.8", at));
+        records.add(allow("10.0.0.9", at.minusSeconds(30)));
+        startJobs(records);
+
+        AlertingApi.Response fired = AlertingFixture.fire(alerting,
+                AlertingFixture.firing("f-caution-1", "fire", "fw.mass_block_same_src", "0", "10.0.0.9", 1000, at),
+                AlertingFixture.firing("f-caution-2", "fire", "fw.mass_block_same_src", "0", "10.0.0.7", 1000, at));
+        assertEquals(200, fired.status(), fired.body());
+
+        JsonObject detail = json(call(alerting, "GET",
+                "/api/v1/alerts/" + AlertingFixture.alertId(fired, 0).orElseThrow(), ""));
+        JsonObject caution = Fields.object(detail, "caution").orElseThrow(() -> new AssertionError(detail.toJson()));
+        assertEquals("차단 알람인데 같은 출발지에서 허용된 로그 2건이 섞여 있다", Fields.text(caution, "text").orElseThrow());
+        assertEquals(2L, Fields.integer(caution, "count").orElseThrow());
+        // 묶음 키 값은 필드 타입(ip) 리터럴로 되돌려 센다 — 검색에 그대로 넣을 수 있는 조건이다.
+        assertTrue(caution.toJson().contains("{\"type\":\"ip\",\"value\":\"10.0.0.9\"}"), caution.toJson());
+
+        // 허용이 없는 출발지는 보일 조건(≥ 1) 미만이라 빈 칸.
+        JsonObject quiet = json(call(alerting, "GET",
+                "/api/v1/alerts/" + AlertingFixture.alertId(fired, 1).orElseThrow(), ""));
+        assertTrue(quiet.members().get("caution") instanceof JsonNull, quiet.toJson());
+    }
+
+    private static MemoryRecord allow(String srcIp, Instant receivedAt) {
+        return MemoryRecord.builder(0, 1, receivedAt).recvTime(receivedAt).string("action", "allow")
+                .ip("src_ip", srcIp).int64("device_id", 7).build();
     }
 
     private List<JsonObject> alerts(String ruleId) {
