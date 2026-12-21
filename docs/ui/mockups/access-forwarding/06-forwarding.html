@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ⑥ System › Forwarding</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+<script src="fw-data.js"></script>
+</head>
+<body data-clicks="0" data-role="admin" data-menu="forwarding" data-crumb="System › Forwarding" data-title="Forwarding"
+      data-step="⑥ 전송 규칙 목록 · 상태 (끊김·보류·잃은 구간)">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>Forwarding</h1>
+    <span class="live" id="live"><span class="dot"></span>실시간 · <span class="age">방금 갱신</span></span>
+    <span style="flex:1"></span>
+    <span class="scene">시안 장면:
+      <span class="seg" id="scene">
+        <button type="button" data-s="before">만들기 전</button>
+        <button type="button" data-s="new">10:31 방금 만듦</button>
+        <button type="button" data-s="down">10:04 끊김</button>
+        <button type="button" data-s="long">10:25 아직</button>
+        <button type="button" data-s="catchup">10:26 따라잡기</button>
+        <button type="button" data-s="back">10:31 복귀</button>
+        <button type="button" data-s="gap">5시간 끊김</button>
+      </span>
+    </span>
+  </div>
+  <div id="banner"></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="toolbar">
+    <span class="small sec">받은 로그를 외부 SIEM 등으로 보낸다. 보내는 일은 수신·저장을 느리게 하지 않는다.</span>
+    <span style="flex:1"></span>
+    <span class="ro-note" data-lack="change">읽기 관리자 — 보기만</span>
+    <button class="btn primary" type="button" id="newbtn" data-need="change">＋ 새 전송</button>
+  </div>
+  <div class="card" id="list"></div>
+  <div class="note-mock">행을 누르면 옆 패널에 상태·보류 한도·분당 전송·잃은 구간·설정. 켜진 규칙 상한 8개(S 프로파일). 새 규칙은 <b>저장한 순간부터</b> 보낸다(지난 로그는 검색에서 내보내기).</div>
+</main>
+
+<aside class="panel" id="panel" hidden aria-label="전송 규칙 옆 패널"></aside>
+
+<script>
+  var st = { scene: 'before', sel: '' };
+  function render() {
+    document.getElementById('tiles').innerHTML = FW.tiles(st.scene);
+    var rs = FW.renderList(document.getElementById('list'), st.scene, st.sel, !!st.sel);
+    var r = rs.filter(function (x) { return x.id === st.sel; })[0];
+    var p = document.getElementById('panel');
+    p.hidden = !r;
+    document.body.classList.toggle('has-panel', !!r);
+    if (r) p.innerHTML = FW.panel(r, st.scene);
+    document.querySelectorAll('#scene button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-s') === st.scene); });
+    document.getElementById('bell').textContent = st.scene === 'down' || st.scene === 'long' || st.scene === 'catchup' ? '7' : '6';
+    AF.applyRole();
+  }
+  function fmt(ms) { var s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+  document.addEventListener('click', function (e) {
+    var sb = e.target.closest('#scene button');
+    if (sb) { st.scene = sb.getAttribute('data-s'); if (st.scene === 'before' && st.sel === 'fw1') st.sel = ''; document.getElementById('banner').innerHTML = ''; render(); return; }
+    if (e.target.closest('#newbtn')) {
+      // 만들기 시계는 여기서 시작한다(FW-K1 2분은 "새 전송"부터 "저장"까지).
+      location.href = AF.withState('07-forwarding-new.html', AF.clicks() + 1, '&ts=' + Date.now());
+      return;
+    }
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var a = el.getAttribute('data-act');
+    if (a === 'open') st.sel = el.getAttribute('data-id');
+    else if (a === 'close') { e.preventDefault(); st.sel = ''; }
+    else if (a === 'toggle') { e.stopPropagation(); AF.toast('시안: 켜기·끄기 — 끄면 위치를 지키고 보류한다. 감사: 전송 규칙(켜기/끄기)'); return; }
+    else if (a === 'retry') { AF.toast('지금 다시 연결을 시도했다 — 10.0.5.20:514 연결 거부'); return; }
+    else if (a === 'edit') { AF.toast('고치기는 "새 전송"과 같은 패널에 지금 값이 채워져 열린다. 위치는 유지된다(FW-R14)'); return; }
+    else if (a === 'del') { AF.toast('지우기 확인: "지우면 보류가 풀리고 위치를 잃는다" — 시안에서는 지우지 않는다'); return; }
+    else if (a === 'alarm') { AF.toast('알람 시안(core-flow)의 옆 패널이 같은 방식으로 열린다'); return; }
+    else return;
+    render();
+  });
+
+  document.addEventListener('af:render', function () {
+    var p = AF.params;
+    st.scene = p.get('scene') || (p.get('new') ? 'new' : 'before');
+    st.sel = p.get('sel') || '';
+    if (p.get('new')) {
+      var ts = +p.get('ts');
+      var took = ts ? fmt(Date.now() - ts) : '';
+      document.getElementById('banner').innerHTML = '<div class="banner"><b>✓ 저장했다 — "10.0.5.20 전송"이 지금부터의 NGFW 로그를 보낸다.</b>' +
+        '<span class="sp"></span>시안 측정: 새 전송부터 저장까지 클릭 <b class="mono">' + (AF.clicks() - 0) + '</b>' + (took ? ' · 걸린 시간 <b class="mono">' + took + '</b> / 기준 2:00' : '') + '</div>';
+    }
+    render();
+    var age = 0;
+    setInterval(function () { age = (age + 1) % 5; document.querySelector('#live .age').textContent = age ? age + '초 전 갱신' : '방금 갱신'; }, 1000);
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && st.sel) { st.sel = ''; render(); } });
+</script>
+</body>
+</html>

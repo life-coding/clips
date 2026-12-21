@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ⑤ System › Audit</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+</head>
+<body data-clicks="1" data-role="admin" data-menu="audit" data-crumb="System › Access › Audit" data-title="Audit"
+      data-step="⑤ 감사 — 설정 변경 검색 · 전후 · CSV · 무결성">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>Audit</h1>
+    <span class="small muted">주요 설정 변경의 전후 기록 · 고치거나 지울 수 없다 · 보관 365일</span>
+    <span style="flex:1"></span>
+    <button class="btn sm" type="button" data-act="verify">무결성 검사</button>
+    <button class="btn sm" type="button" data-act="csv" data-need="export">CSV 받기</button>
+    <span class="ro-note" data-lack="export">CSV는 일반 관리자 이상</span>
+  </div>
+  <div id="banner"></div>
+  <div class="toolbar">
+    <span class="seg md" id="range"><button type="button" data-act="range" class="on">최근 24시간</button><button type="button" data-act="range">7일</button><button type="button" data-act="range">30일</button><button type="button" data-act="range">기간 고르기…</button></span>
+    <select class="input" id="who" aria-label="사람"><option value="">사람: 전체</option><option>admin</option><option>kim.sec</option><option>system</option><option>park.view</option><option>lee.soc</option></select>
+    <span class="seg md" id="res"><button type="button" data-act="res" data-v="" class="on">결과 전체</button><button type="button" data-act="res" data-v="ok">성공</button><button type="button" data-act="res" data-v="fail">실패</button></span>
+  </div>
+  <div class="chips" id="cats" style="margin-bottom:var(--space-2)"></div>
+  <div class="card" id="list"></div>
+  <div class="note-mock">MVP는 <b>주요 설정 변경만</b> 남긴다(수신·장비·전송 규칙·알람 룰·알림 채널·계정 관리·시스템 설정). 로그인·원본 조회·내보내기·검색·알람 처리는 남기지 않는다(AC-D4).
+    세 계정 종류 모두 이 화면을 본다. 행을 누르면 옆 패널에 변경 전후.</div>
+</main>
+
+<aside class="panel" id="panel" hidden aria-label="감사 기록 옆 패널"></aside>
+
+<script>
+  var CATS = ['수신 설정', '장비', '전송 규칙', '알람 룰', '알림 채널', '계정 관리', '시스템 설정'];
+  var EV = [
+    { seq: 89312, t: '10:31:12', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '전송 규칙', act: '만들기', perm: 'forwarding:rule:write', tgt: '10.0.5.20 전송 (#7)', ok: true,
+      d: [['이름', '(없음)', '10.0.5.20 전송'], ['대상', '(없음)', 'tcp://10.0.5.20:514'], ['범위', '(없음)', '장비 유형 = NGFW'], ['형식', '(없음)', '원본 그대로'], ['켜짐', '(없음)', 'true']] },
+    { seq: 89311, t: '10:30:58', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '전송 규칙', act: '테스트 전송', perm: 'forwarding:rule:test', tgt: 'tcp://10.0.5.20:514', ok: true,
+      d: [['대상', '', 'tcp://10.0.5.20:514'], ['결과', '', '성공 · 3건 · 12 ms']] },
+    { seq: 89309, t: '10:12:40', who: 'admin', nm: '최상위 관리자', ip: '10.10.1.5', cat: '계정 관리', act: '종류 바꾸기', perm: 'platform:user:manage', tgt: 'park.view (박보고)', ok: true,
+      d: [['종류', '일반 관리자', '읽기 관리자'], ['권한 집합', 'view, change, export', 'view'], ['세션', '2개', '0개 (끊음)'], ['이름', '박보고', '박보고']] },
+    { seq: 89305, t: '10:05:02', who: 'admin', nm: '최상위 관리자', ip: '10.10.1.5', cat: '시스템 설정', act: '보안 정책', perm: 'platform:security:write', tgt: '보안 정책', ok: true,
+      d: [['유휴 만료', '30분', '20분'], ['잠금 시간', '10분', '10분'], ['최소 길이', '10', '10']] },
+    { seq: 89301, t: '09:58:10', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '알람 룰', act: '임계값 바꾸기', perm: 'alerts:rule:write', tgt: 'fw.mass_block_same_src', ok: true,
+      d: [['임계', '800 / 1분', '1,000 / 1분'], ['억제', '15분', '15분']] },
+    { seq: 89297, t: '09:41:33', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '수신 설정', act: '리스너 바꾸기', perm: 'ingest:config:write', tgt: 'udp/514', ok: true,
+      d: [['수신 버퍼', '8 MiB', '32 MiB'], ['포트', '514', '514']] },
+    { seq: 89290, t: '09:30:02', who: 'admin', nm: '최상위 관리자', ip: '10.10.1.5', cat: '계정 관리', act: '계정 추가', perm: 'platform:user:manage', tgt: 'choi.new (최신입)', ok: true,
+      d: [['로그인 ID', '(없음)', 'choi.new'], ['이름', '(없음)', '최신입'], ['메일', '(없음)', 'choi.new@example.com'], ['종류', '(없음)', '일반 관리자'], ['비밀번호', 'M', 'M']] },
+    { seq: 89284, t: '09:22:17', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '전송 규칙', act: '만들기', perm: 'forwarding:rule:write', tgt: '10.0.6.99 전송', ok: false,
+      err: 'forwarding.scope_unsupported — 범위 조건의 정규식은 지원하지 않는다', d: [['범위', '(없음)', 'msg ~ /drop.*/']] },
+    { seq: 89280, t: '09:15:40', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '알림 채널', act: 'Webhook 바꾸기', perm: 'alerts:channel:write', tgt: 'SOC 메신저', ok: true,
+      d: [['주소', 'https://hooks.example.com/a1', 'https://hooks.example.com/a2'], ['비밀 키', 'M', 'M']] },
+    { seq: 89277, t: '09:12:05', who: 'admin', nm: '최상위 관리자', ip: '10.10.1.5', cat: '계정 관리', act: '내 비밀번호 변경', perm: 'platform:user:password', tgt: 'admin', ok: true,
+      d: [['비밀번호', 'M', 'M']] },
+    { seq: 89270, t: '08:50:31', who: 'kim.sec', nm: '김보안', ip: '10.10.1.21', cat: '장비', act: '등록', perm: 'devices:device:write', tgt: 'FW-02 (192.168.50.12)', ok: true,
+      d: [['이름', '(없음)', 'FW-02'], ['장비 유형', '(없음)', 'NGFW'], ['출발지 IP', '(없음)', '192.168.50.12']] },
+    { seq: 89266, t: '08:47:02', who: 'system', nm: '로컬 복구', ip: '–', cat: '계정 관리', act: 'root 복구 — 1회용 비밀번호', perm: 'platform:user:manage', tgt: 'admin', ok: true,
+      d: [['잠금', '잠김', '풀림'], ['비밀번호', 'M', 'M'], ['사유', '', '로컬 복구']] },
+  ];
+  var st = { cats: [], who: '', res: '', sel: 0 };
+
+  function filtered() {
+    return EV.filter(function (e) {
+      return (!st.cats.length || st.cats.indexOf(e.cat) >= 0) && (!st.who || e.who === st.who) &&
+        (!st.res || (st.res === 'ok') === e.ok);
+    });
+  }
+  function renderCats() {
+    document.getElementById('cats').innerHTML = '<span class="small sec" style="align-self:center">분류</span>' + CATS.map(function (c) {
+      var n = EV.filter(function (e) { return e.cat === c; }).length;
+      return '<button class="chip' + (st.cats.indexOf(c) >= 0 ? ' on' : '') + '" type="button" data-act="cat" data-c="' + c + '">' + c + ' <span class="c">' + n + '</span></button>';
+    }).join('');
+  }
+  function renderList() {
+    var rows = filtered();
+    var compact = !!st.sel;
+    document.getElementById('list').innerHTML = rows.length ? '<table class="grid"><thead><tr><th>시각</th><th>사람</th>' + (compact ? '' : '<th>출발지</th>') +
+      '<th>분류 · 동작</th><th>대상</th><th>결과</th></tr></thead><tbody>' + rows.map(function (e) {
+        return '<tr class="row' + (st.sel === e.seq ? ' sel' : '') + '" data-act="open" data-seq="' + e.seq + '"><td class="mono small">12-22 ' + e.t + '</td>' +
+          '<td>' + e.nm + ' <span class="muted mono small">' + e.who + '</span></td>' + (compact ? '' : '<td class="mono small">' + e.ip + '</td>') +
+          '<td><span class="tag">' + e.cat + '</span> ' + e.act + '</td><td class="title-cell">' + e.tgt + '</td>' +
+          '<td>' + (e.ok ? '<span class="res-ok">성공</span>' : '<span class="res-fail">실패</span>') + '</td></tr>';
+      }).join('') + '</tbody></table>'
+      : '<div class="empty"><div class="t">이 조건에 맞는 기록이 없다</div>기간을 늘리거나 분류·사람 거르기를 푼다. <a href="#" data-act="clear">거르기 모두 풀기</a></div>';
+  }
+  function cell(v) { return v === 'M' ? '<span class="masked">가림</span>' : (v === '' ? '<span class="muted">–</span>' : v); }
+  function renderPanel() {
+    var p = document.getElementById('panel');
+    var e = EV.filter(function (x) { return x.seq === st.sel; })[0];
+    document.body.classList.toggle('has-panel', !!e);
+    p.hidden = !e;
+    if (!e) return;
+    var masked = e.d.filter(function (r) { return r[1] === 'M'; }).map(function (r) { return r[0]; });
+    p.innerHTML = '<div class="panel-head"><div class="stack"><span class="here">감사 기록 #' + e.seq.toLocaleString('en-US') + '</span>' +
+      '<a class="x" href="#" data-act="close" title="닫기 (Esc)">✕</a></div><div class="panel-title"><span class="tag">' + e.cat + '</span><h2>' + e.act + '</h2></div>' +
+      '<div class="small sec" style="margin-top:2px">' + e.tgt + '</div></div>' +
+      '<div class="panel-body"><div class="sect"><dl class="w4">' +
+      '<dt>언제</dt><dd class="mono">2026-12-22 ' + e.t + '</dd>' +
+      '<dt>누가</dt><dd>' + e.nm + ' <span class="mono">' + e.who + '</span> · 출발지 <span class="mono">' + e.ip + '</span> · 수단 password</dd>' +
+      '<dt>결과</dt><dd>' + (e.ok ? '<span class="res-ok">성공</span>' : '<span class="res-fail">실패</span> <span class="small mono">' + e.err + '</span>') + '</dd>' +
+      '<dt>동작</dt><dd class="mono small">' + e.perm + '</dd>' +
+      '<dt>요청 ID</dt><dd class="mono small">req-7f3a' + e.seq + '</dd></dl></div>' +
+      '<div class="sect"><h3>변경 전후 <span class="r">● 바뀐 칸</span></h3><table class="diff"><tr><th>칸</th><th>전</th><th>후</th></tr>' +
+      e.d.map(function (r) {
+        var ch = r[1] !== r[2] || r[1] === 'M';
+        return '<tr class="' + (ch && r[1] !== 'M' ? 'ch' : '') + '"><td class="k">' + r[0] + '</td><td class="b">' + cell(r[1]) + '</td><td class="a">' + cell(r[2]) + '</td></tr>';
+      }).join('') + '</table>' +
+      (masked.length ? '<div class="hint" style="margin-top:4px">가린 칸: ' + masked.join(', ') + ' — 값은 남기지 않고 "바뀌었다"만 남긴다</div>' : '') + '</div>' +
+      '<div class="sect"><h3>같은 대상</h3><a href="#" data-act="same" data-c="' + e.cat + '">' + e.cat + ' 분류만 보기</a>' +
+      (e.cat === '전송 규칙' ? ' · <a href="06-forwarding.html?sel=fw1" data-nav>이 전송 규칙 열기</a>' : '') +
+      (e.cat === '계정 관리' && AF.can('account') ? ' · <a href="03-users.html?id=' + e.tgt.split(' ')[0] + '" data-nav>이 계정 열기</a>' : '') + '</div>' +
+      '<div class="note-mock">이 기록은 고치거나 지울 수 없다. 해시체인으로 앞 기록과 이어져 있다 — 위쪽 "무결성 검사"로 확인한다.</div></div>';
+  }
+  function render() { renderCats(); renderList(); renderPanel(); }
+
+  function banner(html, cls) { document.getElementById('banner').innerHTML = html ? '<div class="banner ' + (cls || '') + '">' + html + '</div>' : ''; }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var a = el.getAttribute('data-act');
+    if (a === 'cat' || a === 'same') {
+      e.preventDefault();
+      var c = el.getAttribute('data-c');
+      if (a === 'same') st.cats = [c];
+      else st.cats = st.cats.indexOf(c) >= 0 ? st.cats.filter(function (x) { return x !== c; }) : st.cats.concat([c]);
+    } else if (a === 'open') st.sel = +el.getAttribute('data-seq');
+    else if (a === 'close') { e.preventDefault(); st.sel = 0; }
+    else if (a === 'clear') { e.preventDefault(); st = { cats: [], who: '', res: '', sel: 0 }; document.getElementById('who').value = ''; }
+    else if (a === 'res') {
+      st.res = el.getAttribute('data-v');
+      document.querySelectorAll('#res button').forEach(function (b) { b.classList.toggle('on', b === el); });
+    } else if (a === 'range') {
+      document.querySelectorAll('#range button').forEach(function (b) { b.classList.toggle('on', b === el); });
+      AF.toast('시안은 최근 24시간 기록만 넣어 두었다');
+      return;
+    } else if (a === 'verify') {
+      banner('<span class="fst catching_up">무결성 검사 중</span> 최근 24시간 · seq 89,266 ~ 89,312 다시 계산 중… <span class="sp"></span><span class="hint">1년 치도 백그라운드로 돈다 — 화면을 떠나도 된다</span>');
+      setTimeout(function () {
+        banner('<b style="color:var(--status-good)">✓ 정상</b> · 최근 24시간 seq 89,266 ~ 89,312, 47건(시안 표에는 12건만 넣었다) · 해시가 끊긴 곳 없음, 빠진 순번 없음 · 검사 10:33:05' +
+          '<span class="sp"></span><a href="08-states.html#audit-broken" data-nav>끊겼을 때 화면</a>');
+      }, 900);
+      return;
+    } else if (a === 'csv') {
+      var n = filtered().length;
+      banner('<span class="fst catching_up">CSV 만드는 중</span> ' + n + '건 · 지금 거르기 그대로');
+      setTimeout(function () {
+        banner('<b>CSV 준비됨</b> · ' + n + '건 · <span class="mono">audit-20261222.csv</span><span class="sp"></span><a href="#" data-dead="시안: 파일을 만들지 않는다">받기</a>');
+      }, 700);
+      return;
+    } else return;
+    render();
+  });
+
+  document.addEventListener('af:render', function () {
+    var who = AF.params.get('who');
+    if (who) { st.who = who; document.getElementById('who').value = who; st.cats = ['계정 관리']; }
+    if (AF.params.get('cat')) st.cats = [AF.params.get('cat')];
+    document.getElementById('who').addEventListener('change', function (e) { AF.bump(); st.who = e.target.value; render(); });
+    render();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && st.sel) { st.sel = 0; render(); } });
+</script>
+</body>
+</html>

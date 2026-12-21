@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ⑧ 화면 상태 모음</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+</head>
+<body data-clicks="0" data-role="admin" data-menu="" data-crumb="J33 시안 — 화면 상태 모음" data-step="⑧ 빈·로딩·오류·권한 없음·잠금·만료" data-no-roles>
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead"><h1>화면 상태 모음</h1><span class="small muted">각 상자는 그 화면의 한 부분이다. 문구는 "무엇이 일어났고 → 무엇을 하면 되나" 순서(P3)</span></div>
+
+  <div class="sgrid">
+    <div class="card"><div class="cap">Forwarding · 빈 상태(규칙 없음)</div><div class="body">
+      <div class="empty" style="padding:var(--space-3)"><div class="t">아직 보내는 곳이 없다</div>
+        받은 로그를 SIEM 등으로 보내려면 템플릿 하나를 고르고 주소만 넣는다 — 약 1분.
+        <div class="tpls" style="margin-top:var(--space-2); grid-template-columns:repeat(3,1fr)">
+          <a class="tpl" href="07-forwarding-new.html" data-nav><b>syslog TCP 514</b><span>가장 흔한 SIEM 수신</span></a>
+          <a class="tpl" href="07-forwarding-new.html" data-nav><b>syslog TLS 6514</b><span>암호화 · CA 필요</span></a>
+          <a class="tpl" href="07-forwarding-new.html" data-nav><b>JSON over TCP</b><span>장비 파서 없는 SIEM</span></a>
+        </div>
+        <div class="hint" style="margin-top:6px">읽기 관리자에게는 템플릿 대신 "보내는 곳이 없다 — 일반 관리자가 만든다"만 보인다.</div>
+      </div></div></div>
+
+    <div class="card"><div class="cap">Forwarding · 로딩</div><div class="body">
+      <div class="tiles"><div class="tile"><div class="k">켜진 규칙 / 상한</div><div class="skel" style="width:60px;margin-top:6px"></div></div>
+        <div class="tile"><div class="k">보내는 양</div><div class="skel" style="width:90px;margin-top:6px"></div></div></div>
+      <div class="skel" style="margin:8px 0"></div><div class="skel" style="margin:8px 0;width:80%"></div><div class="skel" style="margin:8px 0;width:65%"></div>
+      <div class="hint">표의 틀은 바로 그리고 숫자만 늦게 채운다. 3초 넘으면 "지표를 기다리는 중 — forwarder 응답 없음?"으로 바뀐다.</div>
+    </div></div>
+
+    <div class="card"><div class="cap">새 전송 · forwarder가 응답하지 않을 때(오류)</div><div class="body">
+      <div class="callout"><b>전송 프로세스(forwarder)가 응답하지 않는다.</b> 미리 보기와 테스트 전송을 할 수 없다. 저장은 되지만 forwarder가 돌아올 때까지 보내지 않는다.<br>
+        <span class="sec">할 일: Monitor › System에서 forwarder 상태를 본다. 기본 알람 "forwarder 멈춤"(30초)이 함께 뜬다.</span></div>
+      <pre class="raw preview" style="margin-top:6px"><span class="muted">미리 보기를 만들 수 없다 — forwarder 응답 없음 (10:33:12부터)</span></pre>
+    </div></div>
+
+    <div class="card"><div class="cap">새 전송 · 테스트 전송이 실패할 때(4종)</div><div class="body">
+      <div class="result bad"><b>siem.local을 찾을 수 없다.</b> IP로 넣거나 어플라이언스의 DNS 설정을 확인한다</div>
+      <div class="result bad"><b>10.0.5.20:514(TCP)에 연결할 수 없다(거부/시간 초과).</b> 대상이 이 포트에서 받는지, 사이 방화벽이 막는지 확인한다</div>
+      <div class="result bad"><b>대상 인증서를 믿을 수 없다(발급자 모름).</b> 대상의 CA 인증서를 올린다 · 받은 인증서: CN=siem.example.com, 만료 2027-01-15</div>
+      <div class="result warn"><b>보냈다(3건). UDP는 도착을 확인할 수 없다</b> — 대상에서 받았는지 확인한다. 확인이 필요하면 TCP를 쓴다</div>
+      <div class="hint" style="margin-top:4px">결과는 분류만 준다(대상의 응답 본문은 보이지 않는다). 테스트 전송은 5초에 1번.</div>
+    </div></div>
+
+    <div class="card"><div class="cap">새 전송 · 저장 거절(켜진 규칙 상한)</div><div class="body">
+      <div class="result bad"><b>켜진 전송 규칙이 이미 8개다(상한).</b> 이 규칙을 꺼 둔 채로 저장하거나, 다른 규칙을 끄고 저장한다.
+        <div class="row-f" style="margin-top:6px"><button class="btn sm" type="button" data-act>꺼 둔 채로 저장</button><a class="btn sm" href="06-forwarding.html" data-nav>목록에서 끌 규칙 고르기</a></div></div>
+      <div class="result bad" style="margin-top:6px"><b>범위 조건에 정규식(<span class="mono">msg ~ /drop.*/</span>)은 쓸 수 없다.</b> 같음·포함(in)·범위·CIDR·있음으로 바꾼다</div>
+    </div></div>
+
+    <div class="card"><div class="cap">설정 저장 · 감사를 남기지 못할 때(503)</div><div class="body">
+      <div class="callout"><b>저장하지 않았다 — 감사 기록을 남길 수 없다.</b> 바꾼 기록이 없는 변경은 만들지 않는다. 입력은 그대로 두었다.<br>
+        <span class="sec">할 일: 잠시 뒤 다시 저장한다. 계속되면 Monitor › System에서 PostgreSQL 상태를 본다.</span></div>
+      <div class="row-f" style="margin-top:6px"><button class="btn sm primary" type="button" data-act>다시 저장</button></div>
+    </div></div>
+
+    <div class="card"><div class="cap">권한 없음 · 일반 관리자가 Users 주소를 직접 열 때</div><div class="body">
+      <div class="empty" style="padding:var(--space-3)"><div class="t lock">이 화면을 볼 권한이 없다</div>
+        지금 계정(일반 관리자)으로는 열 수 없다. 계정 관리·보안 정책은 최상위 관리자만 한다.<br>
+        <a href="03-users.html?r=admin" data-nav>실제로 열어 보기</a> · 메뉴에는 처음부터 보이지 않는다</div>
+    </div></div>
+
+    <div class="card"><div class="cap">읽기 관리자 · 같은 화면에서 달라지는 것</div><div class="body">
+      <table class="logs">
+        <tr><td>Forwarding</td><td>목록·상태·잃은 구간 보임 · <b>새 전송·켜기/끄기·고치기·지우기 없음</b></td><td><a href="06-forwarding.html?r=readonly&scene=down&sel=fw1" data-nav>열기</a></td></tr>
+        <tr><td>새 전송 주소</td><td>권한 없음 화면</td><td><a href="07-forwarding-new.html?r=readonly" data-nav>열기</a></td></tr>
+        <tr><td>Audit</td><td>검색·전후·무결성 검사 보임 · <b>CSV 없음</b></td><td><a href="05-audit.html?r=readonly" data-nav>열기</a></td></tr>
+        <tr><td>Users·보안 정책</td><td>메뉴에 없음, 주소로 열면 권한 없음</td><td><a href="03-users.html?r=readonly" data-nav>열기</a></td></tr>
+        <tr><td>알람(core-flow)</td><td>내용·처리 이력 보임 · 확인·담당·해결 단추 없음</td><td class="muted">J31</td></tr>
+      </table>
+      <div class="hint" style="margin-top:4px">단추는 숨기고(회색으로 남기지 않는다) 그 자리에 "읽기 관리자 — 보기만" 한 줄. 막는 것은 서버다(403).</div>
+    </div></div>
+
+    <div class="card"><div class="cap">잠금 · 로그인 화면과 Users 목록</div><div class="body">
+      <div class="result bad"><b>🔒 계정이 잠겨 있다.</b> 9분 뒤 자동으로 풀린다. 바로 풀려면 최상위 관리자에게 부탁한다.</div>
+      <div class="hint" style="margin:4px 0">비밀번호가 맞을 때만 "잠김"을 알린다. 틀리면 늘 "ID 또는 비밀번호가 틀렸다" 하나(ID가 있는지 알려 주지 않는다). <a href="01-login.html?s=locked" data-nav>로그인 화면</a></div>
+      <table class="grid"><tr><td class="mono">lee.soc</td><td>이관제</td><td><span class="ust locked">잠김 · 7분 뒤 자동 해제</span></td><td class="num">5</td>
+        <td><a class="btn sm" href="03-users.html?id=lee.soc" data-nav>잠금 해제…</a></td></tr></table>
+    </div></div>
+
+    <div class="card"><div class="cap">세션 만료 · 화면을 켜 둔 채 30분</div><div class="body">
+      <div class="overlay mini-shot"><div class="skel" style="margin:6px 0"></div><div class="skel" style="margin:6px 0;width:70%"></div><div class="skel" style="margin:6px 0;width:85%"></div>
+        <div class="skel" style="margin:6px 0;width:60%"></div><div class="dim"></div>
+        <div class="dlg" style="position:absolute;left:0;right:0;top:0"><b>30분 동안 쓰지 않아 로그아웃되었다</b>
+          <div class="small sec" style="margin:4px 0 8px">다시 로그인하면 이 화면으로 돌아온다. 화면의 자동 갱신은 시간을 늘리지 않는다.</div>
+          <a class="btn sm primary" href="01-login.html?s=expired" data-nav>다시 로그인</a></div></div>
+      <div class="hint" style="margin-top:4px">벽걸이(관제실) 화면은 벽걸이 세션이라 유휴 만료가 없다 — Users에서 읽기 관리자 계정에 발급.</div>
+    </div></div>
+
+    <div class="card" id="audit-broken"><div class="cap">Audit · 무결성 검사에서 끊김을 찾았을 때</div><div class="body">
+      <div class="banner crit"><b style="color:var(--status-critical)">✕ 끊김</b> · seq 88,902에서 앞 기록과 해시가 맞지 않는다 · 빠진 순번 88,903~88,910(8건)
+        <span class="sp"></span><a href="#" data-dead="시안: 그 위치의 기록이 옆 패널로 열린다">그 위치 보기</a></div>
+      <div class="hint" style="margin-top:4px">누군가 DB에서 기록을 고치거나 지웠다는 뜻이다. 보관 기간으로 지운 앞부분은 "보관 기간으로 지움"으로 따로 표시해 끊김으로 세지 않는다.
+        기본 알람 "감사 기록 쌓기 실패"와는 다르다(그쪽은 적체).</div>
+    </div></div>
+
+    <div class="card"><div class="cap">Audit · 빈 결과</div><div class="body">
+      <div class="empty" style="padding:var(--space-3)"><div class="t">이 조건에 맞는 기록이 없다</div>
+        기간을 늘리거나 분류·사람 거르기를 푼다. <a href="05-audit.html" data-nav>거르기 모두 풀기</a><br>
+        <span class="hint">로그인·검색·원본 조회는 MVP에서 감사에 남기지 않는다 — 찾는 것이 그것이면 여기에 없다.</span></div>
+    </div></div>
+  </div>
+</main>
+</body>
+</html>
