@@ -321,6 +321,8 @@ final class FilterCompiler {
             case TIMESTAMP -> type == FieldValueType.TIMESTAMP
                     ? Optional.of(v + " = " + timestamp(literal))
                     : Optional.empty();
+            // IrReader가 cidr를 받지 않는다(아직 미지원). 만약 와도 거짓으로 둔다.
+            case CIDR -> Optional.empty();
         };
     }
 
@@ -360,7 +362,7 @@ final class FilterCompiler {
                     ? Optional.of(v + " " + sign + " " + timestamp(literal))
                     : Optional.empty();
             case IP -> type == FieldValueType.IP ? Optional.of(ipOrdered(v, sign, literal.ipValue())) : Optional.empty();
-            case BOOL -> Optional.empty();
+            case BOOL, CIDR -> Optional.empty();
         };
     }
 

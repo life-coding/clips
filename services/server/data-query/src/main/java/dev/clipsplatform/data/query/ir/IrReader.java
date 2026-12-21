@@ -270,6 +270,10 @@ public final class IrReader {
                 yield Literal.ofCountry(text);
             }
             case "timestamp" -> Literal.ofTimestamp(instant(value, valuePointer));
+            // S28이 계약에 넣은 IP 대역. 검색 엔진은 아직 평가하지 않으므로 받지 않는다고 분명히 알린다
+            // (모르는 타입과 구분해야 사용자가 "오타"가 아니라 "미지원"임을 안다).
+            case "cidr" -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/type",
+                    "cidr 리터럴은 아직 검색에서 지원하지 않는다 — IP 범위(range)로 표현한다");
             default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/type",
                     "모르는 리터럴 타입: " + SafeText.safe(type));
         };
