@@ -27,6 +27,18 @@ const header = (source, how) =>
 
 const REGEN = 'pnpm --filter @web/api-client run generate';
 
+/**
+ * 비밀 이름의 칸(`current_password`·`tokenId` 같은 것)의 **타입 선언**(값 자리에 `components["schemas"][...]` 참조)은 값이 아닌데 비밀정보 스캔(clips-plaintext-credential)이
+ * 평문 비밀번호로 읽는다(J31: access.yaml). 그 모양의 줄에만 억제 표시를 붙인다 — 값(따옴표 리터럴)이 있는 줄은 건드리지 않으므로
+ * 생성물에 진짜 비밀값이 들어오면 그대로 걸린다.
+ */
+const SECRET_NAMED_TYPE_LINE = /^\s*[A-Za-z_]*(?:password|secret|token)[A-Za-z_]*\??: components\["schemas"\]\["[A-Za-z0-9_]+"\](?: \| null)?;$/i;
+const markTypeOnlySecrets = (text) =>
+  text
+    .split('\n')
+    .map((line) => (SECRET_NAMED_TYPE_LINE.test(line) ? `${line} // gitleaks:allow — 타입 선언(값이 아니다)` : line))
+    .join('\n');
+
 await mkdir(outDir, { recursive: true });
 
 // 1. OpenAPI -> 타입
@@ -39,6 +51,9 @@ for (const [spec, out] of [
   ['content.yaml', 'content.ts'],
   // S19: 작업 실행(ADR-0007). 내보내기 상태·취소가 이 모양을 쓴다.
   ['jobs.yaml', 'jobs.ts'],
+  // J31: 알람 목록·처리(S24)와 내 세션·권한 집합(S28). 알람 화면이 처리 단추를 숨기는 근거가 세션의 `permissions`다.
+  ['alerting.yaml', 'alerting.ts'],
+  ['access.yaml', 'access.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {
@@ -52,7 +67,7 @@ for (const [spec, out] of [
   });
   await writeFile(
     resolve(outDir, out),
-    header(`spec/openapi/${spec}`, REGEN) + astToString(ast),
+    header(`spec/openapi/${spec}`, REGEN) + markTypeOnlySecrets(astToString(ast)),
     'utf8',
   );
   console.log(`generated src/generated/${out}  <-  spec/openapi/${spec}`);

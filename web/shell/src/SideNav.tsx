@@ -187,6 +187,11 @@ function ScreenLink({
         {screen.label}
         {screen.note !== undefined && <span className="ds-sr-only"> ({screen.note})</span>}
       </span>
+      {screen.badge !== undefined && screen.badge > 0 && (
+        <span className="shell__lnbbadge" aria-label={`${screen.badge}건`}>
+          {screen.badge > 99 ? '99+' : screen.badge}
+        </span>
+      )}
     </a>
   );
 }

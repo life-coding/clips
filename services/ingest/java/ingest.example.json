@@ -1,7 +1,8 @@
 {
   "settings": {
-    "data.journal.root": "/var/lib/ingest/journal",
-    "data.journal.mode": "durable",
+    "data.journal.mode": "performance",
+    "data.journal.root": "/dev/shm/ingest/journal",
+    "data.journal.spill_root": "/var/lib/ingest/journal",
     "data.ingest.metrics_addr": "127.0.0.1:9102",
     "data.ingest.listeners.max": "32",
     "data.ingest.http.max_request_bytes": "8MiB",

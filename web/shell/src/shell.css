@@ -697,6 +697,24 @@
 }
 
 /* J14 SC-D4: 등록 장비가 없는 콘텐츠 화면. 숨기지 않고 흐리게 둔다(열면 "장비 등록" 안내). 글자 대비는 --text-muted(3:1)까지만 내린다. */
+/* 메뉴 건수 배지(J31: Monitor › 알람의 열린 알람 수). 접힌 레일에서는 숨긴다. */
+.shell__lnbbadge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--status-critical);
+  color: var(--on-status-critical);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+.shell--collapsed .shell__lnbbadge {
+  display: none;
+}
+
 .shell__lnbitem--dimmed {
   color: var(--text-muted);
 }

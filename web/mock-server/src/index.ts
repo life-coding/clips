@@ -7,6 +7,7 @@
  * MOCK_DOWN=store-clickhouse,journal pnpm ... start   # 수집 실패 상황 재현
  * MOCK_INGEST_INSTANCES=go,java MOCK_DOWN=ingest/java pnpm ... start   # ingest 둘(S4)
  * MOCK_CONTENT_UNAVAILABLE=store.category.metrics pnpm ... start   # 카운터 저장 전(F11 전) 콘텐츠 화면
+ * MOCK_SESSION=readonly pnpm ... start   # 읽기 관리자 세션(J31). none = 로그인 세션 없음(401)
  * ```
  *
  * 실행 방법과 시나리오는 web/README.md에도 적혀 있다.
@@ -14,6 +15,7 @@
 import type { OpsMetricsComponents } from '@web/api-client';
 import { startMockServer } from './server.ts';
 import type { MockScenario } from './state.ts';
+import { SESSION_MODES } from './alerts.ts';
 
 type CollectStatus = OpsMetricsComponents['schemas']['CollectStatus'];
 
@@ -91,10 +93,21 @@ function readContentUnavailable(raw: string | undefined): readonly string[] {
   return names;
 }
 
+/**
+ * `MOCK_SESSION`(J31): 로그인 세션 상황. `admin`(기본), `readonly`(읽기 관리자 — 처리 단추가 숨는다), `none`(세션 없음 → 알람 화면 401).
+ */
+function readSession(raw: string | undefined): (typeof SESSION_MODES)[number] {
+  if (raw === undefined || raw.length === 0) return 'admin';
+  const found = SESSION_MODES.find((mode) => mode === raw);
+  if (found === undefined) throw new Error(`MOCK_SESSION은 ${SESSION_MODES.join('·')} 중 하나다: ${raw.slice(0, 32)}`);
+  return found;
+}
+
 const scenario = {
   ...readScenario(process.env['MOCK_DOWN']),
   ingestInstances: readIngestInstances(process.env['MOCK_INGEST_INSTANCES']),
   contentUnavailable: readContentUnavailable(process.env['MOCK_CONTENT_UNAVAILABLE']),
+  session: readSession(process.env['MOCK_SESSION']),
 };
 const running = await startMockServer({
   port: readPort(process.env['MOCK_PORT']),
@@ -104,7 +117,8 @@ const running = await startMockServer({
 
 const overridden = Object.entries(scenario.processStatusOverrides);
 console.log(`[mock] http://${process.env['MOCK_HOST'] ?? DEFAULT_HOST}:${running.port}`);
-console.log('[mock] 구현: spec/openapi/data-query.yaml, ops-metrics.yaml, log-onboarding.yaml, device-registry.yaml, ingest-config.yaml (콘솔이 쓰는 경로)');
+console.log('[mock] 구현: spec/openapi/data-query.yaml, ops-metrics.yaml, log-onboarding.yaml, device-registry.yaml, ingest-config.yaml, alerting.yaml·access.yaml 일부 (콘솔이 쓰는 경로)');
+console.log(`[mock] 세션: ${scenario.session} (MOCK_SESSION)`);
 if (overridden.length > 0) {
   console.log(
     `[mock] 수집 상태 덮어쓰기: ${overridden.map(([k, v]) => `${k}=${v}`).join(', ')}`,
