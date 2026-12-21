@@ -131,11 +131,32 @@ func SetConsumerOffset(cfg Config, consumer string, offset uint64) error {
 	store := offsetStore{lay: newLayout(cfg)}
 	// 기존 last_event_time_us는 더 이상 맞지 않으므로 0으로 둔다("모르면 0",
 	// segment-format.md §9). 다음 커밋에서 소비자가 채운다.
-	return store.writeConsumer(consumer, format.ConsumerOffset{
+	value := format.ConsumerOffset{
 		CommittedNextOffset: offset,
 		CommitTimeUS:        cfg.Now().UnixMicro(),
 		LastEventTimeUS:     0,
-	})
+	}
+	if err := store.writeConsumer(consumer, value); err != nil {
+		return err
+	}
+	// performance 모드면 사본도 맞춘다(segment-format.md §9.1). 그러지 않으면 전원 장애 뒤 운영자가 고치기 전 위치로 돌아간다.
+	if err := store.ensureConsumerCopyDir(); err != nil {
+		return err
+	}
+	return store.writeConsumerCopy(consumer, value)
+}
+
+// DeleteConsumerOffset은 소비자의 offset 파일과 performance 모드의 사본을 둘 다 지운다(segment-format.md §9 파일 지우기).
+//
+// 지운 전송 규칙처럼 소비자를 없앨 때 쓴다. 원본만 지우면 전원 장애 뒤 writer가 사본에서 그 소비자를 되살려(§9.2) 보류
+// 소비자로 다시 잡힌다(streams.md §3.4). 돌고 있는 reader가 있으면 다음 커밋이 다시 만든다 — 소비자를 멈춘 뒤에 부른다.
+// 파일이 없으면 오류가 아니다.
+func DeleteConsumerOffset(cfg Config, consumer string) error {
+	cfg, err := cfg.prepared()
+	if err != nil {
+		return err
+	}
+	return (offsetStore{lay: newLayout(cfg)}).deleteConsumer(consumer)
 }
 
 // SegmentView는 journal-cli ls가 보여주는 세그먼트 하나의 상태다.

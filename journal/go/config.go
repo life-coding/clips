@@ -64,6 +64,14 @@ const (
 	// 상한 70%(spill 시작), 하한 50%(spill 중지)다.
 	DefaultSpillHighRatio = 0.70
 	DefaultSpillLowRatio  = 0.50
+
+	// DefaultHoldMaxAge는 보류 소비자(forward-*)가 세그먼트 삭제를 막을 수 있는 최대 시간이다(streams.md §3.4, FW-D1).
+	// docs/architecture.md §4.3의 디스크 보관 목표 4~12시간의 아래쪽이다.
+	DefaultHoldMaxAge = 4 * time.Hour
+
+	// DefaultHoldBytesRatio는 보류 크기 한도의 기본값을, 보류 세그먼트가 놓이는 위치의 바이트 한도(0이면 파일시스템 용량)에
+	// 대한 비율로 정한다(streams.md §3.4: 50%). 보류만으로는 강제 삭제 한도에 닿지 못하게 해 보류가 수신을 흔들 일을 없앤다.
+	DefaultHoldBytesRatio = 0.50
 )
 
 // MinRetentionFor는 스트림의 min_retention 기본값이다.
@@ -94,7 +102,9 @@ func MinRetentionFor(stream string) time.Duration {
 //
 // event 스트림에서 archive가 필수인지는 미결정 S1이다(아카이브 설계와 함께
 // 단계 2에서 정한다). 그래서 여기서는 필수로 넣지 않는다. 아직 아무도 돌리지
-// 않는 소비자를 필수로 두면 삭제가 영원히 멈춘다.
+// 않는 소비자를 필수로 두면 삭제가 영원히 멈춘다. received의 archive도 같은 이유로
+// offset 파일이 생기기 전에는 삭제를 막지 않는다(streams.md §3.1 조건 2 예외, C9 —
+// requiredConsumerFloorLocked).
 func RequiredConsumersFor(stream string) []string {
 	if stream == format.StreamEvent {
 		return []string{format.ConsumerStore}
@@ -176,6 +186,14 @@ type Config struct {
 	SpillHighRatio float64
 	SpillLowRatio  float64
 
+	// HoldMaxAge는 보류 소비자가 세그먼트를 붙잡을 수 있는 최대 시간이다(sealed 시각 기준, streams.md §3.4). 0이면
+	// DefaultHoldMaxAge.
+	HoldMaxAge time.Duration
+
+	// HoldMaxBytes는 보류 바이트 한도다(streams.md §3.4). 0이면 보류 세그먼트가 놓이는 위치(performance: spill,
+	// durable: primary)의 바이트 한도의 DefaultHoldBytesRatio다. 그 한도도 0이면 그 파일시스템 용량의 비율이다.
+	HoldMaxBytes int64
+
 	// RequiredConsumers는 RequiredConsumersFor(Stream)을 덮어쓴다.
 	// 일반 삭제를 막는 소비자들이다. 멈춘 **선택** 소비자는 세그먼트를 붙잡지 못한다.
 	RequiredConsumers []string
@@ -231,6 +249,9 @@ func (c *Config) withDefaults() {
 	}
 	if c.RequiredConsumers == nil {
 		c.RequiredConsumers = RequiredConsumersFor(c.Stream)
+	}
+	if c.HoldMaxAge == 0 {
+		c.HoldMaxAge = DefaultHoldMaxAge
 	}
 	if c.Logger == nil {
 		c.Logger = slog.Default()
@@ -301,8 +322,11 @@ func (c *Config) validate() error {
 		return fmt.Errorf("journal: %s=%g는 (0, %s=%g) 범위여야 한다",
 			KeySpillLowRatio, c.SpillLowRatio, KeySpillHighRatio, c.SpillHighRatio)
 	}
-	if c.PrimaryMaxBytes < 0 || c.SpillMaxBytes < 0 {
-		return fmt.Errorf("journal: %s·%s는 음수일 수 없다", KeyPrimaryMaxBytes, KeySpillMaxBytes)
+	if c.PrimaryMaxBytes < 0 || c.SpillMaxBytes < 0 || c.HoldMaxBytes < 0 {
+		return fmt.Errorf("journal: %s·%s·%s는 음수일 수 없다", KeyPrimaryMaxBytes, KeySpillMaxBytes, KeyHoldMaxBytes)
+	}
+	if c.HoldMaxAge < 0 {
+		return fmt.Errorf("journal: %s는 음수일 수 없다", KeyHoldMaxAge)
 	}
 	for _, name := range c.RequiredConsumers {
 		if err := format.ValidateConsumerName(name); err != nil {

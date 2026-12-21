@@ -29,6 +29,8 @@ var (
 	IndexMagic   = [8]byte{'J', 'R', 'N', 'L', 'I', 'D', 'X', '1'}
 	HeadMagic    = [8]byte{'J', 'R', 'N', 'L', 'H', 'E', 'A', 'D'}
 	OffsetMagic  = [8]byte{'J', 'R', 'N', 'L', 'O', 'F', 'F', 'S'}
+	// WrittenMagic은 written 파일(§8.2, S23)이다. 레이아웃은 head와 같고 magic만 다르다.
+	WrittenMagic = [8]byte{'J', 'R', 'N', 'L', 'W', 'R', 'T', 'N'}
 )
 
 // 고정 크기(바이트). segment-format.md의 각 표와 1:1로 대응한다.

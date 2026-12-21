@@ -1,7 +1,9 @@
 package dev.clipsplatform.data.journal;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +44,26 @@ final class OffsetStore {
     }
 
     /**
+     * {@code written}을 읽는다 ({@code segment-format.md} §8.2).
+     *
+     * <p>56바이트 고정 파일이라 그보다 하나 더만 읽는다 — 누가 큰 파일을 놓아도 그만큼 메모리를 잡지 않는다.
+     *
+     * @return 읽은 위치. 파일이 없으면 빈 {@link Optional}
+     * @throws IOException 파일을 읽을 수 없을 때
+     * @throws JournalFormatException 길이·magic·CRC·version이 맞지 않을 때(제자리 덮어쓰기 중의 찢어진 읽기 포함)
+     */
+    Optional<Head> readWritten() throws IOException {
+        Path path = layout.writtenPath();
+        byte[] raw;
+        try (InputStream in = Files.newInputStream(path)) {
+            raw = in.readNBytes(SegmentFormat.HEAD_LEN + 1);
+        } catch (NoSuchFileException e) {
+            return Optional.empty();
+        }
+        return Optional.of(Head.readWritten(raw));
+    }
+
+    /**
      * 소비자 offset을 읽는다.
      *
      * <p>파일이 없으면 <b>새 소비자</b>다. 시작 위치는 소비자 설정이 정한다 (§9).
@@ -69,6 +91,30 @@ final class OffsetStore {
         Path path = layout.offsetPath(consumer);
         Files.createDirectories(DurableFiles.parentOf(path), DurableFiles.dirAttrs());
         DurableFiles.writeAtomic(path, offset.toBytes());
+    }
+
+    /**
+     * spill 쪽 소비자 위치 사본을 쓴다 ({@code segment-format.md} §9.1). 원본({@link #writeConsumer})을 교체한 <b>뒤에만</b>
+     * 부른다 — 그래야 사본이 원본과 같거나 뒤처지고, 뒤처진 사본으로 되살리면 중복이지 빠짐이 아니다.
+     *
+     * <p>방법은 원본과 같다: 임시 파일 → fdatasync → rename → 디렉터리 fsync. spill이 없으면 아무것도 하지 않는다.
+     *
+     * @param consumer 소비자 이름
+     * @param offset 원본에 쓴 것과 같은 값
+     * @throws IOException 사본을 쓸 수 없을 때. 어느 파일인지 문구에 담는다
+     */
+    void writeConsumerCopy(String consumer, ConsumerOffset offset) throws IOException {
+        Path path = layout.spillOffsetPath(consumer);
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.createDirectories(DurableFiles.parentOf(path), DurableFiles.dirAttrs());
+            DurableFiles.writeAtomic(path, offset.toBytes());
+        } catch (IOException e) {
+            // 원본은 이미 바뀌었다. 조용히 넘기면 장애 뒤 어디까지 되돌아갈지 아무도 모르므로 커밋 실패로 올린다(§9.1).
+            throw new IOException("소비자 %s 위치 사본을 쓸 수 없다: %s".formatted(consumer, path), e);
+        }
     }
 
     /**

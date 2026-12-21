@@ -15,7 +15,8 @@ import java.util.stream.Stream;
  * 디스크({@code spill})로 옮겨진다. <b>reader는 {@code primary} → {@code spill} 순서로
  * 찾으므로 소비자는 세그먼트가 지금 어디 있는지 신경 쓰지 않는다</b> (§2.1).
  *
- * <p>{@code head}와 {@code consumers/}는 항상 {@code primary}에만 있다 (§2.1).
+ * <p>{@code head}·{@code written}·{@code consumers/}는 {@code primary}에 있다 (§2.1). performance 모드는 커밋 때
+ * {@code spill}에도 소비자 위치 사본을 남긴다 (§9.1).
  *
  * <p>불변이고 스레드 안전하다.
  */
@@ -46,6 +47,25 @@ public final class StreamLayout {
     /** {@code head} 파일. 항상 {@code primary}에 있다. */
     Path headPath() {
         return primaryRoot.resolve("head");
+    }
+
+    /** {@code written} 파일 ({@code segment-format.md} §8.2). {@code head}처럼 항상 {@code primary}에 있다. */
+    Path writtenPath() {
+        return primaryRoot.resolve("written");
+    }
+
+    /**
+     * spill 쪽 소비자 위치 사본 ({@code segment-format.md} §9.1). spill이 없으면(durable 모드) {@code null}이다 — 원본이 이미
+     * 디스크라 사본이 없다.
+     *
+     * @param consumer 소비자 이름. {@link #offsetPath}와 같이 여기서 검사한다(경로 조작 방지)
+     */
+    Path spillOffsetPath(String consumer) {
+        JournalNames.validateConsumerName(consumer);
+        if (spillRoot == null) {
+            return null;
+        }
+        return spillRoot.resolve("consumers").resolve(consumer + ".offset");
     }
 
     /** {@code consumers/} 디렉터리. 항상 {@code primary}에 있다. */

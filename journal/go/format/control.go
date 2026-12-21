@@ -17,13 +17,20 @@ type Head struct {
 }
 
 // Marshal은 h를 dst 앞 HeadLen 바이트에 쓴다.
-func (h Head) Marshal(dst []byte) error {
+func (h Head) Marshal(dst []byte) error { return h.marshalAs(dst, HeadMagic) }
+
+// MarshalWritten은 h를 written 파일(segment-format.md §8.2)로 쓴다. 레이아웃은 head와 같고 magic만 `JRNLWRTN`이다.
+// written은 "쓰였다(아직 지속되었다고 보장하지 않는다)"이고 head는 "지속되었다"라서, 같은 값 타입을 쓰되 magic으로
+// 섞이지 않게 한다 — head 자리에 written 바이트가 들어가면 Unmarshal이 거절한다.
+func (h Head) MarshalWritten(dst []byte) error { return h.marshalAs(dst, WrittenMagic) }
+
+func (h Head) marshalAs(dst []byte, magic [8]byte) error {
 	if len(dst) < HeadLen {
 		return ErrShortBuffer
 	}
 	b := dst[:HeadLen]
 	clear(b)
-	putMagic8(b, HeadMagic)
+	putMagic8(b, magic)
 	le.PutUint16(b[8:], FormatVersion)
 	le.PutUint64(b[16:], h.NextOffset)
 	le.PutUint64(b[24:], h.SegmentBaseOffset)
@@ -39,12 +46,18 @@ func (h Head) Marshal(dst []byte) error {
 // ErrBadCRC를 만나면 reader는 **직전에 읽은 값을 유지하고 다음 polling에서
 // 다시 읽는다**(방어적 처리, segment-format.md §8). head 하나 때문에 소비를
 // 멈추면 안 된다.
-func (h *Head) Unmarshal(src []byte) error {
+func (h *Head) Unmarshal(src []byte) error { return h.unmarshalAs(src, HeadMagic) }
+
+// UnmarshalWritten은 written 파일을 읽는다. writer가 fsync·rename 없이 제자리에 덮어쓰므로 reader는 반쯤 바뀐 56B를
+// 볼 수 있다 — magic·CRC·version 중 하나라도 틀리면 오류이고, reader는 직전 값을 유지한다(segment-format.md §8.2 찢어진 읽기).
+func (h *Head) UnmarshalWritten(src []byte) error { return h.unmarshalAs(src, WrittenMagic) }
+
+func (h *Head) unmarshalAs(src []byte, magic [8]byte) error {
 	if len(src) < HeadLen {
 		return ErrShortBuffer
 	}
 	b := src[:HeadLen]
-	if !hasMagic8(b, HeadMagic) {
+	if !hasMagic8(b, magic) {
 		return ErrBadMagic
 	}
 	if got := le.Uint32(b[52:]); got != CRC32C(b[0:52]) {

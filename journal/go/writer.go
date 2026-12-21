@@ -114,6 +114,9 @@ type StreamWriter struct {
 	// head는 마지막으로 공개한 위치다.
 	head format.Head
 
+	// written은 쓰인 위치(segment-format.md §8.2)를 공개하는 파일이다. 복구를 마친 뒤 열고 Close가 닫는다.
+	written *writtenPublisher
+
 	// summaries는 sealed 세그먼트 요약 캐시다. sealed 세그먼트는 변하지 않으므로
 	// 캐시가 안전하고, 보관 판단이 매번 꼬리를 읽지 않아도 된다.
 	summaries map[uint64]segmentSummary
@@ -121,8 +124,10 @@ type StreamWriter struct {
 	stats writerStats
 
 	// stopCh·doneCh로 백그라운드 고루틴을 끝낸다. 닫는 쪽은 Close뿐이다.
-	stopCh chan struct{}
-	doneCh chan struct{}
+	// flushDoneCh는 쓰다 만 블록을 내보내는 고루틴(flushLoop)의 끝이다.
+	stopCh      chan struct{}
+	doneCh      chan struct{}
+	flushDoneCh chan struct{}
 }
 
 // writerStats는 운영 지표의 원천이다. 이름 대응은 metrics.go에 있다.
@@ -134,6 +139,15 @@ type writerStats struct {
 	segmentsForceDeleted uint64
 	spillEvents          uint64
 	spillBytes           uint64
+
+	// 지운 분량과 보류(streams.md §3.2 G2, §3.4, §5.1 S4).
+	deletedBytes                  uint64
+	forceDeletedBytes             uint64
+	forceDeletedUnconsumedRecords uint64
+	holdBytes                     int64
+	holdLimitBytes                int64
+	// holdReleased는 보류 해제 횟수다(소비자·이유별). 처음 해제할 때 만든다 — 보류가 없는 스트림은 할당하지 않는다.
+	holdReleased map[holdReleaseKey]uint64
 }
 
 // OpenWriter는 스트림의 writer를 연다.
@@ -175,9 +189,10 @@ func OpenWriter(cfg Config) (w *StreamWriter, err error) {
 		log:        logger,
 		warner:     slogWarner{log: logger},
 		summaries:  make(map[uint64]segmentSummary),
-		stopCh:     make(chan struct{}),
-		doneCh:     make(chan struct{}),
-		commitKick: make(chan struct{}, 1),
+		stopCh:      make(chan struct{}),
+		doneCh:      make(chan struct{}),
+		flushDoneCh: make(chan struct{}),
+		commitKick:  make(chan struct{}, 1),
 	}
 	w.commitIdle = sync.NewCond(&w.mu)
 	w.primarySpace = newSpaceSource(cfg.PrimaryMaxBytes, lay.primaryDir)
@@ -199,6 +214,7 @@ func OpenWriter(cfg Config) (w *StreamWriter, err error) {
 	}
 
 	go w.loop()
+	go w.flushLoop()
 	return w, nil
 }
 
@@ -214,15 +230,30 @@ func (w *StreamWriter) recoverAndOpen() error {
 		// 이어 쓰면 그 블록을 읽는 소비자가 전부 막힌다.
 		verifyFraming: true,
 	}
+	// 지속 위치를 잃었는지는 복구가 head를 건드리기 전에 본다(segment-format.md §9.2): 세대는 있는데 head가 없다.
+	// writer는 열 때마다 head를 쓰므로, 이것은 앞 writer의 head를 잃었다는 뜻이다(tmpfs가 비었다, 모드를 바꾸며 head를 옮기지 않았다).
+	_, headFound, headErr := w.offsets.readHead()
+	lost := headErr == nil && !headFound && generationExists(w.lay)
+
 	recovery, err := recoverStream(w.lay, opts, w.warner)
 	if err != nil {
 		return err
 	}
 	// 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 소비자가 멱등 키 (stream, generation, offset)로
-	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7).
-	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, w.cfg.GenerationRand, w.log.Warn)
+	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7). 지속 위치를 잃었으면 새 세대다(§9.2 2번).
+	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, lost, w.cfg.GenerationRand, w.log.Warn)
 	if err != nil {
 		return err
+	}
+	if lost {
+		// 소비자 위치 사본을 되살린다(§9.2 3번). 아래 reconcileDurablePositions가 복구된 next_offset보다 앞선 위치를
+		// 되돌린다(4번). durable 모드에는 사본이 없다(원본이 디스크에 그대로 있다).
+		restored, rerr := w.offsets.restoreConsumerCopies(w.log.Warn)
+		if rerr != nil {
+			return rerr
+		}
+		w.log.Warn("지속 위치를 잃은 스트림을 열었다. 소비자 위치를 사본에서 되살렸다",
+			"recovered_next_offset", recovery.nextOffset, "restored_consumers", restored)
 	}
 	w.nextOffset = recovery.nextOffset
 
@@ -285,6 +316,11 @@ func (w *StreamWriter) reconcileDurablePositions() error {
 		UpdatedTimeUS:     w.nowUS(),
 	}
 	if err = w.offsets.writeHead(w.head); err != nil {
+		return err
+	}
+	// written을 복구된 head로 덮어쓴다(segment-format.md §6 8번). 장애 전 written은 지속되지 않은 블록을 가리킬 수 있다.
+	// append를 받기 전(OpenWriter가 돌아오기 전)이다.
+	if w.written, err = openWrittenPublisher(w.lay.writtenPath(), w.head); err != nil {
 		return err
 	}
 
@@ -604,6 +640,8 @@ func (w *StreamWriter) flushBlockLocked() error {
 	w.unsyncedBytes += int64(len(w.frameBuf))
 	w.stats.compressedBytes += uint64(compressedLen)
 	w.resetBlock()
+	// 블록을 끝까지 쓴 뒤에 공개한다(§8.2 "반쯤 쓴 블록을 가리키면 안 된다"). fsync를 기다리지 않는다.
+	w.publishWrittenLocked()
 	return nil
 }
 
@@ -812,6 +850,7 @@ func (w *StreamWriter) Close() error {
 	// 백그라운드 고루틴을 먼저 끝낸다. 그러지 않으면 닫은 파일에 commit한다.
 	close(w.stopCh)
 	<-w.doneCh
+	<-w.flushDoneCh
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -832,6 +871,12 @@ func (w *StreamWriter) Close() error {
 	}
 	w.index = nil
 	w.seg = nil
+	if w.written != nil {
+		if cerr := w.written.close(); cerr != nil && err == nil {
+			err = cerr
+		}
+		w.written = nil
+	}
 	// 세그먼트·색인을 닫은 뒤에 푼다(lock 필드 주석). commit이 실패했어도 푼다 — 붙잡아 두면
 	// 이 프로세스가 살아 있는 동안 아무도 복구를 돌릴 수 없다.
 	if cerr := w.lock.release(); cerr != nil && err == nil {
@@ -874,6 +919,51 @@ func (w *StreamWriter) loop() {
 			}
 		}
 	}
+}
+
+// flushLoop는 쓰다 만 블록을 commit과 **따로** 내보내는 백그라운드 고루틴이다. **Close만 끝낸다**(stopCh).
+//
+// 왜 따로: 덜 찬 블록은 보통 commit이 내보내는데, commit은 loop 고루틴에서 fsync를 기다린다. fsync가 멈추면(durable 모드
+// 1초~33초 기록) loop도 멈춰 덜 찬 블록이 WriteAt되지 않고, written도 움직이지 않아 realtime이 멈춘다. segment-format.md §8.2는
+// "덜 찬 블록을 commit 때만 내보내는 구현이라면 fsync와 별개로 내보내야 한다"고 정한다.
+//
+// commit_interval마다 보고, **한 틱 내내 그대로 남은** 블록(같은 첫 offset)만 내보낸다. 평소에는 commit 틱이 먼저 내보내므로
+// 여기서 블록을 더 잘게 쪼개지 않는다. 그래서 덜 찬 블록도 최대 commit 간격의 두 배 안에 written으로 공개된다.
+func (w *StreamWriter) flushLoop() {
+	defer close(w.flushDoneCh)
+	ticker := time.NewTicker(w.cfg.CommitInterval)
+	defer ticker.Stop()
+	var seenFirst uint64
+	seen := false
+	for {
+		select {
+		case <-w.stopCh:
+			return
+		case <-ticker.C:
+			seenFirst, seen = w.flushStaleBlock(seenFirst, seen)
+		}
+	}
+}
+
+// flushStaleBlock은 flushLoop의 한 틱이다. 지난 틱에 본 블록이 그대로면 내보낸다. 다음 틱에 넘길 (첫 offset, 봤음)을 돌려준다.
+func (w *StreamWriter) flushStaleBlock(seenFirst uint64, seen bool) (uint64, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.blockRecords == 0 {
+		return 0, false
+	}
+	if !seen || seenFirst != w.blockFirstOffset {
+		return w.blockFirstOffset, true
+	}
+	// sync 중인 commit의 세그먼트를 닫으면 안 된다(rollSegmentLocked). 세그먼트 끝 근처에서만 걸리고, 그때는 commit이 끝나면
+	// 그 commit 다음 틱이 내보낸다.
+	if w.committing && w.mayRollLocked(0) {
+		return seenFirst, true
+	}
+	if err := w.flushBlockLocked(); err != nil {
+		w.log.Error("쓰다 만 블록 내보내기 실패. 다음 commit이 다시 한다", "error", err)
+	}
+	return 0, false
 }
 
 // slogWarner는 logWarner를 slog로 잇는다.

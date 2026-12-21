@@ -28,6 +28,12 @@ public final class JournalNames {
     public static final String CONSUMER_REALTIME = "realtime";
 
     /**
+     * 전송 소비자 이름 앞부분 {@code forward-} ({@code streams.md} §2). 전송 규칙마다 {@code forward-<대상>} 하나다.
+     * 보류(§3.4)와 범위 초과 건너뛰기(§3.5)가 이 이름으로 정해진다.
+     */
+    public static final String CONSUMER_FORWARD_PREFIX = "forward-";
+
+    /**
      * 세그먼트 파일 이름의 0 채움 10진수 폭 (§2).
      *
      * <p>{@code uint64} 최대값이 20자리이므로 모든 offset이 같은 폭으로 들어가고,

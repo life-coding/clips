@@ -31,6 +31,14 @@ type ReaderConfig struct {
 	// streams.md §2의 소비자 표를 따른다: store·archive는 earliest,
 	// realtime·forward-*는 latest. 비어 있으면 그 표에서 고른다.
 	Start StartPosition
+
+	// ReadLimit은 읽기 한도다(streams.md §2.1). 비어 있으면 소비자별 기본값(realtime=written, 나머지 head).
+	// written은 realtime만 쓸 수 있다 — 다른 이름이면 OpenReader가 거부한다.
+	ReadLimit ReadLimit
+
+	// OnOutOfRange는 다음에 읽을 offset이 지워졌을 때 할 일이다(streams.md §3.5). 비어 있으면 소비자별 기본값
+	// (forward-*·realtime=skip, 나머지 error). skip은 forward-*·realtime만 쓸 수 있다 — 다른 이름이면 OpenReader가 거부한다.
+	OnOutOfRange OutOfRange
 }
 
 // defaultStartFor는 소비자 이름에서 기본 시작 위치를 고른다 (streams.md §2).
@@ -87,8 +95,19 @@ type StreamReader struct {
 	log      *slog.Logger
 	consumer string
 
-	head format.Head
-	seg  *openSegment
+	// limitMode·oorMode는 열 때 정한 읽기 한도와 범위 초과 처리다(readeropts.go).
+	limitMode ReadLimit
+	oorMode   OutOfRange
+
+	// head는 지속된 위치(head 파일)다. limit은 실제로 읽는 한도다: head 모드면 head, written 모드면 head와 written 중
+	// next_offset이 큰 쪽(segment-format.md §8.2 순서). written은 찢어져 읽힐 수 있어 마지막으로 온전히 읽은 값을 둔다.
+	head        format.Head
+	limit       format.Head
+	lastWritten format.Head
+	seg         *openSegment
+
+	// spillCopyReady는 사본 디렉터리(<spill>/<stream>/consumers)를 이미 만들었다는 뜻이다(커밋마다 MkdirAll하지 않게).
+	spillCopyReady bool
 
 	// nextReadOffset은 다음에 돌려줄 레코드의 offset이다.
 	nextReadOffset uint64
@@ -127,9 +146,16 @@ type StreamReader struct {
 // offset 파일이 있으면 그 위치에서, 없으면 ReaderConfig.Start(또는 소비자별
 // 기본값)에서 시작한다 (segment-format.md §9 파일이 없을 때).
 //
-// 커밋된 offset이 현존하는 가장 오래된 세그먼트보다 과거면 ErrOffsetOutOfRange다.
-// **자동으로 건너뛰지 않는다** — 유실을 조용히 넘기지 않기 위한 것이고, 운영자가
-// journal-cli offset으로 되돌린다 (streams.md §3.2).
+// 커밋된 offset이 현존하는 가장 오래된 세그먼트보다 과거면: on_out_of_range=error(store·archive 기본)는
+// ErrOffsetOutOfRange다 — **자동으로 건너뛰지 않는다**(유실을 조용히 넘기지 않는다, 운영자가 journal-cli offset으로
+// 되돌린다, streams.md §3.2). skip(forward-*·realtime 기본)은 열기는 성공하고(위치는 그대로) 첫 Next가 *GapError를
+// 돌려준다(§3.5).
+//
+// 스트림에 세대 파일은 있는데 head가 없으면 ErrNotReady다(segment-format.md §9.2): writer가 지속 위치를 잃은 스트림을
+// 아직 복구하지 않았다. 이때 시작 위치를 정하면 소비자 사본이 되살아나기 전의 빈 위치로 시작해 그것을 커밋하게 된다.
+// 호출자는 잠시 뒤 다시 연다.
+//
+// 소비자 이름이 허용하지 않는 ReadLimit·OnOutOfRange면 거부한다(readeropts.go).
 func OpenReader(cfg Config, rc ReaderConfig) (*StreamReader, error) {
 	cfg, err := cfg.prepared()
 	if err != nil {
@@ -138,14 +164,23 @@ func OpenReader(cfg Config, rc ReaderConfig) (*StreamReader, error) {
 	if err = format.ValidateConsumerName(rc.Consumer); err != nil {
 		return nil, err
 	}
+	limitMode, oorMode, err := resolveReaderOptions(rc)
+	if err != nil {
+		return nil, err
+	}
 	lay := newLayout(cfg)
 	r := &StreamReader{
-		cfg:      cfg,
-		lay:      lay,
-		offsets:  offsetStore{lay: lay},
-		log:      cfg.Logger.With("stream", cfg.Stream, "consumer", rc.Consumer),
-		consumer: rc.Consumer,
-		record:   &Record{},
+		cfg:       cfg,
+		lay:       lay,
+		offsets:   offsetStore{lay: lay},
+		log:       cfg.Logger.With("stream", cfg.Stream, "consumer", rc.Consumer),
+		consumer:  rc.Consumer,
+		limitMode: limitMode,
+		oorMode:   oorMode,
+		record:    &Record{},
+	}
+	if err = r.checkWriterReady(); err != nil {
+		return nil, err
 	}
 	if err = r.refreshHead(); err != nil {
 		return nil, err
@@ -170,16 +205,35 @@ func OpenReader(cfg Config, rc ReaderConfig) (*StreamReader, error) {
 				return nil, err
 			}
 		case StartLatest:
-			r.nextReadOffset = r.head.NextOffset
+			r.nextReadOffset = r.limit.NextOffset
 		default:
 			return nil, fmt.Errorf("journal: 모르는 시작 위치 %q (earliest 또는 latest)", start)
 		}
 	}
 
 	if err := r.checkOffsetInRange(r.nextReadOffset); err != nil {
-		return nil, err
+		// skip이면 열기는 성공하고 위치도 **그대로 둔다**. 첫 Next가 세그먼트를 열다 범위 밖을 알아채고 잃은 구간을 알린다
+		// (openSegmentFor). 열 때 옮기면 NextReadOffset이 건너뛴 위치를 돌려줘, 그것을 확정 위치로 쓰는 호출자(forwarder)가
+		// 잃은 구간을 모른 채 지나간다.
+		if r.oorMode != OutOfRangeSkip || !errors.Is(err, ErrOffsetOutOfRange) {
+			return nil, err
+		}
 	}
 	return r, nil
+}
+
+// checkWriterReady는 writer가 지속 위치를 잃은 스트림을 아직 복구하지 않았는지 본다(segment-format.md §9.2).
+// 세대 파일이 어느 자리든 있는데 head가 없으면 ErrNotReady다. 둘 다 없으면 아직 아무도 쓰지 않은 새 스트림이다(지금 동작).
+func (r *StreamReader) checkWriterReady() error {
+	_, found, err := r.offsets.readHead()
+	if err != nil || found {
+		// 깨진 head는 refreshHead가 다룬다(직전 값 유지). 여기서는 "없음"만 본다.
+		return nil
+	}
+	if generationExists(r.lay) {
+		return fmt.Errorf("%w: 스트림 %q에 세대 파일은 있는데 head가 없다", ErrNotReady, r.cfg.Stream)
+	}
+	return nil
 }
 
 // earliestOffset은 현존하는 가장 오래된 레코드 offset이다.
@@ -214,16 +268,52 @@ func (r *StreamReader) checkOffsetInRange(offset uint64) error {
 // CRC 불일치나 해석 실패는 오류로 올리지 않는다. **직전에 읽은 값을 유지하고 다음
 // polling에서 다시 읽는다** (segment-format.md §8 CRC 불일치). head 하나 때문에
 // 소비를 멈추면 안 된다.
+//
+// written 모드면 written도 다시 읽어 한도(limit)를 head와 written 중 큰 쪽으로 정한다(segment-format.md §8.2 순서). written이
+// 찢어졌거나 깨졌으면 직전 값을 쓰고, 없으면 head로 물러선다(옛 writer, Java writer).
 func (r *StreamReader) refreshHead() error {
 	head, found, err := r.offsets.readHead()
-	if err != nil {
+	switch {
+	case err != nil:
 		r.log.Warn("head를 읽을 수 없다. 직전 값을 유지하고 다시 시도한다", "error", err)
-		return nil
-	}
-	if found {
+	case found:
 		r.head = head
 	}
+	r.limit = r.head
+	if r.limitMode != ReadLimitWritten {
+		return nil
+	}
+	written, found, err := r.offsets.readWritten()
+	switch {
+	case err != nil:
+		// 찢어진 읽기다(writer가 제자리에 덮어쓰는 중). 직전 값을 쓴다. 경고하지 않는다 — 정상 경로다.
+	case found:
+		r.lastWritten = written
+	default:
+		r.lastWritten = format.Head{}
+	}
+	if r.lastWritten.NextOffset > r.limit.NextOffset {
+		r.limit = r.lastWritten
+	}
 	return nil
+}
+
+// tentativeAt은 지금 세그먼트의 pos가 head(지속된 위치)가 덮지 않는, written만 공개한 구간인지 본다.
+//
+// 그 구간의 블록이 검사를 통과하지 못하면 손상이 아니라 "아직 안 보임"이다(segment-format.md §8.2 쓰인 구간의 검증) —
+// writer가 다시 열기 전의 옛 written이 장애로 사라진 블록을 가리킬 수 있다. head 모드에서는 언제나 false다.
+func (r *StreamReader) tentativeAt(pos int64) bool {
+	if r.limitMode != ReadLimitWritten || r.seg == nil || r.seg.sealed {
+		return false
+	}
+	switch {
+	case r.head.SegmentBaseOffset > r.seg.info.baseOffset:
+		return false // writer가 이 세그먼트를 sync하고 넘어갔다. 전부 지속됐다
+	case r.head.SegmentBaseOffset == r.seg.info.baseOffset:
+		return pos >= int64(r.head.DataEnd)
+	default:
+		return true
+	}
 }
 
 // Next는 Reader 인터페이스를 만족한다. 계약은 Reader.Next를 본다.
@@ -281,9 +371,9 @@ func (r *StreamReader) nextFromBlock() (bool, error) {
 		if offset < r.nextReadOffset {
 			continue
 		}
-		// head를 넘어서는 레코드는 전달하지 않는다 (segment-format.md §8 읽기 한도).
-		// head 갱신 순서상 일어나지 않지만, 방어적으로 둔다.
-		if offset >= r.head.NextOffset {
+		// 한도(head, written 모드면 written)를 넘어서는 레코드는 전달하지 않는다 (segment-format.md §8·§8.2 읽기 한도).
+		// 갱신 순서상 일어나지 않지만, 방어적으로 둔다.
+		if offset >= r.limit.NextOffset {
 			return false, nil
 		}
 		if !frame.CRCOK {
@@ -307,8 +397,8 @@ func (r *StreamReader) nextFromBlock() (bool, error) {
 
 // readLimit은 지금 세그먼트에서 읽어도 되는 블록 영역의 끝이다.
 //
-// sealed 세그먼트는 꼬리까지, 쓰고 있는 세그먼트는 **head가 공개한 data_end까지**다
-// (segment-format.md §8 읽기 한도). head가 다른 세그먼트를 가리키고 우리 세그먼트가
+// sealed 세그먼트는 꼬리까지, 쓰고 있는 세그먼트는 **한도(head, written 모드면 written)가 공개한 data_end까지**다
+// (segment-format.md §8·§8.2 읽기 한도). 한도가 다른 세그먼트를 가리키고 우리 세그먼트가
 // sealed도 아니면 읽을 것이 없다고 본다(refreshSealed가 곧 꼬리를 찾는다).
 func (r *StreamReader) readLimit() int64 {
 	if r.seg == nil {
@@ -317,8 +407,8 @@ func (r *StreamReader) readLimit() int64 {
 	if r.seg.sealed {
 		return int64(r.seg.footer.DataEnd)
 	}
-	if r.head.SegmentBaseOffset == r.seg.info.baseOffset {
-		return int64(r.head.DataEnd)
+	if r.limit.SegmentBaseOffset == r.seg.info.baseOffset {
+		return int64(r.limit.DataEnd)
 	}
 	return format.SegmentHeaderLen
 }
@@ -346,7 +436,7 @@ func (r *StreamReader) loadNextBlock() (bool, error) {
 			return false, err
 		}
 	}
-	if !r.seg.sealed && r.head.SegmentBaseOffset > r.seg.info.baseOffset {
+	if !r.seg.sealed && r.limit.SegmentBaseOffset > r.seg.info.baseOffset {
 		// writer가 이 세그먼트를 닫고 다음으로 넘어갔다. 그런데 blockPos는 꼬리 자리가 아니다:
 		// 우리가 마지막으로 본 head(data_end)와 seal 사이에 블록이 더 쓰였고, seal 직후 head
 		// (이 세그먼트의 최종 data_end)는 다음 세그먼트의 head가 덮어써 보지 못했다. 여기서
@@ -449,11 +539,28 @@ func (r *StreamReader) warnNoFooter(pos int64, cause error) {
 //
 // 검사 순서가 안전의 핵심이다: 헤더 CRC → 길이 필드 상한 → payload 읽기 →
 // payload CRC → 압축 해제. 길이 필드로 **먼저 할당하지 않는다.**
+//
+// written 모드에서 head가 덮지 않는 구간(tentativeAt)의 검사 실패는 "아직 안 보임"이다: 위치를 옮기지 않고
+// (false, nil)로 돌아가 다음 polling에서 다시 본다(segment-format.md §8.2).
 func (r *StreamReader) readBlockAt(pos int64) (bool, error) {
 	if _, err := readFullAt(r.seg.file, r.headerBuf[:], pos); err != nil {
+		if r.tentativeAt(pos) {
+			return false, nil
+		}
 		return false, fmt.Errorf("세그먼트 %s 위치 %d 블록 헤더 읽기 실패: %w",
 			r.seg.info.path, pos, err)
 	}
+	if ok, err := r.decodeBlockAt(pos); ok || err != nil || !r.tentativeAt(pos) {
+		return ok, err
+	}
+	// 아직 안 보이는 블록이었다. decodeBlockAt이 끊으려고 옮긴 위치를 되돌린다.
+	r.blockPos = pos
+	r.blockRecordCount, r.blockRecordsRead = 0, 0
+	return false, nil
+}
+
+// decodeBlockAt은 headerBuf에 읽어 둔 pos의 블록을 검사하고 풀어 블록 상태를 세운다(readBlockAt의 본체).
+func (r *StreamReader) decodeBlockAt(pos int64) (bool, error) {
 	marker := format.ClassifyMarker(r.headerBuf[:4])
 	if marker != format.MarkerBlock {
 		// 읽기 한도 안인데 블록이 아니다. head나 꼬리가 가리킨 범위와 실제
@@ -498,6 +605,9 @@ func (r *StreamReader) readBlockAt(pos int64) (bool, error) {
 	r.payloadBuf = growTo(r.payloadBuf, int(compressedLen))
 	payload := r.payloadBuf[:compressedLen]
 	if _, err := readFullAt(r.seg.file, payload, pos+format.BlockHeaderLen); err != nil {
+		if r.tentativeAt(pos) {
+			return false, nil
+		}
 		return false, fmt.Errorf("세그먼트 %s 위치 %d payload 읽기 실패: %w",
 			r.seg.info.path, pos, err)
 	}
@@ -540,7 +650,7 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 	if err := r.refreshHead(); err != nil {
 		return false, err
 	}
-	if offset >= r.head.NextOffset {
+	if offset >= r.limit.NextOffset {
 		return false, nil
 	}
 	segments, err := r.lay.listSegments()
@@ -551,7 +661,14 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 		return false, nil
 	}
 	if offset < segments[0].baseOffset {
-		// 강제 삭제가 이 소비자를 추월했다 (streams.md §3.2).
+		// 강제 삭제가 이 소비자를 추월했다 (streams.md §3.2). skip이면 건너뛰고 잃은 구간을 알린다(§3.5 "읽는 도중").
+		if r.oorMode == OutOfRangeSkip {
+			gap, gerr := r.skipToEarliest(offset)
+			if gerr != nil {
+				return false, gerr
+			}
+			return false, gap
+		}
 		return false, fmt.Errorf("%w: 소비자 %q의 offset %d < 가장 오래된 offset %d",
 			ErrOffsetOutOfRange, r.consumer, offset, segments[0].baseOffset)
 	}
@@ -597,11 +714,20 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 		_ = file.Close() //nolint:errcheck // 읽기 전용 핸들. 원인 오류를 덮지 않는다
 		return false, cause
 	}
+	// written 모드에서 head가 아직 공개하지 않은 offset의 세그먼트라면 헤더 실패는 "아직 안 보임"이다(segment-format.md §8.2):
+	// 장애 전 옛 written이 다 만들어지지 않은 세그먼트를 가리킬 수 있다.
+	tentative := r.limitMode == ReadLimitWritten && offset >= r.head.NextOffset
 	var headerBuf [format.SegmentHeaderLen]byte
 	if _, err := readFullAt(file, headerBuf[:], 0); err != nil {
+		if tentative {
+			return closeOnError(nil)
+		}
 		return closeOnError(fmt.Errorf("세그먼트 %s 헤더 읽기 실패: %w", info.path, err))
 	}
 	if err := seg.header.Unmarshal(headerBuf[:]); err != nil {
+		if tentative {
+			return closeOnError(nil)
+		}
 		// 모르는 format_version이나 깨진 헤더다. 추측하지 않고 올린다.
 		return closeOnError(fmt.Errorf("세그먼트 %s 헤더 해석 실패: %w", info.path, err))
 	}
@@ -688,11 +814,11 @@ func (r *StreamReader) waitForData(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			before := r.head
+			before := r.limit
 			if err := r.refreshHead(); err != nil {
 				return err
 			}
-			if r.head != before {
+			if r.limit != before {
 				return nil
 			}
 			// head가 그대로여도 세그먼트가 새로 생겼을 수 있다(roll 직후).
@@ -745,11 +871,30 @@ func (r *StreamReader) Commit() error {
 	if r.closed {
 		return ErrClosed
 	}
-	return r.offsets.writeConsumer(r.consumer, format.ConsumerOffset{
+	return r.commit(format.ConsumerOffset{
 		CommittedNextOffset: r.nextReadOffset,
 		CommitTimeUS:        r.cfg.Now().UnixMicro(),
 		LastEventTimeUS:     r.curEventTimeUS,
 	})
+}
+
+// commit은 원본을 교체한 **뒤** performance 모드면 spill에 사본을 쓴다(segment-format.md §9.1). 그래서 사본은 원본과 같거나
+// 뒤처진다. written 모드(realtime)는 사본을 쓰지 않는다 — 시작 위치가 latest라 잃어도 지난 구간을 다시 평가하지 않고,
+// 실시간 지연을 디스크 fsync에 묶지 않는다. 사본 쓰기 실패는 커밋 실패다(원본은 이미 바뀌었다).
+func (r *StreamReader) commit(offset format.ConsumerOffset) error {
+	if err := r.offsets.writeConsumer(r.consumer, offset); err != nil {
+		return err
+	}
+	if r.lay.spillDir == "" || r.limitMode == ReadLimitWritten {
+		return nil
+	}
+	if !r.spillCopyReady {
+		if err := r.offsets.ensureConsumerCopyDir(); err != nil {
+			return err
+		}
+		r.spillCopyReady = true
+	}
+	return r.offsets.writeConsumerCopy(r.consumer, offset)
 }
 
 // CommitOffset은 "next 앞까지 처리했다"를 지속시킨다. 재시작 후에는 next부터 읽는다.
@@ -771,7 +916,7 @@ func (r *StreamReader) CommitOffset(next uint64, lastEventTimeUS int64) error {
 		return fmt.Errorf("journal: 소비자 %s: 커밋할 offset %d이 읽은 위치 %d보다 크다",
 			r.consumer, next, r.nextReadOffset)
 	}
-	return r.offsets.writeConsumer(r.consumer, format.ConsumerOffset{
+	return r.commit(format.ConsumerOffset{
 		CommittedNextOffset: next,
 		CommitTimeUS:        r.cfg.Now().UnixMicro(),
 		LastEventTimeUS:     lastEventTimeUS,
@@ -835,7 +980,7 @@ func (r *StreamReader) SeekToLatest() error {
 	if err := r.refreshHead(); err != nil {
 		return err
 	}
-	return r.SeekToOffset(r.head.NextOffset)
+	return r.SeekToOffset(r.limit.NextOffset)
 }
 
 // SeekToTime은 event_time_us가 timeUS 이후인 레코드가 나올 수 있는 **첫 블록**으로
@@ -861,8 +1006,8 @@ func (r *StreamReader) Lag() (lagRecords uint64, lagSeconds float64, err error) 
 	if err := r.refreshHead(); err != nil {
 		return 0, 0, err
 	}
-	if r.head.NextOffset > r.nextReadOffset {
-		lagRecords = r.head.NextOffset - r.nextReadOffset
+	if r.limit.NextOffset > r.nextReadOffset {
+		lagRecords = r.limit.NextOffset - r.nextReadOffset
 	}
 	if r.curEventTimeUS > 0 {
 		delta := r.cfg.Now().UnixMicro() - r.curEventTimeUS

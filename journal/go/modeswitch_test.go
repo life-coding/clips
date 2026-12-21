@@ -1,13 +1,13 @@
 // 저장 위치 모드(performance ↔ durable)의 경계 상황: 모드를 바꿔 재시작, performance의 tmpfs 소실(전원 장애),
 // 세그먼트를 넘기는 순간의 reader (C8 할 일 2·3, 측정 중 찾은 경쟁).
-// 기준: spec/journal/segment-format.md §2.1(head·consumers는 primary에만), §8(head까지만 읽는다), §8.1(세대 파일),
-// docs/poc/journal-mode-compare.md §4(전원 장애)·§5(전환 절차).
+// 기준: spec/journal/segment-format.md §2.1(head는 primary에만, consumers는 primary + spill 사본), §8(head까지만 읽는다),
+// §8.1(세대 파일), §9.1·§9.2(소비자 위치 사본, 지속 위치를 잃은 스트림 — C9), docs/poc/journal-mode-compare.md §4·§5.
 //
 // 고정하는 것:
-//   - 설정만 바꾸면 잃는 것이 있다(Without 테스트). 이 테스트가 깨지면 writer가 전환을 스스로
-//     처리하게 된 것이니 리포트의 전환 절차도 고친다.
+//   - 설정만 바꿔 재시작해도(Without 테스트) 소비자는 사본(§9.1)에서 마지막 위치로 이어 가고, head를 잃었으므로 새
+//     세대로 연다(§9.2). 잃는 것은 performance→durable에서 primary(tmpfs)에만 있던 꼬리뿐이다.
 //   - 리포트가 적은 파일 이전 절차(migrateForTest)를 따르면 레코드·소비자 위치·세대를 하나도 잃지 않는다.
-//   - tmpfs가 비면 꼬리·head·소비자 offset을 잃는다(PowerLoss 테스트).
+//   - tmpfs가 비면 꼬리·head를 잃지만 소비자는 마지막 위치부터 이어 읽고 중복이 없다(PowerLoss 테스트, C9 완료 기준).
 //   - reader는 head가 공개하지 않은, 만드는 중인 세그먼트를 열지 않는다(ReaderWaits 테스트).
 package journal
 
@@ -124,9 +124,9 @@ func (s switchEnv) reopen(t *testing.T) reopened {
 	return reopened{next: w.NextOffset(), generation: w.generation, consumerStart: r.NextReadOffset(), earliest: earliest}
 }
 
-// TestModeSwitchWithoutMigration은 설정만 바꿔 재시작했을 때 생기는 일을 고정한다.
+// TestModeSwitchWithoutMigration은 설정만 바꿔 재시작했을 때 생기는 일을 고정한다(C9 뒤: §9.1 사본·§9.2 새 세대).
 func TestModeSwitchWithoutMigration(t *testing.T) {
-	t.Run("performance→durable: primary에 남은 꼬리와 소비자 위치를 잃는다", func(t *testing.T) {
+	t.Run("performance→durable: primary의 꼬리만 잃고 소비자는 이어 간다, 새 세대", func(t *testing.T) {
 		s := newPerfToDurable(t)
 		gen := s.fill(t)
 		primary, spill := s.env.segmentFiles(t)
@@ -137,26 +137,30 @@ func TestModeSwitchWithoutMigration(t *testing.T) {
 		if got.next >= switchRecords {
 			t.Fatalf("next=%d. primary(tmpfs)의 꼬리가 보이면 writer가 전환을 처리하게 된 것이다 — 리포트 §5를 고친다", got.next)
 		}
-		// 같은 세대로 잃은 offset을 다시 쓴다 — 멱등 키 (stream, generation, offset)가 옛 레코드와 겹친다.
-		if got.generation != gen {
-			t.Errorf("세대가 바뀌었다. 리포트 §5의 '같은 세대로 offset을 다시 쓴다'를 고친다")
+		// head를 잃었으므로(durable root = 옛 spill에는 head가 없다) 새 세대다 — 잃은 offset을 다시 써도 키가 겹치지 않는다.
+		if got.generation == gen {
+			t.Errorf("세대가 그대로다. head를 잃은 스트림은 새 세대로 열어야 한다(segment-format.md §9.2)")
 		}
-		// 소비자 offset은 primary에만 있으므로(§2.1) 처음부터 다시 읽는다.
-		if got.consumerStart != got.earliest || got.consumerStart >= switchConsumed {
-			t.Errorf("소비자 시작=%d(earliest=%d). 처음부터 다시 읽을 것으로 봤다", got.consumerStart, got.earliest)
+		// durable root의 consumers/는 옛 spill의 사본 자리다(§9.1). 그래서 처음부터가 아니라 커밋한 위치에서 이어 간다.
+		if got.consumerStart != switchConsumed {
+			t.Errorf("소비자 시작=%d, want %d(사본에서 이어 간다)", got.consumerStart, switchConsumed)
 		}
-		t.Logf("잃은 꼬리 %d건(offset %d~%d), 소비자 재처리 %d건", switchRecords-got.next, got.next, switchRecords-1, switchConsumed-got.consumerStart)
+		t.Logf("잃은 꼬리 %d건(offset %d~%d), 소비자는 %d부터 이어 간다", switchRecords-got.next, got.next, switchRecords-1, got.consumerStart)
 	})
 
-	t.Run("durable→performance: 레코드는 남지만 소비자 위치를 잃어 처음부터 다시 읽는다", func(t *testing.T) {
+	t.Run("durable→performance: 레코드·소비자 위치가 남는다, 새 세대", func(t *testing.T) {
 		s := newDurableToPerf(t)
 		gen := s.fill(t)
 		got := s.reopen(t)
-		if got.next != switchRecords || got.generation != gen {
-			t.Fatalf("next=%d 세대 같음=%v. 레코드와 세대는 옛 디스크 자리(spill)에서 찾아야 한다", got.next, got.generation == gen)
+		if got.next != switchRecords {
+			t.Fatalf("next=%d. 레코드는 옛 디스크 자리(spill)에서 찾아야 한다", got.next)
 		}
-		if got.consumerStart != 0 {
-			t.Errorf("소비자 시작=%d. 새 primary에 offset 파일이 없으니 0부터 다시 읽을 것으로 봤다", got.consumerStart)
+		if got.generation == gen {
+			t.Errorf("세대가 그대로다. 새 primary에 head가 없으면 새 세대로 연다(segment-format.md §9.2)")
+		}
+		// 옛 durable root의 consumers/가 새 spill의 사본 자리다. writer가 되살린다(§9.2 3번).
+		if got.consumerStart != switchConsumed {
+			t.Errorf("소비자 시작=%d, want %d", got.consumerStart, switchConsumed)
 		}
 	})
 }
@@ -292,30 +296,146 @@ func TestReaderWaitsForSegmentBeingCreated(t *testing.T) {
 	}
 }
 
-// TestPerformancePowerLossEmptiesPrimary는 performance 모드에서 전원·OS 장애로 tmpfs(primary)가 비었을 때를 흉내 낸다
-// (C8 할 일 2: 전원 차단은 재현하지 않고 잃는 범위를 계산한다 — 이 테스트는 그 계산의 바탕인 "무엇이 남는가"를 고정한다).
-// 남는 것은 spill된 세그먼트와 세대뿐이다. head·소비자 offset·spill 전 꼬리는 잃는다(segment-format.md §2.1). 그래서:
-//   - 꼬리(spill 전 레코드)를 잃는다 — ST-K3이 허용한 "메모리에 있던 분량"이다
-//   - 같은 세대로 잃은 offset을 다시 쓴다, 소비자는 spill된 처음부터 다시 읽는다 — 리포트 §4의 결정 필요 사항
-func TestPerformancePowerLossEmptiesPrimary(t *testing.T) {
+// TestPerformancePowerLossResumesFromCopy는 performance 모드에서 전원·OS 장애로 tmpfs(primary)가 비었을 때를 흉내 낸다
+// (C9 완료 기준: "tmpfs를 지운 뒤 재기동 → 마지막 위치부터 이어 읽고 중복 0"). 남는 것은 spill된 세그먼트·세대·소비자 위치
+// 사본(segment-format.md §9.1)이다. 그래서:
+//   - 꼬리(spill 전 레코드)는 잃는다 — ST-K3이 허용한 "메모리에 있던 분량"이다
+//   - writer보다 먼저 뜬 reader는 시작 위치를 정하지 않는다(ErrNotReady, §9.2)
+//   - writer는 새 세대로 열고 사본을 되살린다 → store는 커밋한 5000부터 이어 읽고, 이미 저장한 (세대, offset)을 다시 받지 않는다
+//   - 잃은 꼬리의 offset은 새 레코드에 다시 붙지만 세대가 달라 멱등 키가 겹치지 않는다
+func TestPerformancePowerLossResumesFromCopy(t *testing.T) {
 	s := newPerfToDurable(t)
-	gen := s.fill(t)
+	oldGen := s.fill(t)
 	if err := os.RemoveAll(s.before.Root); err != nil {
 		t.Fatalf("primary 지우기: %v", err)
 	}
-	after := s.before
-	after.PrimaryMaxBytes = testSegmentBytes * 50 // 다시 연 뒤 곧바로 spill이 돌지 않게
-	s.after = after
-	got := s.reopen(t)
-	if got.next >= switchRecords {
-		t.Fatalf("next=%d. 꼬리를 잃지 않았다면 리포트 §4의 계산을 고친다", got.next)
+	cfg := s.before
+	cfg.PrimaryMaxBytes = testSegmentBytes * 50 // 다시 연 뒤 곧바로 spill이 돌지 않게
+
+	// 재부팅 뒤 소비자가 writer보다 먼저 뜬 경우: 시작 위치를 정하면 사본을 덮는다.
+	if _, err := OpenReader(cfg, ReaderConfig{Consumer: format.ConsumerStore}); !errors.Is(err, ErrNotReady) {
+		t.Fatalf("writer 복구 전 OpenReader = %v, want ErrNotReady", err)
 	}
-	if got.generation != gen {
-		t.Errorf("세대가 바뀌었다. 리포트 §4의 'offset 재사용'을 고친다")
+
+	w, err := OpenWriter(cfg)
+	if err != nil {
+		t.Fatalf("다시 연 OpenWriter: %v", err)
 	}
-	if got.consumerStart != got.earliest {
-		t.Errorf("소비자 시작=%d, earliest=%d. 처음부터 다시 읽을 것으로 봤다", got.consumerStart, got.earliest)
+	t.Cleanup(func() {
+		if cerr := w.Close(); cerr != nil {
+			t.Errorf("writer Close: %v", cerr)
+		}
+	})
+	newGen := w.Generation()
+	if newGen == oldGen {
+		t.Fatal("세대가 그대로다. head를 잃은 스트림은 새 세대로 열어야 한다(segment-format.md §9.2)")
 	}
-	t.Logf("잃은 꼬리 %d건, 같은 세대로 offset %d부터 다시 쓴다, 소비자는 %d부터 다시 읽는다(이미 %d까지 저장)",
-		switchRecords-got.next, got.next, got.consumerStart, switchConsumed)
+	recovered := w.NextOffset()
+	if recovered >= switchRecords {
+		t.Fatalf("next=%d. 꼬리를 잃지 않았다면 리포트 §4의 계산을 고친다", recovered)
+	}
+	// 다시 연 뒤 새 레코드 100건. 잃은 꼬리의 offset(recovered~)에 붙는다.
+	const more = 100
+	writeRecords(t, w, more)
+
+	r, err := OpenReader(cfg, ReaderConfig{Consumer: format.ConsumerStore})
+	if err != nil {
+		t.Fatalf("다시 연 OpenReader: %v", err)
+	}
+	t.Cleanup(func() {
+		if cerr := r.Close(); cerr != nil {
+			t.Errorf("reader Close: %v", cerr)
+		}
+	})
+	gen, err := r.Generation()
+	if err != nil || gen != newGen {
+		t.Fatalf("reader 세대 = %v, %v. writer의 새 세대를 읽어야 한다", gen, err)
+	}
+	if r.NextReadOffset() != switchConsumed {
+		t.Fatalf("소비자 시작=%d, want %d(마지막으로 커밋한 위치)", r.NextReadOffset(), switchConsumed)
+	}
+
+	// 장애 전에 저장한 키: (옛 세대, 0~4999). 장애 뒤 받은 키가 그것과 겹치면 중복이다.
+	type key struct {
+		gen    format.Generation
+		offset uint64
+	}
+	seen := make(map[key]bool, switchConsumed+int(recovered)+more)
+	for o := uint64(0); o < switchConsumed; o++ {
+		seen[key{oldGen, o}] = true
+	}
+	want := recovered + more - switchConsumed
+	got := readRecords(t, r, int(want))
+	dup := 0
+	for i, o := range got {
+		if o != switchConsumed+uint64(i) {
+			t.Fatalf("%d번째 offset=%d, want %d(빠짐 없이 이어 읽는다)", i, o, switchConsumed+uint64(i))
+		}
+		k := key{gen, o}
+		if seen[k] {
+			dup++
+		}
+		seen[k] = true
+	}
+	if dup != 0 {
+		t.Errorf("중복 %d건", dup)
+	}
+	t.Logf("잃은 꼬리 %d건, 새 세대로 offset %d부터 다시 쓴다, 소비자는 %d부터 이어 읽었다(%d건, 중복 0)",
+		switchRecords-recovered, recovered, switchConsumed, len(got))
+}
+
+// TestConsumerCopyFollowsCommit은 performance 모드 커밋이 spill에 사본을 남기고(segment-format.md §9.1), realtime(written)은
+// 남기지 않으며, DeleteConsumerOffset이 둘 다 지우는지 본다.
+func TestConsumerCopyFollowsCommit(t *testing.T) {
+	env := newTestEnv(t)
+	w := env.openWriter(t)
+	writeRecords(t, w, 50)
+	lay := newLayout(env.cfg)
+	readCopy := func(name string) (format.ConsumerOffset, bool) {
+		t.Helper()
+		raw, err := os.ReadFile(lay.offsetCopyPath(name)) //nolint:gosec // 테스트 임시 디렉터리
+		if errors.Is(err, os.ErrNotExist) {
+			return format.ConsumerOffset{}, false
+		}
+		if err != nil {
+			t.Fatalf("사본 읽기: %v", err)
+		}
+		var o format.ConsumerOffset
+		if err := o.Unmarshal(raw); err != nil {
+			t.Fatalf("사본 해석: %v", err)
+		}
+		return o, true
+	}
+
+	r := env.openReader(t, format.ConsumerStore, StartEarliest)
+	readRecords(t, r, 30)
+	if err := r.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if o, ok := readCopy(format.ConsumerStore); !ok || o.CommittedNextOffset != 30 {
+		t.Fatalf("store 사본 = %+v, %v. want 30", o, ok)
+	}
+
+	rt, err := OpenReader(env.cfg, ReaderConfig{Consumer: format.ConsumerRealtime, Start: StartEarliest})
+	if err != nil {
+		t.Fatalf("realtime OpenReader: %v", err)
+	}
+	t.Cleanup(func() { _ = rt.Close() })
+	readRecords(t, rt, 10)
+	if err := rt.Commit(); err != nil {
+		t.Fatalf("realtime Commit: %v", err)
+	}
+	if _, ok := readCopy(format.ConsumerRealtime); ok {
+		t.Error("realtime(read_limit=written)은 사본을 쓰지 않는다(segment-format.md §9.1)")
+	}
+
+	if err := DeleteConsumerOffset(env.cfg, format.ConsumerStore); err != nil {
+		t.Fatalf("DeleteConsumerOffset: %v", err)
+	}
+	if _, ok := readCopy(format.ConsumerStore); ok {
+		t.Error("사본이 남았다. 지우지 않으면 §9.2가 그 소비자를 되살린다")
+	}
+	if _, found, _ := ReadConsumerOffset(env.cfg, format.ConsumerStore); found {
+		t.Error("원본이 남았다")
+	}
 }
