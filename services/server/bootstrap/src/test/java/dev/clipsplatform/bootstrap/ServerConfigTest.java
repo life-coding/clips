@@ -59,6 +59,25 @@ class ServerConfigTest {
     }
 
     @Test
+    @DisplayName("알람 비밀 값 키(H30)는 환경 변수로만, 32바이트 Base64만 받고 메시지에 키를 넣지 않는다")
+    void alertingSecretKey() {
+        String key = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(ServerConfig.ALERTING_SECRET_KEY, key), Map.of()));
+        ServerConfig config = ServerConfig.from(Map.of(ServerConfig.HTTP_PUBLIC_URL, "https://console.example.test/"),
+                Map.of("DATA_ALERTING_SECRET_KEY", key));
+        assertEquals(java.util.Optional.of(key), config.alerting().secretKey());
+        assertEquals(java.util.Optional.of("https://console.example.test"), config.alerting().publicUrl());
+        assertFalse(config.alerting().toString().contains(key));
+        String shortKey = java.util.Base64.getEncoder().encodeToString(new byte[16]);
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(), Map.of("DATA_ALERTING_SECRET_KEY", shortKey)));
+        assertFalse(rejected.getMessage().contains(shortKey));
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(ServerConfig.HTTP_PUBLIC_URL, "ftp://x"), Map.of()));
+    }
+
+    @Test
     @DisplayName("파일의 저장소 키도 환경 변수로 덮어쓴다")
     void storeKeysFromFileCanBeOverridden() {
         ServerConfig config = ServerConfig.from(Map.of("data.store.clickhouse.database", "clips_h"),

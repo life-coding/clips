@@ -20,6 +20,8 @@ include(
     // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
     "services:server:device-registry",
     "services:server:data-ingest-config",
+    // 알람 저장소·처리·통지(data 스키마, 이력 표 분리) — 작업 H30. /api/v1/alerts는 데이터 플랫폼 API다(ADR-0008 표)
+    "services:server:data-alerting",
     "services:server:data-query",
     "services:server:data-store-clickhouse",
     "services:server:app-visibility-search",

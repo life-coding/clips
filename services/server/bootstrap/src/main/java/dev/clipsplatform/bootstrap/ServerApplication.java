@@ -132,6 +132,20 @@ final class ServerApplication implements AutoCloseable {
                     "작업 실행을 켜지 않았다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다. 내보내기는 503이다");
         }
 
+        // 알람(H30): 저장소·처리·통지. PostgreSQL이 있어야 연다 — 없으면 알람 API가 503이다. 내부 포트(/internal/alerting/*)에
+        // realtime 발동 경로를 꽂는다.
+        Optional<AlertingAssembly> alerting;
+        try {
+            alerting = store.map(opened -> AlertingAssembly.start(opened.dataSource(), config.alerting(), clock));
+        } catch (RuntimeException e) {
+            jobs.ifPresent(JobAssembly::close);
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
+        if (store.isPresent() && alerting.isPresent()) {
+            store.get().useAlerting(alerting.get().api());
+        }
+
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
         OpsApi ops;
         try {
@@ -139,11 +153,12 @@ final class ServerApplication implements AutoCloseable {
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
                     opened.health()::rows)));
         } catch (RuntimeException e) {
+            alerting.ifPresent(AlertingAssembly::close);
             jobs.ifPresent(JobAssembly::close);
             store.ifPresent(ConfigStore::close);
             throw e;
         }
-        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs);
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;
