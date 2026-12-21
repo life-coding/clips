@@ -23,6 +23,7 @@ Analysis
 └─ Statistics                  #/analysis/stats              집계·엔진 비교
 Monitor
 ├─ 보안 관제                   #/monitor/security?tab=overview|firewall|ips|ddos|…   화면 하나 + 탭(첫 탭 통합) — SC2-D15·D16
+├─ 알람                        #/monitor/alerts              알람 목록 + 옆 패널(침해 확인 흐름) — CF-D1, J31. 전역 종도 이 화면으로
 ├─ Devices                     #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나, 장비 단위 — J11)
 └─ System                      #/monitor/system              어플라이언스 상태(프로세스·CPU·메모리·디스크·DB) + 파이프라인 요약
 Report
