@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	journal "github.com/life-coding/clips/journal/go"
 	jv1 "github.com/life-coding/clips/journal/go/gen/journalv1alpha1"
 	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
 	"github.com/life-coding/clips/services/forwarder/go/internal/snapshot"
@@ -461,4 +462,43 @@ func contains(s []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// 지운 규칙은 performance 모드의 소비자 위치 사본(segment-format.md §9.1)까지 지운다 — 원본만 지우면 전원 장애 뒤 writer가
+// 사본에서 소비자를 되살려 보류가 다시 잡힌다(§9.2, journal.DeleteConsumerOffset).
+func TestDeletedRuleRemovesOffsetCopy(t *testing.T) {
+	j := testsink.NewJournalWith(t, func(c *journal.Config) {
+		c.Mode = journal.ModePerformance
+		c.PrimaryMaxBytes, c.SpillMaxBytes = 64<<20, 64<<20 // 시험 머신 디스크 사용률과 무관하게
+	})
+	cfg, err := j.Config("received")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := New(ctx, Options{JournalConfig: j.Config, Logger: slog.New(slog.DiscardHandler)})
+	defer a.Stop()
+	framing := "lf"
+	rule := snapshot.Rule{
+		RuleID: 31, Name: "t", Enabled: true, Stream: "received",
+		Dest:   snapshot.Dest{Host: "127.0.0.1", Port: 9, Protocol: "tcp"},
+		Format: snapshot.Format{Kind: "raw"}, Framing: &framing, MaxMessageBytes: 65536,
+	}
+	if res := a.Apply(&snapshot.Snapshot{Revision: 1, Rules: []snapshot.Rule{rule}}); res.Rules[0].Result != "applied" {
+		t.Fatalf("적용: %+v", res.Rules[0])
+	}
+	primary := filepath.Join(cfg.Root, "received", "consumers", "forward-31.offset")
+	replica := filepath.Join(cfg.SpillRoot, "received", "consumers", "forward-31.offset")
+	waitUntil(t, "위치 파일과 사본", func() bool {
+		_, e1 := os.Stat(primary)
+		_, e2 := os.Stat(replica)
+		return e1 == nil && e2 == nil
+	})
+	a.Apply(&snapshot.Snapshot{Revision: 2})
+	for _, p := range []string{primary, replica} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("지운 규칙의 위치 파일이 남았다: %s (%v)", p, err)
+		}
+	}
 }

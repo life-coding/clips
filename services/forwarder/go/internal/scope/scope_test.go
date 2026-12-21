@@ -85,6 +85,21 @@ func TestEval(t *testing.T) {
 		{`{"op":"gte","field":"event_time","value":{"type":"timestamp","value":"2025-12-17T00:00:00Z"}}`, true},
 		{`{"op":"and","nodes":[{"op":"eq","field":"device_type","value":{"type":"int64","value":1}},{"op":"or","nodes":[{"op":"eq","field":"dst_port","value":{"type":"int64","value":22}},{"op":"eq","field":"dst_port","value":{"type":"int64","value":443}}]}]}`, true},
 		{`{"op":"eq","field":"dst_port","value":{"type":"string","value":"443"}}`, false}, // 타입이 다르면 거짓
+		// cidr(README §3.8, FW-D8): src_ip = 10.1.2.3
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}`, true},
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.9.9.9/8"}}`, true}, // 3.52 호스트 비트는 0으로
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.1.2.3/32"}}`, true},
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.1.2.4/32"}}`, false},
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"192.168.0.0/16"}}`, false},
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"0.0.0.0/0"}}`, true},
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"::/0"}}`, false},               // 3.51 체계가 다르다
+		{`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"::ffff:10.0.0.0/104"}}`, false}, // 3.51 IPv4-mapped는 IPv6 대역
+		{`{"op":"ne","field":"src_ip","value":{"type":"cidr","value":"192.168.0.0/16"}}`, true},
+		{`{"op":"ne","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}`, false},
+		{`{"op":"ne","field":"dst_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}`, false}, // 3.2 값이 없으면 거짓
+		{`{"op":"in","field":"src_ip","values":[{"type":"cidr","value":"172.16.0.0/12"},{"type":"cidr","value":"10.1.0.0/16"}]}`, true},
+		{`{"op":"in","field":"src_ip","values":[{"type":"cidr","value":"172.16.0.0/12"},{"type":"cidr","value":"2001:db8::/32"}]}`, false},
+		{`{"op":"not","node":{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}}`, false},
 	}
 	for _, c := range cases {
 		if got := compile(t, c.js).Eval(v); got != c.want {
@@ -99,7 +114,16 @@ func TestCompileRejects(t *testing.T) {
 		`{"op":"wildcard","field":"user","pattern":"a*"}`,
 		`{"op":"contains","field":"user","value":"a"}`,
 		`{"op":"eq","field":"nope_field","value":{"type":"int64","value":1}}`,
-		`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}`,
+		// cidr(README §3.8·4.20): ip 필드에만, eq·ne·in만, in 값은 모두 cidr, 모양이 맞아야 한다
+		`{"op":"eq","field":"dst_port","value":{"type":"cidr","value":"10.0.0.0/8"}}`,
+		`{"op":"eq","field":"device_id","value":{"type":"cidr","value":"10.0.0.0/8"}}`,
+		`{"op":"gt","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}`,
+		`{"op":"range","field":"src_ip","from":{"type":"cidr","value":"10.0.0.0/8"}}`,
+		`{"op":"in","field":"src_ip","values":[{"type":"cidr","value":"10.0.0.0/8"},{"type":"ip","value":"1.1.1.1"}]}`,
+		`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0"}}`,
+		`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"10.0.0.0/33"}}`,
+		`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":"fe80::%eth0/64"}}`,
+		`{"op":"eq","field":"src_ip","value":{"type":"cidr","value":10}}`,
 		`{"op":"in","field":"dst_port","values":[{"type":"int64","value":1},{"type":"string","value":"x"}]}`,
 		`{"op":"eq","field":"device_id","value":{"type":"string","value":"12"}}`,
 		`{"op":"lt","field":"summary","value":{"type":"bool","value":true}}`,
@@ -131,6 +155,7 @@ func TestEvalDoesNotAllocate(t *testing.T) {
 		{"op":"in","field":"device_type","values":[{"type":"int64","value":1}]},
 		{"op":"in","field":"action","values":[{"type":"string","value":"DENY"},{"type":"string","value":"drop"}]},
 		{"op":"range","field":"src_ip","from":{"type":"ip","value":"10.0.0.0"}},
+		{"op":"in","field":"src_ip","values":[{"type":"cidr","value":"172.16.0.0/12"},{"type":"cidr","value":"10.0.0.0/8"}]},
 		{"op":"gt","field":"cpu_usage","value":{"type":"double","value":1}},
 		{"op":"eq","field":"src_country","value":{"type":"country","value":"KR"}}]}`)
 	if !f.Eval(v) {
@@ -139,5 +164,34 @@ func TestEvalDoesNotAllocate(t *testing.T) {
 	allocs := testing.AllocsPerRun(200, func() { _ = f.Eval(v) })
 	if allocs != 0 {
 		t.Fatalf("Eval이 할당한다: %v", allocs)
+	}
+}
+
+// IPv6 값과 IPv4-mapped 값(16바이트로 저장)은 IPv6 대역에만 맞는다(README §3.51).
+func TestCIDRIPv6(t *testing.T) {
+	rec := fwRecord()
+	mapped := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 1, 2, 3}
+	v6 := []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
+	rec.Fields = append(rec.Fields,
+		&jv1.Field{FieldId: 14, Value: &jv1.Field_Ip{Ip: v6}},     // dst_ip 2001:db8::1
+		&jv1.Field{FieldId: 1006, Value: &jv1.Field_Ip{Ip: mapped}}, // nat_src_ip ::ffff:10.1.2.3
+	)
+	v := view(t, rec)
+	cases := []struct {
+		js   string
+		want bool
+	}{
+		{`{"op":"eq","field":"dst_ip","value":{"type":"cidr","value":"2001:db8::/32"}}`, true},
+		{`{"op":"eq","field":"dst_ip","value":{"type":"cidr","value":"2001:db9::/32"}}`, false},
+		{`{"op":"eq","field":"dst_ip","value":{"type":"cidr","value":"::/0"}}`, true},
+		{`{"op":"eq","field":"dst_ip","value":{"type":"cidr","value":"0.0.0.0/0"}}`, false},
+		{`{"op":"eq","field":"nat_src_ip","value":{"type":"cidr","value":"10.0.0.0/8"}}`, false},
+		{`{"op":"eq","field":"nat_src_ip","value":{"type":"cidr","value":"::ffff:10.0.0.0/104"}}`, true},
+		{`{"op":"eq","field":"nat_src_ip","value":{"type":"cidr","value":"::ffff:10.0.0.0/120"}}`, false},
+	}
+	for _, c := range cases {
+		if got := compile(t, c.js).Eval(v); got != c.want {
+			t.Errorf("%s: got %v want %v", c.js, got, c.want)
+		}
 	}
 }

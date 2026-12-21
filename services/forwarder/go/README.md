@@ -1,4 +1,4 @@
-# forwarder (Go) — 최소판 (작업 K1)
+# forwarder (Go) — 최소판 (작업 K1, 후속 K2)
 
 Journal을 읽어 전송 규칙대로 외부(SIEM 등)에 로그를 보낸다. 명세: [docs/spec/forwarding.md](../../../docs/spec/forwarding.md) 확정 v1,
 계약: [spec/openapi/forwarding.yaml](../../../spec/openapi/forwarding.yaml)(내부 API), [ops-metrics.yaml](../../../spec/openapi/ops-metrics.yaml) `ForwarderMetrics`.
@@ -44,7 +44,11 @@ bin/forwarder -config services/forwarder/go/forwarder.example.json
 | 확정 | TCP·TLS: 소켓에 쓴 뒤 다음 1초 확정 시점까지 연결이 건강하면 확정(최소 1회). UDP: 1초마다 확정(최선 노력) |
 | 재연결 | 1초 → 2 → … 30초, ±20% 흔들기. 끊기면 마지막 확정 위치부터 다시 보낸다 |
 | 중복 식별자 | JSON `metadata.uid = "<stream>:<offset>"`, syslog 5424 `[fwd@0 off="<offset>"]` |
-| 범위 | IR 필터 부분 집합(FW-D8): and·or·not, eq·ne·in·lt·lte·gt·gte·range·exists. 정규식·와일드카드·contains 거절 |
+| 범위 | IR 필터 부분 집합(FW-D8): and·or·not, eq·ne·in·lt·lte·gt·gte·range·exists, IP 대역 `cidr` 리터럴(ip 필드의 eq·ne·in, spec/ir README §3.8). 정규식·와일드카드·contains 거절 |
+| 보류(FW-D1) | 규칙 소비자의 offset 파일이 Journal 보류를 건다. `hold_ratio` = 시간(가장 오래된 안 보낸 sealed 세그먼트의 sealed 뒤 경과 ÷ `hold_max_age`)·크기(안 보낸 sealed 세그먼트 바이트 ÷ 보류 크기 한도) 중 큰 쪽(`internal/hold`). writer의 보류 조건 1~3을 보지 않아 **상한**이다 |
+| 잃은 구간(FW-D2) | reader `on_out_of_range=skip`의 잃은 구간 알림을 `gaps[]`·`gaps_total`로 보고한 뒤 건너뛴 위치를 확정한다. 대상이 끊긴 동안에도 재연결 시도마다 확정 위치가 지워졌는지 보고 미리 보고한다(같은 세대·`from_offset`이면 합친다) |
+| 지운 규칙 | 러너를 멈춘 뒤 `journal.DeleteConsumerOffset` — performance 모드의 위치 사본까지 지운다 |
+| syslog 심각도 | FW-D14 표(Low→5, Medium→4, High→3, Critical→2, Fatal→1, 그 밖·없음→6) |
 | 형식 | raw / json(OCSF 경로 중첩) / syslog(5424·3164) |
 | 경계 | LF 구분이면 원본 안 CR·LF → 공백(센다), `max_message_bytes`에서 자른다(센다) |
 | 데이터 경로 | 레코드 와이어 바이트를 직접 읽고(protowire) 버퍼를 재사용한다. 범위 평가·형식·프레이밍 할당 0(시험이 지킨다) |
