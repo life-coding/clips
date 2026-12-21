@@ -104,3 +104,45 @@ func TestIngestConfSeedDevices(t *testing.T) {
 		t.Fatal("ingest-java 설정에 씨앗 장비가 들어갔다(옛 형식이라 읽지 못한다)")
 	}
 }
+
+// TestIngestConfJournalMode는 run-bench.sh가 Journal 저장 모드를 설정에 옮기는지 본다(작업 C8 jm 단계).
+// 주지 않으면 이 작업 전처럼 durable이고(다른 단계의 측정 조건이 바뀌지 않게), performance면 spill_root가 함께 들어간다.
+func TestIngestConfJournalMode(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash가 없다")
+	}
+	script := "set -eu\n" + shellBlock(t, "DEVICES=(", "LOGGEN_DEVICES=") +
+		"declare -A METRICS_PORT=([go]=9101 [java]=9102)\n" +
+		shellBlock(t, "write_ingest_conf()", "EOF") + "}\n" +
+		"write_ingest_conf default.json go /j ''\n" +
+		"JM_JOURNAL_MODE=performance JM_JOURNAL_SPILL=/disk/spill write_ingest_conf perf.json go /dev/shm/j ''\n" +
+		"JM_JOURNAL_MODE=durable write_ingest_conf durable.json go /disk/j ''\n"
+	dir := t.TempDir()
+	cmd := exec.Command(bash, "-s") //nolint:gosec // G204: 테스트가 정한 고정 스크립트
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(script)
+	if out, rerr := cmd.CombinedOutput(); rerr != nil {
+		t.Fatalf("bash: %v\n%s", rerr, out)
+	}
+	for _, tc := range []struct{ file, mode, root, spill string }{
+		{"default.json", "durable", "/j", ""},
+		{"perf.json", "performance", "/dev/shm/j", "/disk/spill"},
+		{"durable.json", "durable", "/disk/j", ""},
+	} {
+		raw, rerr := os.ReadFile(filepath.Join(dir, tc.file))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		var conf struct {
+			Settings map[string]string `json:"settings"`
+		}
+		if jerr := json.Unmarshal(raw, &conf); jerr != nil {
+			t.Fatalf("%s가 JSON이 아니다: %v\n%s", tc.file, jerr, raw)
+		}
+		s := conf.Settings
+		if s["data.journal.mode"] != tc.mode || s["data.journal.root"] != tc.root || s["data.journal.spill_root"] != tc.spill {
+			t.Errorf("%s: mode=%q root=%q spill_root=%q", tc.file, s["data.journal.mode"], s["data.journal.root"], s["data.journal.spill_root"])
+		}
+	}
+}

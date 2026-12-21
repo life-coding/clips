@@ -532,6 +532,17 @@ func (r *StreamReader) readBlockAt(pos int64) (bool, error) {
 // primary → spill 순서로 찾으므로 소비자는 세그먼트가 어디 있는지 신경 쓰지 않는다
 // (segment-format.md §2.1). 아직 그 세그먼트가 없으면 (false, nil)이다.
 func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
+	// head가 공개하지 않은 offset이면 세그먼트를 열지 않는다(segment-format.md §8 "head까지만 읽는다").
+	// writer가 세그먼트를 넘기는 순간 새 파일은 생성 → 사전 할당 → 헤더 쓰기 순서로 만들어지므로(segmentfile.go
+	// createSegment), 그 사이에 열면 길이 0(EOF)이나 0으로 채운 헤더를 읽는다. 그것을 손상으로 올리면 소비자가
+	// 멈춘다(C8 측정: tmpfs·1만 eps에서 store 소비자가 "헤더 읽기 실패: unexpected EOF"로 멈췄다). head는 새 세그먼트의
+	// 헤더가 지속되고 블록이 commit된 뒤에야 그 offset을 공개하므로, 공개된 offset을 담은 세그먼트는 다 만들어져 있다.
+	if err := r.refreshHead(); err != nil {
+		return false, err
+	}
+	if offset >= r.head.NextOffset {
+		return false, nil
+	}
 	segments, err := r.lay.listSegments()
 	if err != nil {
 		return false, err
