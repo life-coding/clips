@@ -136,7 +136,9 @@ info:
     `POST /api/v1/alert-rules/preview`가 **작업**(ADR-0007, [jobs.yaml](jobs.yaml), 종류 `alerting.preview`)을 만들고, 진행·취소·결과는 작업 API로 본다.
     결과 모양은 `AlertRulePreviewResult`(`Job.result`). 시간 상한 **60초** — 넘으면 멈추고 지난 24시간 결과 × 7 **환산**을 `extrapolated: true`로 준다.
     고정 버킷으로 세므로 **근사**다(실제보다 적게 나올 수 있다 — `approximate: true`). 테넌트에 동시에 1개(§4.7 "부하") — 돌고 있으면 `409 data.alerting.preview-busy`.
-    버킷은 건수 임계 룰이면 `window`, 집계 룰이면 `evaluate_every`(1분보다 짧으면 1분 — 7일을 10초 칸으로 나누면 칸이 6만 개다)다(H33).
+    버킷은 건수 임계 룰이면 `window`, 집계 룰이면 `evaluate_every`(1분보다 짧으면 1분 — 7일을 10초 칸으로 나누면 칸이 6만 개다)를 엔진이 반드시 지원하는
+    시계열 간격(spec/ir common.schema.json `Interval`: 1m·5m·10m·15m·30m·1h·6h·12h·1d·7d) 중 **그 길이 이하의 가장 큰 것**으로 내린 것이다(창 20분 → 15분).
+    묶음 키는 대상 차원을 합쳐 **2개까지**(IR 시계열 `group_by` 상한) — 넘으면 `422 data.alerting.rule-rejected`. 계열 수는 질의 행 상한 안으로 줄인다(H33).
 
     # 권한
 
