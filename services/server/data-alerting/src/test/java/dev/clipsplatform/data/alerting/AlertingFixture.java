@@ -55,10 +55,15 @@ final class AlertingFixture {
 
     /** 비운 DB(data·platform 스키마를 통째로 지운다 — clips_h30은 이 작업만 쓴다) + 감사 표. */
     static DataSource fresh() throws SQLException {
-        DataSource dataSource = connect();
+        return fresh(DATABASE);
+    }
+
+    /** 다른 작업의 DB(작업 R1 실시간 룰 스냅샷 시험은 clips_r1 — AGENTS.md §6 "DB 이름은 흐름별로"). */
+    static DataSource fresh(String database) throws SQLException {
+        DataSource dataSource = connect(database);
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
-            if (!DATABASE.equals(connection.getCatalog())) {
-                throw new IllegalStateException("통합 테스트는 " + DATABASE + "에만 붙는다: " + connection.getCatalog());
+            if (!database.equals(connection.getCatalog())) {
+                throw new IllegalStateException("통합 테스트는 " + database + "에만 붙는다: " + connection.getCatalog());
             }
             statement.execute("DROP SCHEMA IF EXISTS data CASCADE");
             statement.execute("DROP SCHEMA IF EXISTS platform CASCADE");
@@ -69,7 +74,14 @@ final class AlertingFixture {
 
     /** 접속: POSTGRES_URL(기본 clips_h30), POSTGRES_USER·POSTGRES_PASSWORD. 비밀번호를 코드에 적지 않는다. */
     static DataSource connect() {
-        String url = System.getenv().getOrDefault("POSTGRES_URL", "jdbc:postgresql://127.0.0.1:15432/" + DATABASE);
+        return connect(DATABASE);
+    }
+
+    static DataSource connect(String database) {
+        // POSTGRES_URL은 기본 DB(clips_h30)에만 쓴다 — 다른 작업의 DB를 가리키는 URL을 그대로 따라가지 않게.
+        String url = DATABASE.equals(database)
+                ? System.getenv().getOrDefault("POSTGRES_URL", "jdbc:postgresql://127.0.0.1:15432/" + database)
+                : "jdbc:postgresql://127.0.0.1:15432/" + database;
         String user = System.getenv("POSTGRES_USER");
         String password = System.getenv("POSTGRES_PASSWORD");
         if (user == null || password == null) {

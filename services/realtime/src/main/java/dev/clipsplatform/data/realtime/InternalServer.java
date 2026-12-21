@@ -1,0 +1,149 @@
+package dev.clipsplatform.data.realtime;
+
+// realtime 내부 포트(기본 9301, alerting.yaml getRealtimeRuleState servers): GET /internal/alerting/state(realtime-alerting.md §5),
+// GET /internal/metrics(ops-metrics.yaml ProcessMetrics — consumers[]에 소비자 지연). /internal/...은 외부 노출 금지라 루프백에만
+// 묶고 인증을 걸지 않는다(ADR-0008, alerting.yaml "노출과 인증").
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonObject;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** 내부 HTTP. 요청마다 가상 스레드 하나. {@link #close()}로 닫는다. */
+final class InternalServer implements AutoCloseable {
+
+    static final String STATE_PATH = "/internal/alerting/state";
+    static final String METRICS_PATH = "/internal/metrics";
+
+    /** 기본 포트(alerting.yaml getRealtimeRuleState servers.port.default). */
+    static final int DEFAULT_PORT = 9301;
+
+    /** ProcessMetrics.window_seconds — 비율 값을 내지 않으므로 수집 간격(1초)을 적는다. */
+    private static final double WINDOW_SECONDS = 1.0;
+
+    private final HttpServer server;
+    private final ExecutorService executor;
+
+    /** 상태·지표의 원천. */
+    record Sources(RuleEngine engine, RuleLoader rules, GapLog gaps, RealtimeMetrics metrics, Optional<String> instance,
+            Instant startedAt, Clock clock) {
+    }
+
+    private InternalServer(HttpServer server, ExecutorService executor) {
+        this.server = server;
+        this.executor = executor;
+    }
+
+    /**
+     * @param port 0이면 빈 포트(테스트)
+     * @throws IOException 묶을 수 없다
+     */
+    static InternalServer start(int port, Sources sources) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
+        ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+        server.setExecutor(executor);
+        server.createContext(STATE_PATH, exchange -> respond(exchange, () -> state(sources)));
+        server.createContext(METRICS_PATH, exchange -> respond(exchange, () -> metrics(sources)));
+        server.start();
+        return new InternalServer(server, executor);
+    }
+
+    int port() {
+        return server.getAddress().getPort();
+    }
+
+    private interface Body {
+        JsonObject build();
+    }
+
+    private static void respond(HttpExchange exchange, Body body) throws IOException {
+        try (exchange) {
+            if (!"GET".equals(exchange.getRequestMethod())) {
+                exchange.sendResponseHeaders(404, -1);
+                return;
+            }
+            byte[] bytes = body.build().toJson().getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        }
+    }
+
+    /** alerting.yaml RealtimeRuleState. */
+    static JsonObject state(Sources sources) {
+        OptionalLong revision = sources.engine().appliedRevision();
+        List<Json> rules = new ArrayList<>();
+        for (RuleStatus status : sources.engine().statuses()) {
+            rules.add(status.toJson());
+        }
+        List<Json> gaps = new ArrayList<>();
+        for (GapLog.Gap gap : sources.gaps().recent()) {
+            gaps.add(gap.toJson());
+        }
+        JsonObject.Builder body = JsonObject.builder().put("process", FiringSender.PROCESS);
+        sources.instance().ifPresent(name -> body.put("instance", name));
+        return body.put("collected_at", sources.clock().instant().toString())
+                .put("applied_revision", revision.isPresent() ? Json.of(revision.getAsLong()) : Json.ofNull())
+                .put("last_error", sources.rules().lastError().map(Json::of).orElse(Json.ofNull()))
+                .put("gaps_total", sources.gaps().total())
+                .put("gaps", JsonArray.of(gaps))
+                .put("rules", JsonArray.of(rules))
+                .build();
+    }
+
+    /** ops-metrics.yaml ProcessMetrics — 이 프로세스가 아는 묶음(consumers)만 담는다. */
+    static JsonObject metrics(Sources sources) {
+        RealtimeMetrics.Snapshot snapshot = sources.metrics().snapshot();
+        Instant now = sources.clock().instant();
+        JsonObject.Builder consumer = JsonObject.builder()
+                .put("stream", "received")
+                .put("consumer", "realtime")
+                .put("required", false);
+        if (snapshot.committedNextOffset() >= 0) {
+            long lag = Math.max(0, snapshot.headNextOffset() - snapshot.committedNextOffset());
+            consumer.put("committed_next_offset", snapshot.committedNextOffset())
+                    .put("head_next_offset", snapshot.headNextOffset())
+                    .put("lag_records", lag);
+            // ConsumerLag.lag_seconds = 마지막으로 커밋한 레코드의 event_time과 지금의 차. 모르면(0) null.
+            if (snapshot.committedEventTimeUs() > 0) {
+                double seconds = (now.toEpochMilli() * 1_000L - snapshot.committedEventTimeUs()) / 1_000_000.0;
+                consumer.put("lag_seconds", Json.of(Math.max(0, seconds)));
+            } else {
+                consumer.put("lag_seconds", Json.ofNull());
+            }
+            consumer.put("status", "ok");
+        } else {
+            consumer.put("committed_next_offset", Json.ofNull()).put("head_next_offset", Json.ofNull())
+                    .put("lag_records", Json.ofNull()).put("lag_seconds", Json.ofNull());
+        }
+        JsonObject.Builder body = JsonObject.builder().put("process", FiringSender.PROCESS);
+        sources.instance().ifPresent(name -> body.put("instance", name));
+        return body.put("collected_at", now.toString())
+                .put("started_at", sources.startedAt().toString())
+                .put("window_seconds", Json.of(WINDOW_SECONDS))
+                .put("consumers", JsonArray.of(List.of(consumer.build())))
+                .build();
+    }
+
+    @Override
+    public void close() {
+        server.stop(0);
+        executor.shutdownNow();
+    }
+}

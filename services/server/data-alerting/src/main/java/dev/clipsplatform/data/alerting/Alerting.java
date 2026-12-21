@@ -2,6 +2,7 @@ package dev.clipsplatform.data.alerting;
 
 // 알람 모듈의 입구 (작업 H30). 조립(bootstrap)은 이것 하나를 만들고 API 두 개(공개·내부)를 HTTP에 잇는다.
 //
+// 실시간 룰 스냅샷(GET /internal/alerting/rules/snapshot, 작업 R1)은 RealtimeRuleSnapshots + LISTEN 리비전 신호다.
 // 흐름(alerting.md §4.1): 발동(realtime POST /internal/alerting/firings, 같은 프로세스의 상태 평가기·스케줄러는 submit) →
 // FiringIntake(묶기·억제·유지보수 창·저장, 커밋) → Notifier(화면·메일·Webhook, 재시도, 통지 기록, 지연 계측).
 
@@ -27,9 +28,28 @@ public final class Alerting implements AutoCloseable {
      * @param console 화면 알림 자리
      * @param operators 담당자 찾기
      * @param publicUrl 콘솔 주소({@code platform.http.public_url}) — 통지 본문의 console_url
+     * @param deviceTypeCodes 실시간 룰 스냅샷이 {@code applies_to}를 코드로 풀 때 쓴다(DeviceTypeCodes 주석)
+     * @param realtimeKeyLimit 룰 하나가 기억하는 묶음 키 수 상한({@code data.alerting.realtime.key_limit}, AL-N8)
      */
     public record Settings(BuiltinRules builtin, SecretBox secrets, ConsoleChannel console, OperatorDirectory operators,
-            Optional<String> publicUrl) {
+            Optional<String> publicUrl, DeviceTypeCodes deviceTypeCodes, int realtimeKeyLimit) {
+
+        public Settings {
+            if (realtimeKeyLimit < 1 || realtimeKeyLimit > RealtimeRuleSnapshots.MAX_KEY_LIMIT) {
+                throw new IllegalArgumentException("data.alerting.realtime.key_limit은 1~"
+                        + RealtimeRuleSnapshots.MAX_KEY_LIMIT + "이다: " + realtimeKeyLimit);
+            }
+        }
+
+        /**
+         * 장비 유형 풀이 없이(아직 조립이 잇지 않았다 — {@code "*"} 룰만 realtime에 간다) 키 상한 기본값으로 만든다.
+         * H30 조립과 시험이 쓰던 모양이다.
+         */
+        public Settings(BuiltinRules builtin, SecretBox secrets, ConsoleChannel console, OperatorDirectory operators,
+                Optional<String> publicUrl) {
+            this(builtin, secrets, console, operators, publicUrl, DeviceTypeCodes.unresolved(),
+                    RealtimeRuleSnapshots.DEFAULT_KEY_LIMIT);
+        }
     }
 
     private final Clock clock;
@@ -43,6 +63,9 @@ public final class Alerting implements AutoCloseable {
     private final AlertingMetrics metrics = new AlertingMetrics();
     private final Notifier notifier;
     private final AlertingApi api;
+    private final RuleRevisionSignal ruleRevisions = new RuleRevisionSignal();
+    private final RuleRevisionWatcher ruleWatcher;
+    private final RealtimeRuleSnapshots realtimeSnapshots;
 
     private Alerting(DataSource dataSource, AuditLog auditLog, Settings settings, Clock clock, AddressPolicy addresses,
             List<Duration> retryDelays) {
@@ -58,6 +81,9 @@ public final class Alerting implements AutoCloseable {
                 settings.console(), metrics, clock, settings.publicUrl(), this::notifyFailure, intake::purgeSeen,
                 retryDelays);
         this.api = new AlertingApi(this);
+        this.ruleWatcher = new RuleRevisionWatcher(dataSource, ruleRevisions);
+        this.realtimeSnapshots = new RealtimeRuleSnapshots(dataSource, rules, settings.deviceTypeCodes(),
+                settings.realtimeKeyLimit(), clock);
     }
 
     /**
@@ -77,6 +103,7 @@ public final class Alerting implements AutoCloseable {
         AlertingSchema.migrate(dataSource);
         Alerting alerting = new Alerting(dataSource, auditLog, settings, clock, addresses, retryDelays);
         alerting.notifier.start();
+        alerting.ruleWatcher.start();
         return alerting;
     }
 
@@ -162,8 +189,17 @@ public final class Alerting implements AutoCloseable {
         return notifier;
     }
 
+    RealtimeRuleSnapshots realtimeSnapshots() {
+        return realtimeSnapshots;
+    }
+
+    RuleRevisionSignal ruleRevisions() {
+        return ruleRevisions;
+    }
+
     @Override
     public void close() {
+        ruleWatcher.close();
         notifier.close();
     }
 }
