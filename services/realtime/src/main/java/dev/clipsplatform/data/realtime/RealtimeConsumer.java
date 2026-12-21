@@ -4,18 +4,20 @@ package dev.clipsplatform.data.realtime;
 //
 // 묶음(최대 512줄 — ingest 수신 묶음과 같은 크기, alerting.md §4.2.2 #1) 단위로 읽어 평가한다. 룰 교체는 묶음 경계에서만 한다.
 // 위치 확정: 묶음이 낸 발동을 **모두 server가 받은 뒤**에 그 묶음 끝을 커밋한다 — 확정 뒤 죽어도 발동을 잃지 않는다(§4).
-// 읽는 끝: 계약은 "쓰인 위치"(written, AL-D19)지만 Java reader에 아직 없어 head까지 읽는다(작업 문서 R1 "입력": 물러선다).
-// 잃은 구간: 읽는 중 강제 삭제가 위치를 추월하면 기록을 남기고 남은 가장 오래된 위치로 건너뛴다(streams.md §3.5 `skip`).
+// 읽는 끝: 쓰인 위치(written, AL-D19, streams.md §2.1)까지 읽는다 — ReaderConfig.of가 소비자 realtime의 기본값으로 고른다(C9).
+// 잃은 구간: 강제 삭제가 위치를 추월하면(열 때·읽는 중 모두) reader가 남은 가장 오래된 위치로 옮기고 잃은 구간 알림
+// (JournalGapException — 세대·근사 시각 포함)을 한 번 준다(streams.md §3.5 `skip`, 소비자 realtime의 기본값). 기록을 남긴 뒤
+// 평소 길(발동 확인 뒤 커밋)로 건너뛴 위치를 커밋한다.
 
 import dev.clipsplatform.data.journal.JournalFormatException;
+import dev.clipsplatform.data.journal.JournalGap;
+import dev.clipsplatform.data.journal.JournalGapException;
 import dev.clipsplatform.data.journal.JournalReader;
 import dev.clipsplatform.data.journal.JournalRecordView;
-import dev.clipsplatform.data.journal.OffsetOutOfRangeException;
 import dev.clipsplatform.data.journal.ReaderConfig;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 소비 루프. {@link #run()}을 스레드 하나에서 돌린다. {@link #stop()}으로 멈춘다. */
@@ -63,13 +65,8 @@ final class RealtimeConsumer implements Runnable {
         try (JournalReader reader = new JournalReader(config)) {
             loop(reader);
             commitAcknowledged(reader, true);
-        } catch (OffsetOutOfRangeException e) {
-            // 커밋된 위치가 이미 지워졌다. Java reader는 열 때 건너뛸 수 없다(streams.md §3.5 skip은 Journal 쪽 후속 —
-            // R1 PR "남은 문제"). 구간을 남기고 멈춘다 — 운영자가 journal-cli offset --to-earliest로 되돌린다.
-            gaps.record(new GapLog.Gap(OptionalLong.empty(), e.requestedOffset(), e.earliestOffset(), clock.instant()));
-            LOG.log(System.Logger.Level.ERROR, "realtime 위치가 지워진 구간이다(offset {0} < {1}). journal-cli offset "
-                    + "--to-earliest로 되돌린 뒤 다시 띄운다", e.requestedOffset(), e.earliestOffset());
         } catch (IOException e) {
+            // OffsetOutOfRangeException(IOException)도 여기로 온다 — skip이 아닌 설정으로 열었을 때만이다. 멈추고 알린다.
             LOG.log(System.Logger.Level.ERROR, "Journal을 읽을 수 없어 realtime 소비를 멈춘다: {0}", e.getClass().getName());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -115,8 +112,9 @@ final class RealtimeConsumer implements Runnable {
                 lastEventUs = record.eventTimeUs();
                 lastRecvUs = record.recvTimeUs();
             }
-        } catch (OffsetOutOfRangeException e) {
-            skip(reader, e);
+        } catch (JournalGapException e) {
+            // reader는 이미 남은 가장 오래된 위치에 있다. 기록하고 아래에서 그 위치를 커밋 후보로 넣는다(기록 → 커밋, §3.5).
+            recordGap(e.gap());
         }
         if (evaluated > 0) {
             metrics.batch(evaluated, System.nanoTime() - started);
@@ -127,13 +125,11 @@ final class RealtimeConsumer implements Runnable {
         return evaluated;
     }
 
-    /** 잃은 구간: 기록을 남긴 뒤 남은 가장 오래된 위치로 간다. 커밋은 평소 길(발동 확인 뒤)로 한다. */
-    private void skip(JournalReader reader, OffsetOutOfRangeException e) throws IOException {
-        // 세대: JournalGap.generation은 정수인데 Java reader의 세대는 32바이트 ID다(segment-format.md §8.1) — 모르는 값(null)으로 둔다.
-        gaps.record(new GapLog.Gap(OptionalLong.empty(), e.requestedOffset(), e.earliestOffset(), clock.instant()));
-        LOG.log(System.Logger.Level.WARNING, "realtime이 따라잡기 전에 지워진 구간을 건너뛴다: offset {0}~{1}",
-                e.requestedOffset(), e.earliestOffset());
-        reader.seek(e.earliestOffset());
+    /** 잃은 구간 알림을 기록한다("실시간 알람 누락 구간"의 근거 — streams.md §3.5 S5 결정). 커밋은 평소 길(발동 확인 뒤)로 한다. */
+    private void recordGap(JournalGap gap) {
+        gaps.record(GapLog.Gap.of(gap, clock.instant()));
+        LOG.log(System.Logger.Level.WARNING, "realtime이 따라잡기 전에 지워진 구간을 건너뛴다: offset {0}~{1}(약 {2}건)",
+                gap.fromOffset(), gap.toOffset(), gap.recordCount());
     }
 
     /** server가 받은 발동까지만 낸 묶음 중 가장 뒤 것을 커밋한다(간격마다, 끝날 때는 바로). */

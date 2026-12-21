@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	journal "github.com/life-coding/clips/journal/go"
+	"github.com/life-coding/clips/services/forwarder/go/internal/hold"
 	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
 	"github.com/life-coding/clips/services/forwarder/go/internal/msgfmt"
 	"github.com/life-coding/clips/services/forwarder/go/internal/rule"
@@ -32,7 +32,7 @@ type Options struct {
 	// JournalConfig는 스트림의 Journal 설정을 준다.
 	JournalConfig func(stream string) (journal.Config, error)
 	Logger        *slog.Logger
-	// Hold는 보류 한도 사용률 원천이다. TODO(T2): Journal 보류 구현 뒤 채운다. nil이면 hold_ratio는 null.
+	// Hold는 보류 한도 사용률 원천이다. nil이면 New가 Journal 디스크 상태로 재는 hold.Source를 쓴다.
 	Hold rule.HoldSource
 }
 
@@ -68,6 +68,9 @@ type entry struct {
 func New(ctx context.Context, opt Options) *App {
 	if opt.Logger == nil {
 		opt.Logger = slog.Default()
+	}
+	if opt.Hold == nil && opt.JournalConfig != nil {
+		opt.Hold = hold.New(opt.JournalConfig)
 	}
 	return &App{
 		opt: opt, log: opt.Logger, ctx: ctx, startedAt: time.Now(), entries: map[int64]*entry{},
@@ -158,16 +161,16 @@ func (a *App) applyRule(r snapshot.Rule, tables *msgfmt.Tables, names *scope.Nam
 	return res
 }
 
-// deleteOffset은 규칙 소비자의 offset 파일을 지운다(§4.5 "지운 규칙"). journal/go에 지우는 API가 없어 경로를 디스크 계약
-// (spec/journal/segment-format.md §2·§9: <root>/<stream>/consumers/<name>.offset)대로 만든다. 이름은 숫자에서 만든다(경로 조작 불가).
+// deleteOffset은 규칙 소비자의 offset 파일을 지운다(§4.5 "지운 규칙"). journal.DeleteConsumerOffset은 performance 모드의 사본
+// (segment-format.md §9.1)까지 지운다 — 원본만 지우면 전원 장애 뒤 writer가 사본에서 소비자를 되살려 보류가 다시 잡힌다(§9.2).
+// 러너를 멈춘 뒤에 부른다(돌고 있는 reader의 다음 확정이 파일을 다시 만든다). 파일이 없으면 오류가 아니다.
 func (a *App) deleteOffset(stream string, id int64) {
 	cfg, err := a.opt.JournalConfig(stream)
 	if err != nil {
 		a.log.Error("Journal 설정을 읽지 못해 위치 파일을 지우지 못했다", "rule_id", id, "err", err)
 		return
 	}
-	path := filepath.Join(cfg.Root, stream, "consumers", snapshot.ConsumerName(id)+".offset")
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := journal.DeleteConsumerOffset(cfg, snapshot.ConsumerName(id)); err != nil {
 		a.log.Error("위치 파일을 지우지 못했다. 보류가 풀리지 않는다(남은 소비자로 보고한다)", "rule_id", id, "err", err)
 	}
 }

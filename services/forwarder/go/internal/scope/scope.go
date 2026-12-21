@@ -1,6 +1,7 @@
 // Package scope는 전송 규칙의 범위 조건(IR 필터, spec/ir/filter.schema.json)을 Go에서 평가한다.
 //
-// forwarding.md §4.6·FW-D8: 지원 연산은 and·or·not, eq·ne·in·lt·lte·gt·gte·range·exists뿐이다. 정규식·와일드카드·
+// forwarding.md §4.6·FW-D8: 지원 연산은 and·or·not, eq·ne·in·lt·lte·gt·gte·range·exists뿐이다. IP 대역은 `cidr` 리터럴
+// (spec/ir README §3.8, S28)로 eq·ne·in에서 받는다. 정규식·와일드카드·
 // contains·starts_with·ends_with는 **거절한다**(레코드마다 비싸고 적대적 무늬 방어를 Go로 다시 만들어야 한다). server가
 // 저장할 때 먼저 거절하고, forwarder는 스냅샷을 적용할 때 다시 본다(forwarding.yaml "상한").
 //
@@ -81,13 +82,16 @@ const (
 	litIP
 	litCountry
 	litTimestamp
+	litCIDR
 )
 
 // literal은 미리 풀어 둔 리터럴이다. 문자열은 그 필드의 비교 키로 바꿔 둔다(3.13).
 type literal struct {
 	key []byte // string·country: 비교 키
 	ip  netip.Addr
-	i   int64 // int64·timestamp(마이크로초)
+	// cidr는 호스트 비트를 0으로 맞춘 대역이다(README §3.52). litCIDR일 때만 쓴다.
+	cidr netip.Prefix
+	i    int64 // int64·timestamp(마이크로초)
 	f   float64
 	typ litType
 	b   bool
@@ -112,6 +116,8 @@ type fieldRef struct {
 	header headerField
 	// ci·upper는 문자열 비교 키 규칙이다(3.13). known이 false면 리터럴 타입의 기본값을 쓴다(레지스트리에 없는 이름).
 	ci, upper, known bool
+	// typ은 레지스트리의 필드 타입이다(known일 때만 뜻이 있다). cidr 리터럴의 "ip 필드에만"(4.20) 검사에 쓴다.
+	typ schemagen.FieldType
 }
 
 type node struct {
@@ -167,7 +173,7 @@ var columnIDs = func() map[string]*fieldRef {
 			}
 			ref := out[c.QueryName]
 			if ref == nil {
-				ref = &fieldRef{known: true, ci: c.Collation == "ci", upper: c.Normalize == "upper_ascii"}
+				ref = &fieldRef{known: true, ci: c.Collation == "ci", upper: c.Normalize == "upper_ascii", typ: c.Type}
 				out[c.QueryName] = ref
 			}
 			if !containsID(ref.ids, uint32(c.FieldID)) {
@@ -193,7 +199,7 @@ func (n *Names) resolve(name string) (fieldRef, bool) {
 		if !ok {
 			return fieldRef{}, false
 		}
-		ref := fieldRef{known: true, ci: meta.Collation == "ci", upper: meta.Normalize == "upper_ascii"}
+		ref := fieldRef{known: true, ci: meta.Collation == "ci", upper: meta.Normalize == "upper_ascii", typ: meta.Type}
 		if meta.InHeader {
 			ref.header = headerFor(meta.ID)
 			if ref.header == hdrNone {
@@ -351,6 +357,9 @@ func (c *compiler) compare(in *irNode, path string) (*node, error) {
 	if lit.typ == litBool && op != opEq && op != opNe {
 		return nil, c.unsupported(path, "bool에는 순서 비교를 쓸 수 없다(spec/ir README §4 4.4)")
 	}
+	if lit.typ == litCIDR && op != opEq && op != opNe {
+		return nil, c.unsupported(path, "cidr에는 순서 비교를 쓸 수 없다(spec/ir README §4 4.20)")
+	}
 	return &node{op: op, field: ref, lit: lit}, nil
 }
 
@@ -431,6 +440,9 @@ func (c *compiler) rangeNode(in *irNode, path string) (*node, error) {
 	if (n.from != nil && n.from.typ == litBool) || (n.to != nil && n.to.typ == litBool) {
 		return nil, c.unsupported(path, "bool에는 범위를 쓸 수 없다")
 	}
+	if (n.from != nil && n.from.typ == litCIDR) || (n.to != nil && n.to.typ == litCIDR) {
+		return nil, c.unsupported(path, "cidr에는 범위를 쓸 수 없다(spec/ir README §4 4.20)")
+	}
 	return n, nil
 }
 
@@ -493,8 +505,16 @@ func (c *compiler) literal(in *irLiteral, ref fieldRef, path string) (literal, e
 			return lit, c.unsupported(path, "timestamp 리터럴이 RFC 3339가 아니다")
 		}
 		lit.typ, lit.i = litTimestamp, t.UnixMicro()
+	case "cidr":
+		prefix, err := parseCIDR(in.Value)
+		if err != nil {
+			return lit, c.unsupported(path, "%v", err)
+		}
+		if ref.known && ref.header == hdrNone && ref.typ != schemagen.TypeIP {
+			return lit, c.unsupported(path, "cidr는 ip 필드에만 쓴다(spec/ir README §4 4.20)")
+		}
+		lit.typ, lit.cidr = litCIDR, prefix
 	default:
-		// CIDR 리터럴은 IR v0에 없다(spec/ir README §10 I1). FW-D8의 CIDR은 IR에 `cidr` 타입이 더해진 뒤에 받는다.
 		return lit, c.unsupported(path, "모르는 리터럴 타입 %q", clip(in.Type))
 	}
 	if ref.header != hdrNone {
@@ -503,6 +523,26 @@ func (c *compiler) literal(in *irLiteral, ref fieldRef, path string) (literal, e
 		}
 	}
 	return lit, nil
+}
+
+// maxCIDRLen은 cidr 리터럴 글자 수 상한이다(spec/ir/common.schema.json cidr maxLength 49).
+const maxCIDRLen = 49
+
+// parseCIDR는 cidr 리터럴 값(`<주소>/<접두어 길이>`)을 읽는다(README §3.52). 호스트 비트는 0으로 맞춘다(Masked).
+// zone(`%…`)은 netip.ParsePrefix가 거절한다. 오류 문장에 원본 값을 넣지 않는다.
+func parseCIDR(raw json.RawMessage) (netip.Prefix, error) {
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return netip.Prefix{}, errors.New("cidr 리터럴이 문자열이 아니다")
+	}
+	if len(s) > maxCIDRLen {
+		return netip.Prefix{}, fmt.Errorf("cidr 리터럴이 %d자를 넘는다", maxCIDRLen)
+	}
+	prefix, err := netip.ParsePrefix(s)
+	if err != nil {
+		return netip.Prefix{}, errors.New("cidr 리터럴을 읽을 수 없다(<주소>/<접두어 길이>)")
+	}
+	return prefix.Masked(), nil
 }
 
 func checkHeaderLiteral(h headerField, t litType) error {
@@ -834,6 +874,9 @@ func matchIP(n *node, stored []byte) bool {
 	if len(stored) != 4 && len(stored) != 16 {
 		return false
 	}
+	if n.lit.typ == litCIDR {
+		return matchCIDR(n, stored)
+	}
 	litCmp := func(l *literal) (int, bool) {
 		if l.typ != litIP {
 			return 0, false
@@ -865,4 +908,31 @@ func matchIP(n *node, stored []byte) bool {
 		c, ok := litCmp(&n.lit)
 		return ok && decide(n.op, c)
 	}
+}
+
+// matchCIDR는 저장된 IP가 대역 안인지 본다(README §3.50·3.51). netip.Addr는 값 타입이라 레코드마다 할당하지 않는다.
+//
+// 3.51: 체계가 같아야 맞는다 — 16바이트 값은 IPv4-mapped여도 IPv6로 두고(AddrFrom16은 Unmap하지 않는다), netip.Prefix.Contains는
+// 체계가 다르면 거짓이다. ne는 "값이 있고 대역 밖"(3.50)이므로 체계가 달라 안에 들 수 없는 값도 참이다.
+func matchCIDR(n *node, stored []byte) bool {
+	var addr netip.Addr
+	if len(stored) == 4 {
+		addr = netip.AddrFrom4([4]byte(stored))
+	} else {
+		addr = netip.AddrFrom16([16]byte(stored))
+	}
+	switch n.op {
+	case opIn:
+		for i := range n.lits {
+			if n.lits[i].cidr.Contains(addr) {
+				return true
+			}
+		}
+		return false
+	case opEq:
+		return n.lit.cidr.Contains(addr)
+	case opNe:
+		return !n.lit.cidr.Contains(addr)
+	}
+	return false
 }

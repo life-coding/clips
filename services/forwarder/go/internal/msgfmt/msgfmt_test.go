@@ -179,3 +179,39 @@ func TestEncodeDoesNotAllocate(t *testing.T) {
 		}
 	}
 }
+
+// syslog 심각도 대응표는 forwarding.md §4.7 FW-D14 그대로다: OCSF severity_id Low(2)→5, Medium(3)→4, High(4)→3, Critical(5)→2,
+// Fatal(6)→1, 그 밖(0 Unknown·1 Informational·99 Other·음수·큰 값)·값 없음·정수가 아닌 값→6.
+func TestSyslogSeverityTable(t *testing.T) {
+	cases := []struct {
+		severity *int64
+		want     int
+	}{
+		{nil, 6}, {i64(0), 6}, {i64(1), 6}, {i64(2), 5}, {i64(3), 4}, {i64(4), 3}, {i64(5), 2}, {i64(6), 1},
+		{i64(7), 6}, {i64(99), 6}, {i64(-1), 6},
+	}
+	for _, c := range cases {
+		v := testView(t, func(r *jv1.JournalRecord) {
+			fields := r.Fields[:0]
+			for _, f := range r.Fields {
+				if f.FieldId != 10 {
+					fields = append(fields, f)
+				}
+			}
+			if c.severity != nil {
+				fields = append(fields, &jv1.Field{FieldId: 10, Value: &jv1.Field_I64{I64: *c.severity}})
+			}
+			r.Fields = fields
+		})
+		if got := syslogSeverity(v); got != c.want {
+			t.Errorf("severity_id %v: got %d want %d", c.severity, got, c.want)
+		}
+	}
+	// 정수가 아닌 값(생산자 버그)도 6이다.
+	v := testView(t, func(r *jv1.JournalRecord) { r.Fields[1] = &jv1.Field{FieldId: 10, Value: &jv1.Field_Str{Str: "high"}} })
+	if got := syslogSeverity(v); got != 6 {
+		t.Errorf("문자열 severity: got %d want 6", got)
+	}
+}
+
+func i64(x int64) *int64 { return &x }

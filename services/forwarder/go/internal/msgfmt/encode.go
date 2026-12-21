@@ -97,7 +97,8 @@ const rfc3339Micro = "2006-01-02T15:04:05.000000Z07:00"
 // syslogSeverity는 정규화 severity_id(OCSF: 0 Unknown, 1 Informational, 2 Low, 3 Medium, 4 High, 5 Critical, 6 Fatal, 99 Other —
 // ADR-0011)를 syslog 심각도(RFC 5424 §6.2.1: 0 Emergency … 7 Debug)로 바꾼다. 값이 없거나 모르면 informational(6)이다(§4.7).
 //
-// 대응 표는 **추정**이다 — forwarding.md §4.7은 "대응"이라고만 적었다. TODO(K1): 표를 명세에 올린다(남은 문제로 보고).
+// 대응 표는 forwarding.md §4.7 FW-D14(lead 결정 2026-12-21)다. 표에 없는 값(0 Unknown·99 Other·그 밖)과 값이 없는 레코드는 6이다.
+// 표를 바꾸면 msgfmt_test.go TestSyslogSeverityTable도 함께 바꾼다(명세의 행과 1:1).
 func syslogSeverity(v *record.View) int {
 	f := v.Find(uint32(schemagen.FieldSeverity))
 	if f == nil || f.Kind != record.KindI64 {

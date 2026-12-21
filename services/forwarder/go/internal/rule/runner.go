@@ -11,6 +11,7 @@ import (
 	"time"
 
 	journal "github.com/life-coding/clips/journal/go"
+	"github.com/life-coding/clips/journal/go/format"
 	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
 	"github.com/life-coding/clips/services/forwarder/go/internal/msgfmt"
 	"github.com/life-coding/clips/services/forwarder/go/internal/record"
@@ -39,9 +40,7 @@ const (
 )
 
 // HoldSource는 Journal 보류(hold) 한도 사용률을 준다(streams.md §3.4, FW-D1, ops-metrics.yaml hold_ratio).
-//
-// TODO(T2): Journal 보류 구현(writer의 보류 바이트·한도 지표)이 나오면 그것을 읽는 구현을 넣는다. 지금은 nil이고
-// hold_ratio는 null(모름)이다.
+// 구현은 internal/hold.Source다. nil이면 hold_ratio는 null(모름)이다. 지표 수집 고루틴에서 불린다.
 type HoldSource interface {
 	HoldRatio(stream, consumer string) (ratio float64, ok bool)
 }
@@ -168,6 +167,7 @@ func (r *Runner) run(ctx context.Context) {
 				return
 			}
 			r.disconnected(err, backoff)
+			r.probeGap(cur.Rule.Stream)
 			if !sleep(ctx, jitter(backoff)) {
 				return
 			}
@@ -185,7 +185,9 @@ func (r *Runner) run(ctx context.Context) {
 		}
 		// 연결을 버렸다. 소켓에 썼지만 확정하지 않은 구간은 대상에 갔는지 모른다 → 마지막 확정 위치로 되돌려 다시 보낸다(§4.3 재연결).
 		if serr := r.rewind(reader); serr != nil {
-			r.log.Error("확정 위치로 되돌리지 못했다. reader를 다시 연다", "err", serr)
+			if !errors.Is(serr, errReopen) {
+				r.log.Error("확정 위치로 되돌리지 못했다. reader를 다시 연다", "err", serr)
+			}
 			if cerr := reader.Close(); cerr != nil {
 				r.log.Warn("Journal reader를 닫지 못했다", "err", cerr)
 			}
@@ -193,9 +195,6 @@ func (r *Runner) run(ctx context.Context) {
 		}
 		if errors.Is(err, errReconnect) {
 			continue
-		}
-		if errors.Is(err, journal.ErrOffsetOutOfRange) {
-			continue // rewind가 잃은 구간을 기록하고 건너뛰었다
 		}
 		r.disconnected(err, backoff)
 		if !sleep(ctx, jitter(backoff)) {
@@ -217,20 +216,18 @@ func (r *Runner) disconnected(err error, backoff time.Duration) {
 
 // openReader는 소비자 forward-<id>의 reader를 연다. offset 파일이 없으면(새 규칙) 시작 위치 latest(FW-D6)를 바로 확정해
 // 파일을 만든다 — 그래야 재시작해도 "저장한 순간 이후"부터 이어 가고, 보류 소비자로 잡힌다(streams.md §3.4).
-// 확정 위치가 지워져 범위 밖이면 잃은 구간을 기록하고 가장 오래된 위치로 옮긴다(FW-D2).
+//
+// on_out_of_range = skip(streams.md §3.5, FW-D2): 확정 위치가 지워져 범위 밖이어도 열기는 성공하고 위치는 그대로다. 첫 Next가
+// 잃은 구간 알림(*journal.GapError)을 돌려주고, pump가 그것을 기록한 뒤 건너뛴 위치를 확정한다(onGap).
 func (r *Runner) openReader(stream string) (*journal.StreamReader, error) {
 	cfg, err := r.opt.JournalConfig(stream)
 	if err != nil {
 		return nil, err
 	}
 	consumer := snapshot.ConsumerName(r.id)
-	reader, err := journal.OpenReader(cfg, journal.ReaderConfig{Consumer: consumer, Start: journal.StartLatest})
-	if errors.Is(err, journal.ErrOffsetOutOfRange) {
-		if gerr := r.skipGapClosed(cfg, consumer); gerr != nil {
-			return nil, gerr
-		}
-		reader, err = journal.OpenReader(cfg, journal.ReaderConfig{Consumer: consumer, Start: journal.StartLatest})
-	}
+	reader, err := journal.OpenReader(cfg, journal.ReaderConfig{
+		Consumer: consumer, Start: journal.StartLatest, OnOutOfRange: journal.OutOfRangeSkip,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -250,54 +247,59 @@ func (r *Runner) openReader(stream string) (*journal.StreamReader, error) {
 	return reader, nil
 }
 
-// rewind는 reader를 마지막 확정 위치로 되돌린다. 그 위치가 지워졌으면 잃은 구간으로 건너뛴다.
+// errReopen은 확정 위치가 지워져 SeekToOffset이 거절했다는 뜻이다. reader를 다시 열면(skip) 첫 Next가 잃은 구간을 알린다.
+var errReopen = errors.New("확정 위치가 지워졌다. reader를 다시 연다")
+
+// rewind는 reader를 마지막 확정 위치로 되돌린다. 그 위치가 지워졌으면 errReopen이다 — SeekToOffset은 skip이어도 범위 밖을
+// 거절하므로(위치 불변), reader를 다시 열어 Journal이 잃은 구간 알림(세대·근사 시각 포함)을 주게 한다.
 func (r *Runner) rewind(reader *journal.StreamReader) error {
 	r.written, r.writtenEvent = r.committed, r.committedEvent
 	r.candidateSet = false
 	err := reader.SeekToOffset(r.committed)
 	if errors.Is(err, journal.ErrOffsetOutOfRange) {
-		return r.skipGapOpen(reader)
+		return errReopen
 	}
 	return err
 }
 
-// skipGapOpen·skipGapClosed는 잃은 구간을 기록하고 가장 오래된 위치로 건너뛴다(FW-D2, streams.md §3.5의 동작을 forwarder 쪽에서 한다).
+// onGap은 Journal의 잃은 구간 알림을 기록한다(FW-D2, streams.md §3.5). reader는 이미 gap.ToOffset에 있다.
 //
-// TODO(T2): Journal reader의 on_out_of_range = skip과 "잃은 구간 알림"(generation·to_time 포함)이 나오면 그것으로 바꾼다.
-// 지금은 세대(generation)와 다시 읽기 시작한 곳의 시각(to_time)을 모른다(null).
-func (r *Runner) skipGapOpen(reader *journal.StreamReader) error {
-	if err := reader.SeekToEarliest(); err != nil {
-		return err
-	}
-	to := reader.NextReadOffset()
-	r.recordGap(r.committed, to, r.committedEvent)
-	if err := reader.CommitOffset(to, 0); err != nil {
-		return err
-	}
-	r.committed, r.committedEvent, r.written, r.writtenEvent = to, 0, to, 0
-	return nil
-}
-
-func (r *Runner) skipGapClosed(cfg journal.Config, consumer string) error {
-	off, _, err := journal.ReadConsumerOffset(cfg, consumer)
-	if err != nil {
-		return err
-	}
-	to, err := journal.EarliestOffset(cfg)
-	if err != nil {
-		return err
-	}
-	r.recordGap(off.CommittedNextOffset, to, off.LastEventTimeUS)
-	return journal.SetConsumerOffset(cfg, consumer, to)
-}
-
-func (r *Runner) recordGap(from, to uint64, fromEventUS int64) {
-	if to <= from {
+// 확정은 여기서 바로 하지 않는다: written을 ToOffset으로 옮겨 두면 다음 확정 시점(tick)이 확정한다 — 기록(지표)이 확정보다
+// 먼저라는 §3.5 순서를 지키고, 그 사이 죽으면 다시 열 때 같은 구간을 다시 받아 (세대, from_offset)으로 합친다(최소 1회 보고).
+// 잃은 구간 바로 앞까지 쓴 배치의 "확정은 다음 주기"(TCP §4.3) 규칙도 그대로 지킨다.
+func (r *Runner) onGap(gap journal.Gap) {
+	if gap.ToOffset <= gap.FromOffset {
 		return
 	}
-	r.m.addGap(from, to, fromEventUS, time.Now())
+	r.m.addGap(gap)
 	r.log.Error("전송하지 못한 구간이 Journal에서 지워졌다. 남은 가장 오래된 위치에서 이어 간다",
-		"from_offset", from, "to_offset", to, "records", to-from)
+		"from_offset", gap.FromOffset, "to_offset", gap.ToOffset, "records", gap.RecordCount)
+	if gap.ToOffset > r.written {
+		// 마지막 레코드 시각은 모른다(0). 잃은 구간 뒤 첫 레코드를 보내면 그 시각으로 바뀐다.
+		r.written, r.writtenEvent = gap.ToOffset, 0
+	}
+}
+
+// probeGap은 대상이 끊긴 동안 확정 위치가 지워졌는지 본다. 끊김이 보류 한도를 넘기면 대상이 돌아올 때까지 reader가 잃은 구간을
+// 알아채지 못한다 — 그동안에도 "잃은 구간 발생"(FW-R10·FW-D11 기본 알람)이 보이도록 지금 아는 만큼 기록한다. 대상이 돌아와
+// reader가 같은 구간을 알리면 (세대, from_offset)이 같아 하나로 합쳐진다(to_offset은 큰 쪽).
+func (r *Runner) probeGap(stream string) {
+	cfg, err := r.opt.JournalConfig(stream)
+	if err != nil {
+		return // 열기 실패는 run이 이미 보고한다
+	}
+	earliest, err := journal.EarliestOffset(cfg)
+	if err != nil || earliest <= r.committed {
+		return
+	}
+	gap := journal.Gap{
+		Stream: stream, Consumer: snapshot.ConsumerName(r.id), FromOffset: r.committed, ToOffset: earliest,
+		RecordCount: earliest - r.committed, FromTimeUS: r.committedEvent, DetectedTimeUS: time.Now().UnixMicro(),
+	}
+	if g, gerr := journal.ReadGeneration(cfg); gerr == nil {
+		gap.Generation, gap.GenerationKnown = g, true
+	}
+	r.m.addGap(gap)
 }
 
 // pump는 연결 하나가 살아 있는 동안 배치를 읽고 쓴다. 오류·ctx 끝·대상 변경에서 돌아온다.
@@ -329,6 +331,11 @@ func (r *Runner) pump(ctx context.Context, reader *journal.StreamReader, conn *t
 		if r.batchRecs > 0 {
 			r.written, r.writtenEvent = r.batchEnd, r.batchEvent
 		}
+		if gap, ok := journal.AsGap(readErr); ok {
+			// 배치(잃은 구간 앞까지 읽은 것)를 먼저 보냈다. 이제 구간을 기록하고 이어 읽는다 — 연결은 그대로다.
+			r.onGap(gap)
+			readErr = nil
+		}
 		if readErr != nil {
 			return readErr
 		}
@@ -349,6 +356,9 @@ func (r *Runner) fill(ctx context.Context, reader *journal.StreamReader, c *Comp
 		}
 		ok, err := reader.Next(bctx)
 		if err != nil {
+			if _, isGap := journal.AsGap(err); isGap {
+				return err // 모은 배치를 먼저 보내고 pump가 기록한다
+			}
 			if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 				break // 더 읽을 것이 없다. 모은 만큼 보낸다
 			}
@@ -519,7 +529,7 @@ type ruleMetrics struct {
 	lastError    *string
 	lastErrorAt  *string
 	disconnected *time.Time
-	gaps         []metrics.Gap
+	gaps         []gapEntry
 	committed    uint64
 	head         uint64
 	lagRecords   uint64
@@ -569,28 +579,67 @@ func (m *ruleMetrics) setLag(committed, head, lagRecords uint64, lagSeconds floa
 	m.mu.Unlock()
 }
 
-// addGap은 잃은 구간을 더한다. 같은 from_offset이면 큰 to_offset으로 합친다(ops-metrics.yaml JournalGap — 최소 1회 보고).
-func (m *ruleMetrics) addGap(from, to uint64, fromEventUS int64, now time.Time) {
+// gapEntry는 보고한 잃은 구간 하나와 합치기 키(세대)다.
+type gapEntry struct {
+	view       metrics.Gap
+	generation format.Generation // 모르면 0 — 그때는 from_offset만으로 합친다
+}
+
+// addGap은 잃은 구간을 더한다. 같은 (세대, from_offset)이면 큰 to_offset으로 합친다(streams.md §3.5, ops-metrics.yaml
+// JournalGap — 최소 1회 보고라 같은 구간이 다시 온다). 세대를 모르는 쪽(0)은 from_offset만 같아도 같은 구간으로 본다.
+//
+// JournalGap.generation은 int64인데 Journal 세대는 16바이트 무작위 값(segment-format.md §8.1)이라 그대로 옮길 수 없다 —
+// 응답에는 null(모름)로 두고 합치기에만 쓴다. 칸 모양(16진수 문자열 등)은 spec/openapi/ops-metrics.yaml 변경이 정한다(K2 남은 문제).
+func (m *ruleMetrics) addGap(gap journal.Gap) {
+	gen := format.Generation{}
+	if gap.GenerationKnown {
+		gen = gap.Generation
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.gaps {
-		if m.gaps[i].FromOffset == from {
-			if to > m.gaps[i].ToOffset {
-				m.gaps[i].ToOffset, m.gaps[i].Records = to, to-from
-			}
-			return
+		e := &m.gaps[i]
+		if e.view.FromOffset != gap.FromOffset || (!e.generation.IsZero() && !gen.IsZero() && e.generation != gen) {
+			continue
 		}
+		if gap.ToOffset > e.view.ToOffset {
+			e.view.ToOffset, e.view.Records = gap.ToOffset, gap.ToOffset-gap.FromOffset
+			e.view.ToTime = usTime(gap.ToTimeUS)
+		}
+		if e.generation.IsZero() {
+			e.generation = gen
+		}
+		if e.view.FromTime == nil {
+			e.view.FromTime = usTime(gap.FromTimeUS)
+		}
+		if e.view.ToTime == nil {
+			e.view.ToTime = usTime(gap.ToTimeUS)
+		}
+		return
 	}
 	m.gapsTotal.Add(1)
-	g := metrics.Gap{FromOffset: from, ToOffset: to, Records: to - from, DetectedAt: now.UTC().Format(time.RFC3339Nano)}
-	if fromEventUS > 0 {
-		s := time.UnixMicro(fromEventUS).UTC().Format(time.RFC3339Nano)
-		g.FromTime = &s
+	detected := time.Now()
+	if gap.DetectedTimeUS > 0 {
+		detected = time.UnixMicro(gap.DetectedTimeUS)
 	}
-	m.gaps = append([]metrics.Gap{g}, m.gaps...) // 최근 순
+	e := gapEntry{generation: gen, view: metrics.Gap{
+		FromOffset: gap.FromOffset, ToOffset: gap.ToOffset, Records: gap.ToOffset - gap.FromOffset,
+		FromTime: usTime(gap.FromTimeUS), ToTime: usTime(gap.ToTimeUS),
+		DetectedAt: detected.UTC().Format(time.RFC3339Nano),
+	}}
+	m.gaps = append([]gapEntry{e}, m.gaps...) // 최근 순
 	if len(m.gaps) > maxGaps {
 		m.gaps = m.gaps[:maxGaps]
 	}
+}
+
+// usTime은 마이크로초 시각을 RFC 3339로 바꾼다. 0 이하(모름)는 nil(null)이다.
+func usTime(us int64) *string {
+	if us <= 0 {
+		return nil
+	}
+	s := time.UnixMicro(us).UTC().Format(time.RFC3339Nano)
+	return &s
 }
 
 func (m *ruleMetrics) view(window time.Duration, hold HoldSource, stream string) (metrics.RuleView, metrics.ConsumerLag) {
@@ -622,7 +671,10 @@ func (m *ruleMetrics) view(window time.Duration, hold HoldSource, stream string)
 		s := m.disconnected.Format(time.RFC3339Nano)
 		v.DisconnectedSince = &s
 	}
-	v.Gaps = append([]metrics.Gap{}, m.gaps...)
+	v.Gaps = make([]metrics.Gap, 0, len(m.gaps))
+	for i := range m.gaps {
+		v.Gaps = append(v.Gaps, m.gaps[i].view)
+	}
 	if m.lagKnown {
 		lr, ls := m.lagRecords, m.lagSeconds
 		v.LagRecords, v.LagSeconds = &lr, &ls
