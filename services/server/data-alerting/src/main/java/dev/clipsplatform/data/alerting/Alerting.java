@@ -68,6 +68,7 @@ public final class Alerting implements AutoCloseable {
     private final AuditTrail audit;
     private final Rules rules;
     private final Channels channels;
+    private final TypedConditions conditions;
     private final FiringIntake intake;
     private final AlertHandling handling;
     private final AlertQueries queries;
@@ -92,9 +93,14 @@ public final class Alerting implements AutoCloseable {
         this.audit = new AuditTrail(auditLog, clock);
         this.rules = new Rules(dataSource, settings.builtin(), audit, clock);
         this.channels = new Channels(dataSource, settings.secrets(), addresses, audit, clock);
-        this.intake = new FiringIntake(dataSource, rules, clock);
+        // 묶음 키 값 → 필드 타입 리터럴(H34): 근거 구간 필터·상세 읽기·주의 문장이 같은 함수를 쓴다. 타입은 스키마 필드 레지스트리
+        // (:schema:model 생성물)가 준다 — 한 번 읽어 공유한다(불변이다).
+        SchemaFieldRegistry fields = SchemaFieldRegistry.load();
+        this.conditions = new TypedConditions(field -> fields.find(field).map(definition -> definition.type()
+                .literalType()));
+        this.intake = new FiringIntake(dataSource, rules, clock, conditions, settings.deviceTypeCodes());
         this.handling = new AlertHandling(dataSource, settings.operators(), clock);
-        this.queries = new AlertQueries(dataSource, settings.operators());
+        this.queries = new AlertQueries(dataSource, settings.operators(), conditions);
         this.maintenance = new MaintenanceWindows(dataSource, audit, settings.operators(), clock);
         this.notifier = new Notifier(dataSource, channels, new WebhookSender(addresses, clock), new SmtpSender(),
                 settings.console(), metrics, clock, settings.publicUrl(), this::notifyFailure, intake::purgeSeen,
@@ -185,8 +191,7 @@ public final class Alerting implements AutoCloseable {
                     "alerting-" + Long.toString(clock.millis(), 36)),
                     new ExecutionOptions(Optional.empty(), Optional.of(timeout))).outcome();
         };
-        // 주의 문장(S30): 같은 질의 경로로 센다. 묶음 키 값의 리터럴 타입은 스키마 필드 레지스트리(:schema:model 생성물, 한 번 읽어 공유)가 준다.
-        SchemaFieldRegistry fields = SchemaFieldRegistry.load();
+        // 주의 문장(S30): 같은 질의 경로로 센다. 묶음 키 값의 리터럴 타입은 근거 구간 필터와 같은 함수다(TypedConditions, H34).
         AlertCautions.Counter counter = (tenantId, query, timeout) -> {
             if (tenantId > Integer.MAX_VALUE) {
                 throw new dev.clipsplatform.data.query.QueryException(
@@ -196,8 +201,7 @@ public final class Alerting implements AutoCloseable {
                     "alerting-caution-" + Long.toString(clock.millis(), 36)),
                     new ExecutionOptions(Optional.empty(), Optional.of(timeout))).outcome().count();
         };
-        AlertCautions attached = new AlertCautions(counter,
-                field -> fields.find(field).map(definition -> definition.type().literalType()));
+        AlertCautions attached = new AlertCautions(counter, conditions);
         PeriodicJob periodicJob = new PeriodicJob(new PeriodicEvaluator(runner, rules::enabledPeriodic, this::submit,
                 clock), () -> gapBaselines.learnIfDue(runner), storeLag);
         if (!jobs.compareAndSet(null, jobService) || !periodic.compareAndSet(null, periodicJob)

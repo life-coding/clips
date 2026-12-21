@@ -24,6 +24,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
     ('clips_h30'), -- H30. 알람(data-alerting 통합 테스트가 data·platform 스키마를 지우고 만든다)
     ('clips_h32'), -- H32. 전송 규칙·상태 평가기(data-forwarding·data-alerting 통합 테스트가 data·device·platform 스키마를 지우고 만든다)
     ('clips_h33'), -- H33. 주기 룰·7일 미리보기·로그 끊김 학습(data-alerting 통합 테스트가 data·platform 스키마를 지우고 만든다)
+    ('clips_h34'), -- H34. 알람 근거 e2e(bootstrap AlertEvidenceE2eIT가 platform·data·device 스키마를 지우고 만든다 — ClickHouse에도 같은 이름)
     ('clips_i'),  -- I. bench
     ('clips_p3'), -- P3. 계정·세션(platform-iam·bootstrap AccessHttpIT가 platform·data·device 스키마를 지우고 만든다)
     ('clips_r1')  -- R1. 실시간 룰 스냅샷(data-alerting RealtimeRuleSnapshotIT)
@@ -55,6 +56,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
 \connect clips_h32
 \i /opt/clips/sql/schemas.sql
 \connect clips_h33
+\i /opt/clips/sql/schemas.sql
+\connect clips_h34
 \i /opt/clips/sql/schemas.sql
 \connect clips_i
 \i /opt/clips/sql/schemas.sql

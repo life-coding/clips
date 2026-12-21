@@ -60,7 +60,7 @@ val sourceSets = the<SourceSetContainer>()
 // 공유 ClickHouse가 필요한 통합 테스트는 @Tag("clickhouse")로 가른다. 기본 `test`(그리고 `./gradlew build`, CI)는
 // 이 태그를 빼므로 ClickHouse 없이 돈다.
 tasks.named<Test>("test") {
-    useJUnitPlatform { excludeTags("clickhouse", "postgres") }
+    useJUnitPlatform { excludeTags("clickhouse", "postgres", "alerting-e2e") }
 }
 
 // 공유 PostgreSQL(DB clips_h9)에 붙는 조립 확인(H9). 접속 정보는 환경 변수(POSTGRES_USER·POSTGRES_PASSWORD)로만 받는다.
@@ -77,6 +77,21 @@ tasks.register<Test>("postgresIntegrationTest") {
             ":services:server:app-visibility-ops:integrationTest",
             // AccessHttpIT와 IamServiceIT가 같은 clips_p3의 platform 스키마를 지우고 만든다(작업 P3).
             ":services:server:platform-iam:integrationTest")
+}
+
+// 알람 근거 흐름의 끝에서 끝(H34): ClickHouse와 PostgreSQL을 함께 쓴다 — 두 저장소 모두 clips_h34만(다른 태스크와 DB가 겹치지 않는다).
+// 접속 정보는 환경 변수(CLICKHOUSE_USER·CLICKHOUSE_PASSWORD·POSTGRES_USER·POSTGRES_PASSWORD)로만 받는다.
+tasks.register<Test>("alertingE2eTest") {
+    group = "verification"
+    description = "공유 ClickHouse·PostgreSQL(deploy/compose)에 붙는 알람 근거 e2e. DB는 clips_h34만 쓴다"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("alerting-e2e") }
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
+    // 같은 DB를 쓰는 태스크는 없지만, 공유 ClickHouse에 표를 지우고 만드는 무거운 태스크끼리 겹쳐 돌지 않게 한 줄로 세운다
+    // (구성 캐시는 --no-parallel이어도 태스크를 함께 돌린다 — compose README H32).
+    mustRunAfter("integrationTest", "postgresIntegrationTest")
 }
 
 tasks.register<Test>("integrationTest") {

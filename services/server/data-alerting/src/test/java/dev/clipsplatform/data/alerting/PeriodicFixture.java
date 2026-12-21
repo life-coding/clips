@@ -24,6 +24,10 @@ final class PeriodicFixture {
     static final JsonObject DENY = JsonObject.builder().put("op", "eq").put("field", "action")
             .put("value", JsonObject.builder().put("type", "string").put("value", "deny").build()).build();
 
+    /** 스키마 필드 타입으로 조건을 만든다(Alerting 생성자와 같은 원천). */
+    static final TypedConditions CONDITIONS = new TypedConditions(field -> SchemaFieldRegistry.load().find(field)
+            .map(definition -> definition.type().literalType()));
+
     private PeriodicFixture() {
     }
 
@@ -49,8 +53,14 @@ final class PeriodicFixture {
     /** 건수 임계 주기 룰(사용자 룰 적용 값). */
     static RuleDefinition thresholdRule(String id, int version, String window, long countGte, List<String> groupBy,
             String scope, String suppress) {
+        return thresholdRule(id, version, window, countGte, groupBy, scope, suppress, Json.of("*"));
+    }
+
+    /** 장비 유형({@code applies_to})을 정한 건수 임계 주기 룰. */
+    static RuleDefinition thresholdRule(String id, int version, String window, long countGte, List<String> groupBy,
+            String scope, String suppress, Json appliesTo) {
         return new RuleDefinition(id, false, Wire.RuleKind.PERIODIC, List.of("window_too_long"), version, "대량 차단",
-                Optional.empty(), Optional.empty(), Json.of("*"), scope, Optional.of(DENY),
+                Optional.empty(), Optional.empty(), appliesTo, scope, Optional.of(DENY),
                 Optional.of(new RuleDefinition.Threshold(window, countGte)), groupBy, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.of("10s"), Optional.empty(), Optional.empty(), suppress,
                 Wire.Severity.HIGH, false, List.of(), true, Optional.empty(), RuleDefinition.AuditStamp.NONE);

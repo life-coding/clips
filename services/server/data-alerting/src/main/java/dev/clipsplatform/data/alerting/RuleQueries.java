@@ -58,11 +58,7 @@ final class RuleQueries {
      * {@code tenant}면 없다.
      */
     static Optional<String> scopeField(RuleDefinition rule) {
-        return switch (rule.scope()) {
-            case "device" -> Optional.of("device_id");
-            case "site" -> Optional.of("site_id");
-            default -> Optional.empty();
-        };
+        return TypedConditions.scopeField(rule.scope());
     }
 
     /** 건수 임계 룰의 차원: 대상 차원 + group_by. */
