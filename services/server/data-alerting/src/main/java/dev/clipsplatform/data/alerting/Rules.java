@@ -644,7 +644,8 @@ final class Rules {
                 Fields.object(spec, "filter"), threshold, Fields.texts(spec, "group_by").orElse(List.of()),
                 Fields.object(spec, "clear_filter"), Fields.object(spec, "aggregation"),
                 Fields.object(spec, "condition"), Fields.text(spec, "evaluate_every"), Optional.empty(),
-                Fields.text(spec, "suppress").orElse(Durations.DEFAULT_SUPPRESS),
+                // 사용자 룰은 v0에 주의 질문이 없다(alerting.yaml AlertCaution — 기본 룰만).
+                Optional.empty(), Fields.text(spec, "suppress").orElse(Durations.DEFAULT_SUPPRESS),
                 Fields.text(spec, "severity").flatMap(Wire.Severity::of).orElseThrow(),
                 // 사용자 룰은 자동 해결이 없다(AL-D20, alerting.yaml AlertRuleSpec).
                 false, Fields.texts(spec, "channels").orElse(List.of()), enabled, Optional.empty(), stamp);

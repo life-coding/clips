@@ -20,6 +20,10 @@
   },
   "threshold": { "window": "1m", "count_gte": 1 },
   "group_by": ["signature", "src_ip"],
+  "caution": {
+    "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "detect" } },
+    "text": "같은 출발지·공격 중 {count}건은 막지 않고 탐지만 했다"
+  },
   "suppress": "15m",
   "severity": "high",
   "auto_resolve": false,

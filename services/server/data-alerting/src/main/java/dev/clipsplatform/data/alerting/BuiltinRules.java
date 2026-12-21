@@ -115,10 +115,27 @@ public final class BuiltinRules {
                 Optional.empty(), appliesTo, scope, Fields.object(object, "filter"), threshold,
                 Fields.texts(object, "group_by").orElse(List.of()), Fields.object(object, "clear_filter"),
                 Fields.object(object, "aggregation"), Fields.object(object, "condition"),
-                Fields.text(object, "evaluate_every"), Fields.object(object, "health"), suppress, severity,
+                Fields.text(object, "evaluate_every"), Fields.object(object, "health"), caution(object, id), suppress,
+                severity,
                 Fields.bool(object, "auto_resolve").orElse(false), List.of(),
                 Fields.bool(object, "default_enabled").orElse(true), Optional.empty(),
                 RuleDefinition.AuditStamp.NONE);
+    }
+
+    /** 주의 질문(S30). 칸이 있는데 server가 쓰는 칸이 틀리면 기동을 멈춘다 — 조용히 빼면 주의 상자가 이유 없이 비어 보인다. */
+    private static Optional<RuleDefinition.Caution> caution(JsonObject object, String id) {
+        Optional<JsonObject> caution = Fields.object(object, "caution");
+        if (caution.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonObject filter = Fields.object(caution.get(), "filter").orElseThrow(() -> invalid("caution.filter", id));
+        String text = Fields.text(caution.get(), "text").filter(value -> value.contains(AlertCautions.COUNT_PLACEHOLDER))
+                .orElseThrow(() -> invalid("caution.text", id));
+        long countGte = Fields.integer(caution.get(), "count_gte").orElse(1L);
+        if (countGte < 1) {
+            throw invalid("caution.count_gte", id);
+        }
+        return Optional.of(new RuleDefinition.Caution(filter, text, countGte));
     }
 
     private static RuleDefinition.Threshold threshold(JsonObject value, String id) {
@@ -154,7 +171,7 @@ public final class BuiltinRules {
         return new RuleDefinition(base.id(), true, base.kind(), base.kindReasons(), base.ruleVersion(), base.title(),
                 base.help(), base.description(), base.appliesTo(), base.scope(), base.filter(), threshold,
                 base.groupBy(), base.clearFilter(), base.aggregation(), base.condition(), base.evaluateEvery(),
-                health, Fields.text(override, "suppress").orElse(base.suppress()), base.severity(),
+                health, base.caution(), Fields.text(override, "suppress").orElse(base.suppress()), base.severity(),
                 base.autoResolve(), channels, Fields.bool(override, "enabled").orElse(base.enabled()),
                 Optional.of(override), stamp);
     }

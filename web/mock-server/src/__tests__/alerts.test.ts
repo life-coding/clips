@@ -52,6 +52,21 @@ describe('알람 목록·상세 (alerting.yaml)', () => {
     expect(alert.evidence.time_range.field).toBe('recv_time');
   });
 
+  it('주의 문장(S30): 같은 출발지 허용을 근거 구간에서 세고, 질문이 없는 룰은 null', () => {
+    const alerts = store();
+    const fw = alerts.detail('A-1042', NOW_MS);
+    const from = Date.parse(fw.first_at);
+    const to = Date.parse(fw.last_at) + 1000;
+    const allows = events.filter((event) => {
+      const recv = Date.parse(String(event['recv_time']));
+      return event['src_ip'] === INCIDENT.srcIp && event['action'] === 'allow' && event['device_id'] === INCIDENT.fwDeviceId && recv >= from && recv < to;
+    });
+    expect(allows.length).toBeGreaterThan(0);
+    expect(fw.caution?.count).toBe(allows.length);
+    expect(fw.caution?.text).toBe(`차단 알람인데 같은 출발지에서 허용된 로그 ${allows.length.toLocaleString('en-US')}건이 섞여 있다`);
+    expect(alerts.detail('A-1039', NOW_MS).caution).toBeNull();
+  });
+
   it('기본 정렬은 심각도 → 마지막 시각, 거르기는 처리 상태·담당(me)', () => {
     const alerts = store();
     const all = alerts.list(new URLSearchParams(), NOW_MS).alerts;

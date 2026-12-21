@@ -13,6 +13,11 @@
   "threshold": { "window": "1m", "count_gte": 1 },
   "group_by": ["dst_ip"],
   "clear_filter": { "op": "eq", "field": "attack_phase", "value": { "type": "string", "value": "end" } },
+  "caution": {
+    "filter": { "op": "eq", "field": "attack_phase", "value": { "type": "string", "value": "start" } },
+    "text": "같은 대상에 공격 시작이 {count}번 있었다 — 멈췄다 다시 오는 공격일 수 있다",
+    "count_gte": 2
+  },
   "suppress": "15m",
   "severity": "critical",
   "auto_resolve": false,

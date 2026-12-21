@@ -224,7 +224,7 @@ public final class AlertingApi {
         }
         if (parts.length == 1) {
             requireMethod(method, "GET");
-            return json(200, alerting.queries().detail(operator, alertId), id);
+            return json(200, alerting.alertDetail(operator, alertId), id);
         }
         requireMethod(method, "POST");
         AlertHandling handling = alerting.handling();

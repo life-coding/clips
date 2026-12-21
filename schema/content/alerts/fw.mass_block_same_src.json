@@ -1,5 +1,5 @@
 {
-  "$comment": "기본 알람(A24). alerting.md §4.4.1 #7. 필드·값은 매핑으로 확인했다: 방화벽 차단은 category = traffic + action = deny — traffic_deny(2102)가 action을 상수 'deny'로, traffic_blacklist(2103)가 blacklist_action 2(차단)를 'deny'로 채운다(schema/model/mappings, dictionaries/action.json). category를 함께 거는 이유: 같은 NGFW의 IPS·콘텐츠 차단(security_*, category threat)도 action = deny라서, 빼면 IPS 탐지가 '방화벽 대량 차단'으로 섞인다. 임계 1분 1,000건은 명세의 추정값(사이트별로 덮어쓰기에서 조정).",
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #7. 필드·값은 매핑으로 확인했다: 방화벽 차단은 category = traffic + action = deny — traffic_deny(2102)가 action을 상수 'deny'로, traffic_blacklist(2103)가 blacklist_action 2(차단)를 'deny'로 채운다(schema/model/mappings, dictionaries/action.json). category를 함께 거는 이유: 같은 NGFW의 IPS·콘텐츠 차단(security_*, category threat)도 action = deny라서, 빼면 IPS 탐지가 '방화벽 대량 차단'으로 섞인다. 임계 1분 1,000건은 명세의 추정값(사이트별로 덮어쓰기에서 조정). 주의 질문(S30, CF-D13): 같은 출발지의 허용 로그 — 차단 알람인데 허용이 섞이면 정책에 구멍이 있거나 일부가 통과했다는 뜻이라 판단이 바뀐다. 허용은 traffic_allow(2101)가 action을 상수 'allow'로 채운다. category를 함께 거는 이유는 위와 같다.",
   "version": "v0",
   "id": "fw.mass_block_same_src",
   "rule_version": 1,
@@ -18,6 +18,16 @@
   },
   "threshold": { "window": "1m", "count_gte": 1000 },
   "group_by": ["src_ip"],
+  "caution": {
+    "filter": {
+      "op": "and",
+      "nodes": [
+        { "op": "eq", "field": "category", "value": { "type": "string", "value": "traffic" } },
+        { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } }
+      ]
+    },
+    "text": "차단 알람인데 같은 출발지에서 허용된 로그 {count}건이 섞여 있다"
+  },
   "suppress": "15m",
   "severity": "high",
   "auto_resolve": false,
