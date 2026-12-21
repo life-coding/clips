@@ -353,7 +353,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 | # | 규칙 |
 |---|---|
-| 3.42 | **문자열 타입 필드에만**(`string`, `string[]`의 원소, `country`). 값이 없으면 거짓(3.1), 목록 필드는 원소 하나라도 맞으면 참(3.14와 같다). `ip`·수·시각 필드는 거절(4.5) — IP 글자 무늬가 필요하면 범위(CIDR, I3 목록 `cidr`)를 쓴다 |
+| 3.42 | **문자열 타입 필드에만**(`string`, `string[]`의 원소, `country`). 값이 없으면 거짓(3.1), 목록 필드는 원소 하나라도 맞으면 참(3.14와 같다). `ip`·수·시각 필드는 거절(4.5) — IP 글자 무늬가 필요하면 대역(`cidr` 리터럴, §3.8)이나 `range`를 쓴다 |
 | 3.43 | **앞뒤 고정(anchored).** `wildcard`·`regex`는 값 전체가 맞아야 참이다. 부분 일치는 무늬에 적는다(`*RCE*`, `.*RCE.*`). 고른 이유: Lucene의 `WildcardQuery`·`RegexpQuery`가 색인된 말(term) 전체에 맞추고, ClickHouse·기준 구현은 앞뒤를 붙이기(`^(?:…)$`)만 하면 같아진다. 반대(부분 일치 기본)로 하면 Lucene이 모든 무늬 앞뒤에 `.*`를 붙여 말 사전 전체를 훑는다 |
 | 3.44 | **와일드카드 이스케이프.** `\*`·`\?`·`\\`만 글자 그대로다. 그 밖의 `\` 뒤 글자는 문법 오류(4.18). 그 밖의 모든 글자(`.`·`[`·`%`·`_` 포함)는 글자 그대로다 — SQL `LIKE`의 `%`·`_`는 엔진이 번역할 때 이스케이프한다 |
 | 3.45 | **정규식 부분 문법** — RE2(ClickHouse)·Lucene `RegExp`·선형 자동자(기준 구현)가 **같은 뜻**으로 읽는 것만 받는다. 아래 문법 밖은 문법 오류(4.18) |
@@ -393,6 +393,32 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 예제: [q24](examples/search/q24-ends-with.json)(끝 일치), [q25](examples/search/q25-wildcard.json)(와일드카드), [q26](examples/search/q26-regex.json)(정규식), [q27](examples/stats/q27-regex-top-n.json)(정규식으로 거른 상위 출발지).
 
+### 3.8 IP 대역 `cidr` (S28)
+
+> 쉬운 요약: "출발지가 `10.0.0.0/8` 안"을 IP 범위 두 개(`range`) 대신 대역 하나로 쓴다. 전송 범위 조건(forwarding.md FW-D8)이 처음 쓴다.
+
+리터럴 `{"type": "cidr", "value": "10.0.0.0/8"}`. **필드 타입이 아니라 리터럴 전용이다** — 저장된 값은 늘 `ip`이고, `cidr`는 그 값을 대역으로 맞추는 우변이다.
+
+| # | 규칙 |
+|---|---|
+| 3.50 | **`ip` 필드에만**, 연산은 `eq`·`ne`·`in`만이다. `eq` = 값이 대역 **안**이다. `ne` = 값이 있고 대역 **밖**이다(3.2 — 값이 없으면 거짓, "없거나 밖"은 `not`+`eq`). `in` = 대역 여럿 가운데 하나라도 안. 순서 비교·`range`는 거절(4.20) — 대역은 순서 있는 값이 아니다 |
+| 3.51 | **주소 체계가 같아야 맞는다.** IPv4 대역은 IPv4 값에만, IPv6 대역은 IPv6 값에만 맞는다. IPv4-mapped IPv6(`::ffff:0:0/96`)는 IPv6 대역이고 IPv4 값에 맞지 않는다(3.7과 같은 규칙) |
+| 3.52 | **호스트 비트는 0으로 맞춰 읽는다**: `10.1.2.3/8` = `10.0.0.0/8`(device-registry.yaml `IpOrCidr`와 같다). 접두어 길이 0(`0.0.0.0/0`, `::/0`)은 그 체계의 모든 주소다. IPv6 주소 부분은 RFC 4291 표기(`::` 축약, 끝 IPv4 점 표기 허용, zone `%…` 불가) |
+| 3.53 | **`in.values`는 모두 `cidr`다**(4.1). 주소 하나와 대역을 섞고 싶으면 주소를 `/32`·`/128`로 쓴다. 상한은 `in`과 같다(4,096개) |
+
+**엔진별 기대.**
+
+| 구현 | 번역 |
+|---|---|
+| Go forwarder `scope`(K1 후속) | `netip.ParsePrefix` → `Masked()`, 값은 `prefix.Contains(addr)`. 지금은 모르는 리터럴로 거절한다(`services/forwarder/go/internal/scope/scope.go`) |
+| 기준 구현 InMemory·realtime (Java, H·R) | `Literal`에 `CIDR`(네트워크 주소 + 길이), 비교는 같은 체계 + 앞 `n`비트 같음 |
+| ClickHouse (H) | 대역을 **주소 범위로 풀어** `col >= 첫 주소 AND col <= 끝 주소`(IPv6 칸은 `toIPv6`). 함수(`isIPAddressInRange`)로 감싸지 않는 이유: 정렬 키·skip 인덱스를 그대로 쓰려고 |
+| Lucene (G) | `InetAddressPoint.newPrefixQuery` |
+
+엔진이 아직 `cidr`를 모르면 모르는 리터럴 타입으로 **거절**한다(조용히 틀린 답 대신). 엔진 능력(`capabilities()`)으로 알리는 자리는
+spec/interfaces/query-engine.md 후속이다(S28 범위 밖). 예제: [q28](examples/pending-search/q28-cidr.json)(엔진 구현 전이라 `pending-search/`).
+
+
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
 이 조건을 어긴 질의는 **스키마 검증을 통과하지만 실행에서 거절**되어야 한다. 오류는 RFC 9457 형식으로 돌려준다(spec/openapi/common.yaml).
@@ -417,6 +443,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.16 | `having`(§3.6): `key`가 지표 칸 이름이어야 한다(차원·없는 이름 거절). 리터럴 타입이 지표 결과 타입과 맞아야 한다(3.38) | `urn:problem:data.query.unknown-sort-key`(이름) / `urn:problem:data.query.field-type-mismatch`(타입) |
 | 4.18 | `wildcard`·`regex`의 `pattern`이 §3.7 문법(3.44 이스케이프, 3.45 정규식 부분 문법)에 맞아야 한다. `detail`에 어긋난 위치(코드 포인트 번호)를 적는다 | `urn:problem:data.query.invalid-pattern` |
 | 4.19 | 무늬 상한(§3.7 "상한"): `{n,m}`의 m ≤ 100, 묶음 깊이 ≤ 8, 가지 ≤ 32, 수량자 ≤ 32, 와일드카드 `*` ≤ 16, 질의 하나의 무늬 노드 ≤ 8. 엔진 자동자 한도 초과도 같다 | `urn:problem:data.query.query-too-complex` |
+| 4.20 | `cidr` 리터럴(§3.8): 필드가 `ip` 타입이어야 하고(4.3), 연산은 `eq`·`ne`·`in`만이다(순서 비교·`range` 거절 — 4.4). `in.values`는 모두 `cidr`이다(4.1). 주소 부분이 IP 모양이 아니면(스키마가 못 거른 IPv6 모양) 거절 | `urn:problem:data.query.field-type-mismatch`(필드·연산) / `urn:problem:data.query.literal-type-mismatch`(섞임) / `urn:problem:common.bad-request`(모양) |
 | 4.17 | `percentile`(§3.5): 필드가 `int32`·`int64`·`double`(3.30). 엔진이 `capabilities().metricOps`에 `percentile`을 알리지 않으면 4.10, `approximate: false`를 못 하면 4.10 | `urn:problem:data.query.field-type-mismatch` / `urn:problem:data.query.unsupported-capability` |
 
 **4.15를 고른 이유 (H15 남은 문제 1, lead 결정 (a), 2026-12-09).** 원천 `attacks`의 `attack_phases`를 차원으로 쓰면 ClickHouse는 거절하고
@@ -562,6 +589,10 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
   - **S12 (2026-12-10):** 원천 enum에 `entities`(개체 단위 행, §3.4, [sources.json](sources.json))를 더했다. "새 `enum` 값 추가"라
     **`version`은 `"v0"` 그대로다.** `source`를 생략하거나 `records`·`attacks`인 질의의 뜻은 그대로다. 4.12·4.13이 `entities`에도 같다.
     모르는 엔진은 `capabilities().sources`에 넣지 않고 4.14로 거절한다.
+  - **S28 (2026-12-21):** `LiteralType`에 `cidr`(리터럴 전용)를 더했다(§3.8, §4 4.20, 미결정 I1 해소). 위 "허용" 목록의 "새 `LiteralType` 추가"라
+    **`version`은 `"v0"` 그대로다.** 기존 질의의 뜻은 바뀌지 않는다(`ip` 리터럴 3.7 그대로). `cidr`를 모르는 구현은 모르는 리터럴 타입으로 **거절한다**
+    (Go forwarder `scope`는 `unsupported-filter` 422, Java `IrReader`는 `400`) — 조용히 틀린 답을 내지 않는다. 예제 q28은 엔진이 구현할 때까지
+    `examples/pending-search/`에 둔다(스키마 검사만).
   - **S11-IA (2026-12-09):** 목록 필드(`string[]`·`int64[]`)는 필터와 검색 `fields`에만 쓴다(§4 4.15, §3 3.16 고침, sources.json `filter_only`).
     H15 남은 문제 1의 lead 결정 (a). **`version`은 `"v0"` 그대로다** — 이유는 §4 4.15 아래 "버전"(쓰는 질의가 없고 기본 엔진은 이미 거절했다).
 
@@ -569,7 +600,7 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
 
 | # | 항목 | 결정 시점 |
 |---|---|---|
-| I1 | **CIDR 대역 일치**(`src_ip in 10.0.0.0/8`). v0에 없다. H1의 DSL v0 범위에도 없다 | H1 착수 후. 검색 화면에서 대역 조건 요구가 확인되면 `LiteralType`에 `cidr` 추가(같은 버전에서 추가 가능) |
+| ~~I1~~ | **결정됨(S28).** `LiteralType`에 `cidr`를 더했다(§3.8, 4.20). 전송 범위 조건이 CIDR을 요구했다(forwarding.md FW-D8, K1 남은 문제 1). DSL 문법(검색창에 `10.0.0.0/8` 쓰기)은 아직 없다 — spec/dsl 후속 | 닫힘 (S28 → K1 후속·H·G) |
 | I2 | **상대 시각**(`now-1h`). v0는 절대 시각만. J가 클라이언트에서 풀어서 보낸다 | 저장 검색·알람 룰 착수 시(단계 2). 룰은 상대 시각이 필요하다 |
 | ~~I3~~ | **결정됨.** A1이 타입·필드에 `collation`(`ci`·`cs`·`n/a`)과 `normalize`를 두었고(schema/README.md §8), `eq`·`ne`·`in`은 H5가 반영했다. 순서 비교·집계 차원·`distinct_count`·정렬은 S4가 §3 3.13~3.19, §3.1로 정했다 | 닫힘 (A1 → H5 → S4) |
 | I4 | `url`, `session_id`를 공통·카테고리 필드로 올릴지 | A1 |

@@ -7,7 +7,7 @@
 | 갱신 | 2026-12-21 (S27, v0은 S25 #285) |
 | 기준 | [mvp-goals.md](mvp-goals.md) v3 §3.10 `MG-AU`(AU-G1~G6, AU-K1), MG-D14 |
 | 관련 | [ADR-0001](../adr/0001-layered-architecture-and-module-boundaries.md) 계층, [ADR-0002](../adr/0002-organization-tenant-hierarchy.md) 테넌트, [ADR-0003](../adr/0003-permission-model.md) 권한, [ADR-0005](../adr/0005-postgresql-schema-separation.md) `platform` 스키마, [ADR-0006](../adr/0006-audit-log-model.md) 감사, [status-review-2026-12-20.md](../adr/status-review-2026-12-20.md) §3·§6·§11, [mvp-gap/c-insight.md](mvp-gap/c-insight.md) §6, 계약 [spec/openapi/audit.yaml](../../spec/openapi/audit.yaml)·[common.yaml](../../spec/openapi/common.yaml) §5, 코드 `services/server/platform-audit` |
-| 이 영역을 기대는 명세 | [search-stats.md](search-stats.md) SS-N7·SS-D18(원본·내보내기 권한·감사), [ingest-config.md](ingest-config.md) IC-N6·IC-N13(설정·격리분), [alerting.md](alerting.md) AL-R8·Webhook 규칙, [forwarding.md](forwarding.md) FW-R15·§4.11 — 이 판에 맞춘 문구 정리는 작업 후보 S-b |
+| 이 영역을 기대는 명세 | [search-stats.md](search-stats.md) SS-N7·SS-D18(원본·내보내기 권한·감사), [ingest-config.md](ingest-config.md) IC-N6·IC-N13(설정·격리분), [alerting.md](alerting.md) AL-R8·Webhook 규칙, [forwarding.md](forwarding.md) FW-R15·§4.11 — 이 판에 맞춘 문구 정리는 작업 후보 S-b → **S28에서 했다**(2026-12-21) |
 
 **용어 — "MVP 다음":** 사용자가 "2단계로 미룬다"고 한 것은 MVP에서 빼고 그다음 판에서 한다는 뜻이다. [plan.md](../plan.md)에서는 MVP가 단계 2이므로, 이 문서는 헷갈리지 않게 **"MVP 다음"**이라고 적는다(mvp-goals의 `–`).
 
@@ -445,8 +445,8 @@
 
 | 후보 | 내용 | 흐름 | 디렉터리 | 먼저 |
 |---|---|---|---|---|
-| S-a | openapi: `access.yaml`(session·users·settings/security), audit.yaml에 CSV·무결성 경로, common.yaml §5(분류에 쓰는 값·`x-access-class`·`401/403` 구분), 빠진 `x-permission` 채우기 | S | `spec/openapi/` | — |
-| S-b | 기존 명세 문구를 v1 계정 종류로 정리(IC·AL·FW·SS) | S | `docs/spec/` | — |
+| S-a | openapi: `access.yaml`(session·users·settings/security), audit.yaml에 CSV·무결성 경로, common.yaml §5(분류에 쓰는 값·`x-access-class`·`401/403` 구분), 빠진 `x-permission` 채우기 — **S28에서 했다** | S | `spec/openapi/` | — |
+| S-b | 기존 명세 문구를 v1 계정 종류로 정리(IC·AL·FW·SS) — **S28에서 했다** | S | `docs/spec/` | — |
 | P3 | `platform-iam`: 표·해시·정책·잠금·세션·최상위 관리자·복구 명령 | P | `services/server/platform-iam`(새) | S-a |
 | P4 | `platform-authz`: 굵은 권한 표, `x-permission` → 분류 표 생성, `allows` | P | `services/server/platform-authz`(새) | S-a |
 | P5 | `platform-audit` 보강: 조회·무결성 검사(`platform-job`)·체크포인트·적체 지표 | P | `services/server/platform-audit` | — |

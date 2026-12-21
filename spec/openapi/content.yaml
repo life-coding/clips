@@ -101,7 +101,7 @@ info:
 
     # 권한·테넌트
 
-    `x-permission`은 ADR-0003 형식의 **제안**이다(common.yaml §5). 콘텐츠 자체는 테넌트와 무관하지만
+    `x-permission`은 ADR-0003 형식의 권한 문자열이고 서버가 분류를 정하는 데 쓴다(common.yaml §5, S28). 콘텐츠 자체는 테넌트와 무관하지만
     `enabled`는 호출자 테넌트의 장비 대장에서 계산한다. 위젯 질의의 테넌트·site 범위는 각 실행 API가 주입한다(SC-N6).
 
 servers:
