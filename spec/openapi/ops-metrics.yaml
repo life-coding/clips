@@ -318,6 +318,7 @@ paths:
     get:
       tags: [ops]
       operationId: getPipelineSnapshot
+      x-permission: 'ops:pipeline:read'
       summary: 파이프라인 현재 스냅샷
       description: |
         clips-server가 링버퍼에 가진 **가장 최근 스냅샷**을 돌려준다.
@@ -347,6 +348,7 @@ paths:
     get:
       tags: [ops]
       operationId: streamPipelineSnapshots
+      x-permission: 'ops:pipeline:read'
       summary: 파이프라인 스냅샷 스트림 (SSE, 1초 주기)
       description: |
         `text/event-stream`으로 스냅샷을 1초마다 내려보낸다.
@@ -667,6 +669,7 @@ paths:
     get:
       tags: [ops, poc]
       operationId: getLoadgenState
+      x-permission: 'ops:loadgen:read'
       summary: 부하 생성 상태
       description: |
         loggen(흐름 B)의 현재 상태를 돌려준다. **PoC 전용**이다. 단계 2에서 제거한다.
@@ -695,6 +698,7 @@ paths:
     put:
       tags: [ops, poc]
       operationId: setLoadgenState
+      x-permission: 'ops:loadgen:write'
       summary: 부하 생성 시작·정지·EPS 변경
       description: |
         개발 빌드 전용. 제품 기본 설정(app.visibility.ops.loadgen.enabled=false)에서는 경로가 없어 404.
@@ -879,6 +883,11 @@ components:
             (S24) 로그 전송 규칙별 지표(forwarding.md §4.12). forwarder만 담는다. server는 이것을 모아 `GET /api/v1/forwarding/status`(forwarding.yaml)로 낸다.
             규칙의 Journal 소비자 적체는 `consumers[]`의 `forward-<ruleId>` 행에도 있다(같은 값).
           $ref: '#/components/schemas/ForwarderMetrics'
+        alerting:
+          description: |
+            (S28) 알람 처리·통지 지표(alerting.md §4.2.1 "끝(t1)", AL-D25). 알람 저장소·통지 발송기를 가진 프로세스(v0는 server)만 담는다.
+            `query`처럼 server는 HTTP로 다시 긁지 않고 같은 모양으로 `PipelineSnapshot.alerting`에 넣어도 된다.
+          $ref: '#/components/schemas/AlertingMetrics'
 
     ConfigApplyState:
       title: 설정 스냅샷 적용 상태
@@ -1009,6 +1018,9 @@ components:
           $ref: '#/components/schemas/LatencyMetrics'
         query:
           $ref: '#/components/schemas/QueryMetrics'
+        alerting:
+          description: (S28) 알람 처리·통지 지표. `ProcessMetrics.alerting`과 같은 모양이다.
+          $ref: '#/components/schemas/AlertingMetrics'
         databases:
           description: server가 쓰는 DB의 상태(S5). 행은 `kind`마다 하나다.
           type: array
@@ -1898,6 +1910,75 @@ components:
         stream_aborted_total:
           description: 이 엔진으로 실행하다 첫 바이트 뒤에 끊은 응답의 누적 수(S4). `QueryMetrics.stream_aborted_total`의 엔진별 몫이다.
           $ref: '#/components/schemas/Count'
+
+    # --- 알람 처리·통지 (server, S28) -------------------------------------------
+
+    AlertingMetrics:
+      title: 알람 처리·통지 지표
+      description: |
+        **알람 발동 → 첫 채널 넘김 지연**(AL-N5·AL-D25)의 server 몫을 잰다. 지표 이름은 README §3.7(`data.alerting.*`).
+
+        | 구간 | 정의 |
+        |---|---|
+        | 시작 | server가 발동을 **받은 순간**(realtime의 `POST /internal/alerting/firings`, 상태 평가기·주기 룰의 판정) |
+        | 끝 | 그 통지가 **처음으로** 어느 채널에 넘어간 순간 — 화면 = WebSocket 송신, Webhook = 2xx, 메일 = SMTP `250`(AL-D25) |
+
+        수신 → 판정(realtime·Journal) 구간은 여기 없다 — 끝에서 끝(`recv_time` → 첫 채널)은 bench가 잰다(alerting.md §4.2.1 "재는 법", 작업 후보 #11).
+        통지하지 않은 알람(묶기·억제·유지보수 창)은 세지 않는다. 누적값은 프로세스 시작부터다 — 재시작하면 0부터 다시 센다(`started_at`).
+        분위수는 아래 히스토그램 칸으로 어림한 값이다(그 분위가 든 칸의 위 경계 — 칸 경계 밖으로는 정확하지 않다).
+      type: object
+      additionalProperties: false
+      properties:
+        firings_received_total:
+          description: server가 받은 발동 수(누적, 묶음 안의 발동 하나하나).
+          $ref: '#/components/schemas/Count'
+        alerts_opened_total:
+          description: 새로 연 알람 수(누적 — 묶기·억제로 기존 알람에 더한 것은 빼고, 다시 연 것은 넣는다).
+          $ref: '#/components/schemas/Count'
+        deliveries_total:
+          description: 채널에 넘긴 시도 가운데 성공한 수(누적, 재시도 포함).
+          $ref: '#/components/schemas/Count'
+        delivery_failures_total:
+          description: 실패한 시도 수(누적, 재시도 포함). 끝내 실패하면 `sys.notify_failure` 알람이 난다(AL-R14).
+          $ref: '#/components/schemas/Count'
+        first_handover_total:
+          description: 첫 채널 넘김을 잰 통지 수(누적) — 아래 히스토그램의 합과 같다.
+          $ref: '#/components/schemas/Count'
+        first_handover_sum_ms:
+          description: 그 지연의 합(ms, 누적). 평균 = 합 ÷ 수.
+          $ref: '#/components/schemas/Count'
+        first_handover_max_ms:
+          description: 프로세스 시작 뒤 가장 긴 지연.
+          $ref: '#/components/schemas/Millis'
+        first_handover_p50_ms:
+          description: 히스토그램으로 어림한 p50.
+          $ref: '#/components/schemas/Millis'
+        first_handover_p95_ms:
+          description: 히스토그램으로 어림한 p95. AL-N5 목표(5초) 가운데 server 몫(예산 §4.2.2 5·6단계 1.3초)과 견준다.
+          $ref: '#/components/schemas/Millis'
+        first_handover_buckets:
+          description: |
+            지연 히스토그램(누적). 칸은 `le_ms` 오름차순이고 **각 칸은 그 칸에 든 수**다(Prometheus처럼 누적합이 아니다). 마지막 칸은 `le_ms: null`(그 위 전부).
+            경계는 구현이 정하되 5초 주변을 촘촘히 둔다(권고: 50·100·250·500·1000·2000·3000·5000·10000·30000).
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/LatencyBucket'
+
+    LatencyBucket:
+      title: 지연 히스토그램 칸
+      type: object
+      additionalProperties: false
+      required: [le_ms, count]
+      properties:
+        le_ms:
+          description: 칸의 위 경계(ms, 이하). 마지막 칸은 `null`(무한).
+          type: ['integer', 'null']
+          minimum: 0
+        count:
+          type: integer
+          format: int64
+          minimum: 0
 
     # --- 리스너 --------------------------------------------------------------
 

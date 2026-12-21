@@ -1,0 +1,24 @@
+{
+  "$comment": "S28 IP 대역(cidr, README §3.8) — 출발지가 사설 대역 10.0.0.0/8 안이고 목적지가 문서용 대역 둘(IPv4·IPv6) 가운데 하나 안인 로그, 1시간",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-01T00:00:00Z",
+    "to": "2026-12-01T01:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "src_ip", "value": { "type": "cidr", "value": "10.0.0.0/8" } },
+      {
+        "op": "in",
+        "field": "dst_ip",
+        "values": [
+          { "type": "cidr", "value": "203.0.113.0/24" },
+          { "type": "cidr", "value": "2001:db8::/32" }
+        ]
+      }
+    ]
+  },
+  "sort": [{ "field": "event_time", "order": "desc" }],
+  "limit": 100
+}

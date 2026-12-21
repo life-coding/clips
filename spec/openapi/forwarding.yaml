@@ -44,7 +44,7 @@ info:
     |---|---|---|
     | 켜진 규칙 | **8**(S 프로파일, FW-D4, 설정 `data.forwarding.max_enabled_rules`) | server 만들기·켜기·고치기 → `422 data.forwarding.rule-limit`. forwarder는 스냅샷 검증 때 다시 본다 |
     | 범위 조건 노드 | 64, `in` 값 1,000(forwarding.md §4.6) | server → `422 data.forwarding.unsupported-filter` |
-    | 범위 조건 연산 | FW-D8: `and`·`or`·`not`, `eq`·`ne`·`in`·`lt`·`lte`·`gt`·`gte`·`range`·`exists`, IP·CIDR 리터럴. **정규식·와일드카드·`contains` 등 문자열 무늬 없음** | server → `422 data.forwarding.unsupported-filter`(`errors[].pointer`) |
+    | 범위 조건 연산 | FW-D8: `and`·`or`·`not`, `eq`·`ne`·`in`·`lt`·`lte`·`gt`·`gte`·`range`·`exists`, IP·CIDR 리터럴(IR `cidr` — spec/ir/README.md §3.8, S28). **정규식·와일드카드·`contains` 등 문자열 무늬 없음** | server → `422 data.forwarding.unsupported-filter`(`errors[].pointer`) |
     | 메시지 크기 | UDP 8,192 · TCP/TLS 65,536 기본, 넘으면 자르고 센다(FW-N8) | forwarder |
     | 테스트 전송 | 사용자 × 대상(호스트:포트)마다 5초에 1번, 최대 10건(forwarding.md §4.10) | server → `429 common.rate-limited` |
     | 스냅샷 본문 | 16 MiB | forwarder가 읽을 때. 넘으면 적용하지 않고 `snapshot_too_large` 보고 |
@@ -65,7 +65,8 @@ info:
 
     # 보안 (forwarding.md §4.11)
 
-    - 규칙 관리·미리 보기·테스트 전송은 **관리자**(`forwarding:rule:write`·`forwarding:rule:test`), 조회는 운영자도(`forwarding:rule:read`). `x-permission`은 ADR-0003 형식의 제안이다.
+    - 규칙 관리·미리 보기·테스트 전송은 **일반 관리자 이상**(`forwarding:rule:write`·`forwarding:rule:test` → `change`), 조회는 세 계정 종류 모두(`forwarding:rule:read` → `view`).
+      `x-permission`은 서버가 분류를 정하는 데 쓰는 권한 문자열이다(common.yaml §5, S28 — access.md 확정 v1 AC-D2).
     - 만들기·고치기·지우기·켜기/끄기·테스트 전송은 감사 이벤트(ADR-0006)를 남긴다 — 대상 주소는 남기고 **키는 남기지 않는다**.
     - TLS 검증을 끄는 칸은 **없다**(FW-D9). 자체 서명 인증서는 CA로 올린다. 클라이언트 개인 키(`client_key_pem`)는 **쓰기 전용** — 응답·로그·지표·감사에 나오지 않고
       server가 비밀 저장 방식으로 암호화해 둔다(FW-N9). 스냅샷에는 평문으로 싣는다 — `/internal/`은 루프백·mTLS로만 열리고, forwarder의 로컬 스냅샷 파일은
@@ -655,6 +656,8 @@ components:
       description: |
         `raw` 원본 그대로(기본 — FW-D5. 대상에는 출발지가 이 장비로 보인다 → 미리 보기 `notices`에 `source_is_appliance`) /
         `json` 정규화 JSON(키 = OCSF 경로, `metadata.uid` 포함) / `syslog` 원본 앞에 RFC 5424(기본)·3164 머리.
+        syslog 머리의 PRI = `facility` × 8 + 심각도이고, 심각도는 레코드의 OCSF `severity_id`를 **FW-D14 대응표**(forwarding.md §4.7)로 바꾼 값이다:
+        1→6, 2→5, 3→4, 4→3, 5→2, 6→1, 그 밖·없음→6 (S28, lead 결정).
       type: object
       additionalProperties: false
       required: [kind]

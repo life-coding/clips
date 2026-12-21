@@ -11,15 +11,18 @@
 |---|---|---|
 | [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분, 인증 스킴 선언 | 아래 세 파일이 `$ref`로 참조 |
 | [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/logs/device-types`(로그가 있는 장비 유형, A8), `GET /api/v1/dictionaries{,/{name}}`. 장비 유형 정의 초안 `DeviceTypeDefinition`(A8, 사용자 미확정) | H(구현), J, I |
-| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`(S5: 장비별·미등록·후보·격리·설정 적용 지표, `include`), `GET /internal/listeners{,/{id}}`(ingest가 연 리스너, **조회만** S5), `/api/v1/ops/pipeline{,/stream}`(S5: DB 상태·설정 리비전), `/api/v1/ops/listeners{,/{id}}`(S5: **저장**·`PUT`, `device_type`·`format_version` 제거), `POST /api/v1/ops/listeners/{id}/test-logs`(S5), `/api/v1/ops/loadgen`. **S24:** `/internal/metrics?devices_since=`(바뀐 장비만 — 로그 끊김 1초 판정), `ProcessMetrics.forwarding`(전송 규칙 지표), realtime·forwarder 지표 포트(9301·9401) | C·D·E·F·G(노출), H(저장·합산), J, I |
+| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`(S5: 장비별·미등록·후보·격리·설정 적용 지표, `include`), `GET /internal/listeners{,/{id}}`(ingest가 연 리스너, **조회만** S5), `/api/v1/ops/pipeline{,/stream}`(S5: DB 상태·설정 리비전), `/api/v1/ops/listeners{,/{id}}`(S5: **저장**·`PUT`, `device_type`·`format_version` 제거), `POST /api/v1/ops/listeners/{id}/test-logs`(S5), `/api/v1/ops/loadgen`. **S24:** `/internal/metrics?devices_since=`(바뀐 장비만 — 로그 끊김 1초 판정), `ProcessMetrics.forwarding`(전송 규칙 지표), realtime·forwarder 지표 포트(9301·9401). **S28:** `ProcessMetrics.alerting`·`PipelineSnapshot.alerting`(알람 발동 → 첫 채널 지연, AL-D25), `/api/v1/ops/{pipeline,loadgen}`에 `x-permission` | C·D·E·F·G(노출), H(저장·합산), J, I |
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), **장비별 토큰 필수**(S5), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 | [device-registry.yaml](device-registry.yaml) | **S5.** 장비 대장: `/api/v1/devices{,/{id}}`(등록·수정·삭제됨 표시), `/api/v1/devices/{id}/tokens{,/{tokenId}}`(HTTP 수집 토큰), `GET /api/v1/devices/unregistered`, `GET /api/v1/devices/status`, `/api/v1/device-types{,/{code}}`(사용자 정의 1000+). 명세 [docs/spec/ingest-config.md](../../docs/spec/ingest-config.md) | H9(구현), J11 |
 | [ingest-config.yaml](ingest-config.yaml) | **S5.** 수신 설정 전달: `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied`, `GET /api/v1/ingest/config/revision`, 격리 보관 내부 경로 `GET /internal/quarantine`·`POST /internal/quarantine/reprocess`. 리비전 규칙, **상한(IC-N3) 표**, 스냅샷 `digest` | H9(server 쪽), D4(ingest 쪽), J11(리비전 조회) |
 | [content.yaml](content.yaml) | **S6.** 보안 콘텐츠: `GET /api/v1/content/boards`(메뉴용 화면 목록, 장비 없는 유형은 `enabled: false` — SC-D4), `GET /api/v1/content/boards/{boardId}`(배치 + 펼친 위젯 정의). **위젯 데이터 실행 경로는 없다** — 화면이 `stats/query`·`logs/search`·`devices/status`를 직접 부른다(SC-D6). 원천 형식은 [spec/content](../content/README.md) | H14(구현), J14 |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
 | [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id}}`(카운터), `GET /api/v1/ingest/candidates/{id}/quarantine`·`POST …/reprocess`(S5: 격리 보관 원본 7일·재처리), `GET /api/v1/ingest/unmatched/stream`(SSE, 실시간 보기), `POST /api/v1/ingest/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
-| [alerting.yaml](alerting.yaml) | **S24.** 알람(확정 v2 [alerting.md](../../docs/spec/alerting.md)): `/api/v1/alerts{,/{id}}`·`…/{ack,assign,resolve,reopen,memos}`(처리 상태 AL-R2), `/api/v1/alert-rules{,/{id},/{id}/override}`(사용자 룰·기본 룰 덮어쓰기), `POST /api/v1/alert-rules/preview`(7일 미리보기 = 작업 `alerting.preview`, 60초 상한·환산 AL-D26), `/api/v1/notification-channels{,/{id},/{id}/test}`(메일·Webhook, 비밀 쓰기 전용), **Webhook 발신 본문·서명**(`webhooks.alertNotification`, `X-Webhook-Signature: v1=HMAC-SHA256`), 내부 `/internal/alerting/{rules/snapshot,firings,state}`(realtime ↔ server, 규약 [spec/interfaces/realtime-alerting.md](../interfaces/realtime-alerting.md)). 룰 형식 원본 [spec/content/alert-rule.schema.json](../content/alert-rule.schema.json) | H(server), R(realtime), J |
+| [alerting.yaml](alerting.yaml) | **S24.** 알람(확정 v2 [alerting.md](../../docs/spec/alerting.md)): `/api/v1/alerts{,/{id}}`·`…/{ack,assign,resolve,reopen,memos}`(처리 상태 AL-R2), `/api/v1/alert-rules{,/{id},/{id}/override}`(사용자 룰·기본 룰 덮어쓰기), `POST /api/v1/alert-rules/preview`(7일 미리보기 = 작업 `alerting.preview`, 60초 상한·환산 AL-D26), `/api/v1/notification-channels{,/{id},/{id}/test}`(메일·Webhook, 비밀 쓰기 전용), **S28:** `/api/v1/maintenance-windows{,/{windowId}}`(유지보수 창 — 단발, 반복은 MVP 밖 AL-D27), **Webhook 발신 본문·서명**(`webhooks.alertNotification`, `X-Webhook-Signature: v1=HMAC-SHA256`), 내부 `/internal/alerting/{rules/snapshot,firings,state}`(realtime ↔ server, 규약 [spec/interfaces/realtime-alerting.md](../interfaces/realtime-alerting.md)). 룰 형식 원본 [spec/content/alert-rule.schema.json](../content/alert-rule.schema.json) | H(server), R(realtime), J |
 | [forwarding.yaml](forwarding.yaml) | **S24.** 로그 전송(확정 v1 [forwarding.md](../../docs/spec/forwarding.md)): `/api/v1/forwarding/rules{,/{id},/{id}/enable,/{id}/disable}`, `POST /api/v1/forwarding/{preview,test}`, `GET /api/v1/forwarding/status`, 내부 `/internal/forwarding/{snapshot,applied}`(server가 연다, long-poll — IC-D6 모양, 전송 전용 리비전 FW-D7)·`/internal/forwarding/{preview,test}`(forwarder가 연다, FW-D12). 지표는 ops-metrics.yaml `ForwarderMetrics` | server(T5), forwarder(T3), J(T6) |
+| [access.yaml](access.yaml) | **S28.** 사용자·세션·보안 정책(확정 v1 [access.md](../../docs/spec/access.md)): `/api/v1/session`(`POST` 로그인 — 인증 전 허용 목록 하나, `GET` 내 정보·권한 집합, `DELETE` 로그아웃), `PUT /api/v1/session/password`, `/api/v1/users{,/{userId}}`·`…/{password-reset,unlock,sessions,kiosk-sessions}`(최상위 관리자), `/api/v1/settings/security`(비밀번호·잠금·세션 정책, 감사 보관 기간). 계정 종류 3개·굵은 권한 4개(AC-D1·D2·D15), 서버 세션 쿠키(AC-D8·D11) | P3·P4(구현), H-a(필터), J-a |
+| [audit.yaml](audit.yaml) | **S19, S28 보강.** 감사: `GET /api/v1/audit-events`(+`actions`), `POST /api/v1/audit-events/exports`(CSV 작업, `x-access-class: export`)·`…/exports/{jobId}/download`, `POST /api/v1/audit-events/verifications`(해시체인 무결성 검사 작업). MVP 감사 = 주요 설정 변경만(AC-D4). 수정·삭제 경로 없음(AC-R19) | P2·P5, F-a, J-a |
+| [jobs.yaml](jobs.yaml) | **S19.** 작업(ADR-0007): `GET /api/v1/jobs{,/{jobId}}`, `DELETE /api/v1/jobs/{jobId}`(취소 — `authenticated`, 처리기가 주인을 본다, S28) | P1, H, J |
 | [loadgen.yaml](loadgen.yaml) | **초안(B3).** 부하 생성 도구(loggen `serve`)가 **직접** 여는 API: `/api/v1/loadgen/{info,catalog,targets,templates,scenarios,runs}` — 대상·템플릿 편집·필드 생성기·시나리오(단계 부하, CLI와 같은 파일)·실시간 상태·이력·저장 건수 대조. 제품 server 계약이 아니다. 기존 `/api/v1/ops/loadgen`(ops-metrics)은 그대로 | B(구현), loggen 웹 화면 |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
@@ -45,7 +48,10 @@
 | S5 (2026-12) | `ListenerSpec.device_type`·`format_version` 제거, `POST /internal/listeners`·`DELETE /internal/listeners/{id}` 제거, `/api/v1/ops/listeners`의 `instance` 질의 인자 제거 | 사용자 결정(docs/spec/ingest-config.md §6.2 기본 구조: 리스너 = 포트·프로토콜만). 요청의 옛 칸·인자는 **무시**하고 거절하지 않는다. 쓰던 곳은 ingest-go(D4)·콘솔 목(J11)뿐이다. 자세한 방침은 ops-metrics.yaml info "S5 리스너 변경과 호환 방침" |
 | S5 (2026-12) | `ingest.yaml`의 "인증 없음 허용"(`security: {}`) 제거 | IC-R17·IC-D7(장비별 토큰 필수). 토큰 없는 송신은 `401`이다. loggen(B)은 토큰을 받아 보내야 한다 |
 
-**권한 표시:** 연산의 `x-permission`은 요구 권한(ADR-0003 형식)의 **제안**이다(common.yaml §5).
+**권한 표시 (S28):** 연산의 `x-permission`은 요구 권한(ADR-0003 형식)이고, 서버가 빌드 때 이 값으로 **경로 → 분류(굵은 권한 `view`·`change`·`export`·`account`) 표**를
+생성해 판정한다(common.yaml §5, docs/spec/access.md §4.5.3). 예외는 `x-access-class`(`public`·`authenticated`·분류 이름)로 적는다. 분류가 정해지지 않은
+사용자 경로는 거부되므로(기본 거부, AC-N5) **사용자 경로에는 둘 중 하나가 반드시 있다** — `spec/verify` `TestS28EveryUserOperationIsClassified`가 지킨다.
+대상이 아닌 계약: `ingest.yaml`(장비 토큰), `loadgen.yaml`(측정 도구), `/internal/*` 전부.
 
 ## 3. 지표 이름 등록부
 
@@ -232,6 +238,25 @@ forwarder가 `ProcessMetrics.forwarding`으로 낸다(forwarding.md §4.12). 규
 
 `state`·`disconnected_since`·`gaps[]`·`last_error`는 화면·알람용 값이지 시계열이 아니다(Prometheus 내보내기는 O3).
 
+### 3.7 알람 처리·통지 — `data.alerting.*` (S28)
+
+알람 저장소·통지 발송기를 가진 프로세스(v0는 server)가 `ProcessMetrics.alerting`으로 낸다(`PipelineSnapshot.alerting`도 같은 모양). 잰 구간은
+**server가 발동을 받은 순간 → 그 통지가 처음 어느 채널에 넘어간 순간**(AL-D25 "끝"의 정의: 화면 송신·Webhook 2xx·SMTP `250`)이다.
+수신부터의 끝에서 끝 지연(AL-N5 5초)은 bench가 잰다 — 이 지표는 그 가운데 server 몫(alerting.md §4.2.2 5·6단계)이다.
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.alerting.firings_received_total` | `alerting.firings_received_total` | – |
+| `data.alerting.alerts_opened_total` | `alerting.alerts_opened_total` | – |
+| `data.alerting.deliveries_total` | `alerting.deliveries_total` | – |
+| `data.alerting.delivery_failures_total` | `alerting.delivery_failures_total` | – |
+| `data.alerting.first_handover.count_total` · `sum_ms_total` | `alerting.first_handover_total` · `first_handover_sum_ms` | – |
+| `data.alerting.first_handover.max_ms` | `alerting.first_handover_max_ms` | – |
+| `data.alerting.first_handover.p50_ms` · `data.alerting.first_handover.p95_ms` | `alerting.first_handover_p50_ms` · `first_handover_p95_ms` | – (히스토그램 칸으로 어림) |
+| `data.alerting.first_handover.bucket` | `alerting.first_handover_buckets[]` | `le_ms` |
+
+채널 종류별로 나누지 않는다 — 채널별 넘김 시간은 통지 기록(`NotificationRecord`, alerting.yaml)에 남는다.
+
 ## 4. 누가 무엇을 쓰나
 
 | 흐름 | 쓰는 것 |
@@ -248,6 +273,9 @@ forwarder가 `ProcessMetrics.forwarding`으로 낸다(forwarding.md §4.12). 규
 | R (realtime, S24) | `/internal/alerting/rules/snapshot`을 가져가고 `/internal/alerting/firings`로 넘김, `/internal/alerting/state`·`/internal/metrics`(포트 9301)를 연다 |
 | forwarder (S24) | `/internal/forwarding/{snapshot,applied}`를 부르고 `/internal/forwarding/{preview,test}`·`/internal/metrics`(`forwarding`, 포트 9401)를 연다 |
 | D (S24) | `/internal/metrics`의 `devices_since`·`by_device_mode`·`by_device_cursor`(바뀐 장비만) |
+| P (S28) | `access.yaml` 전부(P3 `platform-iam`), 경로 → 분류 표 생성과 `allows`(P4 `platform-authz`, common.yaml §5), `audit.yaml` 조회·CSV·무결성 검사(P5) |
+| H (S28) | 인증·권한 필터, `RequestIdentity` 세션 구현(H-a), `alerting.yaml` 유지보수 창, `ProcessMetrics.alerting` |
+| J (S28) | 로그인·비밀번호 변경, System › Users·Audit, 보안 설정, `GET /api/v1/session`의 `permissions`로 메뉴·단추 숨기기(J-a) |
 
 **web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다. `/internal/`은
 외부 노출 금지다 (ADR-0008).
@@ -269,6 +297,7 @@ v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 �
 | O9 | 원격 조회 API에 `poc` 태그를 달지 | **달지 않았다.** 저장소 이름에 묶지 않은 내부 계약이고, `/internal/`은 이미 외부 문서에서 빠진다. 단계 2에서 Lucene이 빠져도 계약은 다음 저장소 프로세스의 자리로 남는다 | 단계 2 저장소 결정 후. 저장소 프로세스가 하나도 남지 않으면 그때 제거한다(구현이 없는 내부 경로라 외부 호환 문제가 없다) |
 | O10 | `GET /api/v1/logs/device-types`를 **장비 관리(등록 장비)와 합치는 규칙** — 기본을 교집합으로 할지, 등록됐지만 로그가 없는 유형을 0건으로 보일지 | 장비 관리가 없어 요약 표만 쓴다(`registry: none`, `registered: null`). `registered_only`는 무시한다 | 장비 대장 계약은 S5(`device-registry.yaml`)로 생겼다. 합치는 규칙은 H9 구현 때 H7·J9 담당과 함께 정한다 (A8) |
 | O11 | 사용자 정의 장비 유형의 형식(`DeviceTypeDefinition`) — 이름 패턴, 코드 범위(내장 1~999·사용자 1000~), `OTHER` 묶음, OCSF `device.type_id` 대응 | **결정됨(사용자 확정 2026-12-06, A9).** ID는 `A`–`Z`·`0`–`9`·`_`·`-`, 2~32자, 대문자 저장(소문자 입력은 정규화), 유일성은 대소문자 무시·`-`와 `_` 같은 글자. 코드는 시스템 발급(내장 1~999·사용자 1000~, 재사용 금지), 지우기는 `retired`. 엔드포인트는 S5에서 더했다(`device-registry.yaml` `/api/v1/device-types*`, 사용자 정의 상한 1,000) | 해결 (S5) |
+| O12 | **벽걸이 세션을 화면으로 넘기는 방법** — access.md AC-D8은 "최상위 관리자가 읽기 관리자 계정에 벽걸이 세션을 발급"까지만 정했다 | **S28 제안(lead 결정 필요):** 발급 응답에 1회용 `kiosk_code`(10분)를 주고, 벽걸이 브라우저가 `POST /api/v1/session`(`KioskLoginRequest`)으로 바꾼다(access.yaml). 세션 식별자를 발급자 화면에 싣지 않으려는 것. 다른 길: 발급자 브라우저에서 바로 새 창으로 넘기기 | J-a 착수 전. 사용자·lead가 정하면 이 행을 고친다(계약은 선택 경로라 바꿔도 추가·제거가 작다) |
 
 대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
 v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.

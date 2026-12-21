@@ -766,7 +766,8 @@ paths:
 
         # 감사
 
-        작업 생성과 결과 받기 **둘 다** 감사로그를 남긴다(SS-N7·SS-D18, audit.yaml).
+        권한은 `logs:event:export` → `export`(일반 관리자 이상, S28 — access.md §4.2). 내보내기 감사는 **MVP 다음**이다(AC-D4) —
+        여는 판에서는 작업 생성과 결과 받기 둘 다 남긴다(SS-N7·SS-D18, audit.yaml).
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
         - name: Idempotency-Key
@@ -834,7 +835,7 @@ paths:
       x-permission: 'logs:event:export'
       summary: 내보내기 결과 파일 받기
       description: |
-        끝난 작업의 파일을 받는다. **받는 것도 감사로그를 남긴다**(SS-D18).
+        끝난 작업의 파일을 받는다. 받기도 `export`다. 받기 감사는 MVP 다음(AC-D4, SS-D18).
 
         `partially_succeeded`여도 받을 수 있다 — 1 GiB까지는 제대로 된 파일이다.
 
