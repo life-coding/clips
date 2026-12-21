@@ -1,0 +1,17 @@
+{
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #6·AL-R14: 재시도까지 실패한 통지. 화면 알림으로만 보낸다(같은 채널로 실패를 알리면 또 실패) — README §4.33.",
+  "version": "v0",
+  "id": "sys.notify_failure",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "health",
+  "title": "통지 실패",
+  "help": "메일·Webhook이 실패하면 알람이 났어도 아무도 모른다",
+  "applies_to": "*",
+  "scope": "channel",
+  "health": { "check": "notify.failure" },
+  "suppress": "15m",
+  "severity": "medium",
+  "auto_resolve": true,
+  "default_enabled": true
+}

@@ -1,0 +1,17 @@
+{
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #4·§4.2.4 #2: 지표 수집 연속 2회 실패(약 2초). 화면의 stale 5초와 다른 판정이다.",
+  "version": "v0",
+  "id": "sys.process_down",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "health",
+  "title": "프로세스 중단",
+  "help": "수신·저장·실시간 프로세스가 멈추면 그 기능 전체가 멈춘다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": { "check": "process.down", "params": { "consecutive_failures": 2 } },
+  "suppress": "15m",
+  "severity": "critical",
+  "auto_resolve": true,
+  "default_enabled": true
+}

@@ -1,0 +1,25 @@
+{
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #7. 필드·값은 매핑으로 확인했다: 방화벽 차단은 category = traffic + action = deny — traffic_deny(2102)가 action을 상수 'deny'로, traffic_blacklist(2103)가 blacklist_action 2(차단)를 'deny'로 채운다(schema/model/mappings, dictionaries/action.json). category를 함께 거는 이유: 같은 NGFW의 IPS·콘텐츠 차단(security_*, category threat)도 action = deny라서, 빼면 IPS 탐지가 '방화벽 대량 차단'으로 섞인다. 임계 1분 1,000건은 명세의 추정값(사이트별로 덮어쓰기에서 조정).",
+  "version": "v0",
+  "id": "fw.mass_block_same_src",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "realtime",
+  "title": "방화벽: 같은 출발지 대량 차단",
+  "help": "한 곳에서 짧은 시간에 많이 막히면 스캔이나 공격 시도일 가능성이 크다",
+  "applies_to": ["NGFW"],
+  "scope": "tenant",
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "category", "value": { "type": "string", "value": "traffic" } },
+      { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } }
+    ]
+  },
+  "threshold": { "window": "1m", "count_gte": 1000 },
+  "group_by": ["src_ip"],
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": false,
+  "default_enabled": true
+}

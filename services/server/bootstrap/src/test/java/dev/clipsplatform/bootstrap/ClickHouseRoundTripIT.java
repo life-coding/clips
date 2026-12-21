@@ -78,7 +78,9 @@ class ClickHouseRoundTripIT {
                 ServerConfig.ENGINES, "clickhouse,memory",
                 "data.store.clickhouse.url", url,
                 "data.store.clickhouse.database", DATABASE,
-                "data.store.clickhouse.user", user),
+                "data.store.clickhouse.user", user,
+                // 검색 왕복만 본다. 인증은 AccessHttpIT가 본다(작업 P3).
+                ServerConfig.IAM_DEVELOPMENT_NO_AUTH, "true"),
                 Map.of("DATA_STORE_CLICKHOUSE_PASSWORD", password));
         application = ServerApplication.start(config, List.of(), System.nanoTime());
     }

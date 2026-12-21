@@ -96,12 +96,30 @@ public final class ServerConfig {
     /** 콘솔 주소(alerting.yaml AlertNotice.console_url). 없으면 통지 본문의 console_url이 null이다. */
     static final String HTTP_PUBLIC_URL = "platform.http.public_url";
 
+    /**
+     * 개발 편의용 인증 우회(작업 P3). {@code true}면 로그인 없이 모든 경로를 개발용 사용자로 연다. <b>기본은 꺼짐</b>이고,
+     * 루프백이 아닌 주소에 바인딩하면서 켜면 기동을 거절한다 — 같은 망의 누구나 모든 것을 하게 되므로.
+     */
+    static final String IAM_DEVELOPMENT_NO_AUTH = "platform.iam.development_bypass";
+
+    /** 최상위 관리자 1회용 비밀번호 파일(docs/spec/access.md §4.3.5). 설치(D-a)가 {@code /etc/<패키지>/...}로 정한다. */
+    static final String IAM_INITIAL_PASSWORD_FILE = "platform.iam.initial_password_file";
+
+    /**
+     * 상태를 바꾸는 요청에 받아 줄 {@code Origin}(CSRF, AC-N4). 쉼표로 가른 {@code scheme://host[:port]}. 비우면 요청의
+     * {@code Host}와 같은 출처와 {@value #HTTP_PUBLIC_URL}의 출처만 받는다. 개발 콘솔(vite :5175)처럼 다른 출처에서 부를 때 쓴다.
+     */
+    static final String IAM_ALLOWED_ORIGINS = "platform.iam.allowed_origins";
+
+    /** 1회용 비밀번호 파일 기본 경로. 개발 실행용이다 — 설치는 root 전용 경로로 바꾼다(D-a). */
+    private static final String DEFAULT_INITIAL_PASSWORD_FILE = "./data/initial-admin-password";
+
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
-            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.");
+            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -109,7 +127,8 @@ public final class ServerConfig {
             OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
             OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT,
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
-            SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL);
+            SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL, IAM_DEVELOPMENT_NO_AUTH,
+            IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -165,10 +184,12 @@ public final class ServerConfig {
     private final Optional<DatabaseSettings> database;
     private final Path exportDir;
     private final AlertingSettings alerting;
+    private final IamSettings iam;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
-            Path exportDir, AlertingSettings alerting) {
+            Path exportDir, AlertingSettings alerting, IamSettings iam) {
+        this.iam = iam;
         this.exportDir = exportDir;
         this.alerting = alerting;
         this.ops = ops;
@@ -258,7 +279,7 @@ public final class ServerConfig {
         });
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
                 limits, store, ops(merged), database(merged),
-                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged));
+                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http));
     }
 
     /** 알람(H30): 비밀 값 키 모양을 기동 때 본다 — 틀린 키로 뜨면 채널 비밀 값을 저장할 때마다 조용히 엉뚱한 키를 쓴다. */
@@ -288,6 +309,59 @@ public final class ServerConfig {
             return "AlertingSettings[secretKey=" + (secretKey.isPresent() ? "(설정됨)" : "(임시)") + ", publicUrl="
                     + publicUrl.orElse("-") + "]";
         }
+    }
+
+    /** 계정·세션(작업 P3). 우회를 켜고 루프백 밖으로 바인딩하면 거절한다. */
+    private static IamSettings iam(Map<String, String> merged, HttpSettings http) {
+        boolean bypass = bool(merged, IAM_DEVELOPMENT_NO_AUTH, false);
+        if (bypass && !loopback(http.host())) {
+            throw new IllegalArgumentException(IAM_DEVELOPMENT_NO_AUTH + "=true는 루프백 바인딩에서만 쓴다 — 지금 "
+                    + HTTP_HOST + "=" + http.host());
+        }
+        String file = merged.getOrDefault(IAM_INITIAL_PASSWORD_FILE, DEFAULT_INITIAL_PASSWORD_FILE);
+        if (file.isEmpty()) {
+            throw new IllegalArgumentException(IAM_INITIAL_PASSWORD_FILE + ": 비울 수 없다");
+        }
+        Set<String> origins = new LinkedHashSet<>();
+        for (String part : merged.getOrDefault(IAM_ALLOWED_ORIGINS, "").split(",", -1)) {
+            String origin = part.strip().toLowerCase(Locale.ROOT);
+            if (origin.isEmpty()) {
+                continue;
+            }
+            if (!origin.matches("^https?://[A-Za-z0-9.\\[\\]:-]+$")) {
+                throw new IllegalArgumentException(IAM_ALLOWED_ORIGINS + ": scheme://host[:port] 꼴이다(경로 없이)");
+            }
+            origins.add(origin);
+        }
+        return new IamSettings(bypass, Path.of(file), List.copyOf(origins));
+    }
+
+    /** 이름이 루프백인가. 풀 수 없으면 아니라고 본다(안전한 쪽). */
+    private static boolean loopback(String host) {
+        try {
+            return java.net.InetAddress.getByName(host).isLoopbackAddress();
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 계정·세션 설정(작업 P3, docs/spec/access.md).
+     *
+     * @param developmentBypass 인증 우회(개발 전용, 기본 꺼짐)
+     * @param initialPasswordFile 최상위 관리자 1회용 비밀번호 파일
+     * @param allowedOrigins CSRF 검사에서 더 받아 줄 출처(소문자)
+     */
+    public record IamSettings(boolean developmentBypass, Path initialPasswordFile, List<String> allowedOrigins) {
+
+        public IamSettings {
+            allowedOrigins = List.copyOf(allowedOrigins);
+        }
+    }
+
+    /** 계정·세션 설정. */
+    public IamSettings iam() {
+        return iam;
     }
 
     /** 설정 저장소(PostgreSQL)와 수신 설정. URL이 없으면 쓰지 않는다(수신 설정 API가 503이다). */
@@ -392,7 +466,7 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting);
+                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
@@ -460,7 +534,8 @@ public final class ServerConfig {
                 + ", loadgen=" + (ops.loadgenEnabled()
                         ? ops.loadgenUrl().map(URI::toString).orElse("(미구성)") : "(꺼짐)") + "]"
                 + ", postgresql=" + (database.isPresent() ? "구성됨, 내부 포트 " + database.get().internalPort()
-                        : "(미구성 — 수신 설정 API 503)");
+                        : "(미구성 — 수신 설정 API 503)")
+                + ", iam=" + (iam.developmentBypass() ? "개발 우회(인증 없음)" : "세션 인증");
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

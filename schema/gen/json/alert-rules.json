@@ -1,0 +1,368 @@
+{
+  "$comment": "기본 알람 룰 묶음 (작업 A24, spec/content/README.md §4.33). 생성물이다 — 손으로 고치지 않는다. 원천: content/alerts/*.json. 생성기 뜻 검사(V33)를 통과한 원천을 그대로 담는다(키 = id, 정렬). applies_to의 장비 유형 이름 → 코드 풀이는 server가 싣을 때 한다(사용자 정의 장비 유형이 실행 중에 생긴다).",
+  "schema_version": 12,
+  "rules": {
+    "ddos.attack_start": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #9·AL-D24. 필드·값은 매핑으로 확인했다: DDoS 공격 시작 로그 Attack_Start(3170)가 category 필드 attack_phase를 상수 'start'로, 종료 로그 Attack_End(3171)가 'end'로 채운다 — 다른 모듈은 attack_phase를 채우지 않는다. 묶음 키 '대상': 시작·종료 로그에는 대상 IP가 없고(14칸 상태 로그, 상세는 dpxIps) 보호 대상은 zone(원천 zone_name)뿐이라 zone이다. 종료 로그에도 zone이 있어 clear_filter가 같은 알람을 찾는다.",
+      "version": "v0",
+      "id": "ddos.attack_start",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "realtime",
+      "title": "DDoS: 공격 시작",
+      "help": "DDoS 공격이 시작되면 보호 대상의 서비스가 바로 영향을 받는다",
+      "applies_to": [
+        "DDOS"
+      ],
+      "scope": "tenant",
+      "filter": {
+        "op": "eq",
+        "field": "attack_phase",
+        "value": {
+          "type": "string",
+          "value": "start"
+        }
+      },
+      "threshold": {
+        "window": "1m",
+        "count_gte": 1
+      },
+      "group_by": [
+        "zone"
+      ],
+      "clear_filter": {
+        "op": "eq",
+        "field": "attack_phase",
+        "value": {
+          "type": "string",
+          "value": "end"
+        }
+      },
+      "suppress": "15m",
+      "severity": "critical",
+      "auto_resolve": false,
+      "default_enabled": true
+    },
+    "fw.mass_block_same_src": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #7. 필드·값은 매핑으로 확인했다: 방화벽 차단은 category = traffic + action = deny — traffic_deny(2102)가 action을 상수 'deny'로, traffic_blacklist(2103)가 blacklist_action 2(차단)를 'deny'로 채운다(schema/model/mappings, dictionaries/action.json). category를 함께 거는 이유: 같은 NGFW의 IPS·콘텐츠 차단(security_*, category threat)도 action = deny라서, 빼면 IPS 탐지가 '방화벽 대량 차단'으로 섞인다. 임계 1분 1,000건은 명세의 추정값(사이트별로 덮어쓰기에서 조정).",
+      "version": "v0",
+      "id": "fw.mass_block_same_src",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "realtime",
+      "title": "방화벽: 같은 출발지 대량 차단",
+      "help": "한 곳에서 짧은 시간에 많이 막히면 스캔이나 공격 시도일 가능성이 크다",
+      "applies_to": [
+        "NGFW"
+      ],
+      "scope": "tenant",
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "deny"
+            }
+          }
+        ]
+      },
+      "threshold": {
+        "window": "1m",
+        "count_gte": 1000
+      },
+      "group_by": [
+        "src_ip"
+      ],
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": false,
+      "default_enabled": true
+    },
+    "ips.high_severity_attack": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #8. 필드·값은 매핑으로 확인했다: IPS(AIPS) 탐지 로그 Aips_Event·Aips_Blacklist는 category = threat이고, priority(Very_LOW~Very_HIGH)를 공통 severity 코드 1~5로 바꾼다(dictionaries/severity.json aips_priority — HIGH = 4, Very_HIGH = 5). '높음 이상'은 OCSF 눈금 4 이상이라 gte 4(6 fatal도 포함). 같은 IPS 장비의 지표 로그(Aips_System_* 등, category metrics)는 severity가 없지만 category로도 막는다. 공격명은 category 필드 signature(원천 attackname).",
+      "version": "v0",
+      "id": "ips.high_severity_attack",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "realtime",
+      "title": "IPS: 높은 심각도 공격 탐지",
+      "help": "IPS가 높은 심각도로 본 공격은 한 건이라도 바로 확인해야 한다",
+      "applies_to": [
+        "IPS"
+      ],
+      "scope": "tenant",
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          },
+          {
+            "op": "gte",
+            "field": "severity",
+            "value": {
+              "type": "int64",
+              "value": 4
+            }
+          }
+        ]
+      },
+      "threshold": {
+        "window": "1m",
+        "count_gte": 1
+      },
+      "group_by": [
+        "signature",
+        "src_ip"
+      ],
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": false,
+      "default_enabled": true
+    },
+    "sys.device_log_gap": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #1: 학습 전 마지막 수신 후 5분(G4), 학습 후 MO-R2 판정. 묶음 키 = 장비.",
+      "version": "v0",
+      "id": "sys.device_log_gap",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "health",
+      "title": "장비 로그 끊김",
+      "help": "장비에서 로그가 오지 않으면 그동안의 공격도 보이지 않는다",
+      "applies_to": "*",
+      "scope": "device",
+      "health": {
+        "check": "device.log_gap",
+        "params": {
+          "gap": "5m",
+          "learned": true
+        }
+      },
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.disk_low": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #2: 데이터 파티션(Journal 영역 포함) 사용률 >= 85% 중간, >= 95% 심각. 묶음 키 = 프로세스·파티션.",
+      "version": "v0",
+      "id": "sys.disk_low",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "health",
+      "title": "디스크 부족",
+      "help": "디스크가 차면 오래된 로그부터 지워지고 수신이 밀린다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "disk.usage",
+        "levels": [
+          {
+            "gte": 0.85,
+            "severity": "medium"
+          },
+          {
+            "gte": 0.95,
+            "severity": "critical"
+          }
+        ]
+      },
+      "suppress": "15m",
+      "severity": "medium",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.forward_disconnected": {
+      "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). 전송 대상에 연결 실패·쓰기 시간 초과가 60초 이어짐. UDP는 연결이 없어 제외한다. 판정 입력은 ops-metrics.yaml ForwardRuleMetrics.disconnected_since(spec/openapi/forwarding.yaml '기본 알람'). 대상(scope)은 forwarder 프로세스 × 전송 규칙(rule_id) — disk.usage가 프로세스 × 파티션인 것과 같은 모양이다. 판정 이름은 열린 값이라 이 파일이 더한다(server 구현은 forwarding.md §5 T8).",
+      "version": "v0",
+      "id": "sys.forward_disconnected",
+      "rule_version": 1,
+      "spec_ref": "FW-D11",
+      "kind": "health",
+      "title": "전송 대상 끊김",
+      "help": "전송 대상이 끊기면 그동안 로그가 보류에 쌓이고, 한도를 넘으면 그 구간을 잃는다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "forward.disconnected",
+        "params": {
+          "for": "60s",
+          "exclude_udp": true
+        }
+      },
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.forward_gap": {
+      "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). 잃은 구간(보류 한도를 넘어 건너뛴 구간 — FW-D2)이 생김. 판정 입력은 ForwardRuleMetrics.gaps_total의 증가. 대상은 forwarder 프로세스 × 전송 규칙. 자동 해결하지 않는다: 잃은 구간은 지나간 일이라 조건이 곧 해소되지만, 사람이 보고 대상 쪽에서 빈 구간을 확인해야 한다.",
+      "version": "v0",
+      "id": "sys.forward_gap",
+      "rule_version": 1,
+      "spec_ref": "FW-D11",
+      "kind": "health",
+      "title": "전송 구간 유실",
+      "help": "전송 대상(SIEM 등)이 받지 못한 구간이 생겼다 — 그 시간대의 분석이 비어 있다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "forward.gap"
+      },
+      "suppress": "15m",
+      "severity": "critical",
+      "auto_resolve": false,
+      "default_enabled": true
+    },
+    "sys.forward_hold_high": {
+      "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). 보류 한도 사용률(hold_ratio — 시간·크기 중 큰 쪽) ≥ 80%. 판정 입력은 ForwardRuleMetrics.hold_ratio. 대상은 forwarder 프로세스 × 전송 규칙.",
+      "version": "v0",
+      "id": "sys.forward_hold_high",
+      "rule_version": 1,
+      "spec_ref": "FW-D11",
+      "kind": "health",
+      "title": "전송 적체 경고",
+      "help": "보류 한도가 차면 오래된 구간부터 건너뛰어 전송 대상이 그 로그를 받지 못한다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "forward.hold",
+        "levels": [
+          {
+            "gte": 0.8,
+            "severity": "medium"
+          }
+        ]
+      },
+      "suppress": "15m",
+      "severity": "medium",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.forwarder_down": {
+      "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). forwarder 프로세스 지표가 30초 안 옴(Monitor › System 프로세스 알람과 같은 경로). sys.process_down(연속 2회 실패, 심각)과 판정이 다르다 — 그 룰이 forwarder도 덮는지는 server 구현(T8)이 정한다(A24 남은 문제).",
+      "version": "v0",
+      "id": "sys.forwarder_down",
+      "rule_version": 1,
+      "spec_ref": "FW-D11",
+      "kind": "health",
+      "title": "forwarder 멈춤",
+      "help": "forwarder가 멈추면 모든 전송 규칙이 함께 멈춘다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "forward.process_stale",
+        "params": {
+          "stale_for": "30s"
+        }
+      },
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.ingest_backlog": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #3: store 소비자 지연 > 60초, 또는 ingest 역압·UDP 버림 > 0 이 10초 계속.",
+      "version": "v0",
+      "id": "sys.ingest_backlog",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "health",
+      "title": "수신 적체",
+      "help": "저장이 수신을 따라가지 못하면 검색에 늦게 나타나고 결국 로그를 잃는다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "ingest.backlog",
+        "params": {
+          "store_lag_seconds": 60,
+          "drop_for": "10s"
+        }
+      },
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.notify_failure": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #6·AL-R14: 재시도까지 실패한 통지. 화면 알림으로만 보낸다(같은 채널로 실패를 알리면 또 실패) — README §4.33.",
+      "version": "v0",
+      "id": "sys.notify_failure",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "health",
+      "title": "통지 실패",
+      "help": "메일·Webhook이 실패하면 알람이 났어도 아무도 모른다",
+      "applies_to": "*",
+      "scope": "channel",
+      "health": {
+        "check": "notify.failure"
+      },
+      "suppress": "15m",
+      "severity": "medium",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.process_down": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #4·§4.2.4 #2: 지표 수집 연속 2회 실패(약 2초). 화면의 stale 5초와 다른 판정이다.",
+      "version": "v0",
+      "id": "sys.process_down",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "health",
+      "title": "프로세스 중단",
+      "help": "수신·저장·실시간 프로세스가 멈추면 그 기능 전체가 멈춘다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "process.down",
+        "params": {
+          "consecutive_failures": 2
+        }
+      },
+      "suppress": "15m",
+      "severity": "critical",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
+    "sys.realtime_lag": {
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #5·§4.2.4 #4: realtime 소비자 지연 > 2초가 3초 계속.",
+      "version": "v0",
+      "id": "sys.realtime_lag",
+      "rule_version": 1,
+      "spec_ref": "AL-G1",
+      "kind": "health",
+      "title": "실시간 알람 지연",
+      "help": "실시간 판정이 밀리면 모든 실시간 알람이 5초를 넘긴다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "realtime.lag",
+        "params": {
+          "lag_seconds": 2,
+          "for": "3s"
+        }
+      },
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": true,
+      "default_enabled": true
+    }
+  }
+}

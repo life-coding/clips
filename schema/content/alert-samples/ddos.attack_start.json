@@ -1,0 +1,9 @@
+{
+  "$comment": "골든 표본(A24). 형식은 fw.mass_block_same_src.json의 $comment. 원천 example에는 zone_name이 비어 있어 묶음 키 zone을 가짜 값으로 채웠다.",
+  "rule": "ddos.attack_start",
+  "samples": [
+    { "name": "공격 시작 로그는 센다", "from": "Attack_Start", "set": { "zone": "zone-web" }, "expect": "count" },
+    { "name": "공격 종료 로그는 열린 알람을 해소한다", "from": "Attack_End", "set": { "zone": "zone-web" }, "expect": "clear" },
+    { "name": "DDoS 장비의 탐지 로그(dpxIps)는 공격 시작이 아니다", "from": "dpxIps", "expect": "ignore" }
+  ]
+}

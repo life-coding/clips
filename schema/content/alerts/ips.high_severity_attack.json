@@ -1,0 +1,25 @@
+{
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #8. 필드·값은 매핑으로 확인했다: IPS(AIPS) 탐지 로그 Aips_Event·Aips_Blacklist는 category = threat이고, priority(Very_LOW~Very_HIGH)를 공통 severity 코드 1~5로 바꾼다(dictionaries/severity.json aips_priority — HIGH = 4, Very_HIGH = 5). '높음 이상'은 OCSF 눈금 4 이상이라 gte 4(6 fatal도 포함). 같은 IPS 장비의 지표 로그(Aips_System_* 등, category metrics)는 severity가 없지만 category로도 막는다. 공격명은 category 필드 signature(원천 attackname).",
+  "version": "v0",
+  "id": "ips.high_severity_attack",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "realtime",
+  "title": "IPS: 높은 심각도 공격 탐지",
+  "help": "IPS가 높은 심각도로 본 공격은 한 건이라도 바로 확인해야 한다",
+  "applies_to": ["IPS"],
+  "scope": "tenant",
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } },
+      { "op": "gte", "field": "severity", "value": { "type": "int64", "value": 4 } }
+    ]
+  },
+  "threshold": { "window": "1m", "count_gte": 1 },
+  "group_by": ["signature", "src_ip"],
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": false,
+  "default_enabled": true
+}

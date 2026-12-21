@@ -6,7 +6,6 @@ package dev.clipsplatform.bootstrap;
 import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
-import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.device.registry.Device;
 import dev.clipsplatform.data.query.QueryEngine;
 import dev.clipsplatform.data.query.QueryEngineRegistry;
@@ -120,8 +119,17 @@ final class ServerApplication implements AutoCloseable {
         DisplayDictionaries dictionaries = DisplayDictionaries.load();
         ContentBoards contentBoards = new ContentBoards(ContentPack.load(), dictionaries, fields,
                 registry.capabilities(registry.defaultEngineName()).orElseThrow(), storedCategories, registeredTypes);
-        // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
-        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development(), dictionaries,
+        // 계정·세션·판정(작업 P3). 계정 저장소는 설정 저장소와 같은 DB다(platform 스키마). 실패하면 기동을 멈춘다 —
+        // 인증 없이 뜨면 기본 거부(503)로 아무것도 못 한다. 테넌트는 세션의 주체에서만 온다(RequestIdentity).
+        AccessAssembly access;
+        try {
+            access = AccessAssembly.start(config.iam(), store.map(ConfigStore::dataSource), config.alerting().publicUrl(),
+                    clock);
+        } catch (RuntimeException e) {
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
+        QueryApi api = new QueryApi(executor, fields, access.identity(), dictionaries,
                 SearchPresets.load(dictionaries, fields), contentBoards);
         // 작업 실행·감사·내보내기(ADR-0007·0006, SS-D17). PostgreSQL이 있어야 작업 저장소를 만들 수 있다 —
         // 없으면 꽂지 않고, 내보내기 API가 503을 준다(QueryApi.route).
@@ -158,7 +166,8 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
-        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting);
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
+                access);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;
@@ -195,8 +204,8 @@ final class ServerApplication implements AutoCloseable {
     }
 
     /**
-     * 인증이 없으므로 루프백 밖으로 바인딩하면 같은 네트워크의 누구나 모든 로그를 검색할 수 있다. 막지는 않지만
-     * (배포 시험에 필요할 수 있다) 시작 로그에 분명히 남긴다(H4 결정).
+     * MVP 콘솔은 HTTP다(AC-D11) — 루프백 밖으로 바인딩하면 비밀번호·세션 쿠키가 망에서 평문으로 흐른다. 막지는 않지만
+     * (어플라이언스는 관리망에 연다) 시작 로그에 분명히 남긴다(docs/spec/access.md §4.7 "MVP 동안의 위험").
      */
     private static void warnIfExposed(ServerConfig.HttpSettings http) {
         boolean loopback;
@@ -207,8 +216,8 @@ final class ServerApplication implements AutoCloseable {
             loopback = false;
         }
         if (!loopback) {
-            LOG.log(System.Logger.Level.WARNING, "루프백이 아닌 주소({0})로 바인딩한다. v0에는 인증이 없다 — "
-                    + "이 주소에 닿는 누구나 tenant_id=0의 모든 로그를 검색할 수 있다", http.host());
+            LOG.log(System.Logger.Level.WARNING, "루프백이 아닌 주소({0})로 바인딩한다. 콘솔은 HTTP라 "
+                    + "비밀번호·세션 쿠키가 평문으로 흐른다 — 관리망에서만 열거나 앞에 HTTPS 프록시를 둔다", http.host());
         }
     }
 

@@ -1,0 +1,22 @@
+{
+  "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). 보류 한도 사용률(hold_ratio — 시간·크기 중 큰 쪽) ≥ 80%. 판정 입력은 ForwardRuleMetrics.hold_ratio. 대상은 forwarder 프로세스 × 전송 규칙.",
+  "version": "v0",
+  "id": "sys.forward_hold_high",
+  "rule_version": 1,
+  "spec_ref": "FW-D11",
+  "kind": "health",
+  "title": "전송 적체 경고",
+  "help": "보류 한도가 차면 오래된 구간부터 건너뛰어 전송 대상이 그 로그를 받지 못한다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": {
+    "check": "forward.hold",
+    "levels": [
+      { "gte": 0.8, "severity": "medium" }
+    ]
+  },
+  "suppress": "15m",
+  "severity": "medium",
+  "auto_resolve": true,
+  "default_enabled": true
+}

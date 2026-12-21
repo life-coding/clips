@@ -1,0 +1,11 @@
+{
+  "$comment": "골든 표본(A24): 룰 하나의 '한 건 판정'(applies_to + filter, clear_filter). 표본은 schema/golden/<모듈>/expected.json(log-schema.json example에서 만든 정규화 레코드)이고, set은 그 위에 덮는 가짜 값(문서용 IP 192.0.2.0/24·사설 대역)이다. 건수 임계·창·묶기는 realtime 엔진의 몫이라 여기서 보지 않는다. expect: count = 셈에 들어감, ignore = 안 들어감, clear = 열린 알람의 해소 로그.",
+  "rule": "fw.mass_block_same_src",
+  "samples": [
+    { "name": "방화벽 차단 로그(traffic_deny)는 센다", "from": "traffic_deny", "set": { "src_ip": "192.0.2.50" }, "expect": "count" },
+    { "name": "블랙리스트 차단(traffic_blacklist, action deny)도 방화벽 차단이다", "from": "traffic_blacklist", "expect": "count" },
+    { "name": "허용 로그는 세지 않는다", "from": "traffic_allow", "expect": "ignore" },
+    { "name": "같은 NGFW의 IPS 차단(category threat)은 방화벽 차단이 아니다", "from": "security_ips", "expect": "ignore" },
+    { "name": "다른 장비 유형(IPS)의 차단은 이 룰 범위가 아니다", "from": "Aips_Event", "set": { "action": "deny" }, "expect": "ignore" }
+  ]
+}

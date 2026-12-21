@@ -35,8 +35,11 @@ public final class SchemaResources {
     /** 콘텐츠 팩 묶음(위젯·화면·상수). 키는 id, 이름 → 코드 풀이는 쓰는 쪽 몫 (schema/gen/json/content-pack.json). */
     public static final String CONTENT_PACK = "schema/gen/json/content-pack.json";
 
+    /** 기본 알람 룰 묶음. rules의 키는 룰 id, 값은 alert-rule.schema.json 모양 그대로 (schema/gen/json/alert-rules.json). */
+    public static final String ALERT_RULES = "schema/gen/json/alert-rules.json";
+
     /** 위 경로 전체. 선언 순서다. */
-    public static final List<String> ALL = List.of(FIELD_INDEX, MODULE_ID, DEVICE_TYPE, DISPLAY_DICTIONARIES, SEARCH_PRESETS, CONTENT_PACK);
+    public static final List<String> ALL = List.of(FIELD_INDEX, MODULE_ID, DEVICE_TYPE, DISPLAY_DICTIONARIES, SEARCH_PRESETS, CONTENT_PACK, ALERT_RULES);
 
     private SchemaResources() {
     }

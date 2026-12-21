@@ -112,6 +112,8 @@ public record MemoryValue(FieldValueType type, Object value) {
             case COUNTRY -> type == FieldValueType.COUNTRY && text.same(type, stringValue(), literal.stringValue());
             case TIMESTAMP -> type == FieldValueType.TIMESTAMP
                     && longValue() == toMicros(literal.timestampValue());
+            // IrReader가 cidr를 받지 않는다(아직 미지원). 만약 와도 조건은 거짓이다.
+            case CIDR -> false;
         };
     }
 
@@ -145,6 +147,7 @@ public record MemoryValue(FieldValueType type, Object value) {
             case COUNTRY -> type == FieldValueType.COUNTRY
                     ? text.compare(type, stringValue(), literal.stringValue()) : null;
             case BOOL -> null;
+            case CIDR -> null; // 순서가 없다(LiteralType.CIDR.ordered() = false)
         };
         return result == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(result);
     }

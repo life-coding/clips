@@ -65,6 +65,10 @@ class ConfigStoreIT {
         values.put(ServerConfig.OPS_TARGETS, "");
         values.put(ServerConfig.OPS_LOADGEN_URL, "");
         values.put(ServerConfig.DB_URL, url());
+        // 수신 설정 조립만 본다. 인증은 AccessHttpIT가 본다(작업 P3). 1회용 비밀번호 파일은 작업 디렉터리에 남기지 않는다.
+        values.put(ServerConfig.IAM_DEVELOPMENT_NO_AUTH, "true");
+        values.put(ServerConfig.IAM_INITIAL_PASSWORD_FILE, java.nio.file.Files.createTempDirectory("iam").resolve("initial")
+                .toString());
         return ServerApplication.start(ServerConfig.from(values, secrets()), List.of(), System.nanoTime());
     }
 
