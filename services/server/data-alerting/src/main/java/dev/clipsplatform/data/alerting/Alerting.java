@@ -9,6 +9,10 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.ExecutionOptions;
 import dev.clipsplatform.data.query.QueryCaller;
 import dev.clipsplatform.data.query.QueryExecutor;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.job.JobHandler;
 import dev.clipsplatform.platform.job.JobService;
@@ -79,6 +83,8 @@ public final class Alerting implements AutoCloseable {
     /** 작업 실행(주기 룰·미리보기, H33). 조립이 {@link #attachJobs}로 잇기 전에는 빈 값 — 미리보기는 503이다. */
     private final AtomicReference<JobService> jobs = new AtomicReference<>();
     private final AtomicReference<PeriodicJob> periodic = new AtomicReference<>();
+    /** 알람 상세의 주의 문장(S30). 질의 경로가 이어지기 전({@link #attachJobs} 전)에는 빈 값 — 주의 문장은 늘 {@code null}이다. */
+    private final AtomicReference<AlertCautions> cautions = new AtomicReference<>();
 
     private Alerting(DataSource dataSource, AuditLog auditLog, Settings settings, Clock clock, AddressPolicy addresses,
             List<Duration> retryDelays) {
@@ -179,9 +185,23 @@ public final class Alerting implements AutoCloseable {
                     "alerting-" + Long.toString(clock.millis(), 36)),
                     new ExecutionOptions(Optional.empty(), Optional.of(timeout))).outcome();
         };
+        // 주의 문장(S30): 같은 질의 경로로 센다. 묶음 키 값의 리터럴 타입은 스키마 필드 레지스트리(:schema:model 생성물, 한 번 읽어 공유)가 준다.
+        SchemaFieldRegistry fields = SchemaFieldRegistry.load();
+        AlertCautions.Counter counter = (tenantId, query, timeout) -> {
+            if (tenantId > Integer.MAX_VALUE) {
+                throw new dev.clipsplatform.data.query.QueryException(
+                        dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST, "질의 경로가 받지 않는 테넌트 번호다");
+            }
+            return queries.count(query, new QueryCaller((int) tenantId, Set.of(),
+                    "alerting-caution-" + Long.toString(clock.millis(), 36)),
+                    new ExecutionOptions(Optional.empty(), Optional.of(timeout))).outcome().count();
+        };
+        AlertCautions attached = new AlertCautions(counter,
+                field -> fields.find(field).map(definition -> definition.type().literalType()));
         PeriodicJob periodicJob = new PeriodicJob(new PeriodicEvaluator(runner, rules::enabledPeriodic, this::submit,
                 clock), () -> gapBaselines.learnIfDue(runner), storeLag);
-        if (!jobs.compareAndSet(null, jobService) || !periodic.compareAndSet(null, periodicJob)) {
+        if (!jobs.compareAndSet(null, jobService) || !periodic.compareAndSet(null, periodicJob)
+                || !cautions.compareAndSet(null, attached)) {
             throw new IllegalStateException("작업 실행을 이미 이었다");
         }
         return List.of(periodicJob, new PreviewJob(rules::draft, runner, clock));
@@ -243,6 +263,63 @@ public final class Alerting implements AutoCloseable {
 
     AlertHandling handling() {
         return handling;
+    }
+
+    /**
+     * 알람 상세(alerting.yaml AlertDetail) + 주의 문장(AlertCaution, S30). 주의 문장은 저장소 트랜잭션이 끝난 뒤 센다 — 질의(최대 2초)
+     * 동안 PostgreSQL 연결을 잡지 않게.
+     *
+     * @throws Rejection 404
+     */
+    JsonObject alertDetail(Operator operator, String alertId) throws Rejection {
+        JsonObject detail = queries.detail(operator, alertId);
+        JsonObject.Builder out = JsonObject.builder();
+        detail.members().forEach(out::put);
+        return out.put("caution", caution(operator.tenantId(), detail)).build();
+    }
+
+    /** 상세 JSON에서 근거 범위를 읽어 센다. 룰에 주의 질문이 없거나 무엇이든 틀리면 JSON {@code null}. */
+    private Json caution(long tenantId, JsonObject detail) {
+        AlertCautions counter = cautions.get();
+        Optional<String> ruleId = Fields.text(detail, "rule_id");
+        Optional<JsonObject> range = Fields.object(detail, "evidence").flatMap(e -> Fields.object(e, "time_range"));
+        if (counter == null || ruleId.isEmpty() || range.isEmpty()) {
+            return Json.ofNull();
+        }
+        Optional<RuleDefinition.Caution> caution;
+        try {
+            caution = rules.find(tenantId, ruleId.get()).flatMap(RuleDefinition::caution);
+        } catch (AlertingStorageException e) {
+            // 룰을 못 읽으면 주의 문장만 비운다 — 상세의 나머지는 이미 읽었다(alerting.yaml AlertCaution #3).
+            LOG.log(System.Logger.Level.WARNING, "주의 문장용 룰 조회 실패 — 빈 칸으로 둔다", e);
+            return Json.ofNull();
+        }
+        if (caution.isEmpty()) {
+            return Json.ofNull();
+        }
+        List<Firing.GroupValue> groups = new java.util.ArrayList<>();
+        for (Json item : Fields.array(detail, "group_values").map(JsonArray::items).orElse(List.of())) {
+            if (!(item instanceof JsonObject value)) {
+                return Json.ofNull();
+            }
+            Optional<String> field = Fields.text(value, "field");
+            Optional<String> text = Fields.text(value, "value");
+            if (field.isEmpty() || text.isEmpty()) {
+                return Json.ofNull();
+            }
+            groups.add(new Firing.GroupValue(field.get(), text.get()));
+        }
+        Instant from;
+        Instant to;
+        try {
+            from = Instant.parse(Fields.text(range.get(), "from").orElse(""));
+            to = Instant.parse(Fields.text(range.get(), "to").orElse(""));
+        } catch (java.time.format.DateTimeParseException e) {
+            // 이 모듈이 방금 쓴 시각이라 오지 않는 경로다. 그래도 주의 문장 때문에 상세를 깨지 않는다.
+            return Json.ofNull();
+        }
+        return counter.compute(caution.get(), new AlertCautions.Scope(tenantId, Fields.text(detail, "scope_type").orElse(""),
+                Fields.text(detail, "scope_id").orElse(""), groups, from, to));
     }
 
     AlertQueries queries() {

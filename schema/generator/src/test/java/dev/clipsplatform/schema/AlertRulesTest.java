@@ -151,6 +151,35 @@ class AlertRulesTest {
     }
 
     @Test
+    @DisplayName("V33 주의 질문(S30): 필드·리터럴·자리표시를 보고, 장애 룰에는 두지 않는다. realtime IR 범위는 걸지 않는다")
+    void cautionRules() {
+        // 위협 룰 3개 모두 주의 질문을 콘텐츠로 단다(작업 문서 S30 할 일 2)
+        for (String id : java.util.List.of("fw.mass_block_same_src", "ips.high_severity_attack", "ddos.attack_start")) {
+            JsonNode rule = Content.read(contentDir().resolve(AlertRules.DIR).resolve(id + ".json"));
+            assertTrue(rule.path("caution").path("text").asText().contains("{count}"), id);
+        }
+        assertTrue(rejects("fw.mass_block_same_src", r -> ((ObjectNode) r.get("caution")).set("filter",
+                json("{\"op\":\"eq\",\"field\":\"attack_phase\",\"value\":{\"type\":\"string\",\"value\":\"start\"}}")))
+                .getMessage().contains("caution / filter"));
+        assertTrue(rejects("ips.high_severity_attack", r -> ((ObjectNode) r.get("caution")).set("filter",
+                json("{\"op\":\"eq\",\"field\":\"severity\",\"value\":{\"type\":\"string\",\"value\":\"high\"}}")))
+                .getMessage().contains("리터럴"));
+        assertTrue(rejects("fw.mass_block_same_src", r -> ((ObjectNode) r.get("caution")).put("text", "허용 {total}건"))
+                .getMessage().contains("{total}"));
+        assertTrue(rejects("fw.mass_block_same_src", r -> ((ObjectNode) r.get("caution")).put("text", "허용이 섞였다"))
+                .getMessage().contains("{count}가 없다"));
+        assertTrue(rejects("fw.mass_block_same_src", r -> ((ObjectNode) r.get("caution")).put("text", "허용 {count건"))
+                .getMessage().contains("짝"));
+        assertTrue(rejects("sys.disk_low", r -> r.set("caution",
+                json("{\"filter\":{\"op\":\"exists\",\"field\":\"src_ip\"},\"text\":\"{count}\"}")))
+                .getMessage().contains("caution"));
+        // server(ClickHouse)가 세므로 realtime 룰이라도 주의 질문에는 정규식을 쓸 수 있다
+        ObjectNode ok = (ObjectNode) Content.read(contentDir().resolve("alerts/ddos.attack_start.json")).deepCopy();
+        ((ObjectNode) ok.get("caution")).set("filter", json("{\"op\":\"regex\",\"field\":\"zone\",\"pattern\":\"web.*\"}"));
+        assertEquals(1, AlertRules.build(Map.of("ddos.attack_start.json", ok), TestSchema.registry(), index()).size());
+    }
+
+    @Test
     @DisplayName("V33 거절: 모르는 장애 판정·대상·인자·단계")
     void rejectsHealth() {
         assertTrue(rejects("sys.disk_low", r -> ((ObjectNode) r.get("health")).put("check", "disk.usagee"))

@@ -3,7 +3,7 @@
   "schema_version": 12,
   "rules": {
     "ddos.attack_start": {
-      "$comment": "기본 알람(A24). alerting.md §4.4.1 #9·AL-D24. 필드·값은 매핑으로 확인했다: DDoS 공격 시작 로그 Attack_Start(3170)가 category 필드 attack_phase를 상수 'start'로, 종료 로그 Attack_End(3171)가 'end'로 채운다 — 다른 모듈은 attack_phase를 채우지 않는다. 묶음 키 '대상': 시작·종료 로그에는 대상 IP가 없고(14칸 상태 로그, 상세는 dpxIps) 보호 대상은 zone(원천 zone_name)뿐이라 zone이다. 종료 로그에도 zone이 있어 clear_filter가 같은 알람을 찾는다.",
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #9·AL-D24. 필드·값은 매핑으로 확인했다: DDoS 공격 시작 로그 Attack_Start(3170)가 category 필드 attack_phase를 상수 'start'로, 종료 로그 Attack_End(3171)가 'end'로 채운다 — 다른 모듈은 attack_phase를 채우지 않는다. 묶음 키 '대상': 시작·종료 로그에는 대상 IP가 없고(14칸 상태 로그, 상세는 dpxIps) 보호 대상은 zone(원천 zone_name)뿐이라 zone이다. 종료 로그에도 zone이 있어 clear_filter가 같은 알람을 찾는다. 주의 질문(S30, CF-D13): 같은 보호 대상(zone)에 공격 시작 로그가 2건 이상이면 멈췄다 다시 오는 공격이다 — 종료 메모만 보고 끝난 공격으로 판단하지 않게.",
       "version": "v0",
       "id": "ddos.attack_start",
       "rule_version": 1,
@@ -38,13 +38,25 @@
           "value": "end"
         }
       },
+      "caution": {
+        "filter": {
+          "op": "eq",
+          "field": "attack_phase",
+          "value": {
+            "type": "string",
+            "value": "start"
+          }
+        },
+        "text": "같은 대상에 공격 시작이 {count}번 있었다 — 멈췄다 다시 오는 공격일 수 있다",
+        "count_gte": 2
+      },
       "suppress": "15m",
       "severity": "critical",
       "auto_resolve": false,
       "default_enabled": true
     },
     "fw.mass_block_same_src": {
-      "$comment": "기본 알람(A24). alerting.md §4.4.1 #7. 필드·값은 매핑으로 확인했다: 방화벽 차단은 category = traffic + action = deny — traffic_deny(2102)가 action을 상수 'deny'로, traffic_blacklist(2103)가 blacklist_action 2(차단)를 'deny'로 채운다(schema/model/mappings, dictionaries/action.json). category를 함께 거는 이유: 같은 NGFW의 IPS·콘텐츠 차단(security_*, category threat)도 action = deny라서, 빼면 IPS 탐지가 '방화벽 대량 차단'으로 섞인다. 임계 1분 1,000건은 명세의 추정값(사이트별로 덮어쓰기에서 조정).",
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #7. 필드·값은 매핑으로 확인했다: 방화벽 차단은 category = traffic + action = deny — traffic_deny(2102)가 action을 상수 'deny'로, traffic_blacklist(2103)가 blacklist_action 2(차단)를 'deny'로 채운다(schema/model/mappings, dictionaries/action.json). category를 함께 거는 이유: 같은 NGFW의 IPS·콘텐츠 차단(security_*, category threat)도 action = deny라서, 빼면 IPS 탐지가 '방화벽 대량 차단'으로 섞인다. 임계 1분 1,000건은 명세의 추정값(사이트별로 덮어쓰기에서 조정). 주의 질문(S30, CF-D13): 같은 출발지의 허용 로그 — 차단 알람인데 허용이 섞이면 정책에 구멍이 있거나 일부가 통과했다는 뜻이라 판단이 바뀐다. 허용은 traffic_allow(2101)가 action을 상수 'allow'로 채운다. category를 함께 거는 이유는 위와 같다.",
       "version": "v0",
       "id": "fw.mass_block_same_src",
       "rule_version": 1,
@@ -84,13 +96,37 @@
       "group_by": [
         "src_ip"
       ],
+      "caution": {
+        "filter": {
+          "op": "and",
+          "nodes": [
+            {
+              "op": "eq",
+              "field": "category",
+              "value": {
+                "type": "string",
+                "value": "traffic"
+              }
+            },
+            {
+              "op": "eq",
+              "field": "action",
+              "value": {
+                "type": "string",
+                "value": "allow"
+              }
+            }
+          ]
+        },
+        "text": "차단 알람인데 같은 출발지에서 허용된 로그 {count}건이 섞여 있다"
+      },
       "suppress": "15m",
       "severity": "high",
       "auto_resolve": false,
       "default_enabled": true
     },
     "ips.high_severity_attack": {
-      "$comment": "기본 알람(A24). alerting.md §4.4.1 #8. 필드·값은 매핑으로 확인했다: IPS(AIPS) 탐지 로그 Aips_Event·Aips_Blacklist는 category = threat이고, priority(Very_LOW~Very_HIGH)를 공통 severity 코드 1~5로 바꾼다(dictionaries/severity.json aips_priority — HIGH = 4, Very_HIGH = 5). '높음 이상'은 OCSF 눈금 4 이상이라 gte 4(6 fatal도 포함). 같은 IPS 장비의 지표 로그(Aips_System_* 등, category metrics)는 severity가 없지만 category로도 막는다. 공격명은 category 필드 signature(원천 attackname).",
+      "$comment": "기본 알람(A24). alerting.md §4.4.1 #8. 필드·값은 매핑으로 확인했다: IPS(AIPS) 탐지 로그 Aips_Event·Aips_Blacklist는 category = threat이고, priority(Very_LOW~Very_HIGH)를 공통 severity 코드 1~5로 바꾼다(dictionaries/severity.json aips_priority — HIGH = 4, Very_HIGH = 5). '높음 이상'은 OCSF 눈금 4 이상이라 gte 4(6 fatal도 포함). 같은 IPS 장비의 지표 로그(Aips_System_* 등, category metrics)는 severity가 없지만 category로도 막는다. 공격명은 category 필드 signature(원천 attackname). 주의 질문(S30, CF-D13): 같은 공격명·출발지 중 막지 않고 탐지만 한 로그 — Aips_Event block ALLOW는 '탐지만'이라 action 'detect'다(dictionaries/action.json aips_block). 탐지만 했으면 공격이 목적지에 닿았을 수 있어 판단이 바뀐다.",
       "version": "v0",
       "id": "ips.high_severity_attack",
       "rule_version": 1,
@@ -131,6 +167,30 @@
         "signature",
         "src_ip"
       ],
+      "caution": {
+        "filter": {
+          "op": "and",
+          "nodes": [
+            {
+              "op": "eq",
+              "field": "category",
+              "value": {
+                "type": "string",
+                "value": "threat"
+              }
+            },
+            {
+              "op": "eq",
+              "field": "action",
+              "value": {
+                "type": "string",
+                "value": "detect"
+              }
+            }
+          ]
+        },
+        "text": "같은 출발지·공격 중 {count}건은 막지 않고 탐지만 했다"
+      },
       "suppress": "15m",
       "severity": "high",
       "auto_resolve": false,

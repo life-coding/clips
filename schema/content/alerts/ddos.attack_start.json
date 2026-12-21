@@ -1,5 +1,5 @@
 {
-  "$comment": "기본 알람(A24). alerting.md §4.4.1 #9·AL-D24. 필드·값은 매핑으로 확인했다: DDoS 공격 시작 로그 Attack_Start(3170)가 category 필드 attack_phase를 상수 'start'로, 종료 로그 Attack_End(3171)가 'end'로 채운다 — 다른 모듈은 attack_phase를 채우지 않는다. 묶음 키 '대상': 시작·종료 로그에는 대상 IP가 없고(14칸 상태 로그, 상세는 dpxIps) 보호 대상은 zone(원천 zone_name)뿐이라 zone이다. 종료 로그에도 zone이 있어 clear_filter가 같은 알람을 찾는다.",
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #9·AL-D24. 필드·값은 매핑으로 확인했다: DDoS 공격 시작 로그 Attack_Start(3170)가 category 필드 attack_phase를 상수 'start'로, 종료 로그 Attack_End(3171)가 'end'로 채운다 — 다른 모듈은 attack_phase를 채우지 않는다. 묶음 키 '대상': 시작·종료 로그에는 대상 IP가 없고(14칸 상태 로그, 상세는 dpxIps) 보호 대상은 zone(원천 zone_name)뿐이라 zone이다. 종료 로그에도 zone이 있어 clear_filter가 같은 알람을 찾는다. 주의 질문(S30, CF-D13): 같은 보호 대상(zone)에 공격 시작 로그가 2건 이상이면 멈췄다 다시 오는 공격이다 — 종료 메모만 보고 끝난 공격으로 판단하지 않게.",
   "version": "v0",
   "id": "ddos.attack_start",
   "rule_version": 1,
@@ -13,6 +13,11 @@
   "threshold": { "window": "1m", "count_gte": 1 },
   "group_by": ["zone"],
   "clear_filter": { "op": "eq", "field": "attack_phase", "value": { "type": "string", "value": "end" } },
+  "caution": {
+    "filter": { "op": "eq", "field": "attack_phase", "value": { "type": "string", "value": "start" } },
+    "text": "같은 대상에 공격 시작이 {count}번 있었다 — 멈췄다 다시 오는 공격일 수 있다",
+    "count_gte": 2
+  },
   "suppress": "15m",
   "severity": "critical",
   "auto_resolve": false,

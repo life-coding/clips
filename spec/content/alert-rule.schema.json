@@ -57,6 +57,7 @@
       "$ref": "#/$defs/Duration"
     },
     "health": { "$ref": "#/$defs/HealthRef" },
+    "caution": { "$ref": "#/$defs/Caution" },
     "suppress": {
       "description": "억제 창(AL-D6, 기본 15분). 해결된 알람이 이 창 안에 다시 발동하면 다시 연다(새 알람·통지 없음 — alerting.md §4.3.3).",
       "$ref": "#/$defs/Duration"
@@ -104,7 +105,7 @@
         "not": { "anyOf": [
           { "required": ["filter"] }, { "required": ["threshold"] }, { "required": ["group_by"] },
           { "required": ["clear_filter"] }, { "required": ["aggregation"] }, { "required": ["condition"] },
-          { "required": ["evaluate_every"] }
+          { "required": ["evaluate_every"] }, { "required": ["caution"] }
         ] }
       }
     },
@@ -196,6 +197,34 @@
         "column": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" },
         "op": { "type": "string", "enum": ["gt", "gte", "lt", "lte"] },
         "value": { "type": "number" }
+      }
+    },
+
+    "Caution": {
+      "title": "주의 질문 (CF-D13, S30)",
+      "description": "알람 상세의 \"주의 상자\" — 판단을 바꾸는 사실 한 줄(docs/ui/core-flow.md CF-D13, 예: 차단 알람인데 허용이 섞임). 로그 룰(`realtime`·`periodic`)만. server가 알람 상세를 줄 때 **근거 구간(alerting.yaml `AlertEvidence`)의 범위**에서 룰 `filter` 자리에 이 `filter`를 넣어 세고, 건수가 `count_gte` 이상이면 `text`의 `{count}`를 채워 `AlertDetail.caution`으로 준다. 범위 = 같은 기간(수신 시각) + 같은 대상·묶음 키 값 — 룰 `filter`는 **넣지 않는다**(차단 룰 안에서 허용을 세면 늘 0이다). 계산 상한·실패 규칙은 alerting.yaml `AlertCaution`이다.\n\n**장비 지식은 이 `filter`의 필드·값에만 있다**(ADR-0009) — server는 무엇을 세는지 모른다. 실행은 server(ClickHouse)라 IR 필터 전체를 쓸 수 있다(realtime 범위 제한 §4.3.2는 받지 않는다). 필드는 `applies_to` 장비 유형에서 쓸 수 있는 이름이어야 한다(V33).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filter", "text"],
+      "properties": {
+        "filter": {
+          "description": "근거 범위 안에서 셀 로그(IR `FilterNode`). 예: 방화벽 차단 룰이면 `action = allow`.",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/filter.schema.json"
+        },
+        "text": {
+          "description": "문구 틀. 자리표시는 `{count}`(센 건수, 천 단위 쉼표를 넣은 정수) 하나뿐이고 한 번 이상 쓴다. 다른 `{…}`는 생성기가 거절한다(V33). 화면이 글자 그대로 보인다(HTML 아님).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "\\{count\\}"
+        },
+        "count_gte": {
+          "description": "보일 조건: 센 건수가 이 값 이상일 때만 문장을 준다. 생략하면 1(\"건수 > 0\").",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000,
+          "default": 1
+        }
       }
     },
 
