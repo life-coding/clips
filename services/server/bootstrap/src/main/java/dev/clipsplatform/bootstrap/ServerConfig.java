@@ -87,12 +87,21 @@ public final class ServerConfig {
     /** 비밀값 키. 환경 변수 {@code PLATFORM_DB_POSTGRESQL_PASSWORD}로만 받는다. */
     public static final String DB_PASSWORD_KEY = "platform.db.postgresql.password";
 
+    /**
+     * 알람 채널 비밀 값(SMTP 비밀번호, Webhook 서명 키) 암호화 키(H30, AL-N9). Base64 32바이트. 비밀값이라 환경 변수
+     * {@code DATA_ALERTING_SECRET_KEY}로만 받는다. 없으면 프로세스 동안만 쓰는 임시 키다(AlertingAssembly 경고).
+     */
+    public static final String ALERTING_SECRET_KEY = "data.alerting.secret_key";
+
+    /** 콘솔 주소(alerting.yaml AlertNotice.console_url). 없으면 통지 본문의 console_url이 null이다. */
+    static final String HTTP_PUBLIC_URL = "platform.http.public_url";
+
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
-            "platform.db.", "device.registry.", "data.ingest.");
+            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -100,7 +109,7 @@ public final class ServerConfig {
             OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
             OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT,
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
-            SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR);
+            SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -155,11 +164,13 @@ public final class ServerConfig {
     private final OpsSettings ops;
     private final Optional<DatabaseSettings> database;
     private final Path exportDir;
+    private final AlertingSettings alerting;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
-            Path exportDir) {
+            Path exportDir, AlertingSettings alerting) {
         this.exportDir = exportDir;
+        this.alerting = alerting;
         this.ops = ops;
         this.database = database;
         this.http = http;
@@ -204,7 +215,7 @@ public final class ServerConfig {
      * @throws IllegalArgumentException 값이 틀렸거나, 모르는 키가 있거나, 비밀값이 파일에 있다
      */
     public static ServerConfig from(Map<String, String> fromFile, Map<String, String> environment) {
-        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY)) {
+        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY, ALERTING_SECRET_KEY)) {
             if (fromFile.containsKey(secret)) {
                 throw new IllegalArgumentException(secret + "는 설정 파일에 두지 않는다. 환경 변수 " + envName(secret)
                         + "로 넘긴다");
@@ -214,6 +225,7 @@ public final class ServerConfig {
         overridable.addAll(fromFile.keySet());
         overridable.add(CLICKHOUSE_PASSWORD_KEY);
         overridable.add(DB_PASSWORD_KEY);
+        overridable.add(ALERTING_SECRET_KEY);
         Map<String, String> merged = new TreeMap<>(fromFile);
         for (String key : overridable) {
             String value = environment.get(envName(key));
@@ -246,7 +258,36 @@ public final class ServerConfig {
         });
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
                 limits, store, ops(merged), database(merged),
-                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)));
+                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged));
+    }
+
+    /** 알람(H30): 비밀 값 키 모양을 기동 때 본다 — 틀린 키로 뜨면 채널 비밀 값을 저장할 때마다 조용히 엉뚱한 키를 쓴다. */
+    private static AlertingSettings alerting(Map<String, String> merged) {
+        Optional<String> key = Optional.ofNullable(merged.get(ALERTING_SECRET_KEY)).filter(text -> !text.isEmpty());
+        // 키 값은 메시지에 넣지 않는다(SecretBox.of의 메시지도 키를 담지 않는다).
+        key.ifPresent(dev.clipsplatform.data.alerting.SecretBox::of);
+        Optional<String> publicUrl = Optional.ofNullable(merged.get(HTTP_PUBLIC_URL)).filter(text -> !text.isEmpty())
+                .map(text -> text.endsWith("/") ? text.substring(0, text.length() - 1) : text);
+        if (publicUrl.isPresent() && !publicUrl.get().matches("^https?://[^\\s]+$")) {
+            throw new IllegalArgumentException(HTTP_PUBLIC_URL + ": http:// 또는 https://로 시작하는 주소다");
+        }
+        return new AlertingSettings(key, publicUrl);
+    }
+
+    /**
+     * 알람 설정(H30).
+     *
+     * @param secretKey 채널 비밀 값 암호화 키(Base64 32바이트). <b>로그에 찍지 않는다</b>
+     * @param publicUrl 콘솔 주소(끝의 / 없이)
+     */
+    public record AlertingSettings(Optional<String> secretKey, Optional<String> publicUrl) {
+
+        /** 키를 담지 않는다. */
+        @Override
+        public String toString() {
+            return "AlertingSettings[secretKey=" + (secretKey.isPresent() ? "(설정됨)" : "(임시)") + ", publicUrl="
+                    + publicUrl.orElse("-") + "]";
+        }
     }
 
     /** 설정 저장소(PostgreSQL)와 수신 설정. URL이 없으면 쓰지 않는다(수신 설정 API가 503이다). */
@@ -351,7 +392,12 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops, database, exportDir);
+                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting);
+    }
+
+    /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
+    public AlertingSettings alerting() {
+        return alerting;
     }
 
     /** 설정 저장소(PostgreSQL)와 수신 설정. 비어 있으면 쓰지 않는다. */

@@ -7,9 +7,13 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.app.visibility.search.ApiResponse;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.ResponseAbortedException;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
+import dev.clipsplatform.data.alerting.AlertingApi;
+import dev.clipsplatform.data.alerting.Operator;
+import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
@@ -49,8 +53,16 @@ final class ApiHandler implements HttpHandler {
     private final OpsApi ops;
     private final int maxRequestBytes;
     private final StreamAbortCounter aborts;
+    /** 알람 API(H30). 설정 저장소(PostgreSQL)가 없으면 비어 있고, 알람 경로는 503이다. */
+    private final Optional<AlertingApi> alerting;
 
     ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts) {
+        this(api, ops, maxRequestBytes, aborts, Optional.empty());
+    }
+
+    ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts,
+            Optional<AlertingApi> alerting) {
+        this.alerting = alerting;
         this.api = api;
         this.ops = ops;
         this.maxRequestBytes = maxRequestBytes;
@@ -80,6 +92,10 @@ final class ApiHandler implements HttpHandler {
         }
         ApiRequest request = new ApiRequest(headersOnly.method(), headersOnly.path(), query.get(),
                 headersOnly.headers(), body);
+        if (AlertingApi.handles(request.path())) {
+            sink.send(alerting(request));
+            return;
+        }
         if (OpsApi.handles(request.path())) {
             // 운영 API. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
             // 끊었다)는 IOException으로 HttpServer에 올라가 연결이 닫힌다 — 끊긴 스트림을 정상 종료로 보이지 않게.
@@ -102,6 +118,23 @@ final class ApiHandler implements HttpHandler {
             throw new IOException("응답 중단: request_id=" + e.requestId(), e);
         }
         sink.finish();
+    }
+
+    /**
+     * 알람 API(/api/v1/alerts·alert-rules·notification-channels). 인증 전이라 개발용 사용자로 부른다(AlertingAssembly 주석).
+     */
+    private ApiResponse alerting(ApiRequest request) {
+        Optional<String> requestId = request.header(ApiRequest.REQUEST_ID_HEADER);
+        if (alerting.isEmpty()) {
+            String id = requestId.orElse("-");
+            String body = JsonObject.builder().put("type", "urn:problem:common.service-unavailable")
+                    .put("title", "하위 구성요소를 쓸 수 없다").put("status", 503)
+                    .put("detail", "알람 저장소(PostgreSQL)가 구성되지 않았다").put("request_id", id).build().toJson();
+            return new ApiResponse(503, ApiResponse.PROBLEM_JSON, Map.of("X-Request-Id", id), body);
+        }
+        AlertingApi.Response response = alerting.get().handle(request.method(), request.path(),
+                request.queryParameters(), requestId, request.body(), Operator.development());
+        return new ApiResponse(response.status(), response.contentType(), response.headers(), response.body());
     }
 
     private static Map<String, String> headers(HttpExchange exchange) {

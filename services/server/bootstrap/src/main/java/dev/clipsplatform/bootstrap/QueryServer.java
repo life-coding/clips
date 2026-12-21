@@ -44,10 +44,13 @@ final class QueryServer implements AutoCloseable {
      * 저장소가 닫히면 마지막 상태를 못 적는다.
      */
     private final Optional<JobAssembly> jobs;
+    /** 알람 통지 발송기(H30). 작업 실행기처럼 설정 저장소보다 먼저 닫는다 — 발송 기록이 DB를 쓴다. */
+    private final Optional<AlertingAssembly> alerting;
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace, OpsApi ops,
-            Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs) {
+            Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs, Optional<AlertingAssembly> alerting) {
+        this.alerting = alerting;
         this.jobs = jobs;
         this.server = server;
         this.executor = executor;
@@ -69,32 +72,35 @@ final class QueryServer implements AutoCloseable {
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts) throws IOException {
-        return start(http, api, ops, metrics, aborts, Optional.empty(), Optional.empty());
+        return start(http, api, ops, metrics, aborts, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     /**
      * @param afterClose 이 서버를 닫을 때 맨 끝에 닫을 설정 저장소. 바인딩에 실패해도 닫는다
      * @param jobs 작업 실행기. 설정 저장소보다 먼저 닫는다
+     * @param alerting 알람 모듈. 설정 저장소보다 먼저 닫는다
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
-            StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs)
-            throws IOException {
+            StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs,
+            Optional<AlertingAssembly> alerting) throws IOException {
         HttpServer server;
         try {
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
         } catch (IOException | RuntimeException e) {
             ops.close();
             jobs.ifPresent(JobAssembly::close);
+            alerting.ifPresent(AlertingAssembly::close);
             closeQuietly(afterClose);
             throw e;
         }
-        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts);
+        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
+                alerting.map(AlertingAssembly::api));
         server.createContext("/", apiHandler);
         server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, metrics));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
         server.start();
-        return new QueryServer(server, executor, http.shutdownGrace(), ops, afterClose, jobs);
+        return new QueryServer(server, executor, http.shutdownGrace(), ops, afterClose, jobs, alerting);
     }
 
     private static void closeQuietly(Optional<ConfigStore> resource) {
@@ -151,6 +157,7 @@ final class QueryServer implements AutoCloseable {
         server.stop(0);
         // 요청이 끝난 뒤 작업 실행기를 멈춘다. 돌던 작업은 임대 만료로 다음 기동이 이어받는다.
         jobs.ifPresent(JobAssembly::close);
+        alerting.ifPresent(AlertingAssembly::close);
         if (!drained) {
             LOG.log(System.Logger.Level.WARNING, "종료 유예 안에 끝나지 않은 요청 처리를 중단한다");
             executor.shutdownNow();
