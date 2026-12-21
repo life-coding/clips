@@ -104,8 +104,10 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 | `data.ingest.listeners.max` | `32` | 리스너 수 상한(1~32, 모든 ingest 합계 — 스냅샷 `listeners[]` 상한이 32다) |
 | `data.ingest.config.seed_file` | (없음) | 첫 기동 씨앗: ingest 설정 파일(`listeners`·`devices`). **DB가 처음일 때 한 번만** 넣는다(IC-D10) |
 | `data.ingest.device_status.stale_after` | `300s` | 장비 수신 상태의 "수신 중"과 "끊김" 경계 |
+| `data.alerting.secret_key` | (없음 → 임시 키) | 알람 채널 비밀 값(SMTP 비밀번호·Webhook 서명 키) 암호화 키, Base64 32바이트(H30, AL-N9). **환경 변수 `DATA_ALERTING_SECRET_KEY`로만.** 없으면 프로세스 동안만 쓰는 임시 키라 재기동 뒤 비밀 값을 다시 넣어야 한다(시작 경고) |
+| `platform.http.public_url` | (없음) | 콘솔 주소. 알람 통지 본문의 `console_url`(`<주소>/alerts/<id>`). 없으면 `null` |
 
-기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`data.query.*`·`data.ingest.*`·`device.registry.*`·
+기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`device.registry.*`·
 `app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
 거절한다(오타가 조용히 기본값이 되지 않게). 설정 요약 로그에는 비밀값과 저장소 접속 정보가 나오지 않는다.
 
@@ -115,6 +117,8 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 |---|---|
 | `/api/...` 전부 | `QueryApi`에 넘긴다. 엔드포인트·오류 형식은 [app-visibility-search README §1·§3](../app-visibility-search/README.md) |
 | `/api/v1/ops/...` 전부 | `OpsApi`에 넘긴다(H6). 엔드포인트·결정은 [app-visibility-ops README](../app-visibility-ops/README.md) |
+| `/api/v1/alerts…`·`/api/v1/alert-rules…`·`/api/v1/notification-channels…` | `AlertingApi`에 넘긴다(H30). PostgreSQL이 없으면 503. 인증 전이라 개발용 사용자로 부른다. [data-alerting README](../data-alerting/README.md) |
+| `POST /internal/alerting/firings` (내부 포트) | realtime 발동 → 알람 저장소(H30). 설정 저장소 내부 포트(루프백)에 함께 연다 |
 | `GET /internal/metrics` | 프로세스 지표 (`ops-metrics.yaml` `ProcessMetrics`). **루프백에서 온 요청만**. 그 밖은 404 |
 
 - **경로로 엔드포인트를 가르지 않는다.** 모든 경로를 `QueryApi`에 넘기고 모르는 경로는 거기서 404다. 그래서 H3(사전·프리셋)처럼

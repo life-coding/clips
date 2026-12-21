@@ -1,0 +1,406 @@
+package dev.clipsplatform.data.alerting;
+
+// 알람 목록·상세 (alerting.yaml listAlerts·getAlert). 기본 정렬은 심각도 내림차순 → 마지막 발생 내림차순(AL-R6).
+//
+// 커서는 키셋(정렬 칸 + id)이다 — OFFSET은 알람이 계속 늘어나는 동안 페이지가 밀린다. 커서는 불투명 문자열(common.yaml
+// Cursor)이지만 클라이언트가 고칠 수 있으므로 해석할 때 다시 검증한다. SQL은 고정 조각을 잇고 값은 모두 바인딩한다
+// (docs/coding-rules.md §3.2).
+
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonObject;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+
+/** 알람 읽기. 스레드 안전하다. */
+final class AlertQueries {
+
+    static final int DEFAULT_LIMIT = 100;
+    static final int MAX_LIMIT = 1000;
+    /** 상세의 활동·통지 기록 수(alerting.yaml AlertDetail). */
+    static final int DETAIL_ACTIVITIES = 200;
+    static final int DETAIL_NOTIFICATIONS = 50;
+
+    private static final Pattern ALERT_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+
+    private final DataSource dataSource;
+    private final OperatorDirectory operators;
+
+    AlertQueries(DataSource dataSource, OperatorDirectory operators) {
+        this.dataSource = dataSource;
+        this.operators = operators;
+    }
+
+    static boolean validId(String id) {
+        return ALERT_ID.matcher(id).matches();
+    }
+
+    /** 정렬. 커서에 이름을 넣어, 다른 정렬의 커서를 섞어 쓰면 400으로 거절한다. */
+    private enum Sort {
+        SEVERITY("severity", "severity_rank DESC, last_at DESC, id DESC", "(severity_rank, last_at, id) < (?, ?, ?)"),
+        LAST_AT("last_at", "last_at DESC, id DESC", "(last_at, id) < (?, ?)"),
+        FIRST_AT("first_at", "first_at DESC, id DESC", "(first_at, id) < (?, ?)");
+
+        final String wire;
+        final String orderBy;
+        final String after;
+
+        Sort(String wire, String orderBy, String after) {
+            this.wire = wire;
+            this.orderBy = orderBy;
+            this.after = after;
+        }
+    }
+
+    /**
+     * 목록.
+     *
+     * @param query 질의 파라미터(같은 이름 여러 번 가능)
+     * @return AlertListResponse
+     * @throws Rejection 400(파라미터가 틀렸다)
+     */
+    JsonObject list(Operator operator, Map<String, List<String>> query) throws Rejection {
+        Sort sort = switch (single(query, "sort").orElse("severity")) {
+            case "severity" -> Sort.SEVERITY;
+            case "last_at" -> Sort.LAST_AT;
+            case "first_at" -> Sort.FIRST_AT;
+            default -> throw Rejection.badRequest("sort는 severity·last_at·first_at 중 하나다");
+        };
+        int limit = single(query, "limit").map(AlertQueries::parseLimit).orElse(DEFAULT_LIMIT);
+        if (limit < 1) {
+            throw Rejection.badRequest("limit은 1~" + MAX_LIMIT + "이다");
+        }
+        StringBuilder sql = new StringBuilder("SELECT " + AlertRows.COLUMNS + " FROM data.alert WHERE tenant_id = ?");
+        List<Object> values = new ArrayList<>();
+        values.add(operator.tenantId());
+        anyOf(query, "handling_state", 4, value -> Wire.HandlingState.of(value).isPresent(), sql, values);
+        Optional<String> condition = single(query, "condition_state");
+        if (condition.isPresent()) {
+            if (!Wire.CONDITION_ACTIVE.equals(condition.get()) && !Wire.CONDITION_CLEARED.equals(condition.get())) {
+                throw Rejection.badRequest("condition_state는 active·cleared다");
+            }
+            sql.append(" AND condition_state = ?");
+            values.add(condition.get());
+        }
+        anyOf(query, "severity", 6, value -> Wire.Severity.of(value).isPresent(), sql, values);
+        anyOf(query, "kind", 3, value -> Wire.RuleKind.of(value).isPresent(), sql, values);
+        equal(query, "rule_id", BuiltinRules.RULE_ID, sql, values);
+        Optional<String> scopeType = single(query, "scope_type");
+        if (scopeType.isPresent()) {
+            if (!Wire.SCOPE_TYPES.contains(scopeType.get())) {
+                throw Rejection.badRequest("모르는 scope_type이다");
+            }
+            sql.append(" AND scope_type = ?");
+            values.add(scopeType.get());
+            Optional<String> scopeId = single(query, "scope_id").filter(text -> text.length() <= 128);
+            if (scopeId.isPresent()) {
+                sql.append(" AND scope_id = ?");
+                values.add(scopeId.get());
+            }
+        } else if (single(query, "scope_id").isPresent()) {
+            throw Rejection.badRequest("scope_id는 scope_type과 함께만 뜻이 있다");
+        }
+        Optional<String> assignee = single(query, "assignee");
+        if (assignee.isPresent()) {
+            String id = "me".equals(assignee.get()) ? operator.id() : assignee.get();
+            if (id.length() > 128) {
+                throw Rejection.badRequest("assignee는 128자까지다");
+            }
+            sql.append(" AND assignee = ?");
+            values.add(id);
+        }
+        Optional<Instant> from = single(query, "from").map(AlertQueries::parseTime);
+        Optional<Instant> to = single(query, "to").map(AlertQueries::parseTime);
+        if (from.isPresent() && from.get().equals(Instant.EPOCH.minusSeconds(1))
+                || to.isPresent() && to.get().equals(Instant.EPOCH.minusSeconds(1))) {
+            throw Rejection.badRequest("from·to는 RFC 3339 시각이다");
+        }
+        if (from.isPresent()) {
+            sql.append(" AND last_at >= ?");
+            values.add(Timestamp.from(from.get()));
+        }
+        if (to.isPresent()) {
+            sql.append(" AND last_at < ?");
+            values.add(Timestamp.from(to.get()));
+        }
+        Optional<String> cursor = single(query, "cursor");
+        if (cursor.isPresent()) {
+            sql.append(" AND ").append(sort.after);
+            values.addAll(decodeCursor(sort, cursor.get()));
+        }
+        sql.append(" ORDER BY ").append(sort.orderBy).append(" LIMIT ?");
+        values.add(limit + 1);
+        return Tx.plain(dataSource, "알람 목록", tx -> {
+            List<Json> alerts = new ArrayList<>();
+            Optional<String> next = Optional.empty();
+            CursorRow lastRow = null;
+            try (PreparedStatement statement = tx.prepareStatement(sql.toString())) {
+                bind(statement, values);
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        if (alerts.size() == limit) {
+                            next = Optional.of(encodeCursor(sort, lastRow));
+                            break;
+                        }
+                        alerts.add(AlertRows.alert(rows, operators));
+                        lastRow = new CursorRow(rows.getInt("severity_rank"), rows.getTimestamp("last_at"),
+                                rows.getTimestamp("first_at"), rows.getString("id"));
+                    }
+                }
+            }
+            return JsonObject.builder().put("alerts", JsonArray.of(alerts))
+                    .put("page", JsonObject.builder().put("next_cursor", Fields.nullableText(next))
+                            .put("has_more", next.isPresent()).build())
+                    .build();
+        });
+    }
+
+    /** 커서에 넣을 마지막 행의 정렬 칸. */
+    private record CursorRow(int severityRank, Timestamp lastAt, Timestamp firstAt, String id) {
+    }
+
+    /**
+     * 상세(AlertDetail): 알람 + 근거 구간 + 활동(최근 200) + 통지 기록(최근 50).
+     *
+     * @throws Rejection 404
+     */
+    JsonObject detail(Operator operator, String alertId) throws Rejection {
+        if (!validId(alertId)) {
+            throw Rejection.notFound("그런 알람이 없다");
+        }
+        return Tx.run(dataSource, "알람 상세", tx -> {
+            JsonObject.Builder detail = JsonObject.builder();
+            Instant firstAt;
+            Instant lastAt;
+            Optional<String> evidence;
+            try (PreparedStatement statement = tx.prepareStatement("SELECT " + AlertRows.COLUMNS
+                    + ", evidence_filter FROM data.alert WHERE tenant_id = ? AND id = ?")) {
+                statement.setLong(1, operator.tenantId());
+                statement.setString(2, alertId);
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next()) {
+                        throw Rejection.notFound("그런 알람이 없다");
+                    }
+                    AlertRows.fill(detail, rows, operators);
+                    firstAt = rows.getTimestamp("first_at").toInstant();
+                    lastAt = rows.getTimestamp("last_at").toInstant();
+                    evidence = Optional.ofNullable(rows.getString("evidence_filter"));
+                }
+            }
+            detail.put("evidence", JsonObject.builder()
+                    .put("time_range", JsonObject.builder().put("from", firstAt.toString())
+                            // 근거 구간은 last_at + 1초까지(alerting.yaml AlertEvidence) — 끝이 열린 구간이라 마지막 로그가 빠지지 않게.
+                            .put("to", lastAt.plusSeconds(1).toString()).build())
+                    .put("filter", evidence.isPresent() ? Rules.jsonObject(evidence.get()) : Json.ofNull())
+                    .build());
+            activities(tx, operator.tenantId(), alertId, detail);
+            detail.put("notifications", notifications(tx, alertId));
+            return detail.build();
+        });
+    }
+
+    private void activities(Connection tx, long tenantId, String alertId, JsonObject.Builder detail)
+            throws SQLException {
+        List<Json> items = new ArrayList<>();
+        try (PreparedStatement statement = tx.prepareStatement(
+                "SELECT * FROM data.alert_activity WHERE alert_id = ? ORDER BY id DESC LIMIT ?")) {
+            statement.setString(1, alertId);
+            statement.setInt(2, DETAIL_ACTIVITIES);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    items.add(activity(rows, tenantId, operators));
+                }
+            }
+        }
+        long total;
+        try (PreparedStatement statement = tx.prepareStatement(
+                "SELECT count(*) FROM data.alert_activity WHERE alert_id = ?")) {
+            statement.setString(1, alertId);
+            try (ResultSet rows = statement.executeQuery()) {
+                rows.next();
+                total = rows.getLong(1);
+            }
+        }
+        detail.put("activities", JsonArray.of(items)).put("activities_total", total);
+    }
+
+    private static JsonArray notifications(Connection tx, String alertId) throws SQLException {
+        List<Json> items = new ArrayList<>();
+        try (PreparedStatement statement = tx.prepareStatement("SELECT channel_id, channel_type, event, at, attempt, "
+                + "result, latency_ms, error_code, status_code FROM data.notification_log WHERE alert_id = ? "
+                + "ORDER BY id DESC LIMIT ?")) {
+            statement.setString(1, alertId);
+            statement.setInt(2, DETAIL_NOTIFICATIONS);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    long latency = rows.getLong("latency_ms");
+                    boolean latencyNull = rows.wasNull();
+                    int status = rows.getInt("status_code");
+                    boolean statusNull = rows.wasNull();
+                    items.add(JsonObject.builder()
+                            .put("channel_id", rows.getString("channel_id"))
+                            .put("channel_type", rows.getString("channel_type"))
+                            .put("event", rows.getString("event"))
+                            .put("at", AlertRows.time(rows.getTimestamp("at")))
+                            .put("attempt", rows.getInt("attempt"))
+                            .put("result", rows.getString("result"))
+                            .put("latency_ms", latencyNull ? Json.ofNull() : Json.of(latency))
+                            .put("error_code", Fields.nullableText(Optional.ofNullable(rows.getString("error_code"))))
+                            .put("status_code", statusNull ? Json.ofNull() : Json.of(status))
+                            .build());
+                }
+            }
+        }
+        return JsonArray.of(items);
+    }
+
+    /** alert_activity 행 → AlertActivity. */
+    static JsonObject activity(ResultSet row, long tenantId, OperatorDirectory operators) throws SQLException {
+        Json actor = "system".equals(row.getString("actor_kind")) ? AlertRows.systemActor()
+                : AlertRows.userActor(tenantId, row.getString("actor_id"), operators);
+        return JsonObject.builder()
+                .put("id", Long.toString(row.getLong("id")))
+                .put("at", AlertRows.time(row.getTimestamp("at")))
+                .put("actor", actor)
+                .put("kind", row.getString("kind"))
+                .put("from", Fields.nullableText(Optional.ofNullable(row.getString("from_value"))))
+                .put("to", Fields.nullableText(Optional.ofNullable(row.getString("to_value"))))
+                .put("memo", Fields.nullableText(Optional.ofNullable(row.getString("memo"))))
+                .build();
+    }
+
+    // ---------------------------------------------------------------- 파라미터
+
+    private static Optional<String> single(Map<String, List<String>> query, String name) throws Rejection {
+        List<String> values = query.getOrDefault(name, List.of());
+        if (values.size() > 1) {
+            throw Rejection.badRequest(name + "는 한 번만 준다");
+        }
+        return values.stream().findFirst();
+    }
+
+    @FunctionalInterface
+    private interface Check {
+        boolean valid(String value);
+    }
+
+    private static void anyOf(Map<String, List<String>> query, String name, int max, Check check, StringBuilder sql,
+            List<Object> values) throws Rejection {
+        List<String> given = query.getOrDefault(name, List.of());
+        if (given.isEmpty()) {
+            return;
+        }
+        if (given.size() > max) {
+            throw Rejection.badRequest(name + "는 " + max + "개까지다");
+        }
+        sql.append(" AND ").append(name).append(" IN (");
+        for (int i = 0; i < given.size(); i++) {
+            if (!check.valid(given.get(i))) {
+                throw Rejection.badRequest("모르는 " + name + " 값이다");
+            }
+            sql.append(i == 0 ? "?" : ", ?");
+            values.add(given.get(i));
+        }
+        sql.append(')');
+    }
+
+    private static void equal(Map<String, List<String>> query, String name, Pattern shape, StringBuilder sql,
+            List<Object> values) throws Rejection {
+        Optional<String> value = single(query, name);
+        if (value.isPresent()) {
+            if (!shape.matcher(value.get()).matches()) {
+                throw Rejection.badRequest(name + " 모양이 틀렸다");
+            }
+            sql.append(" AND ").append(name).append(" = ?");
+            values.add(value.get());
+        }
+    }
+
+    private static int parseLimit(String text) {
+        try {
+            int value = Integer.parseInt(text);
+            return value >= 1 && value <= MAX_LIMIT ? value : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** 틀리면 표시 값(EPOCH - 1초)을 돌려 호출자가 400으로 바꾼다 — 람다 안에서 검사 예외를 던지지 않으려고. */
+    private static Instant parseTime(String text) {
+        try {
+            return OffsetDateTime.parse(text).toInstant();
+        } catch (DateTimeParseException e) {
+            return Instant.EPOCH.minusSeconds(1);
+        }
+    }
+
+    private static void bind(PreparedStatement statement, List<Object> values) throws SQLException {
+        for (int i = 0; i < values.size(); i++) {
+            Object value = values.get(i);
+            switch (value) {
+                case Long number -> statement.setLong(i + 1, number);
+                case Integer number -> statement.setInt(i + 1, number);
+                case Timestamp time -> statement.setTimestamp(i + 1, time);
+                default -> statement.setString(i + 1, (String) value);
+            }
+        }
+    }
+
+    private static String encodeCursor(Sort sort, CursorRow row) {
+        String text = switch (sort) {
+            case SEVERITY -> sort.wire + "|" + row.severityRank() + "|" + micros(row.lastAt()) + "|" + row.id();
+            case LAST_AT -> sort.wire + "|" + micros(row.lastAt()) + "|" + row.id();
+            case FIRST_AT -> sort.wire + "|" + micros(row.firstAt()) + "|" + row.id();
+        };
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static List<Object> decodeCursor(Sort sort, String cursor) throws Rejection {
+        try {
+            String[] parts = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).split("\\|", -1);
+            if (!parts[0].equals(sort.wire)) {
+                throw Rejection.badRequest("다른 정렬의 커서다");
+            }
+            if (sort == Sort.SEVERITY && parts.length == 4 && validId(parts[3])) {
+                int rank = Integer.parseInt(parts[1]);
+                return List.of(rank, fromMicros(parts[2]), parts[3]);
+            }
+            if (sort != Sort.SEVERITY && parts.length == 3 && validId(parts[2])) {
+                return List.of(fromMicros(parts[1]), parts[2]);
+            }
+        } catch (IllegalArgumentException e) {
+            // Base64·숫자가 깨졌다. 아래에서 같은 400으로 답한다.
+            return badCursor();
+        }
+        return badCursor();
+    }
+
+    private static List<Object> badCursor() throws Rejection {
+        throw Rejection.badRequest("커서가 올바르지 않다");
+    }
+
+    private static long micros(Timestamp timestamp) {
+        Instant instant = timestamp.toInstant();
+        return Math.addExact(Math.multiplyExact(instant.getEpochSecond(), 1_000_000L), instant.getNano() / 1_000L);
+    }
+
+    private static Timestamp fromMicros(String text) {
+        long micros = Long.parseLong(text);
+        return Timestamp.from(Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+                Math.floorMod(micros, 1_000_000L) * 1_000L));
+    }
+}

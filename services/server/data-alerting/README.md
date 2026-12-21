@@ -1,0 +1,49 @@
+# data-alerting — 알람 저장소·처리·통지 (작업 H30)
+
+기준: [docs/spec/alerting.md](../../../docs/spec/alerting.md) 확정 v2 §4.3.3·§4.5·§4.6·§4.8, [spec/openapi/alerting.yaml](../../../spec/openapi/alerting.yaml),
+[spec/interfaces/realtime-alerting.md](../../../spec/interfaces/realtime-alerting.md).
+
+## 1. 왜 `data-*`인가 (ADR-0001)
+
+- ADR-0008 표가 `/api/v1/alerts`를 **데이터 플랫폼 API**로 두었다.
+- 룰의 조건이 검색과 같은 IR(`data-query`)이고, 발동 근거가 검색으로 이어진다(AL-R13). 같은 계층에서 바로 쓴다.
+- 제품 앱(`app-*`)에 두면 다른 앱(정책 등)이 알람을 쓸 때 앱끼리 의존이 생긴다(ADR-0001 금지).
+- 의존: `data-query`(JSON·IR), `platform-audit`(감사 아웃박스). 위로는 의존하지 않는다(ArchUnit).
+
+## 2. 구성
+
+| 클래스 | 하는 일 |
+|---|---|
+| `Alerting` | 입구. 마이그레이션·조립·`submit`(같은 프로세스의 판정기) |
+| `AlertingApi` | 공개 API(알람·룰·채널)와 내부 `POST /internal/alerting/firings`. HTTP를 모른다 |
+| `FiringIntake` | 발동 → 멱등(firing_id 10분) → 묶기·억제·유지보수 창 → 저장. 키마다 권고 잠금 |
+| `AlertHandling` | 확인·담당·해결·다시 열기·메모(alerting.yaml "상태 모델" 표) |
+| `AlertQueries` | 목록(키셋 커서, 심각도→마지막 발생)·상세(근거·활동 200·통지 50) |
+| `Rules` | 사용자 룰 저장·기본 룰 덮어쓰기·종류 자동 결정(`RuleKindClassifier`, AL-D22)·리비전+NOTIFY·감사 |
+| `Channels` | 메일·Webhook 채널 저장. 비밀 값은 AES-GCM(`SecretBox`) 암호문, 응답엔 `*_set`만 |
+| `Notifier` | 화면(늘) + 룰 채널. 1·5·30초 재시도, 끝내 실패 → `sys.notify_failure`(화면만). 통지 기록·지연 계측 |
+| `WebhookSender`·`SmtpSender` | 서명(HMAC-SHA256)·주소 규칙·리다이렉트 금지 / 최소 SMTP(STARTTLS·AUTH PLAIN) |
+| `MaintenanceWindows` | 유지보수 창(통지만 막는다, AL-D3). HTTP 경로는 계약이 없어 Java 경로만 |
+
+PostgreSQL: `data` 스키마, 원본 `db/data-alerting`, 이력 표 `alerting_schema_history`(data-ingest-config와 섞이지 않게).
+
+## 3. 결정 (작업 H30)
+
+| 결정 | 이유 |
+|---|---|
+| 처리자 = 읽기 관리자가 아닌 사용자, 신원은 개발용 사용자(`Operator.development()`) | 사용자 결정 2026-12-21. 세밀한 권한은 2단계 — `Operator`·`OperatorDirectory` 자리만 둔다 |
+| 감사는 룰·채널·유지보수 창 변경과 시험 발송만, 처리(확인·해결·메모)는 감사하지 않는다 | 같은 결정("주요 설정 변경만"). 처리 이력은 `alert_activity` |
+| 지연 계측 = 발동 수신 → 그 통지가 처음 어느 채널에 넘어간 때(`AlertingMetrics`), 채널별은 `notification_log.latency_ms` | AL-D25. `/internal/metrics`엔 자리가 없어(ops-metrics.yaml) 아직 프로세스 안에서만 |
+| SMTP는 직접 쓴다(새 의존성 없음), STARTTLS 없이 비밀번호를 보내지 않는다 | 릴레이 한 통이면 충분. 평문 비밀번호 노출 방지 |
+| 묶음 키 값의 NUL은 U+FFFD로 바꾸고 256자에서 자른다. 사용자 본문의 NUL은 400 | PostgreSQL text가 NUL을 받지 않는다 — 묶음 전체가 503으로 끝없이 재전송되지 않게 |
+
+## 4. 테스트
+
+```bash
+./gradlew :services:server:data-alerting:test               # 단위(네트워크는 루프백 시험 수신기만)
+# 통합: 공유 PostgreSQL의 clips_h30 (POSTGRES_USER·POSTGRES_PASSWORD 환경 변수)
+./gradlew :services:server:data-alerting:integrationTest
+```
+
+`NotificationE2eIT`가 발동 → 서명된 Webhook 수신 e2e와 실패 → 재시도 → 통지 실패 알람을, `AlertingIT`가 묶기·억제·유지보수 창·처리 전이·
+자동 해결·룰·채널·감사를 본다.

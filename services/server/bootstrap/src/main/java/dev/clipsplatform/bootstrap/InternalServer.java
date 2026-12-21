@@ -7,7 +7,10 @@ package dev.clipsplatform.bootstrap;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.clipsplatform.data.alerting.AlertingApi;
+import dev.clipsplatform.data.alerting.Firing;
 import dev.clipsplatform.data.ingestconfig.InternalConfigApi;
+import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -21,6 +24,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** 내부 포트 HTTP 서버. {@link #close()}는 한 번만 효과가 있고 스레드 안전하다. */
 final class InternalServer implements AutoCloseable {
@@ -28,13 +32,22 @@ final class InternalServer implements AutoCloseable {
     /** 내부 경로의 앞부분(이 아래만 연다). */
     static final String PREFIX = "/internal/config/";
 
+    /** 알람 내부 경로의 앞부분(H30, alerting.yaml internal 태그). realtime이 발동을 넘긴다. */
+    static final String ALERTING_PREFIX = "/internal/alerting/";
+
     private final HttpServer server;
     private final ExecutorService executor;
     private final AtomicBoolean closed = new AtomicBoolean();
+    /** 알람 API. 조립 순서상 내부 포트가 먼저 뜨므로 나중에 꽂는다. 꽂기 전에는 503이다. */
+    private final AtomicReference<AlertingApi> alerting = new AtomicReference<>();
 
     private InternalServer(HttpServer server, ExecutorService executor) {
         this.server = server;
         this.executor = executor;
+    }
+
+    void useAlerting(AlertingApi api) {
+        alerting.set(api);
     }
 
     /**
@@ -48,8 +61,10 @@ final class InternalServer implements AutoCloseable {
         server.createContext(PREFIX, exchange -> handle(exchange, api));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
+        InternalServer internal = new InternalServer(server, executor);
+        server.createContext(ALERTING_PREFIX, internal::handleAlerting);
         server.start();
-        return new InternalServer(server, executor);
+        return internal;
     }
 
     int port() {
@@ -79,6 +94,38 @@ final class InternalServer implements AutoCloseable {
             }
             exchange.getResponseHeaders().set("Content-Type", response.contentType());
             byte[] bytes = response.body().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(response.status(), bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        }
+    }
+
+    /** {@code POST /internal/alerting/firings}. 본문 상한 1 MiB(+1바이트까지 읽어 넘었는지 api가 413으로 본다). */
+    private void handleAlerting(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            AlertingApi api = alerting.get();
+            String body = new String(exchange.getRequestBody().readNBytes(Firing.MAX_BATCH_BYTES + 1),
+                    StandardCharsets.UTF_8);
+            AlertingApi.Response response;
+            if (api == null) {
+                String id = requestId(exchange).orElse("-");
+                // 요청 ID는 헤더에서 온 값이라 JSON 빌더로 넣는다(글자 이스케이프).
+                response = new AlertingApi.Response(503, "application/problem+json", Map.of("X-Request-Id", id),
+                        JsonObject.builder().put("type", "urn:problem:common.service-unavailable")
+                                .put("title", "하위 구성요소를 쓸 수 없다").put("status", 503)
+                                .put("detail", "알람 저장소가 아직 열리지 않았다").put("request_id", id).build().toJson());
+            } else {
+                response = api.handleInternal(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
+                        requestId(exchange), body);
+            }
+            response.headers().forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
+            byte[] bytes = response.body().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length == 0) {
+                exchange.sendResponseHeaders(response.status(), -1);
+                return;
+            }
+            exchange.getResponseHeaders().set("Content-Type", response.contentType());
             exchange.sendResponseHeaders(response.status(), bytes.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(bytes);
