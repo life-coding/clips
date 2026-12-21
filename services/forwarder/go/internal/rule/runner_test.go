@@ -375,3 +375,34 @@ func TestCompileRejectsBadRules(t *testing.T) {
 		t.Fatalf("TLS 자료 오류에 비밀 값이 나오거나 거절하지 않았다: %v", err)
 	}
 }
+
+// 범위 조건의 IP 대역(cidr, FW-D8 · spec/ir README §3.8): 대역 안의 출발지만 보낸다.
+func TestScopeCIDR(t *testing.T) {
+	j := testsink.NewJournal(t)
+	sink, err := testsink.StartTCP(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	r := baseRule(15, "tcp", sink.Port())
+	r.Format = snapshot.Format{Kind: "raw"}
+	r.Scope = json.RawMessage(`{"op":"in","field":"src_ip","values":[{"type":"cidr","value":"10.0.0.0/8"},{"type":"cidr","value":"2001:db8::/32"}]}`)
+	run := start(t, j, r)
+	waitState(t, run, metrics.StateSending)
+	withIP := func(i int, ip []byte) *jv1.JournalRecord {
+		x := rec(i)
+		x.Fields = []*jv1.Field{{FieldId: 11, Value: &jv1.Field_Ip{Ip: ip}}} // src_ip
+		return x
+	}
+	mapped := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 10, 0, 0, 1} // ::ffff:10.0.0.1 — IPv4 대역에 맞지 않는다(3.51)
+	v6 := []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9}
+	j.Append(t, withIP(0, []byte{10, 9, 8, 7}), withIP(1, []byte{192, 168, 0, 1}), withIP(2, mapped), rec(3), withIP(4, v6))
+	sink.WaitFor(2, 5*time.Second)
+	waitFor(t, "범위 밖 3건을 셈", func() bool {
+		v, _ := run.View(time.Second)
+		return *v.FilteredRecordsTotal == 3
+	})
+	if msgs := sink.Messages(); len(msgs) != 2 || msgs[0] != "line 0" || msgs[1] != "line 4" {
+		t.Fatalf("got %q", msgs)
+	}
+}

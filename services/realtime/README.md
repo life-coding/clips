@@ -20,7 +20,7 @@ GET /internal/alerting/state · /internal/metrics (루프백 9301) ◀── ser
 | `RuleSnapshotReader`·`FilterCompiler`·`Condition` | digest(JCS + SHA-256) 확인, 룰마다 IR 범위 검사(§4.3.2) → 평가용 노드. 범위 밖은 그 룰만 `error` |
 | `RuleEngine`·`KeyTable`·`GroupKey` | 미끄럼 창(키마다 1초 칸 고리), M번째 레코드에서 `fire`, 억제 창 동안 10초마다 `update`, 연속 2번 평가 아래면 `clear`(AL-D7), `clear_filter`면 `clear`+memo(AL-D24), 키 상한·메모리 예산 |
 | `FiringSender` | 큐(상한 10,000 — 넘치면 오래된 `update`부터 버림, `fire`·`clear`로 차면 읽기를 막음), 묶음 1,000개/1 MiB, 같은 `firing_id`로 재전송(0.2→30초) |
-| `RealtimeConsumer`·`CommitCandidates`·`GapLog` | 묶음 읽기·평가, 발동 확인 뒤 1초마다 커밋, 읽는 중 지워진 구간은 기록 후 건너뜀 |
+| `RealtimeConsumer`·`CommitCandidates`·`GapLog` | 묶음 읽기·평가(읽기 한도 `written`), 발동 확인 뒤 1초마다 커밋, 지워진 구간(열 때·읽는 중)은 Journal 알림을 기록(근사 시각 포함, 같은 세대·`from_offset`은 합침) 후 건너뜀 |
 | `InternalServer` | `GET /internal/alerting/state`(RealtimeRuleState), `GET /internal/metrics`(ProcessMetrics `consumers[]`) |
 
 ## 2. 결정 (작업 R1)
@@ -43,9 +43,7 @@ GET /internal/alerting/state · /internal/metrics (루프백 9301) ◀── ser
 
 | 항목 | 지금 | 막힌 곳 |
 |---|---|---|
-| `written`까지 읽기(AL-D19) | Java reader에 없어 `head`까지 읽는다(작업 문서가 허용한 물러섬) | journal(C) |
-| 열 때 위치가 이미 지워짐(streams.md §3.5 `skip`) | 구간을 `gaps`에 남기고 소비를 멈춘다(운영자가 `journal-cli offset --to-earliest`). 읽는 중 지워진 경우는 건너뛴다 | Java reader가 열 때 예외를 던지고 위치를 옮길 길이 없다 — journal(C) |
-| `JournalGap.generation`·`from_time` | `null` | Java 세대는 32바이트 ID(정수 아님), reader가 구간 시각을 주지 않는다 |
+| `JournalGap.generation` | `null`(합치기 키로만 쓴다). `from_time`·`to_time`은 Journal 알림의 근사 시각(K2) | ops-metrics.yaml은 정수인데 세대는 16바이트 무작위 ID다 — 칸 모양은 spec(K2 남은 문제) |
 | 창 상태 스냅샷·복원(§4 "창 상태") | 없다 — 재시작하면 커밋 위치부터 빈 창으로 다시 센다 | R1 범위 밖(작업 문서 할 일에 없다) |
 | 평가 시간·발동 수·넘김 지연을 `/internal/metrics`로 | 프로세스 안(`RealtimeMetrics`)에만 — ProcessMetrics에 자리가 없다 | spec(ops-metrics.yaml) |
 

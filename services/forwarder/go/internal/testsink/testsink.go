@@ -37,12 +37,29 @@ type Sink struct {
 
 // StartTCP는 TCP 수신기를 띄운다. octet이면 길이 접두, 아니면 LF 구분으로 읽는다. tlsCfg가 있으면 TLS다.
 func StartTCP(tlsCfg *tls.Config, octet bool) (*Sink, error) {
+	return StartTCPAt(0, tlsCfg, octet)
+}
+
+// FreePort는 지금 비어 있는 TCP 포트다. 대상이 꺼진 채로 규칙을 시작하고, 나중에 StartTCPAt으로 그 포트에 대상을 띄운다
+// ("대상 정지 → 복귀" 시험). 한 번도 연결을 받지 않은 포트라 TIME_WAIT 없이 다시 열 수 있다.
+func FreePort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	addr, _ := ln.Addr().(*net.TCPAddr) //nolint:errcheck // TCP 리스너다
+	return addr.Port, ln.Close()
+}
+
+// StartTCPAt은 StartTCP와 같되 포트를 정한다(0이면 아무 포트).
+func StartTCPAt(port int, tlsCfg *tls.Config, octet bool) (*Sink, error) {
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 	var ln net.Listener
 	var err error
 	if tlsCfg != nil {
-		ln, err = tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
+		ln, err = tls.Listen("tcp", addr, tlsCfg)
 	} else {
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		ln, err = net.Listen("tcp", addr)
 	}
 	if err != nil {
 		return nil, err

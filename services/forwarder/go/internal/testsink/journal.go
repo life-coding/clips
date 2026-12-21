@@ -23,6 +23,13 @@ type Journal struct {
 // NewJournal은 received 스트림 writer를 연다. 세그먼트를 작게(256 KiB) 잡아 세그먼트 전환을 시험할 수 있게 한다.
 func NewJournal(t testing.TB) *Journal {
 	t.Helper()
+	return NewJournalWith(t, nil)
+}
+
+// NewJournalWith는 NewJournal과 같되 열기 전에 mut으로 설정을 고친다(보류 한도·필수 소비자·모드 등).
+// performance 모드로 바꾸면 SpillRoot를 t.TempDir로 채운다.
+func NewJournalWith(t testing.TB, mut func(*journal.Config)) *Journal {
+	t.Helper()
 	root := t.TempDir()
 	cfg := journal.Config{
 		Root: root, Stream: format.StreamReceived, Mode: journal.ModeDurable,
@@ -30,6 +37,12 @@ func NewJournal(t testing.TB) *Journal {
 		WriteAlignBytes: format.DefaultWriteAlignBytes, Compression: format.CompressionLZ4,
 		CommitInterval: time.Hour, RetentionInterval: time.Hour, PollInterval: 5 * time.Millisecond,
 		Logger: slog.New(slog.DiscardHandler),
+	}
+	if mut != nil {
+		mut(&cfg)
+	}
+	if cfg.Mode == journal.ModePerformance && cfg.SpillRoot == "" {
+		cfg.SpillRoot = t.TempDir()
 	}
 	w, err := journal.OpenWriter(cfg)
 	if err != nil {
