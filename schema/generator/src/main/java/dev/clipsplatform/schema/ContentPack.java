@@ -273,6 +273,11 @@ public final class ContentPack {
     record Entity(String kind, String type, List<String> fields, String drawer, String page, String where) {
     }
 
+    /** IR 리터럴 타입이 필드 타입과 맞는가(위젯과 같은 규칙). 알람 룰 검사({@link AlertRules})가 함께 쓴다. */
+    static boolean literalFits(String literalType, List<String> fieldTypes) {
+        return Checker.compatible(literalType, fieldTypes);
+    }
+
     /** 화면 모양(README §4.16). 없으면 {@code page}. */
     static String presentationOf(JsonNode board) {
         return board.path("presentation").asText("page");
@@ -825,7 +830,9 @@ public final class ContentPack {
         static boolean compatible(String literalType, List<String> fieldTypes) {
             for (String t : fieldTypes) {
                 String scalar = t.endsWith("[]") ? t.substring(0, t.length() - 2) : t;
-                if (scalar.equals(literalType) || "int64".equals(literalType) && "int32".equals(scalar)) {
+                if (scalar.equals(literalType) || "int64".equals(literalType) && "int32".equals(scalar)
+                        // cidr는 ip 필드의 우변 전용 리터럴이다(spec/ir/README.md §3.8, S28)
+                        || "cidr".equals(literalType) && "ip".equals(scalar)) {
                     return true;
                 }
             }

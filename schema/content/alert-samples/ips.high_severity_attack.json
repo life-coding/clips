@@ -1,0 +1,12 @@
+{
+  "$comment": "골든 표본(A24). 형식은 fw.mass_block_same_src.json의 $comment.",
+  "rule": "ips.high_severity_attack",
+  "samples": [
+    { "name": "Very_HIGH(5) 탐지는 센다", "from": "Aips_Event", "expect": "count" },
+    { "name": "HIGH(4) 탐지도 센다", "from": "Aips_Event", "set": { "severity": 4, "src_ip": "192.168.10.20" }, "expect": "count" },
+    { "name": "블랙리스트 일치도 높은 심각도면 센다", "from": "Aips_Blacklist", "set": { "severity": 4 }, "expect": "count" },
+    { "name": "MEDIUM(3)은 세지 않는다", "from": "Aips_Event", "set": { "severity": 3 }, "expect": "ignore" },
+    { "name": "심각도가 없는 탐지(원천 priority가 사전 밖)는 세지 않는다", "from": "Aips_Blacklist", "expect": "ignore" },
+    { "name": "NGFW의 IPS 로그는 이 룰 범위가 아니다(applies_to IPS)", "from": "security_ips", "expect": "ignore" }
+  ]
+}

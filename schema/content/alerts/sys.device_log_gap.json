@@ -1,0 +1,17 @@
+{
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #1: 학습 전 마지막 수신 후 5분(G4), 학습 후 MO-R2 판정. 묶음 키 = 장비.",
+  "version": "v0",
+  "id": "sys.device_log_gap",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "health",
+  "title": "장비 로그 끊김",
+  "help": "장비에서 로그가 오지 않으면 그동안의 공격도 보이지 않는다",
+  "applies_to": "*",
+  "scope": "device",
+  "health": { "check": "device.log_gap", "params": { "gap": "5m", "learned": true } },
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": true,
+  "default_enabled": true
+}

@@ -32,3 +32,35 @@
 
 원천 `from: attacks`(공격 단위 행)의 필드 목록은 [spec/ir/sources.json](../../spec/ir/sources.json)이 소유한다. 생성기는 스키마 디렉터리 옆의
 `spec/ir/sources.json`을 읽어 그 위젯을 검사한다(A14).
+
+## 기본 알람 룰 (A24)
+
+| 파일 | 형식 | 검사 |
+|---|---|---|
+| `alerts/<id>.json` | [spec/content/alert-rule.schema.json](../../spec/content/alert-rule.schema.json) (spec/content/README.md §4.33) | 모양: Go `TestContentFilesValidate`. 뜻(V33): 생성기 `AlertRules` |
+| `alert-samples/<id>.json` | 골든 표본(아래) | `AlertRulesGoldenTest` |
+
+생성물: `gen/json/alert-rules.json`(`rules` = id → 원천, 정렬). server(H30 `BuiltinRules`)가 클래스패스 리소스 `SchemaResources.ALERT_RULES`로 읽는다.
+콘텐츠 팩 묶음(`content-pack.json`)과 따로 둔 이유: 그 묶음의 멤버·`pack_version`은 spec(README §7)이 정하고 server 콘텐츠 API는 모르는 멤버를 거절한다.
+
+| id | 종류 | 무엇 | 근거 |
+|---|---|---|---|
+| `sys.device_log_gap`·`sys.disk_low`·`sys.ingest_backlog`·`sys.process_down`·`sys.realtime_lag`·`sys.notify_failure` | health | 시스템 장애 6 | alerting.md §4.4.1 #1~6 |
+| `fw.mass_block_same_src` | realtime | NGFW `category = traffic` ∧ `action = deny`, 1분 1,000건, 출발지 IP별 | #7. traffic_deny·traffic_blacklist 매핑 |
+| `ips.high_severity_attack` | realtime | IPS `category = threat` ∧ `severity ≥ 4`, 1건, 공격명 × 출발지 IP | #8. Aips_Event·Aips_Blacklist 매핑(aips_priority) |
+| `ddos.attack_start` | realtime | DDOS `attack_phase = start`, 1건, zone별. 종료(`end`)는 `clear_filter` | #9. Attack_Start·Attack_End 매핑 |
+| `sys.forward_disconnected`·`sys.forward_hold_high`·`sys.forward_gap`·`sys.forwarder_down` | health | 전송 기본 알람 4 | forwarding.md §4.12·FW-D11 |
+
+**새 장비 유형을 더할 때 코드 변경이 필요 없다(AN-K3, ADR-0009).** 장비 지식은 `applies_to`(장비 유형 이름)와 IR의 필드·값에만 있다.
+엔진은 `applies_to`를 `device_type in [코드…]`로만 쓴다. 새 유형의 대표 위협 알람은 `alerts/<묶음>.<이름>.json`과 `alert-samples/` 표본을 더하고
+`./gradlew :schema:generator:generate`로 묶음을 다시 만들면 끝이다. 생성기는 그 유형 모듈(원천 `device`)의 카테고리 필드·장비 칸으로
+필드가 실제로 있는지 계산하므로 생성기 코드도 고치지 않는다. 장애 판정(`health.check`)을 새로 더할 때만 server 코드와 생성기 `AlertRules.HEALTH_CHECKS`를 고친다.
+
+생성기 검사(V33): 파일 이름 = id, `user.` 묶음 금지, 종류별 칸 조합, 위협 룰 자동 해결 금지, `applies_to`가 사전에 있음,
+필드가 **목록의 모든** 장비 유형에서 쓸 수 있음(`"*"`면 공통 필드만)·별칭·주입 필드 거절·리터럴 타입, realtime은 창 ≤ 15분·`group_by` ≤ 2·
+IR이 alerting.md §4.3.2 범위(정규식 거절 — AL-D21, 와일드카드는 앞 고정 + 끝 `*` 하나), periodic `evaluate_every` ≥ 10초,
+장애 판정 이름·대상·인자 이름·`levels` 사용 여부·오름차순.
+
+**골든 표본** `alert-samples/<id>.json`: 로그 룰(realtime·periodic)마다 `count`(셈에 들어감)·`ignore`(안 들어감)·(`clear_filter`가 있으면) `clear` 표본이 하나 이상.
+표본 로그 = 모듈 골든 `schema/golden/<from>/expected.json`(log-schema.json `example`에서 만든 정규화 레코드) + `set`(가짜 값 덮어쓰기).
+한 건 판정(applies_to + filter)만 본다 — 건수 임계·창·묶기는 realtime 엔진 몫이고, realtime도 같은 파일로 자기 평가기를 대조할 수 있다.
