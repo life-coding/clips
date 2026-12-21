@@ -27,6 +27,18 @@ const header = (source, how) =>
 
 const REGEN = 'pnpm --filter @web/api-client run generate';
 
+/**
+ * 비밀 이름의 칸(`current_password`·`tokenId` 같은 것)의 **타입 선언**(값 자리에 `components["schemas"][...]` 참조)은 값이 아닌데 비밀정보 스캔(clips-plaintext-credential)이
+ * 평문 비밀번호로 읽는다(J31: access.yaml). 그 모양의 줄에만 억제 표시를 붙인다 — 값(따옴표 리터럴)이 있는 줄은 건드리지 않으므로
+ * 생성물에 진짜 비밀값이 들어오면 그대로 걸린다.
+ */
+const SECRET_NAMED_TYPE_LINE = /^\s*[A-Za-z_]*(?:password|secret|token)[A-Za-z_]*\??: components\["schemas"\]\["[A-Za-z0-9_]+"\](?: \| null)?;$/i;
+const markTypeOnlySecrets = (text) =>
+  text
+    .split('\n')
+    .map((line) => (SECRET_NAMED_TYPE_LINE.test(line) ? `${line} // gitleaks:allow — 타입 선언(값이 아니다)` : line))
+    .join('\n');
+
 await mkdir(outDir, { recursive: true });
 
 // 1. OpenAPI -> 타입
@@ -55,7 +67,7 @@ for (const [spec, out] of [
   });
   await writeFile(
     resolve(outDir, out),
-    header(`spec/openapi/${spec}`, REGEN) + astToString(ast),
+    header(`spec/openapi/${spec}`, REGEN) + markTypeOnlySecrets(astToString(ast)),
     'utf8',
   );
   console.log(`generated src/generated/${out}  <-  spec/openapi/${spec}`);

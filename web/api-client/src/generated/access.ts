@@ -343,14 +343,14 @@ export interface components {
         Password: string;
         /** 내 비밀번호 바꾸기 */
         PasswordChangeRequest: {
-            current_password: components["schemas"]["Password"];
-            new_password: components["schemas"]["Password"];
+            current_password: components["schemas"]["Password"]; // gitleaks:allow — 타입 선언(값이 아니다)
+            new_password: components["schemas"]["Password"]; // gitleaks:allow — 타입 선언(값이 아니다)
         };
         /** ID·비밀번호 로그인 */
         PasswordLoginRequest: {
             /** @description 길이만 본다(모양이 틀려도 `401`로 같게 답한다 — ID 존재를 알리지 않는다, AC-N6). */
             login_id: string;
-            password: components["schemas"]["Password"];
+            password: components["schemas"]["Password"]; // gitleaks:allow — 타입 선언(값이 아니다)
         };
         /**
          * 비밀번호 정책 (AC-D6)
@@ -451,7 +451,7 @@ export interface components {
         SecuritySettings: {
             audit: components["schemas"]["AuditRetentionPolicy"];
             lockout: components["schemas"]["LockoutPolicy"];
-            password: components["schemas"]["PasswordPolicy"];
+            password: components["schemas"]["PasswordPolicy"]; // gitleaks:allow — 타입 선언(값이 아니다)
             session: components["schemas"]["SessionPolicy"];
             /** @description 응답에만. 요청에 있으면 무시한다. */
             readonly updated_at?: components["schemas"]["Timestamp"] | null;
@@ -467,7 +467,7 @@ export interface components {
             /** @description `true`면 비밀번호 변경 화면만 연다(AC-R3) — 1회용·임시 비밀번호이거나 변경 주기가 지났다. */
             must_change_password: boolean;
             /** @description 변경 주기로 비밀번호가 만료되는 시각. 주기를 껐으면 `null`. */
-            password_expires_at?: components["schemas"]["Timestamp"] | null;
+            password_expires_at?: components["schemas"]["Timestamp"] | null; // gitleaks:allow — 타입 선언(값이 아니다)
             /** @description 내 권한 집합(AC-R12). 화면이 메뉴·단추를 숨기는 근거다. 순서는 뜻이 없다. */
             permissions: components["schemas"]["Permission"][];
             user: components["schemas"]["UserSummary"];
@@ -524,7 +524,7 @@ export interface components {
             locked_until?: components["schemas"]["Timestamp"] | null;
             login_id: components["schemas"]["LoginId"];
             must_change_password: boolean;
-            password_changed_at?: components["schemas"]["Timestamp"] | null;
+            password_changed_at?: components["schemas"]["Timestamp"] | null; // gitleaks:allow — 타입 선언(값이 아니다)
             /** @description 권한 집합(MVP는 종류가 정한다 — 편집 경로 없음, AC-D15). */
             permissions: components["schemas"]["Permission"][];
             state: components["schemas"]["AccountState"];
