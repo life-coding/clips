@@ -1,6 +1,6 @@
 # Journal 세그먼트 형식 v0
 
-> 상태: v0 · **3판** (작업 F4 → C7 `generation` → S23 `written`). 변경 기록은 §10. 구현은 C 흐름(`journal/go`, `journal/java`).
+> 상태: v0 · **4판** (작업 F4 → C7 `generation` → S23 `written` → C9 소비자 위치 사본·지속 위치를 잃은 스트림). 변경 기록은 §10. 구현은 C 흐름(`journal/go`, `journal/java`).
 > 기준 문서: docs/architecture.md §4.3, ADR-0009 §4
 > 이 형식을 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (docs/plan.md §6.2).
 
@@ -56,6 +56,8 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
     forward-syslog-a.offset
 ```
 
+performance 모드의 `<spill>/<stream>/`에는 `segments/`, `generation`과 함께 **소비자 위치 사본** `consumers/`(§9.1, C9)가 있다.
+
 - `<stream>`은 `received` 또는 `event` (streams.md).
 - 파일 이름은 **그 세그먼트의 `base_offset`을 10진수 20자리로 0 채움**한 값이다.
   `.seg`와 `.idx`는 같은 이름을 쓴다.
@@ -77,7 +79,9 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
 | 이동 절차 | `<spill>`에 임시 이름으로 **복사** → `fdatasync` → 최종 이름으로 **rename** → `<primary>`의 원본 삭제. 어느 시점에도 최소 한 곳에 온전한 파일이 있다 |
 | 이동 대상 | **sealed 세그먼트만** 옮긴다. 쓰고 있는 세그먼트는 옮기지 않는다 |
 | 열어 둔 파일 | reader는 읽던 세그먼트가 사라지면(`ENOENT`) 같은 `base_offset`을 다른 위치에서 다시 찾는다 |
-| `head`, `written`, `consumers/` | 항상 `<primary>`에만 둔다 |
+| `head`, `written` | 항상 `<primary>`에만 둔다 |
+| `consumers/` | `<primary>`가 원본이다. reader·writer는 평소 `<primary>`만 읽는다. 다만 커밋 때 `<spill>`에도 **사본**을 남긴다(§9.1) — tmpfs가 비어도 소비자가 마지막 위치부터 이어 읽게 한다 |
+| `<primary>`를 잃었을 때 | 재부팅 등으로 tmpfs가 비면 `head`·`written`·`consumers/`가 함께 사라진다. writer는 이것을 알아채고 **새 세대**로 열고 소비자 사본을 되살린다(§9.2) |
 | `generation` | **`<primary>`와 `<spill>` 둘 다**에 같은 내용으로 둔다(§8.1). tmpfs인 `<primary>`가 재부팅으로 비어도 디스크의 세그먼트와 세대가 함께 남게 한다 |
 
 ---
@@ -419,7 +423,7 @@ AL-D19가 MG-D11(비정상 종료 일부 유실 허용)을 근거로 이를 받�
 | 항목 | 규칙 |
 |---|---|
 | 만들기 | writer가 스트림을 열 때 `generation`이 없으면 새 ID로 만든다. `generation.tmp`에 쓰고 `fdatasync` → `rename` → 디렉터리 `fsync`. 세그먼트를 쓰기 **전에** 끝낸다 |
-| 바꾸지 않는다 | 한 번 쓴 뒤로는 고치지 않는다. 세그먼트 삭제·보관·복구·소비자 offset 조정으로 바뀌지 않는다 |
+| 바꾸지 않는다 | 한 번 쓴 뒤로는 고치지 않는다. 세그먼트 삭제·보관·복구·소비자 offset 조정으로 바뀌지 않는다. **예외 하나:** 지속 위치(`head`)를 잃은 스트림을 열 때(§9.2) |
 | 없거나 깨졌을 때 | `magic`·`format_version`·`crc32c` 중 하나라도 맞지 않거나 파일이 없으면 writer는 **새 세대를 만들고** 경고를 남긴다(세그먼트가 남아 있어도). 이렇게 틀리면 같은 레코드가 저장소에 두 번 들어갈 수는 있어도(새 세대로 다시 소비) **빠지지는 않는다** — 빠짐보다 중복이 낫다(중복은 저장소가 지표로 센다) |
 | 두 위치가 다를 때 (performance) | `<primary>`에만 있으면 `<spill>`에 복사하고, `<spill>`에만 있으면 `<primary>`에 복사한다. 둘 다 있는데 다르면 **`<spill>`(디스크)의 값**을 쓰고 `<primary>`를 그것으로 바꾼 뒤 경고한다 |
 | 옛 Journal | 이 파일이 생기기 전에 만든 Journal(세그먼트는 있고 `generation`은 없음)도 위 "없을 때" 규칙으로 새 세대를 받는다. 저장소의 이행 규칙은 store-writer.md §4.7이 정한다 |
@@ -447,13 +451,59 @@ AL-D19가 MG-D11(비정상 종료 일부 유실 허용)을 근거로 이를 받�
 
 | 항목 | 규칙 |
 |---|---|
-| 커밋 방법 | `<name>.offset.tmp`에 쓰고 `fdatasync` → `rename`. 디렉터리 `fsync`까지 하면 더 안전하다 |
+| 커밋 방법 | `<name>.offset.tmp`에 쓰고 `fdatasync` → `rename`. 디렉터리 `fsync`까지 하면 더 안전하다. performance 모드는 그 뒤 `<spill>`에 사본을 같은 방법으로 쓴다(§9.1) |
 | 전달 보장 | **최소 1회.** 처리 후 커밋하므로, 커밋 전에 죽으면 같은 레코드를 다시 받는다 |
 | 멱등성 | 중복을 거를 책임은 소비자에게 있다. 멱등 키는 **`(stream, generation, record offset)`**이다 (§8.1, spec/interfaces/store-writer.md §4). 소비자 offset 파일은 Journal과 함께 지워지므로 세대를 따로 적지 않는다 |
 | 파일이 없을 때 | 새 소비자다. 시작 위치는 소비자 설정으로 정한다(`earliest` 또는 `latest`). 기본값은 streams.md의 소비자 표를 따른다 |
 | 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제·보류 한도 초과로 지워진 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다. **예외:** `forward-*`(FW-D2)와 `realtime`(streams.md §5.1 S5 결정) 소비자는 자동으로 건너뛰고 잃은 구간을 받는다(streams.md §3.5) |
 | 쓰인 위치까지 읽는 소비자 | `read_limit = written` 소비자(streams.md §2.1)는 `head`보다 앞선 offset을 커밋할 수 있다. 전원·OS 장애 뒤 복구(§6 7번)가 이를 되돌리고 경고한다. 파일 형식은 같다 |
 | `last_event_time_us` | 소비자 지연(lag)을 시간으로 보여주기 위한 정보값이다. 판단 기준은 offset이다 |
+| 파일 지우기 | 소비자를 없앨 때(지운 전송 규칙 등) `<primary>`의 파일과 `<spill>`의 사본(§9.1)을 **둘 다** 지운다. 사본을 남기면 §9.2가 그 소비자를 되살린다 |
+
+### 9.1 performance 모드의 소비자 위치 사본 (C9)
+
+**왜:** performance 모드에서 소비자 offset 파일은 tmpfs(`<primary>`)에만 있었다. 전원·OS 장애로 tmpfs가 비면 세그먼트는
+디스크(`<spill>`)에 남는데 소비자 위치는 사라져, 저장 소비자가 디스크에 남은 Journal 전체(보관 목표 4~12시간분)를 처음부터 다시
+저장했다 — 저장소의 중복 거르기는 최근 묶음만 기억하므로 대부분이 두 번 들어간다(docs/poc/journal-mode-compare.md §4.3, C8).
+lead 결정(2026-12-21): 소비자 위치를 커밋 때 디스크에도 남긴다.
+
+| 항목 | 규칙 |
+|---|---|
+| 위치 | `<spill>/<stream>/consumers/<name>.offset`. 바이트는 §9와 **같다**(56B, 같은 magic·CRC). durable 모드에는 사본이 없다(원본이 이미 디스크다) |
+| 언제 쓰나 | reader가 커밋할 때마다. **`<primary>` 원본을 먼저** 교체한 뒤 사본을 쓴다 — 그래서 사본은 언제나 원본과 같거나 뒤처진다(뒤처진 사본으로 되살리면 중복이지 빠짐이 아니다) |
+| 쓰는 법 | `<name>.offset.tmp`에 쓰고 `fdatasync` → `rename`(§9 커밋 방법과 같다). 디스크 fsync가 커밋마다 하나 늘지만 **소비자 쪽 비용**이다 — writer(수신 경로)는 건드리지 않는다 |
+| 사본 쓰기 실패 | 커밋은 실패를 돌려준다(원본은 이미 바뀌었다). 소비자는 다음 커밋에서 다시 쓴다. 조용히 넘기면 장애 뒤 어디까지 되돌아갈지 아무도 모른다 |
+| 쓰지 않는 소비자 | `read_limit = written`인 소비자(`realtime`, streams.md §2.1). 왜: 기본 시작 위치가 `latest`라 위치를 잃어도 지난 구간을 다시 평가하지 않고, 실시간 5초를 디스크 fsync 멈춤(1초~33초 기록)에 묶지 않는다 |
+| 누가 읽나 | **writer만, §9.2의 경우에만.** 평소에는 아무도 읽지 않는다(원본이 있다) |
+
+### 9.2 지속 위치를 잃은 스트림 열기 (C9)
+
+**알아채는 법:** writer가 스트림을 열 때 `generation`(어느 자리든, §8.1)은 있는데 `<primary>`에 `head`가 **없다**.
+writer는 스트림을 열 때마다 `head`를 쓰므로(§6 7번) 이 상태는 앞 writer의 `head`를 잃었다는 뜻이다 — performance 모드의
+tmpfs가 비었거나(전원·OS 장애, 재부팅), 모드를 바꾸며 `head`를 옮기지 않았다(docs/poc/journal-mode-compare.md §5).
+
+| 순서 | writer가 할 일 | 왜 |
+|---|---|---|
+| 1 | 복구(§6)를 남은 세그먼트로 한다. `next_offset`은 남은 마지막 세그먼트의 끝이다 | 지금과 같다 |
+| 2 | **새 세대**를 만들어 모든 자리에 쓴다(§8.1 만들기 절차). 경고를 남긴다 | 잃은 꼬리(tmpfs에만 있던 레코드)의 offset은 복구된 `next_offset`부터 **새 레코드에 다시 붙는다**(§3). 세대가 같으면 멱등 키 `(stream, generation, offset)`가 잃기 전의 다른 레코드와 겹친다. 새 세대로 가르면 키가 겹치지 않는다(§8.1 "빠짐보다 중복이 낫다"와 같은 원칙) |
+| 3 | performance 모드: `<spill>/<stream>/consumers/`의 사본(§9.1)을 `<primary>/<stream>/consumers/`로 **덮어써** 복사한다. 깨진 사본은 건너뛰고 경고한다 | 소비자가 마지막으로 커밋한 위치부터 이어 읽는다 — 디스크에 남은 구간을 처음부터 다시 저장하지 않는다 |
+| 4 | §6 7번·8번을 그대로 한다: 소비자 offset이 복구된 `next_offset`보다 크면 되돌리고 경고, `head`·`written`을 쓴다 | 사본이 잃은 꼬리 안을 가리킬 수 있다(이미 저장한 레코드가 tmpfs에서 사라졌다). 되돌린 자리부터는 새 세대의 새 레코드다 |
+
+| 결과 | 내용 |
+|---|---|
+| 중복 | 사본의 위치 ~ 장애 직전 원본 위치 사이(커밋 한두 번)만 다시 소비한다. 새 세대라 저장소는 이것을 새 키로 받으므로 **그만큼 중복**이 생긴다(저장소가 지표로 센다) |
+| 빠짐 | 잃은 tmpfs 꼬리뿐이다(spill 전 레코드, docs/poc/journal-mode-compare.md §4.2 — MG-D11이 허용한 범위) |
+| offset 재사용 | 일어나지만 세대가 다르다. "이 offset이 어느 Journal의 것인가"(§8.1)가 다시 성립한다 |
+| durable 모드 | 사본이 없으므로 3번이 없다. 소비자 offset 파일은 디스크의 원본을 그대로 쓴다. 1·2·4번은 같다(모드 전환으로 `head`를 잃은 경우) |
+
+**reader는 이 상태에서 시작 위치를 정하지 않는다.** 재부팅 뒤 소비자가 writer보다 먼저 뜨면, `<primary>`에 offset 파일이 없어
+기본 시작 위치(`earliest`면 디스크 전체, `latest`면 0)로 시작하고 그 위치를 커밋해 3번의 사본을 덮게 된다. 그래서 reader는
+`generation`은 있는데 `head`가 없으면 writer가 열기 전으로 본다:
+
+| 구현 | 할 일 |
+|---|---|
+| 허용하는 방법 | ① 열기를 **다시 시도할 오류**로 거부한다, 또는 ② 열되 `head`가 생길 때까지 시작 위치(offset 파일 읽기·`earliest`·`latest`)를 정하지 않고 아무것도 넘기지 않는다. 어느 쪽이든 **그 사이에 커밋하지 않는다** |
+| 세대 | 런너는 이 상태에서 세대를 읽지 않는다(§8.1 reader·런너 "없을 때"와 같이 다시 시도한다). 읽으면 2번이 바꾸기 전 세대로 새 레코드를 저장한다 |
 
 ---
 
@@ -474,6 +524,11 @@ AL-D19가 MG-D11(비정상 종료 일부 유실 허용)을 근거로 이를 받�
     건너뛰기 예외(FW-D2)와 쓰인 위치 소비자 행을 더했다. 기존 파일(세그먼트·`.idx`·`head`·`generation`·소비자 offset)의 바이트와
     `format_version`은 바뀌지 않는다. 이 파일을 모르는 옛 reader·writer와 섞여도 안전하다 — 옛 writer는 `written`을 만들지 않으므로
     새 reader는 `head`로 물러서고, 옛 reader는 `written`을 보지 않으므로 지금처럼 `head`까지 읽는다
+  - **C9 (2026-12-21, 4판):** performance 모드의 소비자 위치 사본(§9.1)과 지속 위치를 잃은 스트림 열기(§9.2, 새 세대·사본 되살리기),
+    §2.1 표, §8.1 "바꾸지 않는다"의 예외, §9 파일 지우기. 근거: docs/poc/journal-mode-compare.md §4.3·§5, lead 결정 2026-12-21.
+    파일 바이트와 `format_version`은 바뀌지 않는다(사본은 §9와 같은 바이트, 새 위치일 뿐이다). 옛 writer와 섞이면: 옛 writer는 사본을
+    읽지 않고 세대를 바꾸지 않으므로 지금 동작(처음부터 다시 소비, 같은 세대)으로 물러선다. 옛 reader는 사본을 쓰지 않으므로 사본이
+    뒤처진다 — 되살릴 때 중복이 그만큼 늘 뿐 빠지지 않는다
 
 ## 11. 미결정
 
