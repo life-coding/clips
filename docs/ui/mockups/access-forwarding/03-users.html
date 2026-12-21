@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ③ System › Users</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+</head>
+<body data-clicks="2" data-role="super" data-menu="users" data-crumb="System › Access › Users" data-title="Users"
+      data-page-need="account" data-step="③ 관리자 추가 · 종류 바꾸기 · 잠금 해제 · 세션 끊기">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>Users</h1>
+    <span class="small muted">관리자 계정 — 최상위 관리자만 보는 화면</span>
+  </div>
+  <div id="first"></div>
+  <div class="toolbar">
+    <input class="input" placeholder="ID·이름·메일 찾기" aria-label="계정 찾기" style="width:220px" id="q">
+    <label class="small sec"><input type="checkbox" id="showdis"> 비활성 계정도 보기</label>
+    <span class="small muted" id="cnt"></span>
+    <span style="flex:1"></span>
+    <button class="btn primary" type="button" data-act="add">＋ 계정 추가</button>
+  </div>
+  <div class="card" id="list"></div>
+  <div class="note-mock">행을 누르면 옆 패널에 계정 상세(종류·잠금·세션·비밀번호·비활성화)가 열린다. 계정 종류는 최상위 관리자 1개 + 일반·읽기 관리자.
+    최상위 관리자는 화면에서 만들거나 종류를 바꾸거나 비활성화할 수 없다(AC-R10).</div>
+</main>
+
+<aside class="panel" id="panel" hidden aria-label="계정 옆 패널"></aside>
+
+<script>
+  var ME = 'admin';
+  var USERS = [
+    { id: 'admin', name: '최상위 관리자', kind: 'super', st: 'active', last: '12-22 09:12', ip: '10.10.1.5', fail: 0, mail: 'secops@example.com', pwAt: '2026-12-01', by: 'system(설치)',
+      sess: [['12-22 09:12', '방금', '10.10.1.5', 'Chrome · Windows', '일반']] },
+    { id: 'kim.sec', name: '김보안', kind: 'admin', st: 'active', last: '12-22 10:07', ip: '10.10.1.21', fail: 0, mail: 'kim.sec@example.com', pwAt: '2026-11-30', by: 'admin',
+      sess: [['12-22 08:31', '10:07', '10.10.1.21', 'Chrome · Windows', '일반'], ['12-22 08:40', '10:05', '10.10.1.22', 'Edge · Windows', '일반'], ['12-21 19:02', '12-21 23:40', '10.10.1.21', 'Chrome · Windows', '일반']] },
+    { id: 'lee.soc', name: '이관제', kind: 'admin', st: 'locked', last: '12-21 22:40', ip: '10.10.1.34', fail: 5, mail: 'lee.soc@example.com', pwAt: '2026-10-02', by: 'admin',
+      lockLeft: '7분 뒤 자동 해제', sess: [] },
+    { id: 'park.view', name: '박보고', kind: 'readonly', st: 'active', last: '12-22 09:40', ip: '10.10.1.40', fail: 0, mail: 'park.view@example.com', pwAt: '2026-12-10', by: 'admin',
+      sess: [['12-22 09:40', '09:58', '10.10.1.40', 'Chrome · macOS', '일반']] },
+    { id: 'wall.soc', name: '관제실 벽 화면', kind: 'readonly', st: 'active', last: '12-20 08:00', ip: '10.10.9.10', fail: 0, mail: '', pwAt: '2026-12-20', by: 'admin',
+      sess: [['12-20 08:00', '방금(자동 갱신)', '10.10.9.10', 'Chrome · 키오스크', '벽걸이 · 12-27 08:00까지']] },
+    { id: 'choi.new', name: '최신입', kind: 'admin', st: 'mustchange', last: '–', ip: '–', fail: 0, mail: 'choi.new@example.com', pwAt: '–', by: 'admin', sess: [] },
+    { id: 'jung.old', name: '정퇴사', kind: 'admin', st: 'disabled', last: '11-28 18:02', ip: '10.10.1.27', fail: 0, mail: 'jung.old@example.com', pwAt: '2026-09-01', by: 'admin',
+      disAt: '2026-11-30', sess: [] },
+  ];
+  var KIND = { super: '최상위 관리자', admin: '일반 관리자', readonly: '읽기 관리자' };
+  var ST = { active: '활성', locked: '잠김', mustchange: '비밀번호 변경 대기', disabled: '비활성' };
+  var panel = { mode: '', id: '', confirm: '', once: '' };
+
+  function find(id) { return USERS.filter(function (u) { return u.id === id; })[0]; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // 시안이라 임시 비밀번호를 그 자리에서 무작위로 만든다(저장소에 비밀번호 모양 문자열을 두지 않으려고).
+  function tempPw() {
+    var a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789#%+=';
+    var out = '';
+    var buf = new Uint32Array(16);
+    crypto.getRandomValues(buf);
+    for (var i = 0; i < 16; i++) out += a[buf[i] % a.length];
+    return out.slice(0, 4) + '-' + out.slice(4, 8) + '-' + out.slice(8, 12) + '-' + out.slice(12);
+  }
+
+  function renderList() {
+    var dis = document.getElementById('showdis').checked;
+    var q = document.getElementById('q').value.trim().toLowerCase();
+    var rows = USERS.filter(function (u) {
+      if (u.st === 'disabled' && !dis) return false;
+      return !q || (u.id + u.name + u.mail).toLowerCase().indexOf(q) >= 0;
+    });
+    var compact = !!panel.mode;
+    document.getElementById('cnt').textContent = '계정 ' + rows.length + '개' + (dis ? '' : ' (비활성 ' + USERS.filter(function (u) { return u.st === 'disabled'; }).length + '개 숨김)');
+    document.getElementById('list').innerHTML = '<table class="grid"><thead><tr><th>로그인 ID</th><th>이름</th><th>종류</th><th>상태</th>' +
+      '<th>마지막 로그인</th>' + (compact ? '' : '<th>출발지</th>') + '<th class="num">연속 실패</th><th class="num">세션</th>' + (compact ? '' : '<th>메일</th>') + '</tr></thead><tbody>' +
+      rows.map(function (u) {
+        return '<tr class="row' + (panel.id === u.id ? ' sel' : '') + (u.st === 'disabled' ? ' resolved' : '') + (u.fresh ? ' fresh' : '') + '" data-act="open" data-id="' + u.id + '">' +
+          '<td class="mono">' + esc(u.id) + (u.id === ME ? ' <span class="tag">나</span>' : '') + '</td><td>' + esc(u.name) + '</td>' +
+          '<td><span class="kind ' + u.kind + '">' + KIND[u.kind] + '</span></td>' +
+          '<td><span class="ust ' + u.st + '">' + ST[u.st] + (u.st === 'locked' ? ' · ' + u.lockLeft : '') + '</span></td>' +
+          '<td class="mono small">' + u.last + '</td>' + (compact ? '' : '<td class="mono small">' + u.ip + '</td>') +
+          '<td class="num' + (u.fail >= 3 ? '' : ' muted') + '">' + u.fail + '</td>' +
+          '<td class="num">' + u.sess.length + '</td>' + (compact ? '' : '<td class="small sec">' + (esc(u.mail) || '<span class="muted">–</span>') + '</td>') + '</tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function head(stack, title, sub) {
+    return '<div class="panel-head"><div class="stack"><span class="here">' + stack + '</span><a class="x" href="#" data-act="close" title="닫기 (Esc)">✕</a></div>' +
+      '<div class="panel-title"><h2>' + title + '</h2></div>' + (sub ? '<div class="small sec" style="margin-top:2px">' + sub + '</div>' : '') + '</div>';
+  }
+
+  function renderAdd() {
+    var h = head('계정 추가', '관리자 계정 추가', '임시 비밀번호는 <b>한 번만</b> 보인다. 받은 사람은 첫 로그인 때 비밀번호를 바꾼다.');
+    if (panel.once) {
+      var u = find(panel.id);
+      h += '<div class="panel-body"><div class="result ok"><b>✓ ' + esc(u.id) + ' 계정을 만들었다</b> · ' + KIND[u.kind] + '</div>' +
+        '<div class="once"><div class="small sec">임시 비밀번호 — 이 패널을 닫으면 다시 볼 수 없다</div><div class="pw" id="pw">' + panel.once + '</div>' +
+        '<div class="row-f" style="margin-top:6px"><button class="btn sm" type="button" data-act="copy">복사</button>' +
+        '<span class="hint">메신저·메일 말고 직접 전한다. 잃어버리면 계정 상세에서 다시 발급한다.</span></div></div>' +
+        '<div class="sect"><h3>감사 기록</h3><div class="small sec">계정 관리 · 계정 추가 — 후: ID·이름·메일·종류, 비밀번호 칸은 <span class="masked">가림</span></div></div></div>' +
+        '<div class="panel-foot"><div class="acts"><button class="btn sm primary" type="button" data-act="close">닫기</button>' +
+        '<button class="btn sm" type="button" data-act="add">하나 더 추가</button></div></div>';
+      return h;
+    }
+    h += '<div class="panel-body">' +
+      '<div class="sect"><h3>로그인 ID <span class="r">3~64자, 영문 소문자·숫자·. _ -</span></h3>' +
+      '<input class="input" id="a-id" maxlength="64" style="width:100%" placeholder="예: kim.sec" autocomplete="off"><div id="a-id-m" class="small"></div></div>' +
+      '<div class="sect"><h3>이름</h3><input class="input" id="a-name" maxlength="128" style="width:100%" placeholder="예: 김보안"></div>' +
+      '<div class="sect"><h3>메일 <span class="r">선택 — 알람 메일을 받을 주소</span></h3><input class="input" id="a-mail" maxlength="254" style="width:100%" placeholder="name@example.com"></div>' +
+      '<div class="sect"><h3>종류</h3><div class="chips" id="a-kind">' +
+      '<button class="chip on" type="button" data-k="admin">일반 관리자</button><button class="chip" type="button" data-k="readonly">읽기 관리자</button></div>' +
+      '<div class="hint" style="margin-top:4px" id="a-kind-h">모든 조회·설정 변경·알람 처리·내보내기. 계정 관리·보안 정책은 못 한다.</div></div>' +
+      '</div><div class="panel-foot"><div class="acts"><button class="btn sm primary" type="button" data-act="create" id="a-go" disabled>추가하고 임시 비밀번호 받기</button>' +
+      '<button class="btn sm" type="button" data-act="close">취소</button></div></div>';
+    return h;
+  }
+
+  function renderUser() {
+    var u = find(panel.id);
+    var isSuper = u.kind === 'super';
+    var h = head('계정 ' + esc(u.id), esc(u.name) + ' <span class="kind ' + u.kind + '">' + KIND[u.kind] + '</span>',
+      '<span class="ust ' + u.st + '">' + ST[u.st] + '</span> · 만든 사람 ' + u.by + ' · 비밀번호 바꾼 날 <span class="mono">' + u.pwAt + '</span>' +
+      (u.disAt ? ' · 비활성화 <span class="mono">' + u.disAt + '</span>' : ''));
+    h += '<div class="panel-body">';
+    if (u.st === 'disabled') {
+      h += '<div class="banner warn">비활성 계정이다. 로그인이 막혀 있고 ID <span class="mono">' + u.id + '</span>는 다시 쓸 수 없다. 감사 기록은 그대로 남는다.</div>';
+    }
+    h += '<div class="sect"><h3>정보</h3><dl class="w4">' +
+      '<dt>로그인 ID</dt><dd class="mono">' + esc(u.id) + ' <span class="hint">바꿀 수 없다</span></dd>' +
+      '<dt>이름</dt><dd><input class="input sm" value="' + esc(u.name) + '" style="width:220px" aria-label="이름"></dd>' +
+      '<dt>메일</dt><dd><input class="input sm" value="' + esc(u.mail) + '" style="width:260px" placeholder="(없음)" aria-label="메일"> ' +
+      '<button class="btn sm" type="button" data-act="saveinfo">저장</button></dd></dl></div>';
+
+    h += '<div class="sect"><h3>종류</h3>';
+    if (isSuper) {
+      h += '<div class="small sec"><span class="kind super">최상위 관리자</span> — 하나뿐이다. 종류를 바꾸거나 비활성화할 수 없다(AC-R10). 잃으면 어플라이언스 root 복구 명령으로 되찾는다.</div>';
+    } else {
+      h += '<span class="seg md"><button type="button" data-act="kind" data-k="admin" class="' + (u.kind === 'admin' ? 'on' : '') + '">일반 관리자</button>' +
+        '<button type="button" data-act="kind" data-k="readonly" class="' + (u.kind === 'readonly' ? 'on' : '') + '">읽기 관리자</button></span>';
+      if (panel.confirm && panel.confirm.indexOf('kind:') === 0) {
+        var to = panel.confirm.slice(5);
+        h += '<div class="confirm"><b>' + KIND[to] + '</b>로 바꾸면 ' + esc(u.name) + '의 세션 <b>' + u.sess.length + '개</b>가 바로 끊기고, 다음 요청부터 ' +
+          (to === 'readonly' ? '보기만 할 수 있다(설정 변경·알람 처리·내보내기 단추가 사라진다).' : '설정 변경·알람 처리·내보내기를 할 수 있다.') +
+          '<div class="acts"><button class="btn sm primary" type="button" data-act="kindok">바꾸기</button><button class="btn sm" type="button" data-act="nocf">취소</button></div></div>';
+      }
+    }
+    h += '</div>';
+
+    h += '<div class="sect"><h3>로그인 · 잠금</h3><dl class="w4"><dt>마지막</dt><dd class="mono small">' + u.last + ' · ' + u.ip + '</dd>' +
+      '<dt>연속 실패</dt><dd>' + u.fail + '회 <span class="hint">5회면 10분 잠금</span></dd><dt>잠금</dt><dd>' +
+      (u.st === 'locked' ? '<span class="ust locked">잠김 · ' + u.lockLeft + '</span> <button class="btn sm" type="button" data-act="unlock">지금 잠금 해제</button>' : '<span class="muted">없음</span>') +
+      '</dd></dl></div>';
+
+    h += '<div class="sect"><h3>세션 ' + u.sess.length + '개 <span class="r">' +
+      (u.sess.length ? '<button class="btn sm" type="button" data-act="kill">모두 끊기</button>' : '') + '</span></h3>';
+    h += u.sess.length ? '<table class="logs"><tr class="muted"><td>시작</td><td>마지막 요청</td><td>출발지</td><td>브라우저</td><td>종류</td></tr>' +
+      u.sess.map(function (s) { return '<tr><td class="mono">' + s.slice(0, 3).join('</td><td class="mono">') + '</td><td>' + s[3] + '</td><td>' + s[4] + '</td></tr>'; }).join('') + '</table>'
+      : '<div class="small muted">열린 세션이 없다.</div>';
+    if (u.kind === 'readonly' && u.st === 'active') {
+      h += '<div class="row-f" style="margin-top:6px"><button class="btn sm" type="button" data-act="kiosk">벽걸이 세션 발급…</button>' +
+        '<span class="hint">관제실 화면용 — 유휴 만료 없음, 최대 7일, 읽기 관리자 계정에만</span></div>';
+    }
+    h += '</div>';
+
+    if (u.st !== 'disabled') {
+      h += '<div class="sect"><h3>비밀번호</h3>';
+      if (panel.once) {
+        h += '<div class="once"><div class="small sec">새 임시 비밀번호 — 이 패널을 닫으면 다시 볼 수 없다. 이 계정의 세션은 모두 끊겼다.</div><div class="pw">' + panel.once + '</div>' +
+          '<div class="row-f" style="margin-top:6px"><button class="btn sm" type="button" data-act="copy">복사</button></div></div>';
+      } else {
+        h += '<button class="btn sm" type="button" data-act="reset">임시 비밀번호 재발급</button> <span class="hint">받은 사람은 첫 로그인 때 바꾼다. 세션이 모두 끊긴다</span>';
+      }
+      h += '</div>';
+    }
+    h += '<div class="sect"><h3>감사 기록</h3><a href="05-audit.html?cat=계정 관리" data-nav>계정 관리 감사 기록 보기</a></div>';
+    h += '</div>';
+
+    if (!isSuper && u.st !== 'disabled') {
+      h += '<div class="panel-foot">';
+      if (panel.confirm === 'disable') {
+        h += '<div class="ctx">비활성화하면 로그인이 막히고 세션이 끊기며 목록에서 숨겨진다. ID <span class="mono">' + u.id + '</span>는 다시 쓸 수 없다. 감사 기록은 남는다.</div>' +
+          '<div class="acts"><button class="btn sm danger" type="button" data-act="disok">비활성화</button><button class="btn sm" type="button" data-act="nocf">취소</button></div>';
+      } else {
+        h += '<div class="acts"><button class="btn sm danger" type="button" data-act="disable">비활성화(삭제)…</button><span class="hint">계정을 지우지 않고 막는다(AC-R9)</span></div>';
+      }
+      h += '</div>';
+    }
+    return h;
+  }
+
+  function render() {
+    var p = document.getElementById('panel');
+    document.body.classList.toggle('has-panel', !!panel.mode);
+    p.hidden = !panel.mode;
+    if (panel.mode === 'add') p.innerHTML = renderAdd();
+    else if (panel.mode === 'user') p.innerHTML = renderUser();
+    renderList();
+    if (panel.mode === 'add' && !panel.once) wireAdd();
+  }
+
+  function wireAdd() {
+    var idEl = document.getElementById('a-id');
+    var kind = 'admin';
+    function v() {
+      var id = idEl.value.trim();
+      var m = document.getElementById('a-id-m');
+      var ok = /^[a-z0-9._-]{3,64}$/.test(id);
+      var dup = !!find(id);
+      m.className = 'small ' + (!id ? '' : ok && !dup ? 'fok' : 'ferr');
+      m.textContent = !id ? '' : dup ? '이미 쓴 ID다(비활성 계정 포함, 다시 쓸 수 없다)' : ok ? '쓸 수 있다' : '3~64자, 영문 소문자·숫자·. _ -만';
+      document.getElementById('a-go').disabled = !(ok && !dup && document.getElementById('a-name').value.trim());
+    }
+    idEl.addEventListener('input', v);
+    document.getElementById('a-name').addEventListener('input', v);
+    document.getElementById('a-kind').addEventListener('click', function (e) {
+      var b = e.target.closest('.chip');
+      if (!b) return;
+      AF.bump();
+      kind = b.getAttribute('data-k');
+      document.querySelectorAll('#a-kind .chip').forEach(function (c) { c.classList.toggle('on', c === b); });
+      document.getElementById('a-kind-h').textContent = kind === 'readonly'
+        ? '원본 로그를 포함해 보기만. 설정 변경·알람 처리·내보내기는 못 한다.'
+        : '모든 조회·설정 변경·알람 처리·내보내기. 계정 관리·보안 정책은 못 한다.';
+      document.getElementById('a-kind').setAttribute('data-sel', kind);
+    });
+    idEl.focus();
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var a = el.getAttribute('data-act');
+    var u = find(panel.id);
+    switch (a) {
+      case 'open': panel = { mode: 'user', id: el.getAttribute('data-id'), confirm: '', once: '' }; break;
+      case 'add': panel = { mode: 'add', id: '', confirm: '', once: '' }; break;
+      case 'close': e.preventDefault(); panel = { mode: '', id: '', confirm: '', once: '' }; break;
+      case 'create':
+        var nu = { id: document.getElementById('a-id').value.trim(), name: document.getElementById('a-name').value.trim(),
+          kind: document.getElementById('a-kind').getAttribute('data-sel') || 'admin', st: 'mustchange', last: '–', ip: '–', fail: 0,
+          mail: document.getElementById('a-mail').value.trim(), pwAt: '–', by: ME, sess: [], fresh: true };
+        USERS.splice(1, 0, nu);
+        panel = { mode: 'add', id: nu.id, confirm: '', once: tempPw() };
+        break;
+      case 'copy': AF.toast('복사했다 — 시안에서는 클립보드에 넣지 않는다'); return;
+      case 'kind': if (el.getAttribute('data-k') !== u.kind) panel.confirm = 'kind:' + el.getAttribute('data-k'); break;
+      case 'kindok': u.kind = panel.confirm.slice(5); var n = u.sess.length; u.sess = []; panel.confirm = '';
+        AF.toast('종류를 바꿨다 — 세션 ' + n + '개를 끊었다 · 감사: 계정 관리(전·후 종류)'); break;
+      case 'nocf': panel.confirm = ''; break;
+      case 'unlock': u.st = 'active'; u.fail = 0; AF.toast('잠금을 풀었다 — ' + u.id + '은 지금 로그인할 수 있다'); break;
+      case 'kill': var k = u.sess.length; u.sess = []; AF.toast('세션 ' + k + '개를 끊었다 — 그 화면들은 다음 요청에 로그인 화면으로 간다'); break;
+      case 'kiosk': u.sess.push(['방금', '–', '–', '(발급됨, 아직 연결 없음)', '벽걸이 · 7일 뒤까지']);
+        AF.toast('벽걸이 세션 1회용 연결 주소를 만들었다 — 관제실 화면에서 한 번 연다(시안)'); break;
+      case 'reset': panel.once = tempPw(); u.st = 'mustchange'; u.sess = []; break;
+      case 'disable': panel.confirm = 'disable'; break;
+      case 'disok': u.st = 'disabled'; u.sess = []; u.disAt = '2026-12-22'; panel.confirm = '';
+        AF.toast(u.id + ' 계정을 비활성화했다 — 목록에서 숨겨진다'); break;
+      case 'saveinfo': AF.toast('이름·메일을 저장했다 · 감사: 계정 관리(전·후)'); return;
+      default: return;
+    }
+    render();
+  });
+
+  document.addEventListener('af:render', function () {
+    if (AF.params.get('first')) {
+      // 첫 설치 흐름: 최상위 관리자 하나만 있는 상태에서 시작한다.
+      USERS = USERS.slice(0, 1);
+      document.getElementById('first').innerHTML = '<div class="banner"><b>비밀번호를 바꿨다.</b> 1회용 비밀번호 파일은 지워졌다.' +
+        '<span class="sp"></span>다음: 이 제품을 쓸 관리자 계정을 추가한다 → <b>＋ 계정 추가</b></div>';
+    }
+    if (AF.params.get('p') === 'add') panel.mode = 'add';
+    if (AF.params.get('id')) panel = { mode: 'user', id: AF.params.get('id'), confirm: '', once: '' };
+    document.getElementById('showdis').addEventListener('change', renderList);
+    document.getElementById('q').addEventListener('input', renderList);
+    render();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && panel.mode) { panel = { mode: '', id: '', confirm: '', once: '' }; render(); }
+  });
+</script>
+</body>
+</html>

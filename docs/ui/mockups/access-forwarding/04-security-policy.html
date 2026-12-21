@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ④ System › 보안 정책</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+<style>.main { max-width: 1100px; }</style>
+</head>
+<body data-clicks="1" data-role="super" data-menu="policy" data-crumb="System › Access › 보안 정책" data-title="보안 정책"
+      data-page-need="account" data-step="④ 보안 정책 — 비밀번호·잠금·세션·감사 보관">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>보안 정책</h1>
+    <span class="small muted">최상위 관리자만 바꾼다 · 바꾸면 감사(시스템 설정)에 전후가 남는다 · 마지막 변경 <span class="mono">2026-12-01 09:20</span> admin</span>
+  </div>
+
+  <div class="card" style="margin-top:var(--space-2)">
+    <div class="pol-h">비밀번호 <span class="r">새 비밀번호를 정할 때 검사한다. 지금 비밀번호는 다음 변경 때부터 적용</span></div>
+    <div class="pol">
+      <span class="k">최소 길이</span><span data-f="minlen"><input class="input mono" type="number" value="10" min="8" max="64" data-d="10"></span><span class="rng">8~64자 · 기본 10</span>
+      <span class="k">문자 종류</span><span data-f="kinds"><input class="input mono" type="number" value="2" min="1" max="4" data-d="2"></span><span class="rng">영문 대·소, 숫자, 특수 중 1~4종 · 기본 2</span>
+      <span class="k">직전 비밀번호 재사용 금지</span><span data-f="hist"><input class="input mono" type="number" value="2" min="0" max="10" data-d="2"></span><span class="rng">0~10개 · 기본 2</span>
+      <span class="k">변경 주기</span><span data-f="age"><select class="input" data-d="90"><option value="0">끔</option><option value="30">30일</option><option value="60">60일</option><option selected value="90">90일</option><option value="180">180일</option><option value="365">365일</option></select></span>
+      <span class="rng">지나면 로그인 때 변경 강제 · 기본 90일. 국내 점검(ISMS-P 등)이 본다. 국제 권고(NIST)는 주기 변경을 권하지 않아 끌 수 있다</span>
+      <span class="k sec">고정 규칙</span><span class="fixed">최대 128자</span><span class="rng">로그인 ID 넣기 금지 · 같은 문자 4번 연속 금지 — 바꿀 수 없다</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:var(--space-2)">
+    <div class="pol-h">잠금</div>
+    <div class="pol">
+      <span class="k">연속 실패 잠금</span><span data-f="fails"><input class="input mono" type="number" value="5" min="3" max="10" data-d="5"></span><span class="rng">3~10회 · 기본 5</span>
+      <span class="k">잠금 시간</span><span data-f="lock"><select class="input" data-d="10"><option value="1">1분</option><option value="5">5분</option><option selected value="10">10분</option><option value="30">30분</option><option value="60">60분</option><option value="-1">무기한</option></select></span>
+      <span class="rng" id="lock-h">지나면 자동 해제 · 최상위 관리자는 언제든 바로 푼다 · 기본 10분</span>
+      <span class="k sec">출발지 IP 제한</span><span class="fixed">1분에 20회</span><span class="rng">한 IP에서 여러 계정을 돌아가며 찌르는 시도를 막는다 — 고정</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:var(--space-2)">
+    <div class="pol-h">세션</div>
+    <div class="pol">
+      <span class="k">쓰지 않으면 만료(유휴)</span><span data-f="idle"><input class="input mono" type="number" value="30" min="10" max="120" data-d="30"></span><span class="rng">10~120분 · 기본 30. 화면 자동 갱신은 시간을 늘리지 않는다</span>
+      <span class="k">최대 시간</span><span data-f="maxh"><input class="input mono" type="number" value="12" min="1" max="24" data-d="12"></span><span class="rng">1~24시간 · 기본 12(근무 교대 단위)</span>
+      <span class="k sec">동시 세션</span><span class="fixed">계정당 5개</span><span class="rng">넘으면 가장 오래된 것을 끊는다. 벽걸이 세션은 세지 않는다 — 고정</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:var(--space-2)">
+    <div class="pol-h">감사 보관</div>
+    <div class="pol">
+      <span class="k">보관 기간</span><span data-f="audit"><input class="input mono" type="number" value="365" min="183" max="3650" data-d="365"></span><span class="rng">일 · 기본 365, 하한 183(6개월). 지난 것만 시스템이 지운다 — 누구도 손으로 지울 수 없다</span>
+    </div>
+  </div>
+
+  <div class="savebar" id="bar">
+    <span id="bar-t" class="sec">바뀐 칸 없음</span><span class="sp"></span>
+    <button class="btn sm" type="button" data-act="reset" id="b-reset" disabled>되돌리기</button>
+    <button class="btn sm primary" type="button" data-act="save" id="b-save" disabled>저장</button>
+  </div>
+</main>
+
+<script>
+  var LABEL = { minlen: '최소 길이', kinds: '문자 종류', hist: '재사용 금지', age: '변경 주기', fails: '연속 실패 잠금', lock: '잠금 시간', idle: '유휴 만료', maxh: '최대 시간', audit: '감사 보관' };
+  function scan() {
+    var ch = [];
+    var bad = [];
+    document.querySelectorAll('[data-f]').forEach(function (w) {
+      var el = w.querySelector('input,select');
+      var changed = String(el.value) !== el.getAttribute('data-d');
+      w.classList.toggle('chg', changed);
+      if (changed) ch.push(LABEL[w.getAttribute('data-f')] + ' ' + (el.tagName === 'SELECT' ? el.getAttribute('data-d') : el.getAttribute('data-d')) + ' → ' +
+        (el.tagName === 'SELECT' ? el.options[el.selectedIndex].text : el.value));
+      var out = el.tagName === 'INPUT' && (el.value === '' || +el.value < +el.min || +el.value > +el.max);
+      el.classList.toggle('err', out);
+      if (out) bad.push(LABEL[w.getAttribute('data-f')] + ' ' + el.min + '~' + el.max);
+    });
+    var lock = document.querySelector('[data-f="lock"] select').value;
+    document.getElementById('lock-h').innerHTML = lock === '-1'
+      ? '<b style="color:var(--status-warning)">무기한이면 자동으로 풀리지 않는다.</b> 최상위 관리자 자신이 잠기면 어플라이언스 root 복구 명령으로만 풀린다. 누군가 일부러 틀려 관리자를 잠가 둘 수 있다'
+      : '지나면 자동 해제 · 최상위 관리자는 언제든 바로 푼다 · 기본 10분';
+    var t = document.getElementById('bar-t');
+    if (bad.length) { t.className = 'ferr'; t.textContent = '범위를 벗어났다: ' + bad.join(', '); }
+    else if (ch.length) { t.className = ''; t.innerHTML = '<b>바뀐 칸 ' + ch.length + '</b> · ' + ch.join(' · ') + ' <span class="hint">— 저장하면 감사에 전후가 남는다</span>'; }
+    else { t.className = 'sec'; t.textContent = '바뀐 칸 없음'; }
+    document.getElementById('b-save').disabled = !ch.length || bad.length > 0;
+    document.getElementById('b-reset').disabled = !ch.length;
+  }
+  document.addEventListener('af:render', function () {
+    document.querySelectorAll('[data-f] input,[data-f] select').forEach(function (el) { el.addEventListener('input', scan); el.addEventListener('change', scan); });
+    scan();
+  });
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-act]');
+    if (!a) return;
+    if (a.getAttribute('data-act') === 'reset') {
+      document.querySelectorAll('[data-f] input,[data-f] select').forEach(function (el) { el.value = el.getAttribute('data-d'); });
+      scan();
+    }
+    if (a.getAttribute('data-act') === 'save') {
+      document.querySelectorAll('[data-f] input,[data-f] select').forEach(function (el) { el.setAttribute('data-d', el.value); });
+      scan();
+      AF.toast('저장했다 — 새 비밀번호·새 로그인부터 적용 · 감사: 시스템 설정(보안 정책) 전후');
+    }
+  });
+</script>
+</body>
+</html>

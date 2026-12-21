@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 목차 — 로그인·계정·감사·전송</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+<style>
+  .wrap { max-width: 1000px; margin: 0 auto; padding: calc(var(--gnb-height) + var(--space-4)) var(--space-4) var(--space-5); }
+  .wrap h1 { font-size: var(--font-size-title); }
+  .wrap h2 { font-size: var(--font-size-md); margin-top: var(--space-4); }
+  .wrap table.grid th { position: static; }
+</style>
+</head>
+<body data-clicks="0" data-step="시안 목차" data-crumb="J33 시안 — 로그인·계정·감사·전송" data-no-roles>
+<header id="gnb"></header>
+<div class="wrap">
+  <h1>로그인 · 계정 관리 · 감사 · 로그 전송 화면 시안 (J33)</h1>
+  <p class="sec">확정된 알람 시안(<a href="../core-flow/index.html" data-nav-free>core-flow</a>)의 토큰·셸·옆 패널 방식을 그대로 쓴 정적 시안이다.
+    데이터는 전부 가짜(사설·문서용 IP, example.com)다. 설명·결정 필요 항목은 <span class="mono">docs/ui/access-forwarding.md</span>.</p>
+
+  <h2>A. 첫 설치 → 관리자 추가</h2>
+  <div class="card"><table class="grid">
+    <thead><tr><th>#</th><th>화면</th><th>보는 것</th></tr></thead>
+    <tbody>
+      <tr><td>①</td><td><a href="01-login.html" data-nav-free>로그인</a></td><td>admin + 1회용 비밀번호. 장면: 틀림·잠김·세션 만료·시도 과다</td></tr>
+      <tr><td>②</td><td><a href="02-change-password.html" data-nav-free>비밀번호 변경 강제</a></td><td>정책 검사가 입력하면서 바로 보인다. 장면: 첫 로그인·임시 비밀번호·90일·스스로</td></tr>
+      <tr><td>③</td><td><a href="03-users.html?first=1" data-nav-free>System › Users</a></td><td>계정 추가(임시 비밀번호 한 번) · 옆 패널: 종류 바꾸기·잠금 해제·세션 끊기·재발급·비활성화</td></tr>
+      <tr><td>④</td><td><a href="04-security-policy.html" data-nav-free>보안 정책</a></td><td>비밀번호·잠금·세션·감사 보관. 바뀐 칸 강조, 범위 검사</td></tr>
+      <tr><td>⑤</td><td><a href="05-audit.html" data-nav-free>System › Audit</a></td><td>분류·사람·결과 거르기, 옆 패널 전후 비교(가림 표시), CSV, 무결성 검사</td></tr>
+    </tbody></table></div>
+
+  <h2>B. SIEM으로 방화벽 로그만 보내기 → 대상 끊김 → 복귀 (FW-K1: 화면 1개 · 2분)</h2>
+  <div class="card"><table class="grid">
+    <thead><tr><th>#</th><th>화면</th><th class="num">클릭 누계</th><th>보는 것</th></tr></thead>
+    <tbody>
+      <tr><td>⑥</td><td><a href="06-forwarding.html" data-nav-free>System › Forwarding</a></td><td class="num">0</td><td>규칙 목록·상태·보류 %·잃은 구간. 오른쪽 위 "시안 장면"으로 끊김 → 따라잡기 → 복귀</td></tr>
+      <tr><td>⑦</td><td><a href="07-forwarding-new.html?ts=" data-nav-free id="new-link">새 전송 (옆 패널 한 개)</a></td><td class="num">1 → 6</td><td>템플릿 → ①대상 ②무엇을 ③형식 → 미리 보기 → 테스트 전송 → 저장. 구석에 클릭·경과 시간</td></tr>
+      <tr><td>⑧</td><td><a href="08-states.html" data-nav-free>화면 상태 모음</a></td><td class="num">–</td><td>빈·로딩·오류·권한 없음·잠금·세션 만료·테스트 실패·상한·감사 끊김</td></tr>
+    </tbody></table></div>
+
+  <h2>눌러 보는 법</h2>
+  <ul class="sec">
+    <li><b>전송 만들기 2분 재기:</b> ⑥에서 <b>＋ 새 전송</b> → 주소 칸을 누르고 <span class="mono">10.0.5.20</span> → 무엇을 <b>장비 유형</b> → <b>NGFW</b> → <b>테스트 전송</b> → <b>저장하고 보내기 시작</b>. 클릭 6번. 저장 뒤 목록 위 띠에 클릭 수와 걸린 시간이 나온다.</li>
+    <li>템플릿은 기본(syslog TCP 514)이 이미 골라져 있어 누르지 않아도 된다. 다른 템플릿·TLS·UDP·주소(<span class="mono">10.0.5.99</span> 거부, <span class="mono">siem.local</span> 이름 풀이 실패)로 테스트 결과가 바뀐다.</li>
+    <li>⑥에서 "시안 장면" 단추로 <b>10:04 끊김 → 10:25 아직 → 10:26 따라잡기 → 10:31 복귀</b>, 또는 <b>5시간 끊김(잃은 구간)</b>을 본다. 규칙 행을 누르면 옆 패널.</li>
+    <li>왼쪽 아래 상자: 클릭 누계, 그리고 <b>보는 사람</b>(최상위·일반·읽기) — 누르면 같은 화면을 그 계정 종류로 다시 연다. 읽기 관리자는 단추가 사라지고, Users·보안 정책은 권한 없음.</li>
+    <li>오른쪽 위 단추로 다크·라이트. 다크가 기본. 옆 패널은 ✕ 또는 <kbd>Esc</kbd>.</li>
+  </ul>
+</div>
+<script>
+  // 목차에서 바로 ⑦을 열어도 시계가 그때부터 돈다.
+  document.addEventListener('af:ready', function () {
+    document.getElementById('new-link').addEventListener('click', function (e) { e.currentTarget.href = '07-forwarding-new.html?c=1&ts=' + Date.now(); });
+  });
+</script>
+</body>
+</html>

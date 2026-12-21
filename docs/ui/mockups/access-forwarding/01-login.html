@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ① 로그인</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+</head>
+<body data-clicks="0" data-step="① 첫 설치 → 최상위 관리자 첫 로그인" data-no-roles>
+<button class="btn sm corner" type="button" data-theme-toggle></button>
+
+<div class="auth-wrap">
+  <div>
+    <form class="auth" id="f" autocomplete="off" onsubmit="return false">
+      <div class="brand"><span class="mark">T</span><span class="product">Clips</span></div>
+      <h1>로그인</h1>
+      <div class="small sec" id="sub">설치 직후라면 ID <span class="mono">admin</span>과 설치 안내의 1회용 비밀번호로 들어온다.</div>
+
+      <label for="id">로그인 ID</label>
+      <input class="input" id="id" maxlength="64" autocomplete="username" placeholder="admin" value="admin">
+      <label for="pw">비밀번호</label>
+      <input class="input" id="pw" type="password" maxlength="128" autocomplete="current-password" placeholder="비밀번호">
+
+      <div class="msg" id="msg"></div>
+
+      <a class="btn primary" href="02-change-password.html" data-nav id="go">로그인</a>
+
+      <div class="foot">
+        비밀번호를 잊었다면: 최상위 관리자는 어플라이언스 root로 <span class="mono">&lt;패키지&gt;-admin reset-password</span>,
+        그 밖의 관리자는 최상위 관리자에게 재설정을 부탁한다.
+        <div style="margin-top:4px">⚠ 이 연결은 암호화되지 않은 HTTP다. 관리망에서만 연다(HTTPS는 MVP 다음 — AC-D11).</div>
+      </div>
+    </form>
+
+    <div style="margin-top:var(--space-3); text-align:center">
+      <span class="scene">시안 장면:
+        <span class="seg" id="scene">
+          <button type="button" data-s="">기본</button>
+          <button type="button" data-s="wrong">틀림</button>
+          <button type="button" data-s="locked">잠김</button>
+          <button type="button" data-s="expired">세션 만료</button>
+          <button type="button" data-s="rate">시도 과다</button>
+        </span>
+      </span>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 장면별 문구. AC-N6: 틀림은 "ID 또는 비밀번호"로 하나만, 잠김은 비밀번호가 맞을 때만 알린다.
+  var SCENES = {
+    '': '',
+    wrong: '<div class="result bad"><b>ID 또는 비밀번호가 틀렸습니다.</b><br><span class="small sec">5번 틀리면 계정이 10분 잠긴다.</span></div>',
+    locked: '<div class="result bad"><b>🔒 계정이 잠겨 있습니다.</b> 9분 뒤 자동으로 풀린다.<br><span class="small sec">바로 풀려면 최상위 관리자에게 잠금 해제를 부탁한다.</span></div>',
+    expired: '<div class="result warn"><b>30분 동안 쓰지 않아 로그아웃되었습니다.</b><br><span class="small sec">다시 로그인하면 보던 화면(System › Forwarding)으로 돌아간다.</span></div>',
+    rate: '<div class="result bad"><b>이 주소에서 로그인 시도가 너무 많습니다.</b> 1분 뒤 다시 시도한다.</div>',
+  };
+  function show(s) {
+    document.getElementById('msg').innerHTML = SCENES[s] || '';
+    document.querySelectorAll('#scene button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-s') === s); });
+    if (s === 'expired') document.getElementById('id').value = 'kim.sec';
+  }
+  document.addEventListener('af:ready', function () {
+    show(AF.params.get('s') || '');
+    document.getElementById('scene').addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (b) show(b.getAttribute('data-s'));
+    });
+    document.getElementById('pw').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') AF.go('02-change-password.html');
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J33 시안 ⑦ 새 전송 — 한 화면</title>
+<link rel="stylesheet" href="../core-flow/shared.css">
+<link rel="stylesheet" href="af.css">
+<script src="af.js"></script>
+<script src="fw-data.js"></script>
+</head>
+<body class="has-panel wide-panel" data-clicks="1" data-role="admin" data-menu="forwarding" data-crumb="System › Forwarding" data-title="Forwarding"
+      data-page-need="change" data-deny="전송 규칙 만들기·테스트 전송은 일반 관리자 이상이 한다. 목록과 상태는 볼 수 있다."
+      data-timer data-close="06-forwarding.html" data-step="⑦ 새 전송: 템플릿 → 대상·무엇을·형식 → 미리 보기·테스트 → 저장">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead"><h1>Forwarding</h1><span class="small muted">패널이 열려도 목록·상태는 그대로 보인다</span></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="card" id="list" style="margin-top:var(--space-2); pointer-events:none" title="새 전송 패널을 닫으면 목록을 누를 수 있다"></div>
+</main>
+
+<aside class="panel" aria-label="새 전송 패널">
+  <div class="panel-head">
+    <div class="stack"><span class="here">새 전송</span><a class="x" href="06-forwarding.html" data-nav title="닫기 (Esc) — 입력은 버린다">✕</a></div>
+    <div class="panel-title"><h2 id="title">새 전송</h2><span class="small muted" id="name-h">이름은 대상 주소로 자동 — 고급에서 바꾼다</span></div>
+  </div>
+
+  <div class="panel-body">
+    <div class="sect" style="margin-top:2px">
+      <h3>템플릿 <span class="r">누르면 대상·형식이 채워진다 — 기본은 syslog TCP 514</span></h3>
+      <div class="tpls" id="tpls">
+        <button class="tpl on" type="button" data-act="tpl" data-t="tcp"><b>syslog TCP 514</b><span>tcp · 514 · 원본 그대로</span></button>
+        <button class="tpl" type="button" data-act="tpl" data-t="tls"><b>syslog TLS 6514</b><span>tls · 6514 · 원본 그대로</span></button>
+        <button class="tpl" type="button" data-act="tpl" data-t="json"><b>JSON over TCP</b><span title="포트는 SIEM 설정에 맞춘다">tcp · 514* · 정규화 JSON</span></button>
+        <button class="tpl" type="button" data-act="tpl" data-t="blank"><b>빈 규칙</b><span>직접 고른다</span></button>
+      </div>
+    </div>
+
+    <div class="step" id="s1">
+      <div class="h"><span class="n">1</span>대상 — 어디로 <span class="r" id="s1-r">주소만 넣으면 된다</span></div>
+      <div class="row-f">
+        <span class="lbl">주소</span>
+        <input class="input sm mono" id="host" data-act="focus" placeholder="SIEM IP 또는 이름 (예: 10.0.5.20)" style="width:240px" maxlength="253" autocomplete="off">
+        <span class="lbl" style="min-width:0">포트</span>
+        <input class="input sm mono" id="port" value="514" style="width:72px" maxlength="5">
+        <span class="seg md" id="proto"><button type="button" data-act="proto" data-p="udp">UDP</button><button type="button" data-act="proto" data-p="tcp" class="on">TCP</button><button type="button" data-act="proto" data-p="tls">TLS</button></span>
+      </div>
+      <div id="host-m" class="small" style="margin-top:2px"></div>
+      <div id="tls-box" hidden class="row-f" style="margin-top:6px">
+        <span class="lbl">CA 인증서</span>
+        <button class="btn sm" type="button" data-act="ca" id="ca-btn">PEM 올리기…</button>
+        <span class="hint" id="ca-h">대상 인증서를 믿을 근거. 자체 서명이면 그 인증서를 올린다. 검증을 끄는 선택은 없다</span>
+      </div>
+      <div id="udp-w" hidden class="warn-line">UDP는 보내기만 하고 <b>도착을 확인할 수 없다</b> — 대상이 꺼져도 끊김을 모르고, 끊긴 동안의 로그는 이어 보내지 않는다. 확인이 필요하면 TCP를 쓴다.</div>
+    </div>
+
+    <div class="step" id="s2">
+      <div class="h"><span class="n">2</span>무엇을 — 어떤 로그 <span class="r" id="rate"></span></div>
+      <div class="row-f">
+        <span class="seg md" id="scope">
+          <button type="button" data-act="scope" data-k="all" class="on">전체</button>
+          <button type="button" data-act="scope" data-k="dtype">장비 유형</button>
+          <button type="button" data-act="scope" data-k="dev">장비</button>
+          <button type="button" data-act="scope" data-k="ltype">로그 유형</button>
+          <button type="button" data-act="scope" data-k="query">검색 조건</button>
+        </span>
+      </div>
+      <div class="row-f" id="scope-v" style="margin-top:6px"></div>
+    </div>
+
+    <div class="step" id="s3">
+      <div class="h"><span class="n">3</span>형식 — 어떤 모양 <span class="r">SIEM이 받을 줄 아는 모양</span></div>
+      <div class="row-f">
+        <span class="seg md" id="fmt">
+          <button type="button" data-act="fmt" data-f="raw" class="on">원본 그대로</button>
+          <button type="button" data-act="fmt" data-f="syslog">syslog 감싸기</button>
+          <button type="button" data-act="fmt" data-f="json">정규화 JSON</button>
+        </span>
+        <span class="hint" id="fmt-h"></span>
+      </div>
+    </div>
+
+    <div class="sect">
+      <h3>미리 보기 — 실제로 나갈 줄 <span class="r" id="pv-r">최근 1분에서 3건</span></h3>
+      <pre class="raw preview" id="pv"></pre>
+      <div class="info-line" id="pv-note"></div>
+    </div>
+
+    <details class="adv sect">
+      <summary>고급 — 기본값이면 손대지 않는다</summary>
+      <div class="grid2">
+        <span class="sec">이름</span><input class="input sm" id="name" style="width:260px" maxlength="64">
+        <span class="sec">메시지 구분</span><span class="seg"><button type="button" class="on" id="fr-lf">줄바꿈(LF)</button><button type="button" id="fr-oc">길이 접두</button></span>
+        <span class="sec">메시지 크기 상한</span><span class="mono" id="maxb">65,536 B <span class="hint">넘으면 잘라 보내고 센다</span></span>
+        <span class="sec">따라잡기 속도</span><span>자동 <span class="hint">평소 전송률의 3배, 최소 1만 EPS</span></span>
+        <span class="sec">syslog RFC · facility</span><span class="mono">5424 · local0(16)</span>
+        <span class="sec">시작 위치</span><span>저장한 순간부터 <span class="hint">지난 로그는 검색에서 내보낸다</span></span>
+      </div>
+    </details>
+  </div>
+
+  <div class="panel-foot">
+    <div class="ctx" id="test-ctx">테스트 전송: 지금 대상에 연결해 미리 보기 3건을 <span class="mono">forward test</span> 표시와 함께 보낸다(저장 전)</div>
+    <div id="test-r"></div>
+    <div class="acts" style="margin-top:6px">
+      <button class="btn sm" type="button" data-act="test" id="test" disabled>테스트 전송</button>
+      <button class="btn sm primary" type="button" id="save" disabled>저장하고 보내기 시작</button>
+      <a class="btn sm" href="06-forwarding.html" data-nav>취소</a>
+      <span style="flex:1"></span>
+      <span class="hint" id="save-h">주소를 넣으면 저장할 수 있다</span>
+    </div>
+  </div>
+</aside>
+
+<script>
+  var TPL = { tcp: ['tcp', '514', 'raw'], tls: ['tls', '6514', 'raw'], json: ['tcp', '514', 'json'], blank: ['tcp', '', 'raw'] };
+  var SCOPE = {
+    all: { n: '1,236,000', eps: 20600, sum: '전체' },
+    dtype: { vals: [['NGFW', 191000, 3180], ['IPS', 22800, 380], ['DDOS', 4200, 70], ['SYSTEM', 1800, 30]] },
+    dev: { vals: [['FW-01', 151000, 2520], ['FW-02', 40000, 660], ['IPS-01', 22800, 380], ['DDOS-01', 4200, 70]] },
+    ltype: { vals: [['ngfw.traffic', 172000, 2870], ['ngfw.threat', 19000, 310], ['ips.alert', 22800, 380]] },
+  };
+  var BYTES = { raw: 410, syslog: 470, json: 1120 };
+  var f = { tpl: 'tcp', proto: 'tcp', fmt: 'raw', scope: 'all', vals: [], ca: false, tested: '' };
+
+  function hostState() {
+    var h = document.getElementById('host').value.trim();
+    var port = document.getElementById('port').value.trim();
+    if (!h) return { ok: false, msg: '' };
+    if (/[\s/\\]/.test(h) || h.length > 253) return { ok: false, msg: '주소에 공백·/ 를 넣을 수 없다' };
+    var ipLike = /^[0-9.]+$/.test(h);
+    if (ipLike && !/^(\d{1,3}\.){3}\d{1,3}$/.test(h)) return { ok: false, msg: 'IP 모양이 아니다 (예: 10.0.5.20)' };
+    if (ipLike && h.split('.').some(function (o) { return +o > 255; })) return { ok: false, msg: 'IP의 각 자리는 0~255' };
+    if (!/^\d{1,5}$/.test(port) || +port < 1 || +port > 65535) return { ok: false, msg: '포트는 1~65535' };
+    return { ok: true, msg: ipLike ? '' : '이름은 보낼 때마다 다시 풀이한다' };
+  }
+
+  function rate() {
+    var fm = BYTES[f.fmt];
+    if (f.scope === 'all') return { n: SCOPE.all.n, eps: SCOPE.all.eps, b: SCOPE.all.eps * fm };
+    if (f.scope === 'query') return { n: '18,300', eps: 305, b: 305 * fm };
+    var sel = SCOPE[f.scope].vals.filter(function (v) { return f.vals.indexOf(v[0]) >= 0; });
+    var n = sel.reduce(function (a, v) { return a + v[1]; }, 0);
+    var e = sel.reduce(function (a, v) { return a + v[2]; }, 0);
+    return { n: n.toLocaleString('en-US'), eps: e, b: e * fm };
+  }
+  function mbps(b) { return b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB/s' : Math.round(b / 1e3) + ' KB/s'; }
+
+  var SAMPLE = [
+    ['10:31:02', 'FW-01', 'NGFW', 'deny', '203.0.113.45', 40112, '10.10.20.31', 22, 'DENY-ALL', 88412031],
+    ['10:31:02', 'FW-01', 'NGFW', 'allow', '10.10.30.8', 51544, '198.51.100.23', 443, 'WEB-OUT', 88412032],
+    ['10:31:01', 'FW-02', 'NGFW', 'deny', '192.0.2.77', 38820, '10.10.20.15', 3389, 'DENY-ALL', 88412035],
+  ];
+  var IPS = ['10:31:01', 'IPS-01', 'IPS', 'detect', '203.0.113.45', 51600, '10.10.20.15', 443, 'SQL Injection 시도', 88412040];
+
+  function line(s) {
+    var raw = '2026-12-22T10:' + s[0].slice(3) + '+09:00 ' + s[1] + ' act=' + s[3] + ' src=' + s[4] + ' sport=' + s[5] + ' dst=' + s[6] + ' dport=' + s[7] + ' rule="' + s[8] + '"';
+    var utc = '2026-12-22T01:' + s[0].slice(3) + '.000000Z';
+    if (f.fmt === 'raw') return raw;
+    if (f.fmt === 'syslog') return '<span class="hd">&lt;134&gt;1 ' + utc + ' ' + s[1] + ' ' + s[2] + ' - - [fwd@0 off="' + s[9] + '"]</span> ' + raw;
+    return '{"time":"' + utc + '","metadata":{"uid":"received:' + s[9] + '"},"device":{"name":"' + s[1] + '","type":"' + s[2] + '"},' +
+      '"src_endpoint":{"ip":"' + s[4] + '","port":' + s[5] + '},"dst_endpoint":{"ip":"' + s[6] + '","port":' + s[7] + '},"disposition":"' + s[3] + '"}';
+  }
+
+  function samples() {
+    if (f.scope === 'all') return [SAMPLE[0], IPS, SAMPLE[1]];
+    if (f.scope === 'query') return [SAMPLE[0], SAMPLE[2], SAMPLE[0]];
+    var hasNg = f.vals.some(function (v) { return /NGFW|FW-|ngfw/.test(v); });
+    var hasIps = f.vals.some(function (v) { return /IPS|ips/.test(v); });
+    var out = [];
+    if (hasNg) out = out.concat(f.vals.indexOf('FW-02') >= 0 && f.vals.indexOf('FW-01') < 0 ? [SAMPLE[2]] : SAMPLE);
+    if (hasIps) out.push(IPS);
+    return out.slice(0, 3);
+  }
+
+  function render() {
+    var hs = hostState();
+    var h = document.getElementById('host').value.trim();
+    var hm = document.getElementById('host-m');
+    hm.className = 'small ' + (hs.ok ? 'hint' : 'ferr');
+    hm.textContent = hs.msg;
+    document.getElementById('host').classList.toggle('err', !!h && !hs.ok);
+    document.getElementById('s1').classList.toggle('done', hs.ok && (f.proto !== 'tls' || f.ca));
+    document.getElementById('tls-box').hidden = f.proto !== 'tls';
+    document.getElementById('udp-w').hidden = f.proto !== 'udp';
+    document.querySelectorAll('#proto button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-p') === f.proto); });
+    document.querySelectorAll('#fmt button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-f') === f.fmt); });
+    document.querySelectorAll('#scope button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-k') === f.scope); });
+    document.querySelectorAll('#tpls .tpl').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-t') === f.tpl); });
+
+    // 범위 값
+    var sv = document.getElementById('scope-v');
+    if (f.scope === 'all') sv.innerHTML = '<span class="hint">모든 수신 로그 — 미등록 장비·해석 실패 로그도 포함한다</span>';
+    else if (f.scope === 'query') sv.innerHTML = '<input class="input sm mono" style="width:100%" value="device_type = NGFW and action = deny and dst_port in (22, 3389)" aria-label="검색 조건">' +
+      '<span class="hint">검색 화면의 조건과 같은 형식. 정규식·와일드카드는 쓸 수 없다. Search의 "이 조건으로 전송 만들기"로 오면 채워져 있다</span>';
+    else sv.innerHTML = '<div class="chips">' + SCOPE[f.scope].vals.map(function (v) {
+      return '<button class="chip' + (f.vals.indexOf(v[0]) >= 0 ? ' on' : '') + '" type="button" data-act="val" data-v="' + v[0] + '">' + v[0] +
+        ' <span class="c">' + v[2].toLocaleString('en-US') + '/s</span></button>';
+    }).join('') + '</div>' + (f.scope === 'dev' ? '' : '') ;
+    var scopeOk = f.scope === 'all' || f.scope === 'query' || f.vals.length > 0;
+    document.getElementById('s2').classList.toggle('done', scopeOk);
+    var r = rate();
+    document.getElementById('rate').innerHTML = scopeOk ? '최근 1분 일치 <b class="mono">' + r.n + '</b>건 · 예상 <b class="mono">약 ' + r.eps.toLocaleString('en-US') + ' EPS</b> · ' + mbps(r.b) : '<span class="ferr">하나 이상 고른다</span>';
+    document.getElementById('s3').classList.add('done');
+
+    var FH = { raw: '장비가 보낸 줄을 바꾸지 않는다 — SIEM에 그 장비 파서가 있을 때', syslog: '원본 앞에 syslog 머리(장비 이름·유형)를 붙인다 — SIEM이 장비를 구분해야 할 때',
+      json: '해석한 결과를 OCSF 이름으로 — SIEM에 장비 파서가 없을 때' };
+    document.getElementById('fmt-h').textContent = FH[f.fmt];
+    var pv = samples();
+    document.getElementById('pv').innerHTML = pv.length ? pv.map(function (s) { return '<span class="line">' + line(s) + '</span>'; }).join('') : '<span class="muted">범위를 고르면 나온다</span>';
+    document.getElementById('pv-r').textContent = '최근 1분에서 ' + pv.length + '건';
+    var notes = [];
+    if (f.fmt === 'raw') notes.push('대상에는 출발지가 <b>이 어플라이언스</b>로 보인다. SIEM이 출발지로 장비를 구분하면 <b>syslog 감싸기</b>를 고른다');
+    if (f.proto !== 'udp' && !document.getElementById('fr-oc').classList.contains('on') && f.fmt !== 'json') notes.push('원본 안의 줄바꿈은 공백으로 바꿔 보낸다(메시지가 쪼개지지 않게). 원문 그대로가 필요하면 고급 → 길이 접두');
+    if (f.proto !== 'udp' && f.fmt !== 'raw') notes.push('중복 식별자(' + (f.fmt === 'json' ? 'metadata.uid' : 'fwd@0 off') + ')를 넣는다 — 재연결 때 겹친 줄을 SIEM이 거를 수 있다');
+    document.getElementById('pv-note').innerHTML = notes.join('<br>');
+    document.getElementById('pv-note').hidden = !notes.length;
+
+    // 이름·버튼
+    var nm = document.getElementById('name');
+    if (!nm.dataset.touched) nm.value = h ? h + ' 전송' : '';
+    document.getElementById('title').textContent = nm.value || '새 전송';
+    document.getElementById('maxb').firstChild.textContent = (f.proto === 'udp' ? '8,192' : '65,536') + ' B ';
+    var ready = hs.ok && scopeOk && (f.proto !== 'tls' || f.ca);
+    document.getElementById('test').disabled = !ready;
+    document.getElementById('save').disabled = !ready;
+    document.getElementById('save-h').textContent = !hs.ok ? '주소를 넣으면 저장할 수 있다' : f.proto === 'tls' && !f.ca ? 'TLS는 CA 인증서가 필요하다'
+      : !scopeOk ? '무엇을 보낼지 하나 이상 고른다' : f.tested === 'ok' ? '테스트 통과 — 저장하면 지금부터 보낸다' : '테스트 없이도 저장할 수 있다';
+  }
+
+  // 테스트 전송 결과는 분류만 준다(대상 응답 본문은 돌려주지 않는다 — forwarding.md §4.11).
+  function test() {
+    var h = document.getElementById('host').value.trim();
+    var port = document.getElementById('port').value.trim();
+    var box = document.getElementById('test-r');
+    box.innerHTML = '<div class="result"><span class="fst catching_up">연결 중</span> ' + f.proto.toUpperCase() + ' ' + h + ':' + port + '…</div>';
+    document.getElementById('test').disabled = true;
+    setTimeout(function () {
+      var r;
+      if (!/^[0-9.]+$/.test(h) && h !== 'localhost') r = ['bad', '<b>' + h + '을(를) 찾을 수 없다.</b> IP로 넣거나 어플라이언스의 DNS 설정을 확인한다'];
+      else if (f.proto === 'udp') r = ['warn', '<b>보냈다(3건).</b> UDP는 도착을 확인할 수 없다 — 대상에서 받았는지 확인한다. 확인이 필요하면 TCP를 쓴다'];
+      else if (h !== '10.0.5.20' && h !== '10.0.6.10') r = ['bad', '<b>' + h + ':' + port + '(' + f.proto.toUpperCase() + ')에 연결할 수 없다(거부).</b> 대상이 이 포트에서 받는지, 사이 방화벽이 막는지 확인한다'];
+      else r = ['ok', '<b>✓ 연결 성공, 3건 보냄 (' + (f.proto === 'tls' ? '41' : '12') + ' ms).</b> SIEM에서 <span class="mono">forward test rule=' + document.getElementById('name').value + '</span> 줄을 찾아본다'];
+      f.tested = r[0];
+      box.innerHTML = '<div class="result ' + r[0] + '">' + r[1] + '</div>';
+      setTimeout(function () { render(); }, 0);
+    }, 700);
+  }
+
+  var est;
+  function tick() {
+    var ts = +AF.params.get('ts') || est;
+    var s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    var el = document.getElementById('fw-elapsed');
+    if (el) { el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); el.className = 'timer ' + (s <= 120 ? 'goal-ok' : 'ferr'); }
+    var e = document.getElementById('fw-est');
+    if (e) e.innerHTML = '<br><span class="muted">주 흐름 예상: 클릭 6 · 입력 1칸 · 약 50초</span>';
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (el) {
+      var a = el.getAttribute('data-act');
+      if (a === 'tpl') {
+        f.tpl = el.getAttribute('data-t');
+        var t = TPL[f.tpl];
+        f.proto = t[0]; document.getElementById('port').value = t[1]; f.fmt = t[2];
+        document.getElementById('fr-lf').classList.toggle('on', f.proto !== 'tls');
+        document.getElementById('fr-oc').classList.toggle('on', f.proto === 'tls');
+      } else if (a === 'proto') {
+        f.proto = el.getAttribute('data-p');
+        var p = document.getElementById('port');
+        if (f.proto === 'tls' && p.value === '514') p.value = '6514';
+        if (f.proto !== 'tls' && p.value === '6514') p.value = '514';
+        document.getElementById('fr-lf').classList.toggle('on', f.proto !== 'tls');
+        document.getElementById('fr-oc').classList.toggle('on', f.proto === 'tls');
+      } else if (a === 'scope') { f.scope = el.getAttribute('data-k'); f.vals = []; }
+      else if (a === 'val') {
+        var v = el.getAttribute('data-v');
+        f.vals = f.vals.indexOf(v) >= 0 ? f.vals.filter(function (x) { return x !== v; }) : f.vals.concat([v]);
+      } else if (a === 'fmt') f.fmt = el.getAttribute('data-f');
+      else if (a === 'ca') { f.ca = true; document.getElementById('ca-btn').textContent = 'siem-ca.pem ✓'; document.getElementById('ca-h').textContent = '주체 CN=siem.example.com · 만료 2028-03-31'; }
+      else if (a === 'test') { test(); return; }
+      else return;
+      f.tested = '';
+      document.getElementById('test-r').innerHTML = '';
+      render();
+      return;
+    }
+    if (e.target.closest('#fr-lf,#fr-oc')) {
+      document.getElementById('fr-lf').classList.toggle('on', e.target.id === 'fr-lf');
+      document.getElementById('fr-oc').classList.toggle('on', e.target.id === 'fr-oc');
+      AF.bump(); render();
+    }
+    if (e.target.closest('#save') && !document.getElementById('save').disabled) {
+      AF.go('06-forwarding.html', '&new=1');
+    }
+  });
+
+  document.addEventListener('af:render', function () {
+    est = Date.now();
+    FW.renderList(document.getElementById('list'), 'before', '', true);
+    document.getElementById('tiles').innerHTML = FW.tiles('before');
+    ['host', 'port'].forEach(function (id) { document.getElementById(id).addEventListener('input', function () { f.tested = ''; document.getElementById('test-r').innerHTML = ''; render(); }); });
+    document.getElementById('name').addEventListener('input', function (e) { e.target.dataset.touched = '1'; render(); });
+    if (AF.params.get('scope') === 'query') f.scope = 'query'; // Search "이 조건으로 전송 만들기"로 온 경우
+    render();
+    tick();
+    setInterval(tick, 1000);
+  });
+</script>
+</body>
+</html>
