@@ -167,6 +167,16 @@ public final class ExportWriter implements RowSink, AutoCloseable {
         return truncated && lastTimeMicros >= 0 ? OptionalLong.of(lastTimeMicros) : OptionalLong.empty();
     }
 
+    /**
+     * 마지막으로 쓴 행의 시각. 쓴 행이 없으면 빈 값.
+     *
+     * <p>{@link #resumeFromMicros}와 달리 이쪽이 끊지 않았어도 돌려준다 — 엔진이 커서 없이 끊었을 때 핸들러가
+     * 이어받을 자리로 쓴다.
+     */
+    public OptionalLong lastWrittenMicros() {
+        return lastTimeMicros >= 0 ? OptionalLong.of(lastTimeMicros) : OptionalLong.empty();
+    }
+
     @Override
     public void close() throws IOException {
         out.close();

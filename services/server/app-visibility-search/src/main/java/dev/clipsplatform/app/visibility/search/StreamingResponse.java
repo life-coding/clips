@@ -75,6 +75,18 @@ final class StreamingResponse {
      */
     void complete(ApiResponse response) throws IOException {
         startAttempted = true;
+        if (response.file().isPresent()) {
+            ApiResponse.FileBody file = response.file().get();
+            try {
+                sink.sendFile(response.status(), response.contentType(), response.headers(), file.path(),
+                        file.length());
+            } catch (IOException e) {
+                // 파일 읽기 실패와 출력 실패를 가르지 않는다. 어느 쪽이든 머리가 나간 뒤라 연결을 끊는 것밖에 없다.
+                outputBroken = true;
+                throw e;
+            }
+            return;
+        }
         try {
             out = sink.start(response.status(), response.contentType(), response.headers());
         } catch (IOException e) {
