@@ -88,6 +88,8 @@ class AlertEvidenceE2eIT {
 
     private static ClickHouseConnection clickhouse;
     private static ServerApplication server;
+    /** 기동 직후, 어떤 시험도 룰을 바꾸기 전의 알람 룰 리비전(새 DB라 기동 전은 0이다). */
+    private static long startupRevision;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private static String required(String name) {
@@ -145,6 +147,16 @@ class AlertEvidenceE2eIT {
         server = ServerApplication.start(ServerConfig.from(values, Map.of(
                 "DATA_STORE_CLICKHOUSE_PASSWORD", required("CLICKHOUSE_PASSWORD"),
                 "PLATFORM_DB_POSTGRESQL_PASSWORD", required("POSTGRES_PASSWORD"))), List.of(), System.nanoTime());
+        startupRevision = awaitStartupRevision();
+    }
+
+    /** 기동 통지(장비 유형 코드표 → 알람 룰 리비전)는 감시 스레드가 하므로 잠시 기다린다. 오지 않으면 0이다. */
+    private static long awaitStartupRevision() throws Exception {
+        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        HttpResponse<String> snapshot = client.send(HttpRequest.newBuilder(
+                internal("/internal/alerting/rules/snapshot?since=0&wait=10")).timeout(Duration.ofSeconds(20)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        return snapshot.statusCode() == 200 ? Fixture.number(Fixture.parse(snapshot.body()), "/revision") : 0;
     }
 
     @AfterAll
@@ -232,6 +244,13 @@ class AlertEvidenceE2eIT {
         assertEquals(200, fired.statusCode(), fired.body());
         JsonObject alert = waitForAlert(ruleId);
         assertEvidenceCount(Fixture.text(alert, "/id"), 2);
+    }
+
+    @Test
+    void serverStartupRaisesRuleRevisionOnce() {
+        // lead 2026-12-22: 장비 유형 저장 직후·리비전 올리기 전에 죽은 틈을 메우려 기동 때 한 번 올린다. 새 DB의 리비전은 0이고
+        // 기동 중에 룰을 바꾸는 것은 없다 — 1이면 기동 통지다.
+        assertEquals(1, startupRevision, "기동 때 알람 룰 리비전이 한 번 오른다");
     }
 
     @Test

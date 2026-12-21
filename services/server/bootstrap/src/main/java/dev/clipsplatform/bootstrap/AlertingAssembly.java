@@ -71,7 +71,8 @@ final class AlertingAssembly implements AutoCloseable {
         Alerting alerting = Alerting.start(dataSource, new AuditLog(dataSource), new Alerting.Settings(
                 builtinRules(), secrets, ConsoleChannel.NONE, OperatorDirectory.development(), settings.publicUrl())
                 .withDeviceTypeCodes(deviceTypeCodes(deviceTypes)), clock);
-        // 코드표를 새로 읽은 뒤에 리비전을 올린다(Alerting.deviceTypesChanged 주석) — 감시 스레드가 그 순서를 지킨다.
+        // 코드표를 새로 읽은 뒤에 리비전을 올린다(Alerting.deviceTypesChanged 주석) — 감시 스레드가 그 순서를 지킨다. 기동 때 한 번 올리고
+        // 그 뒤로는 사용자 정의 유형이 바뀔 때 올린다(lead 2026-12-22).
         deviceTypes.start(alerting::deviceTypesChanged);
         return new AlertingAssembly(alerting, secrets);
     }

@@ -102,16 +102,55 @@ class DeviceTypeCodeIndexTest {
     }
 
     @Test
+    void watcherAnnouncesOnceAtStartupEvenWithoutChange() throws Exception {
+        signal.observe(7);
+        AtomicInteger announced = new AtomicInteger();
+        CountDownLatch first = new CountDownLatch(1);
+        try (DeviceTypeCodeIndex watched = new DeviceTypeCodeIndex(CONTENT, signal, table::get)) {
+            watched.start(() -> {
+                announced.incrementAndGet();
+                first.countDown();
+            });
+            assertTrue(first.await(5, TimeUnit.SECONDS), "저장 직후 죽은 틈을 메우려 기동 때 한 번 알린다");
+            signal.raise(8);
+            Thread.sleep(300);
+            assertEquals(1, announced.get(), "표가 그대로면 그 뒤로는 알리지 않는다");
+        }
+    }
+
+    @Test
+    void failedStartupAnnouncementIsRetried() throws Exception {
+        signal.observe(7);
+        AtomicInteger attempts = new AtomicInteger();
+        CountDownLatch done = new CountDownLatch(1);
+        try (DeviceTypeCodeIndex watched = new DeviceTypeCodeIndex(CONTENT, signal, table::get)) {
+            watched.start(() -> {
+                if (attempts.incrementAndGet() == 1) {
+                    throw new IllegalStateException("알람 DB 실패");
+                }
+                done.countDown();
+            });
+            assertTrue(done.await(5, TimeUnit.SECONDS), "실패한 기동 통지는 다시 간다");
+        }
+    }
+
+    @Test
     void watcherAnnouncesAfterReloading() throws Exception {
         signal.observe(7);
         CountDownLatch changed = new CountDownLatch(1);
         AtomicReference<OptionalLong> seenAtAnnouncement = new AtomicReference<>();
         try (DeviceTypeCodeIndex watched = new DeviceTypeCodeIndex(CONTENT, signal, table::get)) {
             watched.codeOf("MAIL-GW");
+            CountDownLatch started = new CountDownLatch(1);
             watched.start(() -> {
+                if (started.getCount() > 0) {
+                    started.countDown();
+                    return;
+                }
                 seenAtAnnouncement.set(watched.codeOf("WAF"));
                 changed.countDown();
             });
+            assertTrue(started.await(5, TimeUnit.SECONDS), "기동 때 한 번 알린다(lead 2026-12-22)");
             table.set(Map.of("MAIL_GW", 1000L, "WAF", 1001L));
             signal.raise(8);
             assertTrue(changed.await(5, TimeUnit.SECONDS), "신호를 받고 바뀐 표를 알린다");

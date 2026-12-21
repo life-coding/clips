@@ -5,7 +5,8 @@ package dev.clipsplatform.data.ingestconfig;
 // 장비 유형 등록·수정·폐기는 언제나 리비전을 올린다(ConfigChangeLog). 그래서 알람의 발동 저장·스냅샷 트랜잭션 안에서 이름을 풀 때 DB 연결을
 // 하나 더 쓰지 않는다(H35 남은 문제 3).
 //
-// 감시 스레드가 신호를 기다리다 표를 다시 읽고, 사용자 정의 이름·코드가 바뀌었으면 변경 통지(onChange)를 부른다. 통지는 표를 새로 읽은
+// 감시 스레드가 신호를 기다리다 표를 다시 읽고, 사용자 정의 이름·코드가 바뀌었으면 변경 통지(onChange)를 부른다(기동 때도 한 번 —
+// 저장 직후 죽은 틈을 메운다, lead 2026-12-22). 통지는 표를 새로 읽은
 // 뒤에만 간다 — 알람이 리비전을 올리고 스냅샷을 다시 만들 때 새 표를 보게 한다.
 
 import java.sql.PreparedStatement;
@@ -48,6 +49,11 @@ public final class DeviceTypeCodeIndex implements AutoCloseable {
     private final AtomicReference<Map<String, Long>> announced = new AtomicReference<>();
     private final Object reloadLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean();
+    /**
+     * 기동 통지가 남았다(lead 2026-12-22): 장비 유형을 커밋하고 리비전을 올리기 전에 server가 죽었으면 그 변경을 알 길이 없다 — 기동 때
+     * 새 표를 읽은 뒤 한 번 알려 메운다. 기동은 드물어 realtime이 스냅샷을 다시 받는 비용이 작다.
+     */
+    private final AtomicBoolean startupPending = new AtomicBoolean();
     private final AtomicReference<Thread> thread = new AtomicReference<>();
 
     DeviceTypeCodeIndex(ContentPack content, RevisionSignal signal, Supplier<Map<String, Long>> loadCustom) {
@@ -120,15 +126,16 @@ public final class DeviceTypeCodeIndex implements AutoCloseable {
             long revision = signal.current();
             Loaded fresh = new Loaded(revision, loadCustom.get());
             cache.set(fresh);
-            // 처음 읽은 표가 기준이다 — 기동 때 통지하지 않는다(스냅샷은 아직 이 표로만 만들어졌다).
+            // 처음 읽은 표가 비교 기준이다. 기동 때의 한 번은 표와 상관없이 감시 스레드가 알린다(startupPending).
             announced.compareAndSet(null, fresh.custom());
             return fresh;
         }
     }
 
     /**
-     * 감시 스레드를 띄운다. 사용자 정의 이름·코드가 바뀌면(등록·이름 변경·폐기) {@code onChange}를 부른다 — 표를 새로 읽은 뒤다.
-     * {@code onChange}가 실패하면(예외) 잠시 뒤 다시 부른다. 두 번째 호출은 아무것도 하지 않는다.
+     * 감시 스레드를 띄운다. 표를 읽은 뒤 {@code onChange}를 한 번 부르고(기동 — {@link #startupPending}), 그 뒤로는 사용자 정의
+     * 이름·코드가 바뀌면(등록·이름 변경·폐기) 부른다 — 언제나 표를 새로 읽은 뒤다. {@code onChange}가 실패하면(예외) 잠시 뒤 다시 부른다.
+     * 두 번째 호출은 아무것도 하지 않는다.
      *
      * @param onChange 감시 스레드에서만 불린다
      */
@@ -136,6 +143,7 @@ public final class DeviceTypeCodeIndex implements AutoCloseable {
         if (!running.compareAndSet(false, true)) {
             return;
         }
+        startupPending.set(true);
         Thread worker = Thread.ofPlatform().daemon().name("device-type-code-index").unstarted(() -> loop(onChange));
         thread.set(worker);
         worker.start();
@@ -167,14 +175,16 @@ public final class DeviceTypeCodeIndex implements AutoCloseable {
         }
     }
 
-    /** 낡았으면 다시 읽고, 통지한 표와 다르면 통지한다. 감시 스레드(와 시험)만 부른다. */
+    /** 낡았으면 다시 읽고, 기동 통지가 남았거나 통지한 표와 다르면 통지한다. 감시 스레드(와 시험)만 부른다. */
     void refreshAndAnnounce(Runnable onChange) {
         Loaded loaded = fresh();
         Map<String, Long> before = announced.get();
-        if (before != null && !before.equals(loaded.custom())) {
+        if (startupPending.get() || (before != null && !before.equals(loaded.custom()))) {
             onChange.run();
+            startupPending.set(false);
             announced.set(loaded.custom());
-            LOG.log(System.Logger.Level.INFO, "사용자 정의 장비 유형이 바뀌어 알린다(유형 {0}개)", loaded.custom().size());
+            LOG.log(System.Logger.Level.INFO, "장비 유형 코드표를 알린다(기동 또는 사용자 정의 유형 변경, 유형 {0}개)",
+                    loaded.custom().size());
         }
     }
 
