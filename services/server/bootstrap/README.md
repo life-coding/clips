@@ -39,7 +39,14 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 
 # 배포용 실행 스크립트(bin/clips-server)와 라이브러리 묶음
 ./gradlew :services:server:bootstrap:installDist     # build/install/clips-server/
+
+# 최상위 관리자 복구(AC-R13): 새 1회용 비밀번호를 platform.iam.initial_password_file에 쓰고(0600), 잠금을 풀고, 세션을 끊는다.
+# 비밀번호는 화면에 찍지 않는다. 감사에 남는다(주체 system, 사유 "로컬 복구"). 서버가 떠 있어도 된다(30초 안에 반영).
+build/install/clips-server/bin/clips-server reset-admin-password --config /etc/<패키지>/server.properties
 ```
+
+**첫 기동**: PostgreSQL이 있고 최상위 관리자가 없으면 `admin` 계정과 무작위 1회용 비밀번호(20자)를 만들어
+`platform.iam.initial_password_file`에 쓴다. 이 비밀번호로 로그인하면 비밀번호 변경만 할 수 있고, 바꾸면 파일을 지운다(access.md §4.3.5).
 
 `run-dev.sh`는 `DATA_STORE_CLICKHOUSE_PASSWORD`가 비어 있으면 `deploy/compose/.env`의 `CLICKHOUSE_PASSWORD`를 읽어 넘긴다.
 
@@ -105,9 +112,12 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 | `data.ingest.config.seed_file` | (없음) | 첫 기동 씨앗: ingest 설정 파일(`listeners`·`devices`). **DB가 처음일 때 한 번만** 넣는다(IC-D10) |
 | `data.ingest.device_status.stale_after` | `300s` | 장비 수신 상태의 "수신 중"과 "끊김" 경계 |
 | `data.alerting.secret_key` | (없음 → 임시 키) | 알람 채널 비밀 값(SMTP 비밀번호·Webhook 서명 키) 암호화 키, Base64 32바이트(H30, AL-N9). **환경 변수 `DATA_ALERTING_SECRET_KEY`로만.** 없으면 프로세스 동안만 쓰는 임시 키라 재기동 뒤 비밀 값을 다시 넣어야 한다(시작 경고) |
-| `platform.http.public_url` | (없음) | 콘솔 주소. 알람 통지 본문의 `console_url`(`<주소>/alerts/<id>`). 없으면 `null` |
+| `platform.http.public_url` | (없음) | 콘솔 주소. 알람 통지 본문의 `console_url`(`<주소>/alerts/<id>`). 없으면 `null` — 인증 필터의 CSRF 검사도 이 출처를 받는다 |
+| `platform.iam.development_bypass` | `false` | **개발 전용** 인증 우회(작업 P3). 켜면 로그인 없이 모든 경로가 개발용 사용자로 열린다. 루프백이 아닌 `platform.http.host`와 함께 켜면 기동을 거절한다 |
+| `platform.iam.initial_password_file` | `./data/initial-admin-password` | 최상위 관리자 1회용 비밀번호 파일(access.md §4.3.5). 첫 기동(최상위 관리자가 없을 때)과 복구 명령이 0600으로 쓰고, 비밀번호를 바꾸면 지운다. 설치는 root 전용 경로로 바꾼다(D-a) |
+| `platform.iam.allowed_origins` | (없음) | 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)에 더 받아 줄 `Origin`(쉼표, `scheme://host[:port]`). 요청 `Host`와 같은 출처는 늘 받는다(CSRF, AC-N4) |
 
-기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`device.registry.*`·
+기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`platform.iam.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`device.registry.*`·
 `app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
 거절한다(오타가 조용히 기본값이 되지 않게). 설정 요약 로그에는 비밀값과 저장소 접속 정보가 나오지 않는다.
 
@@ -115,9 +125,11 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 
 | 경로 | 처리 |
 |---|---|
+| (모든 경로, 먼저) | **인증·권한 필터**(작업 P3, access.md §4.5.3): 쿠키 `session` → 세션 → 주체(없으면 `401 common.unauthorized`) → 경로 틀 → 판정 분류(빌드 때 계약에서 생성한 표, `platform-authz`) → 권한 집합에 있나(없으면 `403 common.forbidden`). 표에 없는 경로는 거부(AC-N5). 비밀번호를 바꿔야 하면 변경·내 정보·로그아웃 말고 `403 common.password-change-required`. 상태를 바꾸는 요청은 `Origin`(없으면 `Referer`)이 콘솔 출처여야 한다. 인증 없이 열리는 경로는 `POST /api/v1/session` 하나. 본문을 읽기 전에 판정한다. PostgreSQL이 없으면(계정 저장소 없음) 개발 우회를 켜지 않은 한 `/api` 요청은 `503` |
+| `/api/v1/session…`·`/api/v1/users…`·`/api/v1/settings/security` | `AccessApi` → `platform-iam`(spec/openapi/access.yaml). 벽걸이 세션 발급(`kiosk-sessions`)은 계약 O12 결정 전이라 `503` |
 | `/api/...` 전부 | `QueryApi`에 넘긴다. 엔드포인트·오류 형식은 [app-visibility-search README §1·§3](../app-visibility-search/README.md) |
 | `/api/v1/ops/...` 전부 | `OpsApi`에 넘긴다(H6). 엔드포인트·결정은 [app-visibility-ops README](../app-visibility-ops/README.md) |
-| `/api/v1/alerts…`·`/api/v1/alert-rules…`·`/api/v1/notification-channels…` | `AlertingApi`에 넘긴다(H30). PostgreSQL이 없으면 503. 인증 전이라 개발용 사용자로 부른다. [data-alerting README](../data-alerting/README.md) |
+| `/api/v1/alerts…`·`/api/v1/alert-rules…`·`/api/v1/notification-channels…` | `AlertingApi`에 넘긴다(H30). PostgreSQL이 없으면 503. 로그인한 주체로 부른다(개발 우회면 개발용 사용자). [data-alerting README](../data-alerting/README.md) |
 | `POST /internal/alerting/firings` (내부 포트) | realtime 발동 → 알람 저장소(H30). 설정 저장소 내부 포트(루프백)에 함께 연다 |
 | `GET /internal/metrics` | 프로세스 지표 (`ops-metrics.yaml` `ProcessMetrics`). **루프백에서 온 요청만**. 그 밖은 404 |
 
@@ -209,6 +221,7 @@ Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `C
 | (위와 같은 명령) `OpsHttpTest` | 운영 API 조립과 루프백 HTTP: `/api/v1/ops/pipeline`, SSE 프레임(`event`·`id`·`data`, `id` = `collected_at` epoch ms), 종료가 열린 SSE에 붙잡히지 않음, 304에 JDK 경고 없음 | 없음 |
 | `./gradlew :services:server:bootstrap:integrationTest` | 설정 → 조립 → HTTP → `engine=clickhouse` 검색·통계 왕복 | 공유 ClickHouse, DB `clips_h`만 |
 | `./gradlew :services:server:bootstrap:postgresIntegrationTest` | `ConfigStoreIT`: 공개 포트로 리스너 등록 → 내부 포트 long-poll이 깨어남 → 스냅샷, 적용 보고 → 리비전 상태 `in_sync`, 재기동 뒤 유지, 공개 포트에 `/internal/` 없음 | 공유 PostgreSQL, DB `clips_h9`만(`POSTGRES_USER`·`POSTGRES_PASSWORD`) |
+| `./gradlew :services:server:bootstrap:postgresIntegrationTest --tests "*AccessHttpIT"` | 첫 기동 → 1회용 비밀번호 로그인 → 변경 강제 → 계정 추가 → 읽기 관리자 거부 → 로그아웃, 비밀값이 로그에 없음(작업 P3) | 공유 PostgreSQL, DB `clips_p3`만 |
 
 ```bash
 export CLICKHOUSE_USER=clips_dev          # deploy/compose/.env 의 값

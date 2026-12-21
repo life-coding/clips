@@ -37,6 +37,8 @@ tasks.withType<Test>().configureEach {
     // 테스트가 콘텐츠와 spec/을 읽는다. 네트워크·외부 서비스는 쓰지 않는다 (AGENTS.md §6).
     systemProperty("clips.schemaDir", schemaDir.asFile.absolutePath)
     systemProperty("clips.specDir", specDir.asFile.absolutePath)
+    // spec/이 바뀌면 테스트를 다시 돌린다. 경로만 넘기면 Gradle이 입력으로 보지 않아 CI 캐시가 옛 성공을 재사용했다(S28 cidr 때 실제로 놓쳤다).
+    inputs.dir(rootProject.file("spec")).withPropertyName("specDir").withPathSensitivity(PathSensitivity.RELATIVE)
     // 골든 기대값을 다시 쓰는 스위치. 사람이 일부러 켜고 diff를 읽은 뒤 커밋한다
     // (schema/generator/src/test/java/.../GoldenTest.java 참고).
     systemProperty("clips.writeGolden", providers.systemProperty("clips.writeGolden").getOrElse("false"))

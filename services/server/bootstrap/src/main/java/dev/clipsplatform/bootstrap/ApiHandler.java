@@ -12,7 +12,7 @@ import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.ResponseAbortedException;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import dev.clipsplatform.data.alerting.AlertingApi;
-import dev.clipsplatform.data.alerting.Operator;
+import dev.clipsplatform.platform.iam.Principal;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,13 +55,15 @@ final class ApiHandler implements HttpHandler {
     private final StreamAbortCounter aborts;
     /** 알람 API(H30). 설정 저장소(PostgreSQL)가 없으면 비어 있고, 알람 경로는 503이다. */
     private final Optional<AlertingApi> alerting;
+    /** 인증·권한 필터와 계정 API. */
+    private final AccessAssembly access;
 
-    ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts) {
-        this(api, ops, maxRequestBytes, aborts, Optional.empty());
-    }
-
+    /**
+     * @param access 인증·권한 필터와 계정 API(작업 P3). 모든 요청이 본문을 읽기 전에 이 필터를 지난다
+     */
     ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts,
-            Optional<AlertingApi> alerting) {
+            Optional<AlertingApi> alerting, AccessAssembly access) {
+        this.access = access;
         this.alerting = alerting;
         this.api = api;
         this.ops = ops;
@@ -74,6 +76,16 @@ final class ApiHandler implements HttpHandler {
         ExchangeSink sink = new ExchangeSink(exchange);
         ApiRequest headersOnly = new ApiRequest(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
                 Map.of(), headers(exchange), "");
+        // 인증·권한 판정을 본문보다 먼저 한다(docs/spec/access.md §4.5.3 3단계) — 인증 전 요청에 본문 상한만큼 읽어 주지 않는다.
+        AccessGate.Decision decision = access.check(headersOnly);
+        if (decision.denial().isPresent()) {
+            sink.send(decision.denial().get());
+            return;
+        }
+        Optional<Principal> principal = decision.principal();
+        Optional<String> sourceIp = Optional.ofNullable(exchange.getRemoteAddress())
+                .map(address -> address.getAddress() == null ? address.getHostString()
+                        : address.getAddress().getHostAddress());
         Optional<Map<String, List<String>>> query = queryParameters(exchange.getRequestURI().getRawQuery());
         if (query.isEmpty()) {
             sink.send(api.badRequest(headersOnly, "질의 문자열이 상한을 넘었거나 올바르지 않다"));
@@ -92,8 +104,14 @@ final class ApiHandler implements HttpHandler {
         }
         ApiRequest request = new ApiRequest(headersOnly.method(), headersOnly.path(), query.get(),
                 headersOnly.headers(), body);
+        if (AccessApi.handles(request.path())) {
+            sink.send(access.api().map(bound -> bound.handle(request, principal, sourceIp))
+                    .orElseGet(() -> Problems.of(503, "urn:problem:common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                            "계정 저장소(PostgreSQL)가 구성되지 않았다", Problems.requestId(request))));
+            return;
+        }
         if (AlertingApi.handles(request.path())) {
-            sink.send(alerting(request));
+            sink.send(alerting(request, principal));
             return;
         }
         if (OpsApi.handles(request.path())) {
@@ -121,9 +139,9 @@ final class ApiHandler implements HttpHandler {
     }
 
     /**
-     * 알람 API(/api/v1/alerts·alert-rules·notification-channels). 인증 전이라 개발용 사용자로 부른다(AlertingAssembly 주석).
+     * 알람 API(/api/v1/alerts·alert-rules·notification-channels). 로그인한 주체로 부른다. 개발 우회 모드면 개발용 사용자다.
      */
-    private ApiResponse alerting(ApiRequest request) {
+    private ApiResponse alerting(ApiRequest request, Optional<Principal> principal) {
         Optional<String> requestId = request.header(ApiRequest.REQUEST_ID_HEADER);
         if (alerting.isEmpty()) {
             String id = requestId.orElse("-");
@@ -133,7 +151,7 @@ final class ApiHandler implements HttpHandler {
             return new ApiResponse(503, ApiResponse.PROBLEM_JSON, Map.of("X-Request-Id", id), body);
         }
         AlertingApi.Response response = alerting.get().handle(request.method(), request.path(),
-                request.queryParameters(), requestId, request.body(), Operator.development());
+                request.queryParameters(), requestId, request.body(), AccessAssembly.operator(principal));
         return new ApiResponse(response.status(), response.contentType(), response.headers(), response.body());
     }
 

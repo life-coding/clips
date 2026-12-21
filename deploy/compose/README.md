@@ -109,6 +109,9 @@ docker exec -it clips-dev-postgres psql -U clips_dev -d clips_h
 | G. store-lucene | `feat/store-lucene-*` | `clips_g` | `services/store-lucene/` |
 | H. server-query | `feat/server-query-*` | `clips_h` | `services/server/data-query`, `services/server/app-visibility-search` |
 | H9. 수신 설정 (PostgreSQL만) | `feat/server-*` | `clips_h9` | `services/server/data-ingest-config`, `services/server/app-visibility-ops` — 통합 테스트가 스키마를 지우고 만들어 `clips_h`와 나눴다(H9). B9에서 init에 더했다 |
+| H30. 알람 (PostgreSQL만) | `feat/server-*` | `clips_h30` | `services/server/data-alerting` — 통합 테스트가 data·platform 스키마를 지우고 만든다. P3 PR에서 init에 더했다(CI에 DB가 없었다) |
+| P3. 계정·세션 (PostgreSQL만) | `feat/platform-*` | `clips_p3` | `services/server/platform-iam`, bootstrap `AccessHttpIT` — 통합 테스트가 platform·data·device 스키마를 지우고 만든다 |
+| R1. 실시간 룰 (PostgreSQL만) | `feat/realtime-*` | `clips_r1` | `services/server/data-alerting` `RealtimeRuleSnapshotIT` — P3 PR에서 init에 더했다(CI에 DB가 없었다) |
 | I. bench | `feat/bench-*` | `clips_i` | `tools/bench`, `docs/poc/` |
 
 > B(tools)와 J(poc-console)는 DB를 직접 쓰지 않으므로 DB가 없다.

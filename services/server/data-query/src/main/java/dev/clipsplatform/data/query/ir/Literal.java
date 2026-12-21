@@ -95,6 +95,8 @@ public record Literal(LiteralType type, Object value) implements Comparable<Lite
             case BOOL -> Boolean.compare(boolValue(), other.boolValue());
             case IP -> ipValue().compareTo(other.ipValue());
             case TIMESTAMP -> timestampValue().compareTo(other.timestampValue());
+            // IrReader가 cidr를 받지 않으므로 여기 올 수 없다.
+            case CIDR -> throw new IllegalStateException("cidr 리터럴은 만들어지지 않는다");
         };
     }
 
@@ -106,6 +108,7 @@ public record Literal(LiteralType type, Object value) implements Comparable<Lite
             case BOOL -> Boolean.class;
             case IP -> IpAddress.class;
             case TIMESTAMP -> Instant.class;
+            case CIDR -> throw new IllegalStateException("cidr 리터럴은 만들어지지 않는다");
         };
     }
 }

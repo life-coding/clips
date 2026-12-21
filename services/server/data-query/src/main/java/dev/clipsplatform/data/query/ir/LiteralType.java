@@ -13,7 +13,12 @@ public enum LiteralType {
     BOOL("bool", false),
     IP("ip", true),
     COUNTRY("country", false),
-    TIMESTAMP("timestamp", true);
+    TIMESTAMP("timestamp", true),
+    /**
+     * IP 대역(S28, spec/ir common.schema.json). 계약에는 있으나 엔진은 아직 평가하지 않는다 —
+     * {@code QueryValidator}가 "지원하지 않는 리터럴"로 거절한다. 순서 비교에 쓸 수 없다.
+     */
+    CIDR("cidr", false);
 
     private final String wireName;
     private final boolean ordered;

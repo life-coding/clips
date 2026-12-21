@@ -17,6 +17,10 @@ include(
     "services:server:platform-job",
     // 감사로그 모델과 트랜잭션 아웃박스(platform 스키마) — 작업 P2 (ADR-0006)
     "services:server:platform-audit",
+    // 굵은 권한·경로 → 판정 분류 표(빌드 때 계약에서 생성)·allows — 작업 P3 (docs/spec/access.md §4.5.3). 의존 없음
+    "services:server:platform-authz",
+    // 계정·비밀번호·잠금·세션·최상위 관리자(platform 스키마) — 작업 P3 (docs/spec/access.md §4.3)
+    "services:server:platform-iam",
     // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
     "services:server:device-registry",
     "services:server:data-ingest-config",
