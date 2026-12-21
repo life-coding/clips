@@ -396,12 +396,17 @@ jobs:
         if: failure() && steps.probe.outputs.run == 'true'
         run: docker compose -f deploy/compose/docker-compose.yml logs --tail 200
 
+      # 통합 태스크마다 리포트 디렉터리가 다르다(build/reports/tests/<태스크 이름>). 전에는 integrationTest만 올려
+      # postgresIntegrationTest·alertingE2eTest(H34 e2e)가 돌아도 리포트에 보이지 않았다(H35).
       - name: 테스트 리포트 올리기
         if: ${{ !cancelled() && steps.probe.outputs.run == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: integration-test-reports
-          path: '**/build/reports/tests/integrationTest/**'
+          path: |
+            **/build/reports/tests/integrationTest/**
+            **/build/reports/tests/postgresIntegrationTest/**
+            **/build/reports/tests/alertingE2eTest/**
           if-no-files-found: ignore
           retention-days: 7
 

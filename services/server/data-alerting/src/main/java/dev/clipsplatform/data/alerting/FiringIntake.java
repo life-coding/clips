@@ -10,7 +10,6 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
-import dev.clipsplatform.data.query.json.JsonString;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -25,7 +24,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import javax.sql.DataSource;
 
 /** 발동 처리기. 스레드 안전하다(상태는 DB에만 있다). */
@@ -392,26 +390,12 @@ final class FiringIntake {
     }
 
     /**
-     * 룰의 장비 유형 → {@code device_type in [코드…]}. {@code "*"}이거나 이름 하나라도 코드로 풀리지 않으면 빈 값 — 실시간 룰 스냅샷도
-     * 풀리지 않는 룰은 싣지 않으므로(DeviceTypeCodes) 그런 룰의 발동은 장비 유형으로 걸러지지 않았다. 근거만 좁히면 센 것과 어긋난다.
+     * 룰의 장비 유형 → {@code device_type in [코드…]}({@link AppliesTo}). {@code "*"}이거나 풀리지 않으면 빈 값 — 풀리지 않는 룰은
+     * 실시간 스냅샷에도 싣지 않고 주기 평가도 하지 않으므로(H35) 그런 발동은 옛 스냅샷에서 왔거나 유형이 그 뒤 폐기된 것이다. 장비 유형으로
+     * 걸러 센 것이 아니라서 근거만 좁히면 센 것과 어긋난다.
      */
     static Optional<JsonObject> appliesTo(RuleDefinition rule, DeviceTypeCodes deviceTypes) {
-        if (!(rule.appliesTo() instanceof JsonArray names) || names.size() == 0) {
-            return Optional.empty();
-        }
-        List<Json> codes = new ArrayList<>(names.size());
-        for (Json name : names.items()) {
-            if (!(name instanceof JsonString text)) {
-                return Optional.empty();
-            }
-            OptionalLong code = deviceTypes.codeOf(text.value());
-            if (code.isEmpty()) {
-                return Optional.empty();
-            }
-            codes.add(JsonObject.builder().put("type", "int64").put("value", code.getAsLong()).build());
-        }
-        return Optional.of(JsonObject.builder().put("op", "in").put("field", "device_type")
-                .put("values", JsonArray.of(codes)).build());
+        return AppliesTo.resolve(rule, deviceTypes).flatMap(AppliesTo::filter);
     }
 
     static JsonArray groupValuesJson(List<Firing.GroupValue> values) {

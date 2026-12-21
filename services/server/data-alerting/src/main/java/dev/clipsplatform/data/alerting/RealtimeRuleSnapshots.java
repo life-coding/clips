@@ -7,7 +7,6 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
-import dev.clipsplatform.data.query.json.JsonString;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -16,7 +15,6 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 
@@ -147,29 +145,16 @@ final class RealtimeRuleSnapshots {
                 || !Wire.USER_SCOPES.contains(rule.scope())) {
             return Optional.empty();
         }
-        Json codes;
-        if (rule.appliesTo() instanceof JsonArray names) {
-            List<Json> resolved = new ArrayList<>(names.size());
-            for (Json name : names.items()) {
-                if (!(name instanceof JsonString text)) {
-                    return Optional.empty();
-                }
-                OptionalLong code = deviceTypes.codeOf(text.value());
-                if (code.isEmpty() || code.getAsLong() < 1) {
-                    return Optional.empty();
-                }
-                resolved.add(Json.of(code.getAsLong()));
-            }
-            codes = JsonArray.of(resolved);
-        } else {
-            codes = Json.ofNull();
+        Optional<AppliesTo> appliesTo = AppliesTo.resolve(rule, deviceTypes);
+        if (appliesTo.isEmpty()) {
+            return Optional.empty();
         }
         return Optional.of(JsonObject.builder()
                 .put("rule_id", rule.id())
                 .put("rule_version", rule.ruleVersion())
                 .put("tenant_id", tenant)
                 .put("scope", rule.scope())
-                .put("device_type_codes", codes)
+                .put("device_type_codes", appliesTo.get().wireCodes())
                 .put("filter", rule.filter().get())
                 .put("threshold", rule.threshold().get().toJson())
                 .put("group_by", Fields.textArray(rule.groupBy()))

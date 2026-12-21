@@ -7,6 +7,9 @@ package dev.clipsplatform.bootstrap;
 //
 // DB는 ClickHouse·PostgreSQL 모두 clips_h34만 쓴다(AGENTS.md §6). 표·스키마를 지우고 만든다. 접속 정보는 환경 변수로만 받는다.
 // 태그 alerting-e2e라 `test`·다른 통합 태스크에서는 빠지고 `alertingE2eTest`에서만 돈다.
+//
+// H35: 장비 유형(applies_to)이 운영 조립에서 실제로 이어지는지 — 방화벽 전용 룰이 IPS 로그로 발동하지 않고(주기), 실시간 룰 스냅샷이
+// 장비 유형 코드를 싣고, 근거 건수가 발동 건수와 같다. 장비 유형 코드는 콘텐츠 코드표(schema/dictionaries/device-type.json)의 값이다.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,6 +65,24 @@ class AlertEvidenceE2eIT {
                 concat('h34 e2e row ', toString(number))
             FROM numbers(9)""";
 
+    /** 콘텐츠 코드표의 방화벽·침입방지 코드(schema/dictionaries/device-type.json). 시험이 기대하는 값이다. */
+    private static final long NGFW = 1;
+    private static final long IPS = 5;
+
+    /**
+     * H35 행: 같은 출발지 10.0.5.1의 {@code drop} — 방화벽 장비 20에서 2건, IPS 장비 21에서 3건. H34 룰은 {@code deny}만 세므로 겹치지
+     * 않는다. 값은 상수다.
+     */
+    private static final String INSERT_DEVICE_TYPES = """
+            INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time, tenant_id, site_id,
+                device_id, device_type, module_id, schema_version, flags, action, src_ip, dst_ip, dst_port, raw)
+            SELECT 'h35-e2e', number, now64(6) - INTERVAL (170 - number) SECOND,
+                now64(6) - INTERVAL (170 - number) SECOND, 0, 1,
+                if(number < 2, 20, 21), if(number < 2, %d, %d), 0, 1, 0,
+                'drop', toIPv6('10.0.5.1'), toIPv6('192.0.2.20'), 8443,
+                concat('h35 e2e row ', toString(number))
+            FROM numbers(5)""".formatted(NGFW, IPS);
+
     private static ClickHouseConnection clickhouse;
     private static ServerApplication server;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -91,6 +112,7 @@ class AlertEvidenceE2eIT {
             clickhouse.execute(statement);
         }
         clickhouse.execute(INSERT);
+        clickhouse.execute(INSERT_DEVICE_TYPES);
 
         try (Connection connection = DriverManager.getConnection(postgresUrl(), required("POSTGRES_USER"),
                 required("POSTGRES_PASSWORD")); Statement statement = connection.createStatement()) {
@@ -168,6 +190,74 @@ class AlertEvidenceE2eIT {
         JsonObject alert = waitForAlert(ruleId);
         checkScreenFlow(Fixture.text(alert, "/id"));
     }
+
+    @Test
+    void periodicFirewallOnlyRuleIgnoresIpsLogsAndEvidenceMatchesCount() throws Exception {
+        // 장비별로 세는 방화벽 전용 주기 룰: IPS 장비 21(3건)은 대상이 아니다 — 장비 유형이 질의에 빠지면 장비 21 알람도 생긴다.
+        String ruleId = createRule("{\"title\":\"H35 방화벽 전용 주기\",\"applies_to\":[\"NGFW\"],\"scope\":\"device\","
+                + "\"severity\":\"high\",\"filter\":" + DROP + ",\"threshold\":{\"window\":\"20m\",\"count_gte\":2},"
+                + "\"group_by\":[\"src_ip\"],\"evaluate_every\":\"10s\"}", "periodic");
+        JsonObject alert = waitForAlert(ruleId);
+        assertEquals("20", Fixture.text(alert, "/scope_id"), "방화벽 장비만 발동한다");
+        assertEquals(2, Fixture.number(alert, "/count"));
+        assertEvidenceCount(Fixture.text(alert, "/id"), 2);
+    }
+
+    @Test
+    void realtimeSnapshotCarriesDeviceTypeCodesAndEvidenceMatchesCount() throws Exception {
+        // 실시간 룰 스냅샷(R1)이 applies_to를 코드로 싣는다 — 전에는 조립이 코드표를 잇지 않아 이 룰이 빠졌다(excluded).
+        String ruleId = createRule("{\"title\":\"H35 방화벽 전용 실시간\",\"applies_to\":[\"NGFW\"],"
+                + "\"scope\":\"tenant\",\"severity\":\"high\",\"filter\":" + DROP + ",\"threshold\":{\"window\":\"1m\","
+                + "\"count_gte\":2},\"group_by\":[\"src_ip\"]}", "realtime");
+        HttpResponse<String> snapshot = send("GET", internal("/internal/alerting/rules/snapshot"), null);
+        assertEquals(200, snapshot.statusCode(), snapshot.body());
+        assertEquals(List.of(NGFW), deviceTypeCodes(Fixture.parse(snapshot.body()), ruleId), snapshot.body());
+        assertEquals(List.of(IPS), deviceTypeCodes(Fixture.parse(snapshot.body()), "ips.high_severity_attack"),
+                "기본 IPS 룰도 코드로 실린다");
+
+        // realtime이 방화벽 2건을 셌다고 발동을 넣는다. 테넌트 대상이라 근거에 장비 유형이 빠지면 IPS 3건까지 5건이 보인다.
+        Instant last = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        Instant first = last.minus(Duration.ofMinutes(5));
+        String firing = "{\"firing_id\":\"h35-rt-1\",\"kind\":\"fire\",\"rule_id\":\"" + ruleId + "\","
+                + "\"rule_version\":1,\"tenant_id\":0,\"scope_id\":\"0\",\"group_values\":["
+                + "{\"field\":\"src_ip\",\"value\":\"10.0.5.1\"}],"
+                + "\"count\":2,\"first_recv_time\":\"" + first + "\",\"last_recv_time\":\"" + last + "\","
+                + "\"evaluated_at\":\"" + last + "\"}";
+        HttpResponse<String> fired = send("POST", internal("/internal/alerting/firings"),
+                "{\"process\":\"realtime\",\"sent_at\":\"" + last + "\",\"rule_revision\":1,\"firings\":[" + firing
+                        + "]}");
+        assertEquals(200, fired.statusCode(), fired.body());
+        JsonObject alert = waitForAlert(ruleId);
+        assertEvidenceCount(Fixture.text(alert, "/id"), 2);
+    }
+
+    private static List<Long> deviceTypeCodes(JsonObject snapshot, String ruleId) {
+        for (Json item : ((JsonArray) Fixture.at(snapshot, "/rules")).items()) {
+            JsonObject rule = (JsonObject) item;
+            if (ruleId.equals(Fixture.text(rule, "/rule_id"))) {
+                JsonArray codes = (JsonArray) Fixture.at(rule, "/device_type_codes");
+                return codes.items().stream().map(code -> Long.parseLong(code.toJson())).toList();
+            }
+        }
+        throw new AssertionError("스냅샷에 룰이 없다(장비 유형을 풀지 못해 빠졌다): " + ruleId);
+    }
+
+    /** 상세의 근거 조건·기간으로 센 건수가 알람 건수와 같다(AlertEvidence, H35). */
+    private void assertEvidenceCount(String alertId, long expected) throws Exception {
+        HttpResponse<String> detailResponse = send("GET", api("/api/v1/alerts/" + alertId), null);
+        assertEquals(200, detailResponse.statusCode(), detailResponse.body());
+        JsonObject detail = Fixture.parse(detailResponse.body());
+        String evidence = Fixture.at(detail, "/evidence/filter").toJson();
+        assertTrue(evidence.contains("\"device_type\""), "근거 조건에 장비 유형이 있다: " + evidence);
+        String range = "{\"from\":\"" + Fixture.text(detail, "/evidence/time_range/from") + "\",\"to\":\""
+                + Fixture.text(detail, "/evidence/time_range/to") + "\",\"field\":\"recv_time\"}";
+        JsonObject rows = search(evidence, range, "recv_time", "desc", 50);
+        assertEquals(expected, Fixture.size(rows, "/rows"), rows.toJson());
+        assertEquals(expected, Fixture.number(detail, "/count"), "근거 건수 = 발동 건수");
+    }
+
+    private static final String DROP = "{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\","
+            + "\"value\":\"drop\"}}";
 
     private static final String DENY = "{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\","
             + "\"value\":\"deny\"}}";

@@ -6,13 +6,14 @@ package dev.clipsplatform.data.alerting;
 
 import java.util.OptionalLong;
 
-/** 장비 유형 이름을 코드로 바꾼다. 구현은 스레드 안전해야 한다(스냅샷 요청 스레드가 부른다). */
+/** 장비 유형 이름을 코드로 바꾼다. 구현은 스레드 안전해야 한다(스냅샷 요청·발동 수신·주기 평가 스레드가 부른다). */
 @FunctionalInterface
 public interface DeviceTypeCodes {
 
     /**
      * @param name 룰의 {@code applies_to}에 적힌 장비 유형 이름(대소문자는 장비 유형 규칙대로 구현이 본다)
-     * @return 코드. 모르는 이름이면 빈 값 — 그 룰은 스냅샷에 싣지 않는다(엉뚱한 장비에서 세지 않게)
+     * @return 코드. 모르는 이름이면 빈 값 — 그 룰은 스냅샷에 싣지 않고 주기 평가도 하지 않는다(엉뚱한 장비에서 세지 않게, AppliesTo)
+     * @throws AlertingStorageException 코드표를 읽을 수 없다 — 빈 값으로 답하지 않는다(룰이 조용히 빠진다)
      */
     OptionalLong codeOf(String name);
 

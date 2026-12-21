@@ -85,7 +85,7 @@ class PreviewJobTest {
         PeriodicEvaluator.Queries queries = PeriodicFixture.queries(PeriodicFixture.executor(bursts(NOW, 24)));
         AlertingFixture.MutableClock clock = new AlertingFixture.MutableClock(NOW);
         RuleDefinition long4h = PeriodicFixture.thresholdRule("draft", 1, "5m", 3, List.of("src_ip"), "tenant", "4h");
-        JsonObject grouped = result(run(new PreviewJob((tenant, spec) -> long4h, queries, clock)));
+        JsonObject grouped = result(run(new PreviewJob((tenant, spec) -> long4h, queries, PeriodicFixture.CODES, clock)));
         assertEquals(1L, Fields.integer(grouped, "notifications_total").orElseThrow());
         assertEquals(8L, Fields.integer(grouped, "firings_total").orElseThrow());
         assertEquals(false, Fields.bool(grouped, "extrapolated").orElseThrow());
@@ -93,11 +93,32 @@ class PreviewJobTest {
         assertEquals(7, Fields.array(grouped, "per_day").orElseThrow().size());
 
         RuleDefinition short1h = PeriodicFixture.thresholdRule("draft", 1, "5m", 3, List.of("src_ip"), "tenant", "1h");
-        JsonObject each = result(run(new PreviewJob((tenant, spec) -> short1h, queries, clock)));
+        JsonObject each = result(run(new PreviewJob((tenant, spec) -> short1h, queries, PeriodicFixture.CODES, clock)));
         assertEquals(8L, Fields.integer(each, "notifications_total").orElseThrow());
         JsonArray top = Fields.array(each, "top_keys").orElseThrow();
         assertEquals(1, top.size());
         assertEquals(8L, Fields.integer((JsonObject) top.get(0), "notifications").orElseThrow());
+    }
+
+    @Test
+    void countsOnlyTheRulesDeviceTypes() throws Exception {
+        // H35: 미리보기도 주기 평가와 같은 범위로 센다. 버스트는 장비 유형이 없는(0) 로그라 IPS 전용 룰에는 걸리지 않는다.
+        PeriodicEvaluator.Queries queries = PeriodicFixture.queries(PeriodicFixture.executor(bursts(NOW, 24)));
+        AlertingFixture.MutableClock clock = new AlertingFixture.MutableClock(NOW);
+        RuleDefinition ipsOnly = PeriodicFixture.thresholdRule("draft", 1, "5m", 3, List.of("src_ip"), "tenant", "1h",
+                Json.parse("[\"IPS\"]"));
+        JsonObject ips = result(run(new PreviewJob((tenant, spec) -> ipsOnly, queries, PeriodicFixture.CODES, clock)));
+        assertEquals(0L, Fields.integer(ips, "firings_total").orElseThrow());
+
+        // 이름을 풀 수 없으면 평가하지 않는 룰이다 — 질의 없이 0건.
+        RuleDefinition unknown = PeriodicFixture.thresholdRule("draft", 1, "5m", 3, List.of("src_ip"), "tenant", "1h",
+                Json.parse("[\"NOT_A_TYPE\"]"));
+        PeriodicEvaluator.Queries none = (tenantId, query, timeout) -> {
+            throw new AssertionError("풀 수 없는 룰은 묻지 않는다");
+        };
+        JsonObject skipped = result(run(new PreviewJob((tenant, spec) -> unknown, none, PeriodicFixture.CODES, clock)));
+        assertEquals(0L, Fields.integer(skipped, "firings_total").orElseThrow());
+        assertEquals(0L, Fields.integer(skipped, "notifications_total").orElseThrow());
     }
 
     @Test
@@ -112,7 +133,7 @@ class PreviewJobTest {
             return memory.aggregate(tenantId, query, timeout);
         };
         RuleDefinition rule = PeriodicFixture.thresholdRule("draft", 1, "5m", 3, List.of("src_ip"), "tenant", "1h");
-        JsonObject result = result(run(new PreviewJob((tenant, spec) -> rule, slowFirst,
+        JsonObject result = result(run(new PreviewJob((tenant, spec) -> rule, slowFirst, PeriodicFixture.CODES,
                 new AlertingFixture.MutableClock(NOW))));
         assertEquals(true, Fields.bool(result, "extrapolated").orElseThrow());
         assertEquals(8L * 7, Fields.integer(result, "notifications_total").orElseThrow());

@@ -294,6 +294,12 @@ class IngestConfigIT {
                     Optional.of("xtg-syslog-csv-v1")), ACTOR);
             assertEquals(1000, mail.code());
             assertEquals("MAIL-GW", mail.name());
+            // H35: 알람 룰 applies_to 풀이 — 내장은 콘텐츠에서, 사용자 정의는 DB에서. 이름 비교는 유일성 규칙과 같다.
+            assertEquals(java.util.OptionalLong.of(NGFW), types.codeOf("ngfw"));
+            assertEquals(java.util.OptionalLong.of(5), types.codeOf("IPS"), "폐기된 옛 IPS(6)가 아니라 이어받은 코드");
+            assertEquals(java.util.OptionalLong.of(1000), types.codeOf("mail_gw"));
+            assertTrue(types.codeOf("NO-SUCH").isEmpty());
+            assertTrue(types.codeOf("x".repeat(33)).isEmpty(), "이름 길이 규칙 밖");
             assertEquals(ConfigRejection.Kind.DEVICE_TYPE_NAME_CONFLICT, assertThrows(ConfigRejection.class,
                     () -> types.create(new DeviceTypeSpec("MAIL_GW", "x", Optional.empty(), Optional.empty()), ACTOR))
                     .kind(), "-와 _는 같은 글자다");
@@ -316,6 +322,7 @@ class IngestConfigIT {
             config.registry().delete(TENANT, device.id(), ACTOR);
             assertTrue(types.retire(mail.code(), ACTOR).isPresent());
             assertTrue(types.retire(mail.code(), ACTOR).isEmpty(), "폐기는 멱등이다");
+            assertTrue(types.codeOf("MAIL-GW").isEmpty(), "폐기된 유형은 풀지 않는다");
             assertEquals(RegistryRejection.Kind.UNKNOWN_REFERENCE, assertThrows(RegistryRejection.class,
                     () -> config.registry().create(TENANT, new DeviceSpec("메일 2", mail.code(), 0, IdentMode.IP,
                             MatchKeys.none(), Optional.empty(), Optional.empty(), true), ACTOR)).kind(),

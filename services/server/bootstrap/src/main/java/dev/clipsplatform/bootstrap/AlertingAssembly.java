@@ -7,14 +7,18 @@ package dev.clipsplatform.bootstrap;
 
 import dev.clipsplatform.data.alerting.Alerting;
 import dev.clipsplatform.data.alerting.AlertingApi;
+import dev.clipsplatform.data.alerting.AlertingStorageException;
 import dev.clipsplatform.data.alerting.BuiltinRules;
 import dev.clipsplatform.data.alerting.ConsoleChannel;
+import dev.clipsplatform.data.alerting.DeviceTypeCodes;
 import dev.clipsplatform.data.alerting.HealthEvaluator;
 import dev.clipsplatform.data.alerting.OperatorDirectory;
 import dev.clipsplatform.data.alerting.PeriodicJob;
 import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.platform.job.JobHandler;
 import dev.clipsplatform.data.alerting.SecretBox;
+import dev.clipsplatform.data.ingestconfig.ConfigStorageException;
+import dev.clipsplatform.data.ingestconfig.DeviceTypes;
 import dev.clipsplatform.data.schema.SchemaResources;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.audit.AuditSchema;
@@ -45,10 +49,12 @@ final class AlertingAssembly implements AutoCloseable {
 
     /**
      * @param dataSource 설정 저장소와 같은 DB(연결 상한을 함께 쓴다)
+     * @param deviceTypes 장비 유형 표(수신 설정 모듈) — 룰의 {@code applies_to}를 코드로 푼다(H35)
      * @throws dev.clipsplatform.data.alerting.AlertingStorageException 마이그레이션 실패
      * @throws IllegalArgumentException 기본 룰 묶음이 틀렸다(빌드 산출물 결함 — 기동을 멈춘다)
      */
-    static AlertingAssembly start(DataSource dataSource, ServerConfig.AlertingSettings settings, Clock clock) {
+    static AlertingAssembly start(DataSource dataSource, ServerConfig.AlertingSettings settings,
+            DeviceTypes deviceTypes, Clock clock) {
         // 룰·채널 변경 감사가 같은 트랜잭션에 platform.audit_outbox를 쓴다. 작업 조립(JobAssembly)과 순서가 바뀌어도 되게
         // 여기서도 올린다(Flyway는 멱등이다).
         AuditSchema.migrate(dataSource);
@@ -62,9 +68,24 @@ final class AlertingAssembly implements AutoCloseable {
             secrets = SecretBox.ephemeral();
         }
         Alerting alerting = Alerting.start(dataSource, new AuditLog(dataSource), new Alerting.Settings(
-                builtinRules(), secrets, ConsoleChannel.NONE, OperatorDirectory.development(), settings.publicUrl()),
-                clock);
+                builtinRules(), secrets, ConsoleChannel.NONE, OperatorDirectory.development(), settings.publicUrl())
+                .withDeviceTypeCodes(deviceTypeCodes(deviceTypes)), clock);
         return new AlertingAssembly(alerting, secrets);
+    }
+
+    /**
+     * 장비 유형 이름 → 코드를 알람 모듈에 잇는다(H35 — 전에는 잇지 않아 {@code "*"} 룰만 realtime에 갔고 주기 평가·근거 구간에 장비 유형이
+     * 빠졌다). 알람 모듈이 수신 설정 모듈에 직접 의존하지 않게 여기서 함수로 건넨다(DeviceTypeCodes 주석). 표를 읽지 못하면 알람 저장소
+     * 실패와 같게 다룬다(API 503, realtime·주기 평가는 다시 한다) — 빈 값으로 답하면 그 룰이 스냅샷에서 조용히 빠진다.
+     */
+    static DeviceTypeCodes deviceTypeCodes(DeviceTypes deviceTypes) {
+        return name -> {
+            try {
+                return deviceTypes.codeOf(name);
+            } catch (ConfigStorageException e) {
+                throw new AlertingStorageException("장비 유형 코드 조회", e);
+            }
+        };
     }
 
     /** 기본 알람 룰(A24 묶음). 원천 디렉터리가 아니라 생성물 하나를 클래스패스에서 읽는다(spec/content/README.md §7). */

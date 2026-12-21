@@ -91,16 +91,21 @@ final class PeriodicEvaluator {
     private final Queries queries;
     private final RuleSource rules;
     private final Sink sink;
+    private final DeviceTypeCodes deviceTypes;
     private final Clock clock;
     /** firing_id 앞머리. 재기동해도 겹치지 않게 기동 시각을 넣는다(realtime-alerting.md §3 "멱등"). */
     private final String firingPrefix;
     private long firingSequence;
     private final Map<RuleKey, RuleState> states = new HashMap<>();
 
-    PeriodicEvaluator(Queries queries, RuleSource rules, Sink sink, Clock clock) {
+    /**
+     * @param deviceTypes 룰의 {@code applies_to}를 질의 조건으로 풀 때 쓴다 — 실시간 스냅샷·근거 구간과 같은 범위(H35)
+     */
+    PeriodicEvaluator(Queries queries, RuleSource rules, Sink sink, DeviceTypeCodes deviceTypes, Clock clock) {
         this.queries = queries;
         this.rules = rules;
         this.sink = sink;
+        this.deviceTypes = deviceTypes;
         this.clock = clock;
         this.firingPrefix = "periodic-" + Long.toString(clock.millis(), 36) + "-";
     }
@@ -110,7 +115,7 @@ final class PeriodicEvaluator {
      *
      * @param storeLag 저장 지연(store 소비자 lag_seconds의 최대). 모르면 빈 값 — 0으로 본다
      * @return 이번에 평가한 룰 수
-     * @throws AlertingStorageException 룰 목록을 읽지 못했다 — 다음 회차에 다시 한다
+     * @throws AlertingStorageException 룰 목록이나 장비 유형 코드표를 읽지 못했다 — 다음 회차에 다시 한다
      */
     int evaluateDue(Optional<Duration> storeLag) {
         Instant now = clock.instant();
@@ -154,9 +159,20 @@ final class PeriodicEvaluator {
     private void evaluate(long tenantId, RuleDefinition rule, RuleState state, Instant end, Instant now) {
         Duration span = rule.threshold().map(threshold -> Durations.of(threshold.window())).orElse(every(rule));
         Instant from = end.minus(span);
+        Optional<AppliesTo> appliesTo = AppliesTo.resolve(rule, deviceTypes);
+        if (appliesTo.isEmpty()) {
+            // 장비 유형 이름을 코드로 풀 수 없다 — 실시간 스냅샷이 싣지 않는 것과 같게 평가하지 않는다(alerting.yaml "주기 룰 실행"
+            // 장비 유형 행). 빼고 세면 엉뚱한 장비에서 센다. 기억은 그대로 둔다 — 유형이 등록되면 다음 간격에 이어 센다.
+            if (!state.warned) {
+                LOG.log(System.Logger.Level.WARNING, "주기 룰의 장비 유형 이름을 코드로 풀 수 없어 평가하지 않는다: tenant={0}, rule={1}",
+                        String.valueOf(tenantId), rule.id());
+                state.warned = true;
+            }
+            return;
+        }
         List<RuleQueries.Hit> hits;
         try {
-            AggregationQuery query = RuleQueries.evaluation(rule, from, end);
+            AggregationQuery query = RuleQueries.evaluation(rule, appliesTo.get(), from, end);
             hits = RuleQueries.hits(rule, queries.aggregate(tenantId, query, QUERY_TIMEOUT));
         } catch (QueryException e) {
             // 룰 판이 IR과 어긋났거나(IrException도 QueryException이다) 질의가 실패했다. 기억은 그대로 두고 다음 간격에 다시 묻는다 — 실패를 "조건 없음"으로 세면

@@ -50,6 +50,24 @@ final class PeriodicFixture {
                 .ip("src_ip", srcIp).int64("device_id", deviceId).build();
     }
 
+    /** 시험 장비 유형 코드. 콘텐츠 코드표(schema/dictionaries/device-type.json)와 같은 값이지만 시험은 이 함수만 본다. */
+    static final long NGFW = 1;
+    static final long IPS = 5;
+
+    /** 시험 장비 유형 표: NGFW·IPS만 안다(조립의 DeviceTypes.codeOf 대신). */
+    static final DeviceTypeCodes CODES = name -> switch (name) {
+        case "NGFW" -> java.util.OptionalLong.of(NGFW);
+        case "IPS" -> java.util.OptionalLong.of(IPS);
+        default -> java.util.OptionalLong.empty();
+    };
+
+    /** 장비 유형을 붙인 차단 로그 하나. */
+    static MemoryRecord deny(String srcIp, long deviceId, long deviceType, Instant receivedAt) {
+        return MemoryRecord.builder(0, 1, receivedAt).recvTime(receivedAt).string("action", "deny")
+                .ip("src_ip", srcIp).int64("device_id", deviceId)
+                .put("device_type", dev.clipsplatform.data.query.memory.MemoryValue.ofInt32((int) deviceType)).build();
+    }
+
     /** 건수 임계 주기 룰(사용자 룰 적용 값). */
     static RuleDefinition thresholdRule(String id, int version, String window, long countGte, List<String> groupBy,
             String scope, String suppress) {
