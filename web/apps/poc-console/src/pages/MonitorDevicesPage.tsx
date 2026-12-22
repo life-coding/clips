@@ -74,19 +74,22 @@ export function MonitorDevicesPage() {
     >
       <section className="ds-grid ds-grid--tiles-4" aria-label="장비 수신 요약">
         <StatTile
+          kpi
           label="수신 중인 장비"
           value={data === null ? null : formatNumber(summary.receiving)}
           hint={summary.eps === null ? undefined : `합계 ${formatNumber(summary.eps)} EPS`}
         />
         <StatTile
+          kpi
           label="끊긴 장비"
           value={data === null ? null : formatNumber(summary.stale)}
           tone={summary.stale > 0 ? 'warning' : 'neutral'}
           toneLabel={summary.stale > 0 ? '끊김' : undefined}
           hint={summary.unknown > 0 ? `모름 ${formatNumber(summary.unknown)}대(ingest 지표 없음)` : undefined}
         />
-        <StatTile label="받은 적 없는 장비" value={data === null ? null : formatNumber(summary.never)} href={`#${PATHS.devices}`} hrefLabel="장비 등록 보기" />
+        <StatTile kpi label="받은 적 없는 장비" value={data === null ? null : formatNumber(summary.never)} href={`#${PATHS.devices}`} hrefLabel="장비 등록 보기" />
         <StatTile
+          kpi
           label="미등록 장비"
           value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
           tone={unregisteredTotal !== null && unregisteredTotal > 0 ? 'warning' : 'neutral'}

@@ -955,8 +955,9 @@ tr:focus .cb-cellacts,
     font-size: 22px;
   }
 
-  .cb-widget--stat .ds-stat__caption,
-  .cb-widget--stat .ds-stat__delta {
+  .cb-widget--stat .ds-stat__chip {
+    height: 20px;
+    padding: 0 6px;
     font-size: var(--font-size-xs);
   }
 }
