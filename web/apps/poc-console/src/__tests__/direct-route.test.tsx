@@ -1,0 +1,56 @@
+/**
+ * 주소로 바로 들어오기(J37): 새 브라우저에 화면 주소를 붙여 넣거나 새로고침해도 그 화면이 열린다.
+ *
+ * 앱의 메뉴(`buildNavSections` + Log generator 주소, 알람 배지, 콘텐츠 메뉴)와 경로 판별(`useHashRoute`의 기본 메뉴
+ * `NAV_SECTIONS`)은 서로 다른 목록이다. 둘이 어긋나면 메뉴에 있는 화면이 첫 진입에서 기본 화면으로 튄다 — 그것을 막는다.
+ */
+import { renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { DEFAULT_PATH, PATHS, buildNavSections, contentBoardPath, isRoutable, useHashRoute, visibleScreens } from '@web/shell';
+
+function enter(hash: string): string {
+  globalThis.location.hash = hash;
+  const { result, unmount } = renderHook(() => useHashRoute());
+  const path = result.current.path;
+  unmount();
+  return path;
+}
+
+afterEach(() => {
+  globalThis.location.hash = '';
+});
+
+/** 앱이 실제로 쓰는 메뉴(바깥 도구 주소가 있는 빌드)의 해시 화면 전부. */
+const APP_PATHS = buildNavSections({ loggenUrl: 'http://127.0.0.1:7070/' })
+  .flatMap((section) => visibleScreens(section))
+  .filter(isRoutable)
+  .map((screen) => screen.path);
+
+describe('주소로 바로 들어오기 (J37)', () => {
+  it('앱 메뉴의 모든 화면은 첫 진입에서 그 화면이고, 기본 화면으로 해시를 바꾸지 않는다', () => {
+    expect(APP_PATHS).toContain(PATHS.monitorAlerts);
+    expect(APP_PATHS).toContain(PATHS.logTypes);
+    for (const path of APP_PATHS) {
+      expect(enter(`#${path}`), path).toBe(path);
+      expect(globalThis.location.hash, path).toBe(`#${path}`);
+    }
+  });
+
+  it('? 뒤 화면 상태(알람 옆 패널 등)는 첫 진입에서도 그대로 남는다', () => {
+    expect(enter(`#${PATHS.monitorAlerts}?alert=A-1042`)).toBe(PATHS.monitorAlerts);
+    expect(globalThis.location.hash).toBe(`#${PATHS.monitorAlerts}?alert=A-1042`);
+  });
+
+  it('콘텐츠 화면 주소(#/board/<id>)는 화면 목록이 오기 전에도 아는 경로다', () => {
+    const path = contentBoardPath('report.daily');
+    expect(enter(`#${path}?from=2026-12-21T15:00:00.000Z`)).toBe(path);
+    expect(globalThis.location.hash).toContain(path);
+  });
+
+  it('옛 경로는 새 경로로 돌리고(? 뒤 유지), 모르는 경로만 기본 화면으로 간다', () => {
+    expect(enter('#/ingest/onboarding?c=cand-1')).toBe(PATHS.logTypes);
+    expect(globalThis.location.hash).toBe(`#${PATHS.logTypes}?c=cand-1`);
+    expect(enter('#/no/such/screen')).toBe(DEFAULT_PATH);
+    expect(globalThis.location.hash).toBe(`#${DEFAULT_PATH}`);
+  });
+});
