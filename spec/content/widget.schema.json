@@ -151,7 +151,7 @@
 
     "DeviceStatusSource": {
       "title": "장비 수신 상태 — GET /api/v1/devices/status",
-      "description": "IR이 아니다(D11 \"수신이 끊긴 장비\"). 결과 칸은 device-registry.yaml `DeviceReceiveStatus`의 속성이다. 화면의 장비 고르개·기간은 적용하지 않는다(그 API에 그런 인자가 없다).",
+      "description": "IR이 아니다(D11 \"수신이 끊긴 장비\"). 결과 칸은 device-registry.yaml `DeviceReceiveStatus`의 속성이다. 화면의 장비 고르개·기간·인자·알약은 적용하지 않는다(그 API에 그런 인자가 없다). 장비 유형 보기의 `global`이 아닌 자리에서는 보기의 유형만 API 인자 `device_type_code`로 넘긴다(README §4.2 7번, H37).",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "limit"],

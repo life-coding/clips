@@ -60,7 +60,9 @@ info:
     3. `auto_interval`이 참인 `time_series`는 `interval`을 사다리(README §4.3)에서 다시 고른다.
     4. `compare: previous_period`면 같은 요청을 `[from − 길이, from)`으로 한 번 더 보낸다.
 
-    `device_status` 원천에는 기간·장비 고르개·인자를 적용하지 않는다.
+    `device_status` 원천에는 기간·장비 고르개·인자·알약을 적용하지 않는다. 장비 유형 보기의 `global`이 아닌 자리에서는
+    보기의 유형(`BoardView.device_types` 코드)을 `GET /api/v1/devices/status`의 `device_type_code`로 넘긴다(H37,
+    spec/content/README.md §4.2 7번). 통합 보기·`global` 자리는 넘기지 않는다.
 
     # 장비가 없는 화면 (SC-D4)
 
@@ -1154,7 +1156,7 @@ components:
           type: string
           const: device_status
         query:
-          description: '`GET /api/v1/devices/status`의 질의 인자.'
+          description: '`GET /api/v1/devices/status`의 질의 인자. `device_type_code`는 콘텐츠에 적지 않는다 — 화면이 보기의 유형으로 넣는다(H37).'
           type: object
           additionalProperties: false
           required: [limit]
