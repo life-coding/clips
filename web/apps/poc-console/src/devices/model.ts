@@ -184,62 +184,114 @@ function keysFor(draft: DeviceDraft): { ips: readonly string[]; hostnames: reado
   };
 }
 
+/** 폼 칸. 오류를 그 칸 바로 아래에 보이려고 쓴다(J36). */
+export type DeviceField = 'name' | 'deviceType' | 'site' | 'identMode' | 'sourceIps' | 'hostnames' | 'headerIds' | 'allowedSources' | 'logType' | 'timezone';
+
+export interface DraftProblem {
+  readonly field: DeviceField;
+  readonly text: string;
+}
+
 /**
  * 등록·수정 값 검사. 문제가 없으면 빈 목록.
  *
  * @param existing 지금 읽은 장비(삭제되지 않은 것). 이름·키 중복을 미리 본다 — 목록 밖의 장비는 server가 409로 막는다.
  * @param selfId 수정이면 그 장비. 자기 키와는 겹쳐도 된다.
  */
-export function draftProblems(draft: DeviceDraft, existing: readonly Device[], selfId: number | null = null): readonly string[] {
-  const problems: string[] = [];
+export function draftFieldProblems(draft: DeviceDraft, existing: readonly Device[], selfId: number | null = null): readonly DraftProblem[] {
+  const out: DraftProblem[] = [];
+  const problems = { push: (field: DeviceField, text: string): void => void out.push({ field, text }) };
   const others = existing.filter((device) => device.id !== selfId && device.deleted_at === null);
   const name = draft.name.trim();
-  if (name.length === 0 || name.length > DEVICE_NAME_MAX) problems.push(`이름은 1~${DEVICE_NAME_MAX}자다.`);
-  else if (others.some((device) => device.name === name)) problems.push(`같은 이름의 장비가 있다: ${name}`);
+  if (name.length === 0 || name.length > DEVICE_NAME_MAX) problems.push('name', `이름은 1~${DEVICE_NAME_MAX}자다.`);
+  else if (others.some((device) => device.name === name)) problems.push('name', `같은 이름의 장비가 있다: ${name}`);
 
   const site = draft.siteText.trim();
-  if (site.length > 0 && (!/^\d{1,10}$/.test(site) || Number(site) > SITE_MAX)) problems.push('site는 0 이상 정수다.');
+  if (site.length > 0 && (!/^\d{1,10}$/.test(site) || Number(site) > SITE_MAX)) problems.push('site', 'site는 0 이상 정수다.');
 
   const { ips, hostnames, headerIds, allowed } = keysFor(draft);
-  if (draft.identMode === 'hostname_first' && hostnames.length === 0) problems.push('식별 방법이 호스트 이름이면 syslog 호스트 이름이 있어야 한다.');
-  if (draft.identMode === 'header_id_first' && headerIds.length === 0) problems.push('식별 방법이 헤더 장비 ID이면 헤더 장비 ID가 있어야 한다.');
+  if (draft.identMode === 'hostname_first' && hostnames.length === 0) problems.push('hostnames', '식별 방법이 호스트 이름이면 syslog 호스트 이름이 있어야 한다.');
+  if (draft.identMode === 'header_id_first' && headerIds.length === 0) problems.push('headerIds', '식별 방법이 헤더 장비 ID이면 헤더 장비 ID가 있어야 한다.');
   if (draft.identMode !== 'ip' && allowed.length === 0) {
     // IC-N5: 호스트 이름·헤더 ID는 로그 안의 값이라 위조할 수 있다. 받아 줄 출발지를 정해야 한다.
-    problems.push('호스트 이름·헤더 장비 ID로 식별하려면 허용 출발지가 있어야 한다.');
+    problems.push('allowedSources', '호스트 이름·헤더 장비 ID로 식별하려면 허용 출발지가 있어야 한다.');
   }
 
   const total = ips.length + hostnames.length + headerIds.length + allowed.length;
   if (total > DEVICE_MATCH_KEYS_MAX) {
-    problems.push(`식별 키와 허용 출발지는 합쳐 ${DEVICE_MATCH_KEYS_MAX}개까지다(지금 ${total}개).`);
-    return problems;
+    problems.push('sourceIps', `식별 키와 허용 출발지는 합쳐 ${DEVICE_MATCH_KEYS_MAX}개까지다(지금 ${total}개).`);
+    return out;
   }
   const badIps = ips.filter((ip) => !isIp(ip));
-  if (badIps.length > 0) problems.push(firstBad('IP 주소가 아니다', badIps));
+  if (badIps.length > 0) problems.push('sourceIps', firstBad('IP 주소가 아니다', badIps));
   const badAllowed = allowed.filter((entry) => !isIpOrCidr(entry));
-  if (badAllowed.length > 0) problems.push(firstBad('허용 출발지가 IP·CIDR가 아니다', badAllowed));
+  if (badAllowed.length > 0) problems.push('allowedSources', firstBad('허용 출발지가 IP·CIDR가 아니다', badAllowed));
   const badHosts = hostnames.filter((value) => !PRINTABLE.test(value) || value.length > HOSTNAME_MAX);
-  if (badHosts.length > 0) problems.push(firstBad(`syslog 호스트 이름은 공백 없는 ASCII 1~${HOSTNAME_MAX}자다`, badHosts));
+  if (badHosts.length > 0) problems.push('hostnames', firstBad(`syslog 호스트 이름은 공백 없는 ASCII 1~${HOSTNAME_MAX}자다`, badHosts));
   const badIds = headerIds.filter((value) => !PRINTABLE.test(value) || value.length > HEADER_ID_MAX);
-  if (badIds.length > 0) problems.push(firstBad(`헤더 장비 ID는 공백 없는 ASCII 1~${HEADER_ID_MAX}자다`, badIds));
+  if (badIds.length > 0) problems.push('headerIds', firstBad(`헤더 장비 ID는 공백 없는 ASCII 1~${HEADER_ID_MAX}자다`, badIds));
 
   // 한 키는 장비 하나에만 속한다(§4.2 규칙 2). 호스트 이름·헤더 ID는 대소문자 무시.
   const ownerOf = (kind: 'source_ips' | 'hostnames' | 'header_ids', value: string): Device | undefined =>
     others.find((device) => (device.match[kind] ?? []).some((other) => other.toLowerCase() === value.toLowerCase()));
   for (const ip of ips) {
     const owner = ownerOf('source_ips', ip);
-    if (owner !== undefined) problems.push(`${ip}는 이미 ${owner.name}의 출발지다.`);
+    if (owner !== undefined) problems.push('sourceIps', `${ip}는 이미 ${owner.name}의 출발지다.`);
   }
   for (const host of hostnames) {
     const owner = ownerOf('hostnames', host);
-    if (owner !== undefined) problems.push(`호스트 이름 ${host}는 이미 ${owner.name}의 것이다.`);
+    if (owner !== undefined) problems.push('hostnames', `호스트 이름 ${host}는 이미 ${owner.name}의 것이다.`);
   }
   for (const id of headerIds) {
     const owner = ownerOf('header_ids', id);
-    if (owner !== undefined) problems.push(`헤더 장비 ID ${id}는 이미 ${owner.name}의 것이다.`);
+    if (owner !== undefined) problems.push('headerIds', `헤더 장비 ID ${id}는 이미 ${owner.name}의 것이다.`);
   }
   const timezone = draft.timezone.trim();
-  if (timezone.length > 0 && !isTimezone(timezone)) problems.push('시간대는 IANA 이름이다(예: Asia/Seoul, UTC).');
-  return problems;
+  if (timezone.length > 0 && !isTimezone(timezone)) problems.push('timezone', '시간대는 IANA 이름이다(예: Asia/Seoul, UTC).');
+  return out;
+}
+
+/** 등록·수정 값 검사(줄만). 문제가 없으면 빈 목록. 칸별로 보이려면 `draftFieldProblems`. */
+export function draftProblems(draft: DeviceDraft, existing: readonly Device[], selfId: number | null = null): readonly string[] {
+  return draftFieldProblems(draft, existing, selfId).map((problem) => problem.text);
+}
+
+/** 문제들을 칸별로 묶는다. */
+export function groupByField(problems: readonly DraftProblem[]): Partial<Record<DeviceField, readonly string[]>> {
+  const out: Partial<Record<DeviceField, string[]>> = {};
+  for (const problem of problems) (out[problem.field] ??= []).push(problem.text);
+  return out;
+}
+
+/**
+ * server가 준 JSON Pointer(`/name`, `/match/source_ips/0`)를 폼 칸으로. 모르는 위치면 `null`(패널 아래 공통 오류로 보인다).
+ */
+export function fieldOfPointer(pointer: string | undefined): DeviceField | null {
+  if (pointer === undefined) return null;
+  const head = /^\/(name|site_id|ident_mode|device_type_code|log_type_id|timezone|match)(?:\/(source_ips|hostnames|header_ids|allowed_sources))?/.exec(pointer);
+  if (head === null) return null;
+  switch (head[2] ?? head[1]) {
+    case 'name':
+      return 'name';
+    case 'site_id':
+      return 'site';
+    case 'ident_mode':
+      return 'identMode';
+    case 'device_type_code':
+      return 'deviceType';
+    case 'log_type_id':
+      return 'logType';
+    case 'timezone':
+      return 'timezone';
+    case 'hostnames':
+      return 'hostnames';
+    case 'header_ids':
+      return 'headerIds';
+    case 'allowed_sources':
+      return 'allowedSources';
+    default:
+      return 'sourceIps';
+  }
 }
 
 /** 검사를 통과한 값으로 요청 본문을 만든다. 빈 배열·빈 칸은 보내지 않는다(빠진 선택 칸은 server 기본값). */
@@ -288,4 +340,14 @@ export function keyConflictLines(
     const owner = devices.find((device) => String(device.id) === item.reason);
     return `${value ?? item.pointer ?? '키'}는 이미 ${owner?.name ?? `장비 ${item.reason}`}의 것이다.`;
   });
+}
+
+/** `keyConflictLines`의 칸별 판 — 겹친 키를 그 키를 적은 칸 아래에 보인다(J36). */
+export function keyConflictProblems(
+  items: readonly { readonly pointer?: string; readonly reason: string }[],
+  spec: DeviceSpec,
+  devices: readonly Device[],
+): readonly DraftProblem[] {
+  const lines = keyConflictLines(items, spec, devices);
+  return items.map((item, at) => ({ field: fieldOfPointer(item.pointer) ?? 'sourceIps', text: lines[at] ?? '' }));
 }

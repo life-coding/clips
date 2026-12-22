@@ -1,12 +1,13 @@
 /**
- * System › Devices (`/system/devices`, J10 → J11) — 관리 장비 등록. 장비 대장 API(device-registry.yaml, S5)에 붙는다.
+ * System › Devices (`/system/devices`, J10 → J11 → J36) — 관리 장비 등록. 장비 대장 API(device-registry.yaml, S5)에 붙는다.
  *
  * 연결 규칙(docs/ui/navigation.md §3, 수신 설정 명세 docs/spec/ingest-config.md): 장비(누가 보내나: 이름·장비 유형·site·식별 키·
  * 허용 출발지·시간대·토큰) ↔ 로그 유형(어떻게 해석하나: 장비가 고르고, 비우면 장비 유형의 기본값). **장비는 리스너에 묶이지 않는다**(§4.1).
  * ingest는 호스트 이름·헤더 장비 ID(장비별로 켠 경우, 허용 출발지 안에서만) → 출발지 IP(HTTP는 토큰) 순으로 장비를 식별하고,
  * 맞는 장비가 없으면 미등록으로 **저장하고**(`device_id = 0`) 미등록 출발지로 센다. 이 화면의 미등록 표에서 "이 장비 등록"으로 이어진다.
  *
- * 페이지 틀(J8): 머리말 주 동작 = 장비 등록(플라이아웃), 도구 줄 없음(질의·기간이 없다, 규칙 6), 타일 4칸 → 표 둘.
+ * 화면 틀(J36): 타일 4칸 → 표 둘. **행을 누르면 오른쪽 패널**에 상세가 열리고, 그 패널 안에서 수정·저장·취소·토큰·삭제를 한다.
+ * "장비 등록"·"이 장비 등록"도 같은 패널이다(ListPanel.tsx — 1600px 이상 밀기, 패널 안 ‹ 뒤로). 읽기 관리자는 바꾸는 단추가 없다.
  * 바꾸는 요청은 server 리비전을 올리고, ingest 반영 여부는 System › Ingestion › Status의 "설정 리비전"에서 본다.
  * 수신 상태는 5초, 미등록 출발지는 10초마다 다시 읽는다(ops-metrics.yaml 권고 주기와 같다).
  */
@@ -64,15 +65,20 @@ import {
   RECEIVE_STATE_LABELS,
   describeMatch,
   deviceTypeLabel,
+  draftFieldProblems,
   draftFromDevice,
   draftFromUnregistered,
-  draftProblems,
   emptyDraft,
-  keyConflictLines,
+  fieldOfPointer,
+  groupByField,
+  keyConflictProblems,
   specFromDraft,
   wantsUnregistered,
   type DeviceDraft,
+  type DeviceField,
+  type DraftProblem,
 } from '../devices/model.ts';
+import { DetailList, FieldError, ListPanelHost, PanelCrumbs, RowOpener, confirmDiscard, useCanChange, useRowClick } from './ListPanel.tsx';
 import './listeners.css';
 
 /** 시간대 칸의 제안 목록(입력은 자유 — IANA 이름이면 받는다). */
@@ -88,18 +94,32 @@ const RECEIVE_TONES: Record<DeviceReceiveStatus['state'], StatusTone> = {
   unknown: 'neutral',
 };
 
-/** 열린 플라이아웃. 토큰 원문은 `issued`에만 있고 플라이아웃을 닫으면 버린다(IC-N6). */
-type Panel =
-  | { readonly kind: 'register'; readonly draft: DeviceDraft }
-  | { readonly kind: 'edit'; readonly device: Device }
+/**
+ * 옆 패널에 지금 보이는 것. `view`가 바닥이고 `tokens`·`delete`는 그 위에 한 단 쌓인다(‹ 뒤로 = `view`).
+ * 토큰 원문은 TokensBody의 상태에만 있고 그 단을 떠나면 버린다(IC-N6).
+ */
+type PanelState =
+  | { readonly kind: 'view'; readonly deviceId: number }
+  | { readonly kind: 'edit'; readonly deviceId: number }
+  | { readonly kind: 'new'; readonly draft: DeviceDraft }
   | { readonly kind: 'tokens'; readonly deviceId: number }
-  | { readonly kind: 'delete'; readonly device: Device };
+  | { readonly kind: 'delete'; readonly deviceId: number };
 
 export function DevicesPage() {
   const [includeDeleted, setIncludeDeleted] = useState(false);
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanelState] = useState<PanelState | null>(null);
+  // 폼이 "저장하지 않은 변경"을 알린다. 패널을 바꾸거나 닫기 전에 묻는 데 쓴다(렌더와 무관해 ref).
+  const dirty = useRef(false);
+  const canChange = useCanChange();
   // 화면을 열 때 한 번 읽는다. 해시가 바뀌면(같은 화면 안 링크) 화면이 다시 마운트되지 않으므로 처음 값으로 충분하다.
   const [unregisteredFirst] = useState(() => wantsUnregistered(globalThis.location?.hash ?? ''));
+
+  /** 패널을 바꾼다. 폼에 저장하지 않은 변경이 있으면 먼저 묻고, 거절하면 그대로 둔다. */
+  const setPanel = useCallback((next: PanelState | null): void => {
+    if (!confirmDiscard(dirty.current)) return;
+    dirty.current = false;
+    setPanelState(next);
+  }, []);
 
   const devices = useRequest(useCallback((signal: AbortSignal, deleted: boolean) => listDevices({ includeDeleted: deleted, limit: 1000 }, { signal }), []));
   const unregistered = useRequest(useCallback((signal: AbortSignal) => listUnregisteredSources({ limit: 1000 }, { signal }), []));
@@ -136,7 +156,7 @@ export function DevicesPage() {
     };
   }, [runStatus, runUnregistered]);
 
-  const deviceList = devices.data?.devices ?? [];
+  const deviceList = useMemo(() => devices.data?.devices ?? [], [devices.data]);
   const active = deviceList.filter((device) => device.deleted_at === null);
   const typeList = useMemo(() => types.data?.device_types ?? [], [types.data]);
   const statusById = new Map((status.data?.devices ?? []).map((row) => [row.device_id, row]));
@@ -148,6 +168,16 @@ export function DevicesPage() {
 
   const logTypeOptions = useMemo(() => logTypeChoices(typeList, logTypes.data?.log_types ?? []), [typeList, logTypes.data]);
 
+  const panelDeviceId = panel === null || panel.kind === 'new' ? null : panel.deviceId;
+  const panelDevice = panelDeviceId === null ? null : (deviceList.find((device) => device.id === panelDeviceId) ?? null);
+  // 다시 읽은 목록에 패널의 장비가 없으면(다른 곳에서 지웠고 "삭제된 장비 포함"이 꺼져 있다) 패널을 닫는다.
+  useEffect(() => {
+    if (panelDeviceId !== null && devices.data !== null && panelDevice === null && !devices.pending) {
+      dirty.current = false;
+      setPanelState(null);
+    }
+  }, [panelDeviceId, panelDevice, devices.data, devices.pending]);
+
   const unregisteredCard = (
     <UnregisteredTable
       key="unregistered"
@@ -155,7 +185,8 @@ export function DevicesPage() {
       counters={unregistered.data?.counters ?? null}
       listeners={listeners.data?.listeners ?? []}
       types={typeList}
-      onRegister={(source) => setPanel({ kind: 'register', draft: draftFromUnregistered(source, defaultType) })}
+      canChange={canChange}
+      onRegister={(source) => setPanel({ kind: 'new', draft: draftFromUnregistered(source, defaultType) })}
     />
   );
   const deviceCard = (
@@ -165,69 +196,74 @@ export function DevicesPage() {
       types={typeList}
       statusById={statusById}
       includeDeleted={includeDeleted}
+      canChange={canChange}
+      selectedId={panelDeviceId}
       onIncludeDeleted={setIncludeDeleted}
-      onAdd={() => setPanel({ kind: 'register', draft: emptyDraft(defaultType) })}
-      onEdit={(device) => setPanel({ kind: 'edit', device })}
+      onOpen={(device) => {
+        if (panel !== null && panel.kind === 'view' && panel.deviceId === device.id) return;
+        setPanel({ kind: 'view', deviceId: device.id });
+      }}
+      onAdd={() => setPanel({ kind: 'new', draft: emptyDraft(defaultType) })}
+      onEdit={(device) => setPanel({ kind: 'edit', deviceId: device.id })}
       onTokens={(device) => setPanel({ kind: 'tokens', deviceId: device.id })}
-      onDelete={(device) => setPanel({ kind: 'delete', device })}
+      onDelete={(device) => setPanel({ kind: 'delete', deviceId: device.id })}
     />
   );
   const loadErrors = [devices.error, unregistered.error, status.error, types.error].filter((error) => error !== null);
 
   return (
-    <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
-      <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
-        <StatTile label="등록 장비" value={devices.data === null ? null : formatNumber(active.length)} />
-        <StatTile label="수신 중" value={status.data === null ? null : formatNumber(receiving)} />
-        <StatTile
-          label="끊김·받은 적 없음"
-          value={status.data === null ? null : formatNumber(silent)}
-          tone={silent > 0 ? 'warning' : 'neutral'}
-          toneLabel={silent > 0 ? '확인' : undefined}
-        />
-        <StatTile
-          label="미등록 출발지"
-          value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
-          tone={unregisteredTotal !== null && unregisteredTotal > 0 ? 'warning' : 'neutral'}
-          toneLabel={unregisteredTotal !== null && unregisteredTotal > 0 ? '등록 필요' : undefined}
-        />
-      </section>
-      <div className="ds-g12">{unregisteredFirst ? [unregisteredCard, deviceCard] : [deviceCard, unregisteredCard]}</div>
-      {(panel?.kind === 'register' || panel?.kind === 'edit') && (
-        <DeviceFlyout
-          key={panel.kind === 'edit' ? `edit-${panel.device.id}` : 'register'}
-          editing={panel.kind === 'edit' ? panel.device : null}
-          initial={panel.kind === 'edit' ? draftFromDevice(panel.device) : panel.draft}
+    <ListPanelHost open={panel !== null}>
+      <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
+        <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
+          <StatTile label="등록 장비" value={devices.data === null ? null : formatNumber(active.length)} />
+          <StatTile label="수신 중" value={status.data === null ? null : formatNumber(receiving)} />
+          <StatTile
+            label="끊김·받은 적 없음"
+            value={status.data === null ? null : formatNumber(silent)}
+            tone={silent > 0 ? 'warning' : 'neutral'}
+            toneLabel={silent > 0 ? '확인' : undefined}
+          />
+          <StatTile
+            label="미등록 출발지"
+            value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
+            tone={unregisteredTotal !== null && unregisteredTotal > 0 ? 'warning' : 'neutral'}
+            toneLabel={unregisteredTotal !== null && unregisteredTotal > 0 ? '등록 필요' : undefined}
+          />
+        </section>
+        <div className="ds-g12">{unregisteredFirst ? [unregisteredCard, deviceCard] : [deviceCard, unregisteredCard]}</div>
+      </Page>
+      {panel !== null && (panel.kind === 'new' || panelDevice !== null) && (
+        <DevicePanel
+          // 단이 바뀌면 새로 연다 — 폼 상태가 섞이지 않고 포커스가 패널로 간다.
+          key={panel.kind === 'new' ? 'new' : `${panel.kind}-${panel.deviceId}`}
+          panel={panel}
+          device={panelDevice}
           devices={active}
           types={typeList}
+          receive={panelDevice === null ? undefined : statusById.get(panelDevice.id)}
           logTypeOptions={logTypeOptions}
           logTypesUnavailable={logTypes.error !== null}
+          canChange={canChange}
+          onDirty={(value) => {
+            dirty.current = value;
+          }}
+          onPanel={setPanel}
           onClose={() => setPanel(null)}
-          onSaved={() => {
+          onSaved={(saved) => {
             // 등록하면 그 출발지가 미등록에서 빠진다(server가 뺀다) — 세 목록을 함께 다시 읽는다.
             reloadAll();
-            setPanel(null);
+            dirty.current = false;
+            setPanelState({ kind: 'view', deviceId: saved.id });
           }}
-        />
-      )}
-      {panel?.kind === 'tokens' && (
-        <TokensFlyout
-          device={deviceList.find((device) => device.id === panel.deviceId) ?? null}
-          onChanged={() => void runDevices(includeDeleted)}
-          onClose={() => setPanel(null)}
-        />
-      )}
-      {panel?.kind === 'delete' && (
-        <DeleteFlyout
-          device={panel.device}
-          onClose={() => setPanel(null)}
+          onTokensChanged={() => void runDevices(includeDeleted)}
           onDeleted={() => {
-            setPanel(null);
+            dirty.current = false;
+            setPanelState(null);
             reloadAll();
           }}
         />
       )}
-    </Page>
+    </ListPanelHost>
   );
 }
 
@@ -262,7 +298,12 @@ const DEVICE_COLUMNS: readonly TableColumn[] = [
       return <StatusBadge tone={RECEIVE_TONES[code as keyof typeof RECEIVE_TONES]} label={String(value)} />;
     },
   },
-  { key: 'name', label: '이름' },
+  {
+    key: 'name',
+    label: '이름',
+    // 이름 칸이 행 열기 단추다(키보드 길). 행의 빈 곳을 눌러도 같은 단추로 연다(ListPanel.tsx useRowClick).
+    render: (value, row) => <RowOpener rowKey={row.key} text={String(value ?? '')} selected={row.values.selected === true} label={`장비 ${String(value ?? '')} 상세`} />,
+  },
   { key: 'type', label: '장비 유형' },
   { key: 'site', label: 'site', numeric: true },
   { key: 'ident', label: '식별 방법' },
@@ -286,7 +327,10 @@ function DeviceTable({
   types,
   statusById,
   includeDeleted,
+  canChange,
+  selectedId,
   onIncludeDeleted,
+  onOpen,
   onAdd,
   onEdit,
   onTokens,
@@ -296,7 +340,13 @@ function DeviceTable({
   readonly types: readonly DeviceType[];
   readonly statusById: ReadonlyMap<number, DeviceReceiveStatus>;
   readonly includeDeleted: boolean;
+  /** `false`(읽기 관리자)면 등록·수정·토큰·삭제 단추를 숨긴다. */
+  readonly canChange: boolean;
+  /** 옆 패널에 열린 장비. 그 행에 띠를 그린다. */
+  readonly selectedId: number | null;
   readonly onIncludeDeleted: (value: boolean) => void;
+  /** 행을 한 번 누르면 옆 패널에 상세를 연다. */
+  readonly onOpen: (device: Device) => void;
   readonly onAdd: () => void;
   readonly onEdit: (device: Device) => void;
   readonly onTokens: (device: Device) => void;
@@ -310,6 +360,7 @@ function DeviceTable({
     return {
       key: String(device.id),
       values: {
+        selected: device.id === selectedId,
         state: device.deleted_at !== null ? '삭제됨' : receive === undefined ? '모름' : RECEIVE_STATE_LABELS[receive.state],
         state_code: device.deleted_at !== null ? 'deleted' : (receive?.state ?? 'unknown'),
         name: device.name,
@@ -324,30 +375,16 @@ function DeviceTable({
         timezone: device.timezone ?? '어플라이언스',
         last: receive?.last_received_at == null ? (receive?.last_received_date ?? null) : formatTimestamp(receive.last_received_at),
       },
-      detail: {
-        device_id: device.id,
-        name: device.name,
-        device_type_code: device.device_type_code,
-        site_id: device.site_id,
-        ident_mode: device.ident_mode,
-        source_ips: (device.match.source_ips ?? []).join(', '),
-        hostnames: (device.match.hostnames ?? []).join(', '),
-        header_ids: (device.match.header_ids ?? []).join(', '),
-        allowed_sources: (device.match.allowed_sources ?? []).join(', '),
-        log_type_id: device.log_type_id ?? '(장비 유형 기본)',
-        effective_log_type_id: device.effective_log_type_id ?? '(없음 — 봉투만 읽는다)',
-        timezone: device.timezone ?? '(어플라이언스)',
-        tokens: `${device.tokens.length}개`,
-        revision: device.revision,
-        created_at: formatTimestamp(device.created_at),
-        deleted_at: device.deleted_at === null ? '' : formatTimestamp(device.deleted_at),
-      },
     };
   });
   const shownRows = useMemo(
     () => rows.filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string], filter)),
     [rows, filter],
   );
+  const onTableClick = useRowClick((key) => {
+    const device = byKey.get(key);
+    if (device !== undefined) onOpen(device);
+  });
 
   return (
     <Card
@@ -369,28 +406,32 @@ function DeviceTable({
             </>
           }
           primary={
-            <Button icon="plus" onClick={onAdd}>
-              장비 등록
-            </Button>
+            canChange ? (
+              <Button icon="plus" onClick={onAdd}>
+                장비 등록
+              </Button>
+            ) : undefined
           }
         />
       }
     >
+      <div onClick={onTableClick}>
       <DataTable
         columns={cols.columns}
         sort={cols.sort}
         onSortChange={cols.onSortChange}
         onReorder={cols.onReorder}
         onRowActivate={(row) => {
+          // 두 번 누르면 바로 수정(설정 목록 공통, list-screen.md §5.4). 읽기 관리자는 상세만.
           const device = byKey.get(row.key);
-          if (device !== undefined && device.deleted_at === null) onEdit(device);
+          if (device !== undefined && device.deleted_at === null && canChange) onEdit(device);
         }}
         pageSize={LIST_PAGE_SIZE}
         rows={shownRows}
         detailTitle={(row) => `장비 ${String(row.values['name'])}`}
         rowActions={(row) => {
           const device = byKey.get(row.key);
-          if (device === undefined) return null;
+          if (device === undefined || !canChange) return null;
           // 삭제된 장비는 되살리는 동작이 없다 — 상태 열이 "삭제됨"을 말한다.
           if (device.deleted_at !== null) return null;
           // 수정은 행을 두 번 눌러도 열린다. 보이는 길로 `⋯`에도 둔다(list-screen.md §5.4).
@@ -403,12 +444,15 @@ function DeviceTable({
         }}
         empty={
           <EmptyState icon="hard-drive" title="등록한 장비가 없다" detail="장비를 등록하면 로그가 장비 이름으로 묶이고 장비의 로그 유형·시간대로 읽힌다.">
-            <Button icon="plus" variant="secondary" onClick={onAdd}>
-              장비 등록
-            </Button>
+            {canChange && (
+              <Button icon="plus" variant="secondary" onClick={onAdd}>
+                장비 등록
+              </Button>
+            )}
           </EmptyState>
         }
       />
+      </div>
     </Card>
   );
 }
@@ -418,12 +462,14 @@ function UnregisteredTable({
   counters,
   listeners,
   types,
+  canChange,
   onRegister,
 }: {
   readonly sources: readonly UnregisteredSource[];
   readonly counters: { readonly total: number; readonly ingests_reporting: number; readonly ingests_expected: number; readonly evicted_total: number } | null;
   readonly listeners: readonly Listener[];
   readonly types: readonly DeviceType[];
+  readonly canChange: boolean;
   readonly onRegister: (source: UnregisteredSource) => void;
 }) {
   const byKey = new Map(sources.map((source) => [source.source_ip, source]));
@@ -468,7 +514,7 @@ function UnregisteredTable({
         }))}
         rowActions={(row) => {
           const source = byKey.get(row.key);
-          if (source === undefined) return null;
+          if (source === undefined || !canChange) return null;
           return (
             <span className="ingest-rowactions">
               <Button variant="secondary" icon="plus" ariaLabel={`${source.source_ip} 장비 등록`} onClick={() => onRegister(source)}>
@@ -483,67 +529,200 @@ function UnregisteredTable({
   );
 }
 
-/** 장비 등록·수정 플라이아웃(J8 규칙 8: 만들기는 오른쪽 플라이아웃). */
-function DeviceFlyout({
+interface DevicePanelProps {
+  readonly panel: PanelState;
+  /** `view`·`edit`·`tokens`·`delete`의 장비. `new`면 `null`. */
+  readonly device: Device | null;
+  readonly devices: readonly Device[];
+  readonly types: readonly DeviceType[];
+  readonly receive: DeviceReceiveStatus | undefined;
+  readonly logTypeOptions: readonly { readonly id: string; readonly label: string }[];
+  readonly logTypesUnavailable: boolean;
+  readonly canChange: boolean;
+  /** 폼이 처음 값과 달라졌는지 알린다. 패널을 바꾸거나 닫을 때 묻는 데 쓴다. */
+  readonly onDirty: (dirty: boolean) => void;
+  readonly onPanel: (next: PanelState) => void;
+  readonly onClose: () => void;
+  readonly onSaved: (device: Device) => void;
+  readonly onTokensChanged: () => void;
+  readonly onDeleted: () => void;
+}
+
+/** 장비 옆 패널. 상세(바닥) ↔ 수정, 새 장비 등록, 그 위에 한 단 쌓이는 토큰·삭제. */
+function DevicePanel(props: DevicePanelProps) {
+  const { panel, device } = props;
+  if (panel.kind === 'new') {
+    return <DeviceForm {...props} editing={null} initial={panel.draft} />;
+  }
+  if (device === null) return null;
+  switch (panel.kind) {
+    case 'view':
+      return <DeviceView {...props} device={device} />;
+    case 'edit':
+      return <DeviceForm {...props} editing={device} initial={draftFromDevice(device)} />;
+    case 'tokens':
+      return <TokensPanel device={device} onChanged={props.onTokensChanged} onBack={() => props.onPanel({ kind: 'view', deviceId: device.id })} onClose={props.onClose} />;
+    case 'delete':
+      return <DeletePanel device={device} onDeleted={props.onDeleted} onBack={() => props.onPanel({ kind: 'view', deviceId: device.id })} onClose={props.onClose} />;
+    default: {
+      const unreachable: never = panel;
+      throw new Error(`모르는 패널: ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
+
+/** 읽기 상세. 바꾸는 단추(수정·토큰·삭제)는 `change` 권한이 있고 지우지 않은 장비에만 있다. */
+function DeviceView({ device, types, receive, canChange, onPanel, onClose }: DevicePanelProps & { readonly device: Device }) {
+  const deleted = device.deleted_at !== null;
+  const stateCode = deleted ? 'deleted' : (receive?.state ?? 'unknown');
+  const badge =
+    stateCode === 'deleted' ? (
+      <StatusBadge tone="neutral" label="삭제됨" title="저장된 로그는 남는다" />
+    ) : stateCode === 'unknown' ? (
+      <StatusBadge tone="neutral" label="모름" />
+    ) : (
+      <StatusBadge tone={RECEIVE_TONES[stateCode]} label={RECEIVE_STATE_LABELS[stateCode]} />
+    );
+  const list = (values: readonly string[] | undefined): string => (values ?? []).join(', ');
+  const editable = canChange && !deleted;
+  return (
+    <Flyout
+      title={device.name}
+      label={`장비 상세: ${device.name}`}
+      onClose={onClose}
+      subhead={
+        <span className="lp-actions">
+          {badge}
+          <span className="ds-text-muted">{deviceTypeLabel(types, device.device_type_code)}</span>
+        </span>
+      }
+      footer={
+        editable ? (
+          <>
+            <Button variant="danger" onClick={() => onPanel({ kind: 'delete', deviceId: device.id })}>
+              삭제
+            </Button>
+            <Button variant="secondary" onClick={() => onPanel({ kind: 'tokens', deviceId: device.id })} title="HTTP 수집 토큰 발급·폐기">
+              HTTP 토큰 {device.tokens.length}개
+            </Button>
+            <Button icon="pencil" onClick={() => onPanel({ kind: 'edit', deviceId: device.id })}>
+              수정
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      <div className="lp-section">
+        <h3 className="ds-section-title">누가 보내나 · 어떻게 알아보나</h3>
+        <DetailList
+          items={[
+            { label: '장비 번호', value: String(device.id) },
+            { label: 'site', value: String(device.site_id) },
+            { label: '식별 방법', value: IDENT_MODE_LABELS[device.ident_mode] },
+            { label: '출발지 IP', value: list(device.match.source_ips) },
+            ...(device.ident_mode === 'hostname_first' ? [{ label: 'syslog 호스트 이름', value: list(device.match.hostnames) }] : []),
+            ...(device.ident_mode === 'header_id_first' ? [{ label: '로그 헤더 장비 ID', value: list(device.match.header_ids) }] : []),
+            ...(device.ident_mode === 'ip' ? [] : [{ label: '허용 출발지', value: list(device.match.allowed_sources) }]),
+          ]}
+        />
+      </div>
+      <div className="lp-section">
+        <h3 className="ds-section-title">어떻게 해석하나</h3>
+        <DetailList
+          items={[
+            { label: '로그 유형', value: device.log_type_id ?? '장비 유형 기본' },
+            { label: '실제 쓰는 유형', value: device.effective_log_type_id ?? '없음 — 봉투만 읽는다' },
+            { label: '시간대', value: device.timezone ?? '어플라이언스 시간대' },
+          ]}
+        />
+      </div>
+      <div className="lp-section">
+        <h3 className="ds-section-title">수신 · 기록</h3>
+        <DetailList
+          items={[
+            { label: '마지막 수신', value: receive?.last_received_at == null ? (receive?.last_received_date ?? null) : formatTimestamp(receive.last_received_at) },
+            { label: 'HTTP 토큰', value: `${device.tokens.length}개` },
+            { label: '리비전', value: String(device.revision) },
+            { label: '등록', value: formatTimestamp(device.created_at) },
+            ...(deleted ? [{ label: '삭제', value: formatTimestamp(device.deleted_at) }] : []),
+          ]}
+        />
+      </div>
+      {!canChange && <p className="ds-card__hint">읽기 관리자는 장비 설정을 볼 수만 있다.</p>}
+    </Flyout>
+  );
+}
+
+/**
+ * 장비 등록·수정 폼(패널 안). 검사 오류와 server 거절(422 칸 위치·409 키 중복)은 **그 칸 바로 아래**에 보인다.
+ * 위치를 모르는 거절만 폼 아래 ProblemView로. 취소: 수정이면 상세로, 등록이면 닫는다(변경이 있으면 묻는다).
+ */
+function DeviceForm({
   editing,
   initial,
   devices,
   types,
   logTypeOptions,
   logTypesUnavailable,
-  onSaved,
+  onDirty,
+  onPanel,
   onClose,
-}: {
-  readonly editing: Device | null;
-  readonly initial: DeviceDraft;
-  readonly devices: readonly Device[];
-  readonly types: readonly DeviceType[];
-  readonly logTypeOptions: readonly { readonly id: string; readonly label: string }[];
-  readonly logTypesUnavailable: boolean;
-  readonly onSaved: (device: Device) => void;
-  readonly onClose: () => void;
-}) {
+  onSaved,
+}: DevicePanelProps & { readonly editing: Device | null; readonly initial: DeviceDraft }) {
   const [draft, setDraft] = useState(initial);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<{ readonly error: unknown; readonly spec: DeviceSpec } | null>(null);
+  const [serverProblems, setServerProblems] = useState<readonly DraftProblem[]>([]);
+  const [saveError, setSaveError] = useState<unknown>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
-  const problems = draftProblems(draft, devices, editing?.id ?? null);
-  const set = (patch: Partial<DeviceDraft>): void => setDraft((current) => ({ ...current, ...patch }));
-  const title = editing === null ? '장비 등록' : `장비 수정 · ${editing.name}`;
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const problems = draftFieldProblems(draft, devices, editing?.id ?? null);
+  const errors: Partial<Record<DeviceField, readonly string[]>> = groupByField([...(tried ? problems : []), ...serverProblems]);
+  const set = (patch: Partial<DeviceDraft>): void => {
+    setDraft((current) => ({ ...current, ...patch }));
+    // 고친 뒤에는 지난 server 거절이 맞지 않을 수 있다. 다음 저장에서 다시 받는다.
+    setServerProblems([]);
+  };
   const typeDefault = types.find((type) => type.code === draft.deviceTypeCode)?.default_log_type_id ?? null;
+  const cancel = (): void => (editing === null ? onClose() : onPanel({ kind: 'view', deviceId: editing.id }));
 
   const submit = async (): Promise<void> => {
     setTried(true);
     if (problems.length > 0 || saving) return;
-    const spec = specFromDraft(draft);
+    const spec: DeviceSpec = specFromDraft(draft);
     abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
     setSaving(true);
     setSaveError(null);
+    setServerProblems([]);
     try {
       const saved = editing === null ? await createDevice(spec, { signal: controller.signal }) : await updateDevice(editing.id, spec, { signal: controller.signal });
-      if (!controller.signal.aborted) onSaved(saved);
+      if (!controller.signal.aborted) {
+        onDirty(false);
+        onSaved(saved);
+      }
     } catch (cause) {
-      if (!controller.signal.aborted) setSaveError({ error: cause, spec });
+      if (controller.signal.aborted) return;
+      const placed = placeProblems(cause, spec, devices);
+      setServerProblems(placed.fields);
+      setSaveError(placed.rest ? cause : null);
     } finally {
       if (!controller.signal.aborted) setSaving(false);
     }
   };
 
-  const conflict = saveError?.error instanceof ApiError && saveError.error.problem?.type === 'urn:problem:device.registry.key-conflict';
-
   return (
     <Flyout
-      title={title}
+      title={editing === null ? '장비 등록' : `장비 수정 · ${editing.name}`}
       label={editing === null ? '장비 등록' : '장비 수정'}
-      size="m"
       onClose={onClose}
+      subhead={editing === null ? undefined : <PanelCrumbs back={{ label: editing.name, onBack: cancel }} here="수정" />}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={cancel}>
             취소
           </Button>
           <Button disabled={saving} onClick={() => void submit()}>
@@ -563,6 +742,7 @@ function DeviceFlyout({
         <Field label="이름">
           <input className="ds-input" value={draft.name} maxLength={64} onChange={(event) => set({ name: event.target.value })} />
         </Field>
+        <FieldError messages={errors.name} />
         <Field label="장비 유형">
           <select className="ds-select" value={draft.deviceTypeCode} onChange={(event) => set({ deviceTypeCode: Number(event.target.value) })}>
             {types.length === 0 && <option value={draft.deviceTypeCode}>{`유형 ${draft.deviceTypeCode}`}</option>}
@@ -573,9 +753,11 @@ function DeviceFlyout({
             ))}
           </select>
         </Field>
+        <FieldError messages={errors.deviceType} />
         <Field label="site" hint="사이트 번호(ADR-0002). 비우면 0(온프레미스 기본 사이트). 조직 대장이 생기기 전에는 번호로 적는다.">
           <input className="ds-input" inputMode="numeric" value={draft.siteText} maxLength={10} placeholder="0" onChange={(event) => set({ siteText: event.target.value })} />
         </Field>
+        <FieldError messages={errors.site} />
         <Field label="식별 방법" hint="호스트 이름·헤더 장비 ID는 로그 안의 값이라 위조할 수 있다. 중계 서버·NAT 뒤 여러 장비가 한 IP로 보낼 때만 켠다(ingest-config.md §4.2).">
           <select className="ds-select" value={draft.identMode} onChange={(event) => set({ identMode: event.target.value as IdentMode })}>
             {IDENT_MODES.map((mode) => (
@@ -585,23 +767,34 @@ function DeviceFlyout({
             ))}
           </select>
         </Field>
+        <FieldError messages={errors.identMode} />
         <Field label="출발지 IP" hint="쉼표·공백·줄바꿈으로 여럿. 한 IP는 장비 하나에만 속한다. CIDR은 받지 않는다(한 IP가 장비 하나를 가리켜야 한다).">
           <textarea className="ds-input" rows={2} value={draft.sourceIpsText} maxLength={2048} onChange={(event) => set({ sourceIpsText: event.target.value })} />
         </Field>
+        <FieldError messages={errors.sourceIps} />
         {draft.identMode === 'hostname_first' && (
+          <>
           <Field label="syslog 호스트 이름" hint="syslog 봉투의 HOSTNAME(RFC 3164·5424). 여럿이면 쉼표로. 대소문자를 가리지 않는다.">
             <input className="ds-input" value={draft.hostnamesText} maxLength={2048} onChange={(event) => set({ hostnamesText: event.target.value })} />
           </Field>
+          <FieldError messages={errors.hostnames} />
+          </>
         )}
         {draft.identMode === 'header_id_first' && (
+          <>
           <Field label="로그 헤더 장비 ID" hint="장비가 로그 머리에 찍는 ID(예: 0215b3). 로그 유형이 장비 ID 칸을 지정해야 읽을 수 있다 — 그 형식이 생기기 전에는 저장만 되고 식별에 쓰이지 않는다.">
             <input className="ds-input" value={draft.headerIdsText} maxLength={2048} onChange={(event) => set({ headerIdsText: event.target.value })} />
           </Field>
+          <FieldError messages={errors.headerIds} />
+          </>
         )}
         {draft.identMode !== 'ip' && (
+          <>
           <Field label="허용 출발지(IP·CIDR)" hint="호스트 이름·헤더 ID 식별을 이 출발지에서 온 로그에만 쓴다(위조 방지, IC-N5). 하나 이상 있어야 한다. 다른 장비와 겹쳐도 된다(중계 서버 하나 뒤 여러 장비).">
             <textarea className="ds-input" rows={2} value={draft.allowedSourcesText} maxLength={2048} onChange={(event) => set({ allowedSourcesText: event.target.value })} />
           </Field>
+          <FieldError messages={errors.allowedSources} />
+          </>
         )}
 
         <h3 className="ds-section-title">어떻게 해석하나</h3>
@@ -619,6 +812,7 @@ function DeviceFlyout({
             {draft.logTypeId !== '' && !logTypeOptions.some((option) => option.id === draft.logTypeId) && <option value={draft.logTypeId}>{draft.logTypeId}</option>}
           </select>
         </Field>
+          <FieldError messages={errors.logType} />
         {logTypesUnavailable && <p className="ds-card__hint">사용자 로그 유형 목록을 읽지 못했다. 장비 유형 기본값만 고를 수 있다.</p>}
 
         <Field label="시간대" hint="시각에 시간대가 없는 형식(RFC 3164 등)을 이 시간대로 읽는다. 비우면 어플라이언스 시간대(IC-R8). IANA 이름(예: Asia/Seoul).">
@@ -631,6 +825,7 @@ function DeviceFlyout({
             onChange={(event) => set({ timezone: event.target.value })}
           />
         </Field>
+        <FieldError messages={errors.timezone} />
         <datalist id="device-timezones">
           {COMMON_TIMEZONES.map((zone) => (
             <option key={zone} value={zone} />
@@ -647,20 +842,11 @@ function DeviceFlyout({
         </div>
 
         {tried && problems.length > 0 && (
-          <ul className="ds-problem devices-problems" role="alert">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
+          <p className="ds-card__hint ds-text-critical" role="status">
+            고칠 칸 {problems.length}곳 — 각 칸 아래에 적었다.
+          </p>
         )}
-        {saveError !== null && conflict && saveError.error instanceof ApiError && (
-          <ul className="ds-problem devices-problems" role="alert">
-            {keyConflictLines(saveError.error.items, saveError.spec, devices).map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        )}
-        {saveError !== null && !conflict && <ProblemView error={saveError.error} />}
+        {saveError !== null && <ProblemView error={saveError} />}
         <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
       </form>
     </Flyout>
@@ -668,10 +854,27 @@ function DeviceFlyout({
 }
 
 /**
- * HTTP 수집 토큰(IC-R17). **원문은 발급 응답에만 있다** — 이 컴포넌트의 상태(`issued`)에만 두고 닫으면 버린다.
+ * server 거절을 칸에 놓는다. 409 키 중복은 겹친 키의 칸, 422 등 `errors[].pointer`가 폼 칸이면 그 칸.
+ * 놓지 못한 것이 있으면 `rest`(폼 아래 ProblemView로 그대로 보인다 — 요청 ID 등 원문을 잃지 않게).
+ */
+function placeProblems(cause: unknown, spec: DeviceSpec, devices: readonly Device[]): { readonly fields: readonly DraftProblem[]; readonly rest: boolean } {
+  if (!(cause instanceof ApiError) || cause.items.length === 0) return { fields: [], rest: true };
+  if (cause.problem?.type === 'urn:problem:device.registry.key-conflict') return { fields: keyConflictProblems(cause.items, spec, devices), rest: false };
+  const fields: DraftProblem[] = [];
+  let rest = false;
+  for (const item of cause.items) {
+    const field = fieldOfPointer(item.pointer);
+    if (field === null) rest = true;
+    else fields.push({ field, text: `${cause.problem?.title ?? '거절'}: ${item.reason}` });
+  }
+  return { fields, rest };
+}
+
+/**
+ * HTTP 수집 토큰(IC-R17). **원문은 발급 응답에만 있다** — 이 컴포넌트의 상태(`issued`)에만 두고 이 단을 떠나면 버린다.
  * 로그·URL·저장소에 남기지 않는다(IC-N6). 장비당 활성 토큰은 2개(교체하는 동안 둘)다.
  */
-function TokensFlyout({ device, onChanged, onClose }: { readonly device: Device | null; readonly onChanged: () => void; readonly onClose: () => void }) {
+function TokensPanel({ device, onChanged, onBack, onClose }: { readonly device: Device; readonly onChanged: () => void; readonly onBack: () => void; readonly onClose: () => void }) {
   const [label, setLabel] = useState('');
   const [issued, setIssued] = useState<IssuedDeviceToken | null>(null);
   const [copied, setCopied] = useState(false);
@@ -689,7 +892,6 @@ function TokensFlyout({ device, onChanged, onClose }: { readonly device: Device 
     }
   }, [issuedData, resetIssue, onChanged]);
 
-  if (device === null) return null;
   const full = device.tokens.length >= DEVICE_TOKENS_MAX;
   const copy = async (token: string): Promise<void> => {
     try {
@@ -702,7 +904,17 @@ function TokensFlyout({ device, onChanged, onClose }: { readonly device: Device 
   };
 
   return (
-    <Flyout title={`HTTP 수집 토큰 · ${device.name}`} label="HTTP 수집 토큰" size="m" onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>닫기</Button>}>
+    <Flyout
+      title={`HTTP 수집 토큰 · ${device.name}`}
+      label="HTTP 수집 토큰"
+      onClose={onClose}
+      subhead={<PanelCrumbs back={{ label: device.name, onBack }} here="HTTP 토큰" />}
+      footer={
+        <Button variant="secondary" onClick={onBack}>
+          ‹ 상세로
+        </Button>
+      }
+    >
       <div className="ingest-form">
         <p className="ds-card__hint">
           HTTP 수집(ingest.yaml)은 장비별 토큰이 있어야 받는다. 장비의 HTTP 송신 설정에 <code>Authorization: Bearer &lt;토큰&gt;</code>으로 넣는다. syslog(UDP·TCP) 장비에는 필요 없다.
@@ -761,8 +973,8 @@ function TokensFlyout({ device, onChanged, onClose }: { readonly device: Device 
   );
 }
 
-/** 삭제 확인. 행을 지우지 않고 "삭제됨"으로 남긴다(IC-R19). 무엇이 풀리는지 먼저 말한다. */
-function DeleteFlyout({ device, onDeleted, onClose }: { readonly device: Device; readonly onDeleted: () => void; readonly onClose: () => void }) {
+/** 삭제 확인(패널 안 한 단). 행을 지우지 않고 "삭제됨"으로 남긴다(IC-R19). 무엇이 풀리는지 먼저 말한다. */
+function DeletePanel({ device, onDeleted, onBack, onClose }: { readonly device: Device; readonly onDeleted: () => void; readonly onBack: () => void; readonly onClose: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const confirm = async (): Promise<void> => {
@@ -780,11 +992,11 @@ function DeleteFlyout({ device, onDeleted, onClose }: { readonly device: Device;
     <Flyout
       title={`장비 삭제 · ${device.name}`}
       label="장비 삭제"
-      size="s"
       onClose={onClose}
+      subhead={<PanelCrumbs back={{ label: device.name, onBack }} here="삭제" />}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onBack}>
             취소
           </Button>
           <Button variant="danger" disabled={pending} onClick={() => void confirm()}>
