@@ -15,42 +15,6 @@
   }
 }
 
-/* 행 전체가 누르는 자리다. */
-.lp-host .ds-table tbody tr:has([data-lp-row]) {
-  cursor: pointer;
-}
-
-/* 패널에 열린 행. 띠(왼쪽 선)와 바탕을 함께 바꾼다 — 색만으로 알리지 않는다(aria-current도 단다). */
-.lp-host .ds-table tbody tr:has([data-lp-selected='true']) > td {
-  background: var(--accent-soft);
-}
-.lp-host .ds-table tbody tr:has([data-lp-selected='true']) > td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-/* 이름 칸 = 행 열기 단추. 글처럼 보이고 누르면 연다. */
-.lp-rowlink {
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lp-rowlink:hover,
-.lp-rowlink:focus-visible {
-  color: var(--accent);
-  text-decoration: underline;
-}
-.lp-rowlink[data-lp-selected='true'] {
-  font-weight: 600;
-}
-
 /* 패널 안 쌓기 줄(CF-D5). */
 .lp-crumbs {
   display: flex;

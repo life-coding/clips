@@ -55,7 +55,8 @@ import {
   type Pill,
 } from './pills.ts';
 import { QueryQueue } from './queue.ts';
-import { PRESET_LABEL, comparisonRange, describeRange, isPreset, isReportBoard, presetRange, reportPreset, type ReportPreset } from './report.ts';
+import { comparisonRange, describeRange, isReportBoard, parsePreset, presetRange, reportPreset, type ReportPreset } from './report.ts';
+import { ReportRange } from './ReportRange.tsx';
 import { rewriteBoardHref } from './routes.ts';
 import { ValueMenu, type ValueMenuItem } from './ValueMenu.tsx';
 import { ViewBar } from './ViewBar.tsx';
@@ -299,13 +300,15 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const go = (next: BoardUrlState): void => write({ state: next }, 'push');
 
   // J24 보고서: 주소에 기간이 없으면 달력 프리셋(어제·지난주·지난달)을 절대 from·to로 적는다(replace — 처음 연 것이라 기록 하나).
+  // J38: 옛 주소(report.daily|weekly|monthly)는 shell이 `preset=`을 남긴다 — 있으면 그 프리셋, 없으면 화면 기본 기간의 프리셋.
   const report = isReportBoard(board);
   const preset: ReportPreset | null = report ? reportPreset(board) : null;
   const presetPending = preset !== null && query.get('range') === null && query.get('from') === null;
+  const asked = parsePreset(query.get('preset'));
   useEffect(() => {
     if (!presetPending || preset === null) return;
-    write({ state: { ...state, range: { kind: 'absolute', ...presetRange(preset, Date.now()) } } }, 'replace');
-  }, [presetPending, preset, state, write]);
+    write({ state: { ...state, range: { kind: 'absolute', ...presetRange(asked ?? preset, Date.now()) } } }, 'replace');
+  }, [presetPending, preset, asked, state, write]);
   // 인쇄(J24): 보고서가 떠 있는 동안 표시를 달고(인쇄 CSS가 셸을 숨긴다), 인쇄할 때만 라이트 색으로 바꿨다가 되돌린다.
   useEffect(() => {
     if (!report) return undefined;
@@ -993,7 +996,7 @@ function BoardTools({
   readonly board: ContentBoard;
   readonly state: BoardUrlState;
   readonly onChange: (next: BoardUrlState) => void;
-  /** 보고서의 달력 프리셋(J24). 있으면 기간 단추 맨 앞에 둔다. */
+  /** 보고서의 기본 달력 프리셋(J24). 있으면 보고서 기간 고르개(어제·지난주·지난달·직접 지정, J38)를 쓴다. */
   readonly preset?: ReportPreset;
   /** 장비 고르개 목록의 유형(보기마다 — 유형 보기는 그 유형, 통합 보기는 화면 유형, README §4.16). */
   readonly deviceTypes: ContentBoard['device_types'];
@@ -1025,19 +1028,11 @@ function BoardTools({
   }, [board.device_selector, typeKey]);
 
   const ranges = rangeOptions(board);
-  const now = Date.now();
-  const onPreset = preset !== undefined && state.range.kind === 'absolute' && isPreset(preset, state.range, now);
   return (
     <span className="cb-tools">
-      {preset !== undefined && (onPreset || state.range.kind === 'relative') ? (
-        <SegmentedControl
-          ariaLabel="보고 기간"
-          value={onPreset ? 'preset' : state.range.kind === 'relative' ? state.range.text : ''}
-          options={[{ value: 'preset', label: PRESET_LABEL[preset] }, ...ranges.map((text) => ({ value: text, label: `지난 ${text}` }))]}
-          onChange={(value) =>
-            onChange({ ...state, range: value === 'preset' ? { kind: 'absolute', ...presetRange(preset, Date.now()) } : { kind: 'relative', text: value } })
-          }
-        />
+      {preset !== undefined ? (
+        // 보고서(J38): 어제·지난주·지난달·직접 지정을 늘 모두 보인다.
+        <ReportRange range={state.range} fallback={preset} maxRange={board.time.max_range} onChange={(range) => onChange({ ...state, range })} />
       ) : state.range.kind === 'absolute' ? (
         <span className="cb-pill" title="드릴다운으로 들고 온 기간">
           <Icon name="clock" size="sm" />
@@ -1048,8 +1043,7 @@ function BoardTools({
             onClick={() =>
               onChange({
                 ...state,
-                // 보고서는 프리셋으로, 다른 화면은 기본 굴러가는 기간으로 돌아간다.
-                range: preset === undefined ? { kind: 'relative', text: board.time.default_range } : { kind: 'absolute', ...presetRange(preset, Date.now()) },
+                range: { kind: 'relative', text: board.time.default_range },
               })
             }
           >

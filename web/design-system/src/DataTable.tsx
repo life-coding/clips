@@ -8,7 +8,7 @@
  *   (허용 스킴 검사가 필요하면 `safeHttpUrl`을 쓴다.) 드릴다운 링크(`rowLink`)는 화면이 검증된 상태로
  *   만든 **같은 앱 안의 해시**만 받는다 — `#`으로 시작하지 않으면 그리지 않는다.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Flyout, Tabs } from './Flyout.tsx';
 import { Icon } from './icons.tsx';
 import { sanitizeCell } from './sanitize.ts';
@@ -27,6 +27,8 @@ export interface TableColumn {
   readonly numeric?: boolean;
   /** 정렬할 수 없는 열(동작 칸 등). 기본은 정렬할 수 있다. */
   readonly unsortable?: boolean;
+  /** 머리 칸 툴팁(열 뜻 한 줄). */
+  readonly title?: string;
   /**
    * 칸을 직접 그린다(상태 배지 등). **정렬은 `values[key]`의 값으로** 한다 —
    * 그려진 모양이 아니라 값으로 정렬해야 결과가 예측된다.
@@ -88,6 +90,29 @@ export interface DataTableProps {
   readonly onRowActivate?: (row: TableRow) => void;
   /** 상세 플라이아웃 제목. 없으면 행 key. */
   readonly detailTitle?: (row: TableRow) => string;
+  /**
+   * 행 고르기(J38): 행을 **한 번 누르면**(또는 포커스한 행에서 Enter·Space) 부른다. 옆 패널에 상세를 여는 길이다.
+   * 주면 행이 포커스를 받고 ↑↓로 옮겨 다닌다. 고른 행이 있을 때(`selectedKey`가 `null`이 아님) ↑↓는 고르기도 따라 옮긴다 —
+   * 패널을 연 채로 다음 행을 본다(알람 설계 §2.4 이전·다음).
+   * 행 안의 단추·링크·체크박스·입력을 누른 것은 고르기가 아니다.
+   */
+  readonly onRowSelect?: (row: TableRow) => void;
+  /** 옆 패널에 열린 행. 그 행에 띠와 바탕을 그리고 `aria-current`를 단다(색만으로 알리지 않는다). */
+  readonly selectedKey?: string | null;
+  /** 행에 더할 클래스(화면별 상태 — 처리 끝남·새로 들어옴 등). */
+  readonly rowClassName?: (row: TableRow) => string | undefined;
+  /** 표의 이름(보조 기술). */
+  readonly label?: string;
+}
+
+/** 행 안에서 누르면 행 고르기가 아닌 것(체크박스·`⋯`·링크·정렬 단추·메뉴). */
+const INTERACTIVE = 'button, a, input, select, textarea, label, summary, [role="menu"], [role="menuitem"], [role="dialog"]';
+
+/** 누른 곳이 행 안의 상호작용 요소인가. 행(`tr`) 자신은 아니다. */
+function insideControl(target: EventTarget, row: Element): boolean {
+  if (!(target instanceof Element)) return false;
+  const hit = target.closest(INTERACTIVE);
+  return hit !== null && hit !== row && row.contains(hit);
 }
 
 function Cell({ value, numeric }: { readonly value: unknown; readonly numeric?: boolean }) {
@@ -118,9 +143,10 @@ function LinkCell({ link }: { readonly link: RowLink | null }) {
   );
 }
 
-export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTitle, selection, pageSize = 0, sort = null, onSortChange, onReorder, onRowActivate }: DataTableProps) {
+export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTitle, selection, pageSize = 0, sort = null, onSortChange, onReorder, onRowActivate, onRowSelect, selectedKey = null, rowClassName, label }: DataTableProps) {
   const [opened, setOpened] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const body = useRef<HTMLTableSectionElement | null>(null);
 
   const sorted = sortRows(rows, sort);
   const pages = pageSize > 0 ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
@@ -140,10 +166,30 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
   const allKeys = rows.map((row) => row.key);
   const allSelected = selection !== undefined && allKeys.length > 0 && allKeys.every((key) => selection.selected.has(key));
   const someSelected = selection !== undefined && !allSelected && allKeys.some((key) => selection.selected.has(key));
+  // 탭 한 번으로 표에 들어온다(행마다 탭 자리를 두면 목록이 길 때 빠져나가기 어렵다). 고른 행이 이 쪽에 있으면 그 행, 없으면 첫 행.
+  const tabKey = shown.some((row) => row.key === selectedKey) ? selectedKey : (shown[0]?.key ?? null);
+
+  const onRowKey = (event: KeyboardEvent<HTMLTableRowElement>, index: number, row: TableRow): void => {
+    if (onRowSelect === undefined || event.target !== event.currentTarget) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onRowSelect(row);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const nextIndex = Math.max(0, Math.min(shown.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+      const next = shown[nextIndex];
+      body.current?.querySelectorAll<HTMLTableRowElement>(':scope > tr')[nextIndex]?.focus();
+      if (next !== undefined && next !== row && selectedKey !== null) onRowSelect(next);
+    }
+  };
+  const onRowClick = (event: MouseEvent<HTMLTableRowElement>, row: TableRow): void => {
+    if (onRowSelect === undefined || insideControl(event.target, event.currentTarget)) return;
+    onRowSelect(row);
+  };
 
   return (
     <div className="ds-table-wrap">
-      <table className="ds-table">
+      <table className="ds-table" aria-label={label}>
         <thead>
           <tr>
             {selection !== undefined && (
@@ -171,6 +217,7 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
                   key={column.key}
                   scope="col"
                   className={classes.join(' ')}
+                  title={column.title}
                   aria-sort={active === null ? undefined : active === 'asc' ? 'ascending' : 'descending'}
                   draggable={onReorder !== undefined}
                   onDragStart={(event) => event.dataTransfer.setData('text/plain', column.key)}
@@ -206,11 +253,27 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
             {rowLink !== undefined && <th scope="col" aria-label="이동" />}
           </tr>
         </thead>
-        <tbody>
-          {shown.map((row) => (
+        <tbody ref={body}>
+          {shown.map((row, index) => (
             <tr
               key={row.key}
-              className={[row.key === opened ? 'ds-table__row--open' : '', selection?.selected.has(row.key) === true ? 'ds-table__row--picked' : '', onRowActivate !== undefined ? 'ds-table__row--activatable' : ''].filter((name) => name !== '').join(' ') || undefined}
+              className={
+                [
+                  row.key === opened ? 'ds-table__row--open' : '',
+                  selection?.selected.has(row.key) === true ? 'ds-table__row--picked' : '',
+                  onRowActivate !== undefined ? 'ds-table__row--activatable' : '',
+                  onRowSelect !== undefined ? 'ds-table__row--selectable' : '',
+                  row.key === selectedKey ? 'ds-table__row--selected' : '',
+                  rowClassName?.(row) ?? '',
+                ]
+                  .filter((name) => name !== '')
+                  .join(' ') || undefined
+              }
+              data-row-key={row.key}
+              aria-current={row.key === selectedKey ? 'true' : undefined}
+              tabIndex={onRowSelect === undefined ? undefined : row.key === tabKey ? 0 : -1}
+              onClick={onRowSelect === undefined ? undefined : (event) => onRowClick(event, row)}
+              onKeyDown={onRowSelect === undefined ? undefined : (event) => onRowKey(event, index, row)}
               onDoubleClick={onRowActivate === undefined ? undefined : () => onRowActivate(row)}
             >
               {selection !== undefined && (

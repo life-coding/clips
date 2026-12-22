@@ -37,6 +37,12 @@ const CANDIDATE = {
   log_type_id: null,
 };
 
+/** 표(이름 = aria-label)에서 그 글자가 든 행. J38부터 행 자체가 누르는 자리다(DataTable `onRowSelect`). */
+async function rowOf(table: string, text: string | RegExp): Promise<HTMLElement> {
+  const grid = await screen.findByRole('table', { name: table });
+  return (await within(grid).findByText(text)).closest('tr') as HTMLElement;
+}
+
 const LOG_TYPE = {
   id: 'custom-edgewall',
   display_name: 'EdgeWall 트래픽',
@@ -138,9 +144,9 @@ describe('J36 — System › Devices 옆 패널', () => {
     const fake = installFake('admin');
     globalThis.location.hash = '#/system/devices';
     render(<DevicesPage />);
-    const opener = await screen.findByRole('button', { name: '장비 hq-fw-01 상세' });
+    const opener = await rowOf('등록 장비', 'hq-fw-01');
     await act(async () => {
-      opener.click();
+      fireEvent.click(opener);
     });
     let panel = screen.getByRole('complementary', { name: '장비 상세: hq-fw-01' });
     expect(within(panel).getByText('출발지 IP')).toBeTruthy();
@@ -164,9 +170,9 @@ describe('J36 — System › Devices 옆 패널', () => {
   it('저장하지 않고 닫으면 묻고, 거절하면 패널이 남는다', async () => {
     installFake('admin');
     render(<DevicesPage />);
-    const opener = await screen.findByRole('button', { name: '장비 hq-fw-01 상세' });
+    const opener = await rowOf('등록 장비', 'hq-fw-01');
     await act(async () => {
-      opener.click();
+      fireEvent.click(opener);
     });
     await act(async () => {
       within(screen.getByRole('complementary', { name: '장비 상세: hq-fw-01' })).getByRole('button', { name: '수정' }).click();
@@ -213,14 +219,14 @@ describe('J36 — System › Devices 옆 패널', () => {
   it('읽기 관리자는 등록·수정·⋯·이 장비 등록이 없고, 패널은 보기만 한다', async () => {
     installFake('readonly');
     render(<DevicesPage />);
-    const opener = await screen.findByRole('button', { name: '장비 hq-fw-01 상세' });
+    const opener = await rowOf('등록 장비', 'hq-fw-01');
     // 세션을 읽은 뒤 판정한다.
     await waitFor(() => expect(screen.getByText('10.10.0.31')).toBeTruthy());
     await waitFor(() => expect(screen.queryByRole('button', { name: '장비 등록' })).toBeNull());
     expect(screen.queryByRole('button', { name: 'hq-fw-01 동작' })).toBeNull();
     expect(screen.queryByRole('button', { name: '10.10.0.31 장비 등록' })).toBeNull();
     await act(async () => {
-      opener.click();
+      fireEvent.click(opener);
     });
     const panel = screen.getByRole('complementary', { name: '장비 상세: hq-fw-01' });
     expect(within(panel).queryByRole('button', { name: '수정' })).toBeNull();
@@ -237,10 +243,10 @@ describe('J36 — System › Ingestion › Listeners 옆 패널', () => {
       body: { type: 'urn:problem:data.ops.listener-port-in-use', title: '그 포트에 이미 리스너가 있다', status: 409, detail: 'udp/515는 udp-515가 쓰고 있다.' },
     };
     render(<ListenersPage />);
-    const opener = await screen.findByRole('button', { name: '리스너 udp-514 상세' });
+    const opener = await rowOf('수신 리스너', 'udp-514');
     // 행의 다른 칸(포트)을 눌러도 같은 행이 열린다.
     await act(async () => {
-      fireEvent.click(opener.closest('tr')!.querySelector('td.td--numeric')!);
+      fireEvent.click(opener.querySelector('td.td--numeric')!);
     });
     let panel = screen.getByRole('complementary', { name: '리스너 상세: udp-514' });
     expect(within(panel).getAllByText('udp/514').length).toBeGreaterThan(0);
@@ -266,12 +272,12 @@ describe('J36 — System › Ingestion › Listeners 옆 패널', () => {
   it('읽기 관리자는 리스너 추가·고르기·⋯가 없고, 패널에 바꾸는 단추가 없다', async () => {
     installFake('readonly');
     render(<ListenersPage />);
-    const opener = await screen.findByRole('button', { name: '리스너 udp-514 상세' });
+    const opener = await rowOf('수신 리스너', 'udp-514');
     await waitFor(() => expect(screen.queryByRole('button', { name: '리스너 추가' })).toBeNull());
     expect(screen.queryByRole('checkbox', { name: /고르기/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'udp/514 동작' })).toBeNull();
     await act(async () => {
-      opener.click();
+      fireEvent.click(opener);
     });
     const panel = screen.getByRole('complementary', { name: '리스너 상세: udp-514' });
     for (const name of ['수정', '중지', '삭제', '테스트 로그']) expect(within(panel).queryByRole('button', { name })).toBeNull();
@@ -289,7 +295,7 @@ describe('J36 — System › Ingestion › Log types', () => {
     expect(await screen.findByText('초안 1')).toBeTruthy();
 
     await act(async () => {
-      screen.getByRole('button', { name: /^후보 CEF:0/ }).click();
+      fireEvent.click(await rowOf('미등록 후보', 'CEF:0|Examplenet|EdgeWall|7.2'));
     });
     const candidate = screen.getByRole('complementary', { name: '미등록 후보 상세: cand-1' });
     expect(within(candidate).getByRole('link', { name: '매핑 만들기' }).getAttribute('href')).toBe('#/system/ingestion/log-types?c=cand-1');
@@ -300,10 +306,10 @@ describe('J36 — System › Ingestion › Log types', () => {
       screen.getByRole('tab', { name: /등록됨/ }).click();
     });
     globalThis.dispatchEvent(new HashChangeEvent('hashchange'));
-    const opener = await screen.findByRole('button', { name: '로그 유형 EdgeWall 트래픽 상세' });
+    const opener = await rowOf('등록된 로그 유형', 'EdgeWall 트래픽');
     expect(screen.queryByRole('complementary', { name: /미등록 후보 상세/ })).toBeNull();
     await act(async () => {
-      opener.click();
+      fireEvent.click(opener);
     });
     const panel = screen.getByRole('complementary', { name: '로그 유형 상세: EdgeWall 트래픽' });
     expect(await within(panel).findByText('첫 판', { exact: false })).toBeTruthy();
@@ -322,11 +328,11 @@ describe('J36 — System › Ingestion › Log types', () => {
     installFake('readonly');
     globalThis.location.hash = '#/system/ingestion/log-types';
     render(<OnboardingPage />);
-    const opener = await screen.findByRole('button', { name: /^후보 CEF:0/ });
+    const opener = await rowOf('미등록 후보', 'CEF:0|Examplenet|EdgeWall|7.2');
     await waitFor(() => expect(screen.queryByRole('link', { name: '매핑 만들기' })).toBeNull());
     expect(screen.queryByRole('button', { name: '무시' })).toBeNull();
     await act(async () => {
-      opener.click();
+      fireEvent.click(opener);
     });
     const panel = screen.getByRole('complementary', { name: '미등록 후보 상세: cand-1' });
     expect(within(panel).queryByRole('link', { name: '매핑 만들기' })).toBeNull();

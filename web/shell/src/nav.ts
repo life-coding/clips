@@ -182,18 +182,37 @@ export const LEGACY_REDIRECTS: Readonly<Record<string, string>> = {
   '/ingest/onboarding': PATHS.logTypes,
 };
 
+/** 하나로 합친 보고서 화면(A25 `report.summary`). */
+const REPORT_BOARD = 'report.summary';
+
+/** 옛 보고서 화면(A22) → 그 화면이 보던 달력 프리셋(콘솔 content/report.ts `ReportPreset`). */
+const LEGACY_REPORT_PRESETS: Readonly<Record<string, string>> = {
+  'report.daily': 'yesterday',
+  'report.weekly': 'last_week',
+  'report.monthly': 'last_month',
+};
+
 /**
  * 옛 콘텐츠 화면 주소(J14 `#/board/<id>`) → 새 정보 구조(J16, navigation.md §2 옛 경로).
  *
  * - `monitor.<x>`(장비 유형별 Monitor 화면) → `#/monitor/security?tab=<x>`. 주소에 `view=`가 있으면(보기 있는 화면을 가리킨 드릴다운) 그 값이 탭이다.
  *   보안 관제 화면이 그 탭을 모르면 기본 탭(통합)을 연다(README §4.4) — 그래서 유형 이름 목록을 코드에 두지 않는다.
  * - `dashboard.overview` → `#/dashboard`(`view=`는 그대로).
+ * - `report.daily`·`report.weekly`·`report.monthly`(A22) → `#/board/report.summary`(A25에서 한 화면으로 합쳤다). 주소에 기간(`from`·`to`·`range`)이
+ *   있으면 그대로 두고, 없으면 `preset=yesterday|last_week|last_month`를 붙여 그 화면이 원래 보던 달력 기간으로 연다(J38).
  * - 개체 전체 화면(v1 `analysis.target`)은 개체 사전을 알아야 해서 여기서 하지 않는다 — 앱이 사전을 읽은 뒤 바꾼다.
  *
  * `query`는 `?` 뒤(앞의 `?` 없이). 옛 주소가 아니면 `null`.
  */
 export function legacyBoardRedirect(boardId: string, query: string): string | null {
   const search = new URLSearchParams(query);
+  const reportPreset = Object.hasOwn(LEGACY_REPORT_PRESETS, boardId) ? LEGACY_REPORT_PRESETS[boardId] : undefined;
+  if (reportPreset !== undefined) {
+    const dated = search.has('from') || search.has('to') || search.has('range');
+    search.delete('preset');
+    if (!dated) search.set('preset', reportPreset);
+    return `${contentBoardPath(REPORT_BOARD)}?${search.toString()}`;
+  }
   if (boardId === 'dashboard.overview') {
     const rest = search.toString();
     return `${PATHS.dashboard}${rest.length > 0 ? `?${rest}` : ''}`;

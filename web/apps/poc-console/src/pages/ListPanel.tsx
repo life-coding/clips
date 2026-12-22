@@ -7,10 +7,9 @@
  * - 패널 안에서 한 단계 더 들어가면(토큰·삭제·테스트 로그) 머리 아래 "‹ 뒤로"로 돌아온다(CF-D5).
  * - 읽기 관리자(`change` 권한 없음)에게는 추가·수정 단추를 숨긴다(access.md AC-R11·R12). 숨김은 편의이고 막는 것은 server다.
  *
- * design-system은 J35가 고치는 중이라 건드리지 않는다. `DataTable`에는 "한 번 누르기"와 "고른 행 표시"가 없어서,
- * 행마다 이름 칸에 표지(`data-lp-row`)를 그리고 표를 감싼 곳에서 누르기를 받아 그 표지로 행을 찾는다(`useRowClick`).
+ * 행 한 번 누르기·↑↓·Enter와 고른 행 띠는 design-system `DataTable`의 `onRowSelect`·`selectedKey`가 한다(J38 — J36의 우회를 걷었다).
  */
-import { useCallback, type MouseEvent, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useSessionState } from '../alerts/data.ts';
 import './list-panel.css';
 
@@ -33,44 +32,6 @@ export function confirmDiscard(dirty: boolean): boolean {
 /** 패널이 열리면 1600px 이상에서 목록을 민다. 화면 전체를 감싼다. */
 export function ListPanelHost({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
   return <div className={open ? 'lp-host lp-host--open' : 'lp-host'}>{children}</div>;
-}
-
-/**
- * 행 표지 겸 이름 칸. 누르면 그 행을 연다(키보드로도 — 단추다). 고른 행은 `data-lp-selected`로 표에 띠를 그린다.
- * `text`는 장비가 보낸 값일 수 있다 — React가 글자로만 그린다.
- */
-export function RowOpener({ rowKey, text, selected, label }: { readonly rowKey: string; readonly text: string; readonly selected: boolean; readonly label: string }) {
-  return (
-    <button type="button" className="lp-rowlink" data-lp-row={rowKey} data-lp-selected={selected ? 'true' : undefined} aria-label={label} aria-current={selected ? 'true' : undefined} title={text}>
-      {text.length > 0 ? text : '—'}
-    </button>
-  );
-}
-
-/** 상호작용 요소를 누른 것이면 행 열기가 아니다(체크박스·`⋯`·링크·정렬 단추). */
-const INTERACTIVE = 'button, a, input, select, textarea, label, [role="menu"], [role="menuitem"], [role="dialog"]';
-
-/**
- * 표를 감싼 요소의 `onClick`. 누른 곳이 행 표지면 그 행, 행의 빈 곳이면 그 행의 표지를 찾아 `open(key)`를 부른다.
- * 다른 단추(체크박스·`⋯`)는 건드리지 않는다.
- */
-export function useRowClick(open: (key: string) => void): (event: MouseEvent<HTMLElement>) => void {
-  return useCallback(
-    (event: MouseEvent<HTMLElement>) => {
-      const target = event.target;
-      if (!(target instanceof Element)) return;
-      const marker = target.closest('[data-lp-row]');
-      if (marker !== null) {
-        open(marker.getAttribute('data-lp-row') ?? '');
-        return;
-      }
-      if (target.closest(INTERACTIVE) !== null) return;
-      const row = target.closest('tbody tr');
-      const key = row?.querySelector('[data-lp-row]')?.getAttribute('data-lp-row');
-      if (key != null) open(key);
-    },
-    [open],
-  );
 }
 
 /** 패널 안 쌓기 줄(CF-D5): `‹ 앞 단계 / 지금`. 한 단계면 그리지 않는다. */

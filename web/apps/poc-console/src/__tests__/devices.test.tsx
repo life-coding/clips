@@ -239,7 +239,7 @@ describe('System › Devices 화면 (J11)', () => {
       timezone: 'Asia/Seoul',
       enabled: true,
     });
-    await waitFor(() => expect(screen.getByRole('button', { name: '장비 hq-fw-02 상세' })).toBeTruthy());
+    await waitFor(() => expect(within(screen.getByRole('table', { name: '등록 장비' })).getByText('hq-fw-02')).toBeTruthy());
     expect(screen.queryByRole('button', { name: '10.10.0.31 장비 등록' })).toBeNull();
     expect(screen.getByText('미등록 출발지가 없다')).toBeTruthy();
   });

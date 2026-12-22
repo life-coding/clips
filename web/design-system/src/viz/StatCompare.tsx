@@ -92,6 +92,33 @@ export interface StatCompareProps {
   readonly baseline?: StatBaseline | null;
   /** J15: 작은 추이(버킷 값). */
   readonly spark?: readonly (number | null)[] | null;
+  /**
+   * 타일 자체의 ⓘ를 그릴지(기본 그린다). 카드 머리에 이미 ⓘ가 있으면 `false`로 끄고, 자세한 값은
+   * {@link statDetailLines}로 그 ⓘ에 합친다 — 한 카드에 ⓘ가 두 개면 어느 것을 눌러야 할지 모른다(J38).
+   */
+  readonly help?: boolean;
+}
+
+/**
+ * 타일 ⓘ에 들어가는 자세한 줄: 단위·기간, 증감의 자세한 값, 평소 범위·벗어남. 카드 머리 ⓘ에 합칠 때도 이것을 쓴다.
+ */
+export function statDetailLines({
+  caption,
+  value,
+  unit = 'count',
+  previous,
+  delta = null,
+  baseline = null,
+}: Pick<StatCompareProps, 'caption' | 'value' | 'unit' | 'previous' | 'delta' | 'baseline'>): readonly string[] {
+  const shown = value !== null;
+  const lines: string[] = [caption];
+  if (shown && delta !== null) lines.push(delta.text);
+  else if (shown && previous !== undefined) lines.push(describeChange(changeFor(value, previous, unit), unit));
+  if (baseline !== null) {
+    const usual = baseline.note ?? baseline.rangeText;
+    if (usual !== null) lines.push(baseline.deviation === null ? usual : `${usual} · ${baseline.deviation.direction === 'above' ? '▲' : '▼'} ${baseline.deviation.text}`);
+  }
+  return lines;
 }
 
 /**
@@ -100,19 +127,13 @@ export interface StatCompareProps {
  * ⓘ 설명은 닫혀 있어도 DOM에 있어(`aria-describedby`) 화면 낭독기는 전부 읽는다.
  * 상태가 있으면 왼쪽 3px 막대 + "● 주의" 라벨(색만으로 알리지 않는다).
  */
-export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel, onPick, pickLabel, delta = null, baseline = null, spark = null }: StatCompareProps) {
+export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel, onPick, pickLabel, delta = null, baseline = null, spark = null, help = true }: StatCompareProps) {
   // 상태 테두리: 주의 라벨(warn_when_nonzero) 또는 나쁜 쪽 벗어남(§6 "상태가 있을 때만 왼쪽 3px 막대 + 아이콘 + 라벨").
   const warn = (warnWhenNonzero && value !== null && value !== 0) || baseline?.deviation?.tone === 'bad';
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   const shown = value === null ? null : `${formatValue(value, unit)}${atLeast ? '+' : ''}`;
   const chip = shown === null ? null : delta !== null ? chipOfBadge(delta) : previous !== undefined ? chipOfChange(changeFor(value, previous, unit), unit) : null;
-  const detail: string[] = [caption];
-  if (shown !== null && delta !== null) detail.push(delta.text);
-  else if (shown !== null && previous !== undefined) detail.push(describeChange(changeFor(value, previous, unit), unit));
-  if (baseline !== null) {
-    const usual = baseline.note ?? baseline.rangeText;
-    if (usual !== null) detail.push(baseline.deviation === null ? usual : `${usual} · ${baseline.deviation.direction === 'above' ? '▲' : '▼'} ${baseline.deviation.text}`);
-  }
+  const detail = help ? statDetailLines({ caption, value, unit, previous, delta, baseline }) : [];
   return (
     <div className={warn ? 'ds-stat ds-stat--warning' : 'ds-stat'}>
       <span className="ds-stat__main">
@@ -140,13 +161,15 @@ export function StatCompare({ caption, value, unit = 'count', previous, warnWhen
             주의
           </span>
         )}
-        <HelpTip label="지표 자세히">
-          {detail.map((line) => (
-            <span key={line} className="ds-stat__detail">
-              {line}
-            </span>
-          ))}
-        </HelpTip>
+        {help && (
+          <HelpTip label="지표 자세히">
+            {detail.map((line) => (
+              <span key={line} className="ds-stat__detail">
+                {line}
+              </span>
+            ))}
+          </HelpTip>
+        )}
       </span>
       {spark !== null && spark.length > 1 && (
         <span className="ds-stat__spark">

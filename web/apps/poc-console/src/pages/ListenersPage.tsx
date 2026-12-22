@@ -78,7 +78,7 @@ import { PATHS, PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { usePipelineStream } from '../hooks/usePipelineStream.ts';
 import { TEST_LOGS_DEFAULTS, TEST_LOGS_MAX_COUNT, TEST_LOGS_MAX_EPS, testLogsBlocked, testLogsProblem } from '../ingestion/test-logs.ts';
-import { DetailList, FieldError, ListPanelHost, PanelCrumbs, RowOpener, confirmDiscard, useCanChange, useRowClick } from './ListPanel.tsx';
+import { DetailList, FieldError, ListPanelHost, PanelCrumbs, confirmDiscard, useCanChange } from './ListPanel.tsx';
 import './listeners.css';
 
 /**
@@ -96,12 +96,8 @@ const LISTENER_COLUMNS: readonly TableColumn[] = [
     },
   },
   { key: 'id', label: 'ID' },
-  {
-    key: 'name',
-    label: '이름',
-    // 이름 칸이 행 열기 단추다(키보드 길). 이름이 없으면 ID를 보인다.
-    render: (value, row) => <RowOpener rowKey={row.key} text={String(value ?? row.key)} selected={row.values.selected === true} label={`리스너 ${row.key} 상세`} />,
-  },
+  // 행을 한 번 누르면(또는 Enter) 옆 패널에 상세가 열린다 — DataTable `onRowSelect`(J38).
+  { key: 'name', label: '이름' },
   { key: 'protocol', label: '프로토콜' },
   { key: 'port', label: '포트', numeric: true },
   { key: 'bind', label: '바인드' },
@@ -356,7 +352,6 @@ function ListenerPanel({
   const rows: readonly TableRow[] = listeners.map((listener) => ({
     key: listener.id,
     values: {
-      selected: listener.id === selectedId,
       status: LISTENER_STATUS_LABELS[listener.status],
       // 배지 색을 고르는 원래 값. 열로 보이지 않고 render만 쓴다.
       status_code: listener.status,
@@ -384,10 +379,6 @@ function ListenerPanel({
     [rows, filter],
   );
 
-  const onTableClick = useRowClick((key) => {
-    const listener = byKey.get(key);
-    if (listener !== undefined) onOpen(listener);
-  });
 
   const pickedList = listeners.filter((listener) => picked.has(listener.id));
   const anyRunning = pickedList.some((listener) => listener.enabled !== false);
@@ -457,10 +448,14 @@ function ListenerPanel({
       }
       hint="리스너는 포트·프로토콜만 갖는다 — 누가 보내는지(장비)와 어떻게 읽는지(로그 유형)는 System › Devices에서 정한다. 저장하면 ingest가 몇 초 안에 반영한다(적용 대기 → 수신 중). TLS 인증서는 설정에 두고 API로 보내지 않는다. tls_profile은 이름만 받는다."
     >
-      {/* 행 누르기는 마우스 길이다. 키보드는 이름 칸 단추(RowOpener)로 연다. */}
-      <div onClick={onTableClick}>
       <DataTable
+        label="수신 리스너"
         columns={cols.columns}
+        selectedKey={selectedId}
+        onRowSelect={(row) => {
+          const listener = byKey.get(row.key);
+          if (listener !== undefined) onOpen(listener);
+        }}
         sort={cols.sort}
         onSortChange={cols.onSortChange}
         onReorder={cols.onReorder}
@@ -518,7 +513,6 @@ function ListenerPanel({
           </EmptyState>
         }
       />
-      </div>
     </Card>
   );
 }
