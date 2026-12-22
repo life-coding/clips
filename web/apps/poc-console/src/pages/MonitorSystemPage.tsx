@@ -140,7 +140,8 @@ function KpiStrip({ snapshot, signals }: { readonly snapshot: PipelineSnapshot |
         value={`${signals.length}건`}
         tone={worst ?? 'neutral'}
         toneLabel={worst === undefined ? undefined : worst === 'critical' ? '장애' : worst === 'serious' ? '심각' : '주의'}
-        hint={signals[0]?.title ?? '프로세스·디스크가 정상 범위다'}
+        // 정상일 때 문구("정상 범위다")는 아래 "시스템 이상 신호" 카드가 이미 말한다(J35 중복 정리) — 가장 심한 신호 제목만.
+        {...(signals[0] === undefined ? {} : { hint: signals[0].title })}
       />
     </section>
   );
@@ -179,7 +180,6 @@ function PipelineSummary({ snapshot, signals }: { readonly snapshot: PipelineSna
 function DiskPanel({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
   const io = snapshot?.io;
   const ratio = io?.tmpfs_used_ratio ?? null;
-  const days = diskDaysLeft(snapshot);
   return (
     <Card span={4} spanMd={6} title="디스크">
       <MetricList
@@ -199,7 +199,6 @@ function DiskPanel({ snapshot }: { readonly snapshot: PipelineSnapshot | null })
             ...(io?.spill_active === true ? { tone: 'warning' as const, toneLabel: '발생 중' } : {}),
           },
           { label: '일 사용량 예상', value: known(formatBytes(io?.daily_bytes_estimate)) },
-          { label: '디스크 여유(예상)', value: days === null ? null : `${formatNumber(Math.floor(days))}일` },
           { label: '보관 삭제 중', value: known(formatFlag(io?.retention_delete_active)), hint: `누적 ${formatBytes(io?.retention_deleted_bytes_total)} 삭제` },
         ]}
       />
@@ -222,7 +221,6 @@ function StorePanel({ snapshot }: { readonly snapshot: PipelineSnapshot | null }
       </div>
       <MetricList
         items={[
-          { label: '저장소 디스크', value: known(formatBytes(io?.store_disk_used_bytes)) },
           { label: '쓰기량', value: known(formatBytesPerSec(io?.store_write_bytes_per_sec)) },
           { label: '병합 진행', value: known(formatNumber(io?.store_merges_running)), hint: `${formatBytes(io?.store_merge_bytes)} 처리 중` },
         ]}

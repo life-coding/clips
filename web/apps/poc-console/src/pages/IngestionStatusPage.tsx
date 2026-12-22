@@ -252,12 +252,8 @@ function StageDetail({ stage, snapshot }: { readonly stage: StageName; readonly 
             <MetricList
               items={[
                 ...stageCommon,
+                // 미등록 장비 수는 맨 위 KPI와 "파이프라인 이상 신호"가 이미 보인다(J35 중복 정리).
                 { label: '수신 p99', value: known(formatMillis(latency?.recv_p99_ms)), hint: '소켓에서 읽어 파싱 큐에 넣기까지' },
-                {
-                  label: '미등록 장비',
-                  value: known(formatNumber(ingest?.unregistered_devices)),
-                  ...((ingest?.unregistered_devices ?? 0) > 0 ? { tone: 'warning' as const, toneLabel: '등록 필요' } : {}),
-                },
               ]}
             />
           </Card>

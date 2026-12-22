@@ -23,7 +23,7 @@ import {
   type AlertDetail,
   type ManualResolutionReason,
 } from '@web/api-client';
-import { ProblemView, sanitizeCell } from '@web/design-system';
+import { HelpTip, ProblemView, sanitizeCell } from '@web/design-system';
 import { useContentEnv } from '../content/environment.tsx';
 import { useAlertFeed, useDeviceDirectory, useSessionState, type DeviceDirectory } from './data.ts';
 import {
@@ -286,31 +286,31 @@ export function AlertsPage() {
       <div className={`al-page page-bleed${panelOpen ? ' al-page--panel' : ''}`}>
         <div className="al-head">
           <LiveBadge status={feed.status} loadedAt={feed.loadedAt} nowMs={nowMs} />
-          <span className="al-small al-muted">
-            새 알람은 맨 위에 2초 강조로 들어오고, 같은 일은 새 행 대신 <b>묶인 건수</b>만 오른다
-          </span>
+          {/* J35: 카드 5개 → 한 줄 요약 띠. 숫자를 누르면 그 조건으로 거른다(같은 화면, 알약). */}
+          <div className="al-sumbar" role="group" aria-label="알람 요약 — 누르면 목록을 거른다">
+            <StripItem label="안 본 알람" value={counts.unseen} crit pill={{ kind: 'handling', value: 'new' }} pills={pills} onPill={addPill} />
+            <StripItem label="조건 진행 중" value={counts.active} pill={{ kind: 'condition', value: 'active' }} pills={pills} onPill={addPill} />
+            <StripItem label="심각" value={counts.critical} crit pill={{ kind: 'severity_at_least', value: 'critical' }} pills={pills} onPill={addPill} />
+            <StripItem label="내 담당" value={counts.mine} pill={{ kind: 'mine' }} pills={pills} onPill={addPill} />
+            <StripItem
+              label="오늘 해결"
+              value={counts.resolvedToday}
+              pill={{ kind: 'resolved_today' }}
+              pills={pills}
+              onPill={(pill) => {
+                setTab('all');
+                addPill(pill);
+              }}
+            />
+          </div>
+          <HelpTip label="알람 목록 도움말">
+            새 알람은 맨 위에 2초 강조로 들어오고, 같은 일은 새 행 대신 <b>묶인 건수</b>만 오른다. 정렬은 처리 안 됨 → 심각도 → 마지막 시각.
+          </HelpTip>
           {session.status === 'ok' && (
             <span className="al-small al-sec" style={{ marginLeft: 'auto' }}>
               {sanitizeCell(session.session.user.display_name)} · {session.session.user.kind === 'readonly' ? '읽기 관리자' : session.session.user.kind === 'superadmin' ? '최상위 관리자' : '일반 관리자'}
             </span>
           )}
-        </div>
-
-        <div className="al-tiles">
-          <Tile label="아무도 안 본 알람(발생)" value={counts.unseen} crit pill={{ kind: 'handling', value: 'new' }} pills={pills} onPill={addPill} />
-          <Tile label="조건 진행 중" value={counts.active} pill={{ kind: 'condition', value: 'active' }} pills={pills} onPill={addPill} />
-          <Tile label="심각" value={counts.critical} pill={{ kind: 'severity_at_least', value: 'critical' }} pills={pills} onPill={addPill} />
-          <Tile label="내 담당" value={counts.mine} pill={{ kind: 'mine' }} pills={pills} onPill={addPill} />
-          <Tile
-            label="오늘 해결"
-            value={counts.resolvedToday}
-            pill={{ kind: 'resolved_today' }}
-            pills={pills}
-            onPill={(pill) => {
-              setTab('all');
-              addPill(pill);
-            }}
-          />
         </div>
 
         <div className="al-tabs" role="tablist" aria-label="알람 목록 탭">
@@ -334,7 +334,6 @@ export function AlertsPage() {
             ))}
           </div>
           <span style={{ flex: 1 }} />
-          <span className="al-small al-muted">정렬: 처리 안 됨 → 심각도 → 마지막 시각</span>
           {canManage && (
             <>
               <button type="button" className="al-btn al-btn--sm" disabled={selected.size === 0 || busy} title={selected.size === 0 ? '행을 고르면 켜진다' : undefined} onClick={() => bulk('ack')}>
@@ -412,12 +411,12 @@ function LiveBadge({ status, loadedAt, nowMs }: { readonly status: string; reado
   );
 }
 
-function Tile({ label, value, pill, pills, onPill, crit = false }: { readonly label: string; readonly value: number; readonly pill: AlertPill; readonly pills: readonly AlertPill[]; readonly onPill: (pill: AlertPill) => void; readonly crit?: boolean }) {
+function StripItem({ label, value, pill, pills, onPill, crit = false }: { readonly label: string; readonly value: number; readonly pill: AlertPill; readonly pills: readonly AlertPill[]; readonly onPill: (pill: AlertPill) => void; readonly crit?: boolean }) {
   const on = pills.some((candidate) => pillKey(candidate) === pillKey(pill));
   return (
-    <button type="button" className={`al-tile${crit && value > 0 ? ' al-tile--crit' : ''}`} aria-pressed={on} title={`누르면 목록을 "${pillLabel(pill)}"로 거른다`} onClick={() => onPill(pill)}>
-      <div className="al-tile__k">{label}</div>
-      <div className="al-tile__v">{formatCount(value)}</div>
+    <button type="button" className={`al-sumbar__item${crit && value > 0 ? ' al-sumbar__item--crit' : ''}`} aria-pressed={on} title={`누르면 목록을 "${pillLabel(pill)}"로 거른다`} onClick={() => onPill(pill)}>
+      <span className="al-sumbar__v">{formatCount(value)}</span>
+      <span className="al-sumbar__k">{label}</span>
     </button>
   );
 }
