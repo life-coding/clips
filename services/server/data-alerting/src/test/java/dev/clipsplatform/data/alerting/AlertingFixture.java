@@ -102,7 +102,9 @@ final class AlertingFixture {
     static Alerting open(DataSource dataSource, Clock clock, ConsoleChannel console) {
         return Alerting.start(dataSource, new AuditLog(dataSource),
                 new Alerting.Settings(BuiltinRules.parse(BUILTIN), SecretBox.ephemeral(), console,
-                        OperatorDirectory.development(), Optional.of("https://console.example.test")),
+                        OperatorDirectory.development(), Optional.of("https://console.example.test"))
+                        // 룰 저장이 applies_to 이름을 코드표에서 확인한다(H36) — 시험 룰이 쓰는 NGFW·IPS를 안다.
+                        .withDeviceTypeCodes(PeriodicFixture.CODES),
                 clock, address -> true, List.of(Duration.ofMillis(100), Duration.ofMillis(100), Duration.ofMillis(100)));
     }
 

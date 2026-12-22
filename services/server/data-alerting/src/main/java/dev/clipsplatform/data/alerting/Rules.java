@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -64,11 +65,14 @@ final class Rules {
     private final BuiltinRules builtin;
     private final AuditTrail audit;
     private final Clock clock;
+    /** 만들기·고치기 때 {@code applies_to} 이름이 코드표에 있는지 본다(H36 lead 결정 ②). */
+    private final DeviceTypeCodes deviceTypes;
 
-    Rules(DataSource dataSource, BuiltinRules builtin, AuditTrail audit, Clock clock) {
+    Rules(DataSource dataSource, BuiltinRules builtin, AuditTrail audit, DeviceTypeCodes deviceTypes, Clock clock) {
         this.dataSource = dataSource;
         this.builtin = builtin;
         this.audit = audit;
+        this.deviceTypes = deviceTypes;
         this.clock = clock;
     }
 
@@ -122,6 +126,7 @@ final class Rules {
         JsonObject spec = parseSpec(body);
         return Tx.run(dataSource, "알람 룰 만들기", tx -> {
             Validated validated = validate(tx, operator.tenantId(), spec);
+            requireKnownDeviceTypes(validated.spec());
             String id;
             try (PreparedStatement statement = tx.prepareStatement("SELECT nextval('data.alert_rule_user_seq')");
                     ResultSet rows = statement.executeQuery()) {
@@ -161,6 +166,7 @@ final class Rules {
             RuleDefinition before = lockUserRule(tx, operator.tenantId(), id);
             JsonObject storedSpec = storedSpec(tx, id);
             Validated validated = validate(tx, operator.tenantId(), spec);
+            requireKnownDeviceTypes(validated.spec());
             boolean semanticChange = SEMANTIC_FIELDS.stream()
                     .anyMatch(name -> !Fields.member(storedSpec, name).equals(Fields.member(validated.spec(), name)));
             try (PreparedStatement statement = tx.prepareStatement("UPDATE data.alert_rule SET kind = ?, "
@@ -443,6 +449,29 @@ final class Rules {
             }
         }
         return appliesTo;
+    }
+
+    /**
+     * {@code applies_to}의 이름이 모두 코드표(내장·사용자 정의, 폐기 제외)에 있어야 저장한다(H36 lead 결정 ②). 전에는 저장하고
+     * 스냅샷·주기 평가에서 조용히 빠졌다(AppliesTo). 미리보기 초안({@link #draft})은 검사하지 않는다 — 저장이 아니고, 풀리지 않는 룰은
+     * 발동 0건으로 답한다(alerting.yaml 미리보기). 모양은 {@link #validateAppliesTo}가 먼저 봤다.
+     *
+     * @throws Rejection 422 {@code data.alerting.rule-rejected}, 위치 {@code /applies_to/<i>}
+     * @throws AlertingStorageException 코드표를 읽을 수 없다(API 503)
+     */
+    private void requireKnownDeviceTypes(JsonObject spec) throws Rejection {
+        if (!(Fields.member(spec, "applies_to").orElseThrow() instanceof JsonArray names)) {
+            return;
+        }
+        for (int i = 0; i < names.size(); i++) {
+            // 0은 "미지정"이라 장비 유형 코드가 아니다(AppliesTo.resolve와 같은 규칙).
+            OptionalLong code = names.items().get(i) instanceof JsonString name
+                    ? deviceTypes.codeOf(name.value()) : OptionalLong.empty();
+            if (code.isPresent() && code.getAsLong() >= 1) {
+                continue;
+            }
+            throw Rejection.ruleRejected("/applies_to/" + i, "없거나 폐기된 장비 유형이다");
+        }
     }
 
     private static Optional<FilterNode> readFilter(JsonObject spec, String name) throws Rejection {

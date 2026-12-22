@@ -34,6 +34,7 @@ public final class IngestConfig implements AutoCloseable {
     private final DeviceRegistry registry;
     private final Listeners listeners;
     private final DeviceTypes deviceTypes;
+    private final DeviceTypeCodeIndex deviceTypeCodes;
     private final ConfigSnapshots snapshots;
     private final ApplyReports reports;
     private final LogTypes logTypes;
@@ -49,6 +50,7 @@ public final class IngestConfig implements AutoCloseable {
                 settings.maxDevices());
         this.listeners = new Listeners(dataSource, revisions, clock, settings.maxListeners());
         this.deviceTypes = new DeviceTypes(dataSource, revisions, content, registry, clock);
+        this.deviceTypeCodes = DeviceTypeCodeIndex.of(dataSource, content, signal);
         this.snapshots = new ConfigSnapshots(dataSource, revisions, listeners, registry, clock);
         this.reports = new ApplyReports();
         this.logTypes = new LogTypes(dataSource, revisions, MappingContent.load(), clock);
@@ -138,6 +140,11 @@ public final class IngestConfig implements AutoCloseable {
         return deviceTypes;
     }
 
+    /** 장비 유형 이름 → 코드 캐시(알람 룰 applies_to — H36). 감시 스레드는 쓰는 쪽(조립)이 {@link DeviceTypeCodeIndex#start}로 띄운다. */
+    public DeviceTypeCodeIndex deviceTypeCodes() {
+        return deviceTypeCodes;
+    }
+
     public ConfigSnapshots snapshots() {
         return snapshots;
     }
@@ -190,6 +197,7 @@ public final class IngestConfig implements AutoCloseable {
 
     @Override
     public void close() {
+        deviceTypeCodes.close();
         watcher.close();
     }
 }
