@@ -20,15 +20,17 @@
  *   - **고르기**(체크박스)는 설정 목록이라 둔다. 고르면 도구 줄 **왼쪽에** 일괄 동작이 나오고(`BatchBar`),
  *     그동안 행 동작은 흐려진다(Carbon 지침). **하나만 고르면 수정이 함께 나온다.**
  *   - 쪽 넘김을 쓰고 **무한 스크롤은 쓰지 않는다**.
- *   - **설정 폼은 가운데 모달**이다. 오른쪽 플라이아웃은 읽기(개체 상세)로 이미 쓰고 있다(SC2-D21).
+ *
+ * 옆 패널(J36, 사용자 피드백 2026-12-23 "알람처럼 우측 상세에서 추가/수정"): 행을 누르면 오른쪽 패널에 상세가 열리고,
+ * 수정·저장·취소·테스트 로그·중지·삭제를 그 안에서 한다. "리스너 추가"도 같은 패널이다(옛 가운데 모달은 없앴다).
+ * 1600px 이상이면 목록을 민다(ListPanel.tsx). 읽기 관리자(`change` 없음)는 바꾸는 단추를 보지 않는다.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLLECT_STATUS_LABELS,
   STREAM_STATE_DETAILS,
   STREAM_STATE_LABELS,
   STREAM_STATE_TONES,
-  NO_DATA,
   createListener,
   deleteListener,
   listDeviceTypes,
@@ -47,6 +49,7 @@ import {
   type Listener,
   type ListenerProtocol,
   type ListenerSpec,
+  ApiError,
 } from '@web/api-client';
 import {
   BatchBar,
@@ -56,11 +59,11 @@ import {
   DataTable,
   EmptyState,
   Field,
+  Flyout,
   Icon,
   ListToolbar,
   matchesFilter,
   useTableColumns,
-  Modal,
   RowActions,
   type RowMenuItem,
   Page,
@@ -75,6 +78,7 @@ import { PATHS, PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { usePipelineStream } from '../hooks/usePipelineStream.ts';
 import { TEST_LOGS_DEFAULTS, TEST_LOGS_MAX_COUNT, TEST_LOGS_MAX_EPS, testLogsBlocked, testLogsProblem } from '../ingestion/test-logs.ts';
+import { DetailList, FieldError, ListPanelHost, PanelCrumbs, RowOpener, confirmDiscard, useCanChange, useRowClick } from './ListPanel.tsx';
 import './listeners.css';
 
 /**
@@ -92,7 +96,12 @@ const LISTENER_COLUMNS: readonly TableColumn[] = [
     },
   },
   { key: 'id', label: 'ID' },
-  { key: 'name', label: '이름' },
+  {
+    key: 'name',
+    label: '이름',
+    // 이름 칸이 행 열기 단추다(키보드 길). 이름이 없으면 ID를 보인다.
+    render: (value, row) => <RowOpener rowKey={row.key} text={String(value ?? row.key)} selected={row.values.selected === true} label={`리스너 ${row.key} 상세`} />,
+  },
   { key: 'protocol', label: '프로토콜' },
   { key: 'port', label: '포트', numeric: true },
   { key: 'bind', label: '바인드' },
@@ -177,14 +186,39 @@ export function ListenersPage() {
     return () => clearInterval(timer);
   }, [hasPending, reload]);
 
-  /** `null`이면 닫힘, `'new'`면 추가, 리스너면 그것을 수정. */
-  const [editing, setEditing] = useState<Listener | 'new' | null>(null);
-  const [testing, setTesting] = useState<Listener | null>(null);
+  const canChange = useCanChange();
+  const [panel, setPanelState] = useState<PanelState | null>(null);
+  // 폼의 "저장하지 않은 변경". 패널을 바꾸거나 닫기 전에 묻는다.
+  const dirty = useRef(false);
+  const setPanel = useCallback((next: PanelState | null): void => {
+    if (!confirmDiscard(dirty.current)) return;
+    dirty.current = false;
+    setPanelState(next);
+  }, []);
+  const listenerList = listeners.data?.listeners ?? [];
+  const panelId = panel === null || panel.kind === 'new' ? null : panel.id;
+  const panelListener = panelId === null ? null : (listenerList.find((listener) => listener.id === panelId) ?? null);
+  // 다시 읽은 목록에 없으면(지웠다) 패널을 닫는다.
+  useEffect(() => {
+    if (panelId !== null && listeners.data !== null && panelListener === null && !listeners.pending) {
+      dirty.current = false;
+      setPanelState(null);
+    }
+  }, [panelId, panelListener, listeners.data, listeners.pending]);
+  const toggle = async (listener: Listener): Promise<void> => {
+    await save.run({ id: listener.id, spec: { ...specOf(listener), enabled: listener.enabled === false } });
+    void listeners.run();
+  };
+  const remove = async (id: string): Promise<void> => {
+    await removeListener.run(id);
+    void listeners.run();
+  };
 
   const ingestInstances = instancesOf(snapshot, 'ingest');
   const collectStatus = listeners.data?.status;
 
   return (
+    <ListPanelHost open={panel !== null}>
     <Page
       toolbar={
         <>
@@ -221,18 +255,18 @@ export function ListenersPage() {
       </PageTools>
       <div className="ds-g12">
         <ListenerPanel
-          listeners={listeners.data?.listeners ?? []}
-          onRemove={async (id) => {
-            await removeListener.run(id);
-            void listeners.run();
+          listeners={listenerList}
+          canChange={canChange}
+          selectedId={panelId}
+          onOpen={(listener) => {
+            if (panel?.kind === 'view' && panel.id === listener.id) return;
+            setPanel({ kind: 'view', id: listener.id });
           }}
-          onToggle={async (listener) => {
-            await save.run({ id: listener.id, spec: { ...specOf(listener), enabled: listener.enabled === false } });
-            void listeners.run();
-          }}
-          onAdd={() => setEditing('new')}
-          onEdit={setEditing}
-          onTest={setTesting}
+          onRemove={remove}
+          onToggle={toggle}
+          onAdd={() => setPanel({ kind: 'new' })}
+          onEdit={(listener) => setPanel({ kind: 'edit', id: listener.id })}
+          onTest={(listener) => setPanel({ kind: 'test', id: listener.id })}
           onReload={() => void listeners.run()}
           onBatch={async (targets, action) => {
             if (targets.length === 0) return;
@@ -249,31 +283,45 @@ export function ListenersPage() {
           pending={save.pending || removeListener.pending}
         />
       </div>
-      {editing !== null && (
-        <ListenerModal
-          editing={editing === 'new' ? null : editing}
+    </Page>
+      {panel !== null && (panel.kind === 'new' || panelListener !== null) && (
+        <ListenerSidePanel
+          key={panel.kind === 'new' ? 'new' : `${panel.kind}-${panel.id}`}
+          panel={panel}
+          listener={panelListener}
           instances={ingestInstances}
-          onClose={() => setEditing(null)}
-          onSaved={() => {
-            setEditing(null);
+          deviceTypes={deviceTypes.data?.device_types ?? []}
+          canChange={canChange}
+          pending={save.pending || removeListener.pending}
+          onDirty={(value) => {
+            dirty.current = value;
+          }}
+          onPanel={setPanel}
+          onClose={() => setPanel(null)}
+          onSaved={(id) => {
+            dirty.current = false;
+            // 추가면 응답 id를 모를 수 있다(목록에서 다시 찾는다) — 있으면 그 리스너의 상세로 간다.
+            setPanelState(id === null ? null : { kind: 'view', id });
             void listeners.run();
           }}
-        />
-      )}
-      {testing !== null && (
-        <TestLogsModal
-          listener={testing}
-          deviceTypes={deviceTypes.data?.device_types ?? []}
+          onToggle={toggle}
+          onRemove={async (id) => {
+            await remove(id);
+            dirty.current = false;
+            setPanelState(null);
+          }}
           onSent={() => void listeners.run()}
-          onClose={() => setTesting(null)}
         />
       )}
-    </Page>
+    </ListPanelHost>
   );
 }
 
 function ListenerPanel({
   listeners,
+  canChange,
+  selectedId,
+  onOpen,
   onRemove,
   onToggle,
   onAdd,
@@ -284,6 +332,12 @@ function ListenerPanel({
   pending,
 }: {
   readonly listeners: readonly Listener[];
+  /** `false`(읽기 관리자)면 추가·수정·중지·삭제·테스트 로그와 고르기를 숨긴다. */
+  readonly canChange: boolean;
+  /** 옆 패널에 열린 리스너. 그 행에 띠를 그린다. */
+  readonly selectedId: string | null;
+  /** 행을 한 번 누르면 옆 패널에 상세를 연다. */
+  readonly onOpen: (listener: Listener) => void;
   readonly onRemove: (id: string) => Promise<void>;
   /** 중지(`enabled: false`)·시작(`enabled: true`). 저장된 설정을 바꾼다. */
   readonly onToggle: (listener: Listener) => Promise<void>;
@@ -302,6 +356,7 @@ function ListenerPanel({
   const rows: readonly TableRow[] = listeners.map((listener) => ({
     key: listener.id,
     values: {
+      selected: listener.id === selectedId,
       status: LISTENER_STATUS_LABELS[listener.status],
       // 배지 색을 고르는 원래 값. 열로 보이지 않고 render만 쓴다.
       status_code: listener.status,
@@ -317,24 +372,6 @@ function ListenerPanel({
       since: firstSince(listener),
       error: listener.error ?? null,
     },
-    detail: {
-      id: listener.id,
-      revision: listener.revision ?? NO_DATA,
-      target_instance: listener.target_instance ?? '모든 ingest',
-      tls_profile: listener.tls_profile ?? NO_DATA,
-      recv_buffer_bytes: listener.recv_buffer_bytes ?? NO_DATA,
-      enabled: String(listener.enabled ?? true),
-      received_bytes_total: formatBytes(listener.counters?.received_bytes_total),
-      bytes_per_sec: formatBytesPerSec(listener.counters?.bytes_per_sec),
-      udp_dropped_total:
-        listener.counters?.udp_dropped_total == null
-          ? '해당 없음 (UDP 아님)'
-          : formatNumber(listener.counters.udp_dropped_total),
-      connections:
-        listener.counters?.connections == null
-          ? '해당 없음 (UDP)'
-          : formatNumber(listener.counters.connections),
-    },
   }));
 
   // 거르기: 이름·ID·프로토콜·포트·바인드를 본다. 행이 10개 이하면 ListFilter가 스스로 숨는다.
@@ -346,6 +383,11 @@ function ListenerPanel({
     () => rows.filter((row) => matchesFilter([row.values.id as string, row.values.name as string | null, row.values.protocol as string, row.values.port as number, row.values.bind as string | null], filter)),
     [rows, filter],
   );
+
+  const onTableClick = useRowClick((key) => {
+    const listener = byKey.get(key);
+    if (listener !== undefined) onOpen(listener);
+  });
 
   const pickedList = listeners.filter((listener) => picked.has(listener.id));
   const anyRunning = pickedList.some((listener) => listener.enabled !== false);
@@ -385,6 +427,7 @@ function ListenerPanel({
             shown: shownRows.length,
           }}
           batch={
+            canChange && (
             <BatchBar
               count={picked.size}
               total={shownRows.length}
@@ -392,6 +435,7 @@ function ListenerPanel({
               actions={batch}
               onCancel={() => setPicked(new Set())}
             />
+            )
           }
           actions={
             <>
@@ -403,30 +447,35 @@ function ListenerPanel({
             </>
           }
           primary={
-            <Button icon="plus" onClick={onAdd}>
-              리스너 추가
-            </Button>
+            canChange ? (
+              <Button icon="plus" onClick={onAdd}>
+                리스너 추가
+              </Button>
+            ) : undefined
           }
         />
       }
       hint="리스너는 포트·프로토콜만 갖는다 — 누가 보내는지(장비)와 어떻게 읽는지(로그 유형)는 System › Devices에서 정한다. 저장하면 ingest가 몇 초 안에 반영한다(적용 대기 → 수신 중). TLS 인증서는 설정에 두고 API로 보내지 않는다. tls_profile은 이름만 받는다."
     >
+      {/* 행 누르기는 마우스 길이다. 키보드는 이름 칸 단추(RowOpener)로 연다. */}
+      <div onClick={onTableClick}>
       <DataTable
         columns={cols.columns}
         sort={cols.sort}
         onSortChange={cols.onSortChange}
         onReorder={cols.onReorder}
         onRowActivate={(row) => {
+          // 두 번 누르면 바로 수정(list-screen.md §5.4). 읽기 관리자는 한 번 누르기의 상세만.
           const listener = byKey.get(row.key);
-          if (listener !== undefined) onEdit(listener);
+          if (listener !== undefined && canChange) onEdit(listener);
         }}
         rows={shownRows}
-        selection={{ selected: picked, onChange: setPicked }}
+        selection={canChange ? { selected: picked, onChange: setPicked } : undefined}
         pageSize={LIST_PAGE_SIZE}
         detailTitle={(row) => `리스너 ${row.key}`}
         rowActions={(row) => {
           const listener = byKey.get(row.key);
-          if (listener === undefined) return null;
+          if (listener === undefined || !canChange) return null;
           const label = `${listener.protocol}/${listener.port}`;
           const blocked = testLogsBlocked(listener);
           const stopped = listener.enabled === false;
@@ -461,78 +510,246 @@ function ListenerPanel({
         }}
         empty={
           <EmptyState icon="radio" title="리스너가 없다" detail="리스너를 추가하면 장비 로그를 받는다.">
-            <Button icon="plus" variant="secondary" onClick={onAdd}>
-              리스너 추가
-            </Button>
+            {canChange && (
+              <Button icon="plus" variant="secondary" onClick={onAdd}>
+                리스너 추가
+              </Button>
+            )}
           </EmptyState>
         }
       />
+      </div>
     </Card>
   );
 }
 
-/**
- * 리스너 추가·수정 **모달**. 설정을 바꾸는 폼이라 막는 창이다 — 저장할지 버릴지를 정해야 다음으로 간다
- * (오른쪽 플라이아웃은 읽기 전용 개체 상세로 이미 쓰고 있다, SC2-D21). 장비 유형 칸이 없다 — 리스너는 문일 뿐이다(S5, §4.1).
- * 수정은 본문 전체로 바꿔 쓴다. 저장은 비동기다: 응답은 보통 `pending`이고 목록에서 `listening`으로 바뀐다.
- */
-function ListenerModal({
-  editing,
-  instances,
-  onSaved,
-  onClose,
-}: {
-  readonly editing: Listener | null;
+/** 옆 패널에 지금 보이는 것. `view`가 바닥이고 `test`는 그 위 한 단(‹ 뒤로 = `view`). */
+type PanelState =
+  | { readonly kind: 'view'; readonly id: string }
+  | { readonly kind: 'edit'; readonly id: string }
+  | { readonly kind: 'new' }
+  | { readonly kind: 'test'; readonly id: string };
+
+interface SidePanelProps {
+  readonly panel: PanelState;
+  readonly listener: Listener | null;
   /** ingest가 둘 이상일 때만 값이 있다. 비어 있으면 `target_instance`를 보내지 않는다. */
   readonly instances: readonly string[];
-  readonly onSaved: () => void;
+  readonly deviceTypes: readonly DeviceType[];
+  readonly canChange: boolean;
+  /** 행 동작(중지·삭제)이 도는 중. */
+  readonly pending: boolean;
+  readonly onDirty: (dirty: boolean) => void;
+  readonly onPanel: (next: PanelState) => void;
   readonly onClose: () => void;
-}) {
-  const [protocol, setProtocol] = useState<ListenerProtocol>(editing?.protocol ?? NEW_LISTENER_DEFAULTS.protocol);
-  const [port, setPort] = useState(editing?.port ?? NEW_LISTENER_DEFAULTS.port);
-  const [name, setName] = useState(editing?.name ?? NEW_LISTENER_DEFAULTS.name);
-  const [bind, setBind] = useState(editing?.bind ?? '0.0.0.0');
-  const [tlsProfile, setTlsProfile] = useState(editing?.tls_profile ?? '');
-  const [target, setTarget] = useState(editing?.target_instance ?? '');
-  const [enabled, setEnabled] = useState(editing?.enabled ?? true);
+  /** 저장했다. 저장한 리스너의 id(모르면 `null` — 패널을 닫는다). */
+  readonly onSaved: (id: string | null) => void;
+  readonly onToggle: (listener: Listener) => Promise<void>;
+  readonly onRemove: (id: string) => Promise<void>;
+  readonly onSent: () => void;
+}
+
+function ListenerSidePanel(props: SidePanelProps) {
+  const { panel, listener } = props;
+  if (panel.kind === 'new') return <ListenerForm {...props} editing={null} />;
+  if (listener === null) return null;
+  switch (panel.kind) {
+    case 'view':
+      return <ListenerView {...props} listener={listener} />;
+    case 'edit':
+      return <ListenerForm {...props} editing={listener} />;
+    case 'test':
+      return <TestLogsPanel {...props} listener={listener} />;
+    default: {
+      const unreachable: never = panel;
+      throw new Error(`모르는 패널: ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
+
+/** 리스너 읽기 상세. 바꾸는 단추는 `change` 권한이 있을 때만. */
+function ListenerView({ listener, canChange, pending, onPanel, onClose, onToggle, onRemove }: SidePanelProps & { readonly listener: Listener }) {
+  const stopped = listener.enabled === false;
+  const blocked = testLogsBlocked(listener);
+  const counters = listener.counters;
+  return (
+    <Flyout
+      title={listener.name ?? listener.id}
+      label={`리스너 상세: ${listener.id}`}
+      onClose={onClose}
+      subhead={
+        <span className="lp-actions">
+          <StatusBadge tone={LISTENER_TONES[listener.status]} label={LISTENER_STATUS_LABELS[listener.status]} />
+          <span className="ds-text-muted">
+            {listener.protocol}/{listener.port}
+          </span>
+        </span>
+      }
+      footer={
+        canChange ? (
+          <>
+            <Button
+              variant="danger"
+              disabled={pending}
+              title="저장된 설정에서 뺀다. 이미 받은 레코드는 남는다. 잠시 멈추려면 중지를 쓴다."
+              onClick={() => {
+                if (globalThis.confirm(`리스너 ${listener.id}를 삭제한다. 저장된 설정에서 빠지고 되돌릴 수 없다.`)) void onRemove(listener.id);
+              }}
+            >
+              삭제
+            </Button>
+            <Button variant="secondary" disabled={pending} onClick={() => void onToggle(listener)} title={stopped ? '다시 받는다' : '설정은 남기고 받기를 멈춘다'}>
+              {stopped ? '시작' : '중지'}
+            </Button>
+            <Button
+              variant="secondary"
+              icon="send"
+              disabled={blocked !== null}
+              title={blocked ?? `이 리스너로만 보낸다(최대 ${TEST_LOGS_MAX_COUNT.toLocaleString('ko-KR')}건, ${TEST_LOGS_MAX_EPS} EPS 이하)`}
+              onClick={() => onPanel({ kind: 'test', id: listener.id })}
+            >
+              테스트 로그
+            </Button>
+            <Button icon="pencil" onClick={() => onPanel({ kind: 'edit', id: listener.id })}>
+              수정
+            </Button>
+          </>
+        ) : undefined
+      }
+    >
+      {listener.error != null && (
+        <p className="ds-card__hint ds-text-critical" role="status">
+          {listener.error}
+        </p>
+      )}
+      <div className="lp-section">
+        <h3 className="ds-section-title">설정</h3>
+        <DetailList
+          items={[
+            { label: 'ID', value: listener.id },
+            { label: '프로토콜 · 포트', value: `${listener.protocol}/${listener.port}` },
+            { label: '바인드', value: listener.bind ?? '0.0.0.0' },
+            ...(listener.protocol === 'tls' ? [{ label: 'TLS 프로필', value: listener.tls_profile ?? null }] : []),
+            { label: 'ingest instance', value: listener.target_instance ?? '모든 ingest' },
+            { label: '받기', value: stopped ? '꺼짐(설정만 남김)' : '켜짐' },
+            { label: '리비전', value: listener.revision == null ? null : String(listener.revision) },
+          ]}
+        />
+      </div>
+      <div className="lp-section">
+        <h3 className="ds-section-title">수신</h3>
+        <DetailList
+          items={[
+            { label: 'EPS', value: formatNumber(counters?.eps) },
+            { label: '수신 건수', value: formatNumber(counters?.received_events_total) },
+            { label: '수신 바이트', value: formatBytes(counters?.received_bytes_total) },
+            { label: '초당 바이트', value: formatBytesPerSec(counters?.bytes_per_sec) },
+            ...(counters?.udp_dropped_total == null ? [] : [{ label: 'UDP 버림', value: formatNumber(counters.udp_dropped_total) }]),
+            ...(counters?.connections == null ? [] : [{ label: '연결', value: formatNumber(counters.connections) }]),
+            { label: '시작', value: firstSince(listener) },
+            ...(listener.instances ?? []).map((entry) => ({ label: `ingest ${entry.instance ?? entry.process}`, value: entry.status })),
+          ]}
+        />
+      </div>
+      {!canChange && <p className="ds-card__hint">읽기 관리자는 리스너 설정을 볼 수만 있다.</p>}
+    </Flyout>
+  );
+}
+
+/** 폼 칸(오류를 그 칸 아래에 놓는다). */
+type ListenerField = 'protocol' | 'port' | 'bind' | 'tls_profile' | 'target_instance' | 'name';
+
+/**
+ * server 거절을 칸에 놓는다. 포트 충돌(409)은 포트 칸, `errors[].pointer`가 칸이면 그 칸, TLS 프로필·ingest instance를
+ * 말하는 422는 그 칸. 놓지 못하면 `null`(폼 아래 ProblemView).
+ */
+function placeListenerProblem(cause: unknown): { readonly field: ListenerField; readonly text: string } | null {
+  if (!(cause instanceof ApiError)) return null;
+  const text = cause.problem?.detail ?? cause.message;
+  if (cause.problem?.type === 'urn:problem:data.ops.listener-port-in-use') return { field: 'port', text };
+  const pointer = cause.items[0]?.pointer?.replace(/^\//, '') ?? '';
+  if (['protocol', 'port', 'bind', 'tls_profile', 'target_instance', 'name'].includes(pointer)) return { field: pointer as ListenerField, text };
+  if (cause.problem?.type === 'urn:problem:data.ingest.listener-rejected') {
+    if (text.includes('tls_profile')) return { field: 'tls_profile', text };
+    if (text.includes('ingest instance')) return { field: 'target_instance', text };
+  }
+  return null;
+}
+
+/**
+ * 리스너 추가·수정(패널 안). 장비 유형 칸이 없다 — 리스너는 문일 뿐이다(S5, §4.1).
+ * 수정은 본문 전체로 바꿔 쓴다. 저장은 비동기다: 응답은 보통 `pending`이고 목록에서 `listening`으로 바뀐다.
+ * 취소: 수정이면 상세로, 추가면 닫는다(변경이 있으면 묻는다).
+ */
+function ListenerForm({ editing, instances, onDirty, onPanel, onClose, onSaved }: SidePanelProps & { readonly editing: Listener | null }) {
+  const initial = useMemo(
+    () => ({
+      protocol: editing?.protocol ?? NEW_LISTENER_DEFAULTS.protocol,
+      port: editing?.port ?? NEW_LISTENER_DEFAULTS.port,
+      name: editing?.name ?? NEW_LISTENER_DEFAULTS.name,
+      bind: editing?.bind ?? '0.0.0.0',
+      tlsProfile: editing?.tls_profile ?? '',
+      target: editing?.target_instance ?? '',
+      enabled: editing?.enabled ?? true,
+    }),
+    [editing],
+  );
+  const [form, setForm] = useState(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const problem = protocol === 'tls' && tlsProfile.trim().length === 0 ? 'tls 리스너에는 TLS 프로필 이름이 필요하다.' : null;
+  const [placed, setPlaced] = useState<{ readonly field: ListenerField; readonly text: string } | null>(null);
+  const set = (patch: Partial<typeof initial>): void => {
+    setForm((current) => ({ ...current, ...patch }));
+    setPlaced(null);
+  };
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const tlsProblem = form.protocol === 'tls' && form.tlsProfile.trim().length === 0 ? 'tls 리스너에는 TLS 프로필 이름이 필요하다.' : null;
+  const errorsOf = (field: ListenerField): readonly string[] => [
+    ...(field === 'tls_profile' && tlsProblem !== null ? [tlsProblem] : []),
+    ...(placed?.field === field ? [placed.text] : []),
+  ];
+  const cancel = (): void => (editing === null ? onClose() : onPanel({ kind: 'view', id: editing.id }));
 
   const submit = async (): Promise<void> => {
-    if (problem !== null || pending) return;
+    if (tlsProblem !== null || pending) return;
     const spec: ListenerSpec = {
-      protocol,
-      port,
-      ...(name.trim().length > 0 ? { name: name.trim() } : {}),
-      bind: bind.trim().length > 0 ? bind.trim() : '0.0.0.0',
-      ...(protocol === 'tls' ? { tls_profile: tlsProfile.trim() } : {}),
+      protocol: form.protocol,
+      port: form.port,
+      ...(form.name.trim().length > 0 ? { name: form.name.trim() } : {}),
+      bind: form.bind.trim().length > 0 ? form.bind.trim() : '0.0.0.0',
+      ...(form.protocol === 'tls' ? { tls_profile: form.tlsProfile.trim() } : {}),
       ...(editing?.recv_buffer_bytes == null ? {} : { recv_buffer_bytes: editing.recv_buffer_bytes }),
-      ...(target === '' ? {} : { target_instance: target }),
-      enabled,
+      ...(form.target === '' ? {} : { target_instance: form.target }),
+      enabled: form.enabled,
     };
     setPending(true);
     setError(null);
+    setPlaced(null);
     try {
-      if (editing === null) await createListener(spec);
-      else await updateListener(editing.id, spec);
-      onSaved();
+      const saved = editing === null ? await createListener(spec) : await updateListener(editing.id, spec);
+      onDirty(false);
+      onSaved(saved?.id ?? editing?.id ?? null);
     } catch (cause) {
-      setError(cause);
+      const where = placeListenerProblem(cause);
+      setPlaced(where);
+      setError(where === null ? cause : null);
       setPending(false);
     }
   };
   return (
-    <Modal
+    <Flyout
       title={editing === null ? '리스너 추가' : `리스너 수정 · ${editing.id}`}
+      label={editing === null ? '리스너 추가' : '리스너 수정'}
       size="s"
       onClose={onClose}
+      subhead={editing === null ? undefined : <PanelCrumbs back={{ label: editing.name ?? editing.id, onBack: cancel }} here="수정" />}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={cancel}>
             취소
           </Button>
-          <Button disabled={pending || problem !== null} onClick={() => void submit()}>
+          <Button disabled={pending || tlsProblem !== null} onClick={() => void submit()}>
             {pending ? '저장 중…' : editing === null ? '추가' : '저장'}
           </Button>
         </>
@@ -546,7 +763,7 @@ function ListenerModal({
         }}
       >
         <Field label="프로토콜">
-          <select className="ds-select" value={protocol} onChange={(event) => setProtocol(event.target.value as ListenerProtocol)}>
+          <select className="ds-select" value={form.protocol} onChange={(event) => set({ protocol: event.target.value as ListenerProtocol })}>
             {PROTOCOLS.map((value) => (
               <option key={value} value={value}>
                 {value}
@@ -554,70 +771,65 @@ function ListenerModal({
             ))}
           </select>
         </Field>
+        <FieldError messages={errorsOf('protocol')} />
         <Field label="포트">
           <input
             className="ds-input"
             type="number"
             min={1}
             max={65535}
-            value={port}
-            onChange={(event) => setPort(Math.min(65535, Math.max(1, Number(event.target.value) || 1)))}
+            value={form.port}
+            onChange={(event) => set({ port: Math.min(65535, Math.max(1, Number(event.target.value) || 1)) })}
           />
         </Field>
+        <FieldError messages={errorsOf('port')} />
         <Field label="바인드" hint="받을 주소. 0.0.0.0은 모든 인터페이스. 없는 주소면 저장은 되지만 ingest가 열지 못해 오류가 된다.">
-          <input className="ds-input" value={bind} maxLength={45} onChange={(event) => setBind(event.target.value)} />
+          <input className="ds-input" value={form.bind} maxLength={45} onChange={(event) => set({ bind: event.target.value })} />
         </Field>
-        {protocol === 'tls' && (
-          <Field label="TLS 프로필" hint="ingest 설정에 둔 인증서 프로필의 이름. 인증서 자체는 화면으로 보내지 않는다(단계 2에서 화면).">
-            <input className="ds-input" value={tlsProfile} maxLength={64} onChange={(event) => setTlsProfile(event.target.value)} />
-          </Field>
+        <FieldError messages={errorsOf('bind')} />
+        {form.protocol === 'tls' && (
+          <>
+            <Field label="TLS 프로필" hint="ingest 설정에 둔 인증서 프로필의 이름. 인증서 자체는 화면으로 보내지 않는다(단계 2에서 화면).">
+              <input className="ds-input" value={form.tlsProfile} maxLength={64} onChange={(event) => set({ tlsProfile: event.target.value })} />
+            </Field>
+            <FieldError messages={errorsOf('tls_profile')} />
+          </>
         )}
         {instances.length > 0 && (
-          <Field label="ingest instance" hint="비우면 모든 ingest가 연다.">
-            <select className="ds-select" value={target} onChange={(event) => setTarget(event.target.value)}>
-              <option value="">모든 ingest</option>
-              {instances.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <>
+            <Field label="ingest instance" hint="비우면 모든 ingest가 연다.">
+              <select className="ds-select" value={form.target} onChange={(event) => set({ target: event.target.value })}>
+                <option value="">모든 ingest</option>
+                {instances.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <FieldError messages={errorsOf('target_instance')} />
+          </>
         )}
         <Field label="이름" hint="비우면 서버가 만든다.">
-          <input className="ds-input" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
+          <input className="ds-input" value={form.name} maxLength={64} onChange={(event) => set({ name: event.target.value })} />
         </Field>
+        <FieldError messages={errorsOf('name')} />
         <label className="devices-toggle">
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+          <input type="checkbox" checked={form.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
           받기(끄면 설정만 남기고 멈춘다)
         </label>
-        {problem !== null && (
-          <p className="ds-card__hint ds-text-critical" role="alert">
-            {problem}
-          </p>
-        )}
         {error !== null && <ProblemView error={error} />}
         <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
       </form>
-    </Modal>
+    </Flyout>
   );
 }
 
 /**
- * 테스트 로그 보내기 플라이아웃(IC-R16). 대상은 고른 리스너 하나로 고정이다 — 호스트·포트 입력이 없다.
+ * 테스트 로그 보내기(IC-R16, 패널 안 한 단). 대상은 그 리스너 하나로 고정이다 — 호스트·포트 입력이 없다.
  * 상한은 입력 칸(min·max)과 `testLogsProblem`이 막고, server가 다시 막는다.
  */
-function TestLogsModal({
-  listener,
-  deviceTypes,
-  onSent,
-  onClose,
-}: {
-  readonly listener: Listener;
-  readonly deviceTypes: readonly DeviceType[];
-  readonly onSent: () => void;
-  readonly onClose: () => void;
-}) {
+function TestLogsPanel({ listener, deviceTypes, onSent, onPanel, onClose }: SidePanelProps & { readonly listener: Listener }) {
   const [count, setCount] = useState<number>(TEST_LOGS_DEFAULTS.count);
   const [eps, setEps] = useState<number>(TEST_LOGS_DEFAULTS.eps);
   const [deviceTypeCode, setDeviceTypeCode] = useState('');
@@ -628,19 +840,22 @@ function TestLogsModal({
   const problem = testLogsProblem(request);
   const accepted: TestLogsAccepted | null = send.data;
   const target = `${listener.name ?? listener.id} · ${listener.protocol}/${listener.port}`;
+  const back = (): void => onPanel({ kind: 'view', id: listener.id });
   const submit = (): void => {
     if (problem === null) void send.run(request).then(onSent);
   };
 
   return (
-    <Modal
+    <Flyout
       title="테스트 로그 보내기"
+      label="테스트 로그 보내기"
       size="s"
       onClose={onClose}
+      subhead={<PanelCrumbs back={{ label: listener.name ?? listener.id, onBack: back }} here="테스트 로그" />}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
-            닫기
+          <Button variant="secondary" onClick={back}>
+            ‹ 상세로
           </Button>
           <Button icon="send" disabled={send.pending || problem !== null} onClick={submit}>
             {send.pending ? '보내는 중…' : accepted === null ? '보내기' : '다시 보내기'}
@@ -678,6 +893,7 @@ function TestLogsModal({
             onChange={(event) => setEps(Math.trunc(Number(event.target.value)))}
           />
         </Field>
+        {problem !== null && <FieldError messages={[problem]} />}
         <Field label="로그 모양(장비 유형)" hint="그 장비 유형의 기본 로그 유형 예시로 줄을 만든다. 비우면 syslog 봉투만 있는 짧은 줄이다.">
           <select className="ds-select" value={deviceTypeCode} onChange={(event) => setDeviceTypeCode(event.target.value)}>
             <option value="">봉투만(짧은 줄)</option>
@@ -689,11 +905,6 @@ function TestLogsModal({
           </select>
         </Field>
         <p className="ds-card__hint">보내는 곳은 server 호스트다. 등록 장비의 출발지가 아니면 이 로그는 미등록 출발지로 저장·집계된다.</p>
-        {problem !== null && (
-          <p className="ds-card__hint ds-text-critical" role="alert">
-            {problem}
-          </p>
-        )}
         {send.error !== null && <ProblemView error={send.error} />}
         {accepted !== null && (
           <p className="ds-card__hint" role="status">
@@ -703,6 +914,6 @@ function TestLogsModal({
         )}
         <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
       </form>
-    </Modal>
+    </Flyout>
   );
 }

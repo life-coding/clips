@@ -225,7 +225,9 @@ describe('System › Devices 화면 (J11)', () => {
     await act(async () => {
       within(flyout).getByRole('button', { name: '등록' }).click();
     });
+    // 등록하면 폼이 닫히고 같은 패널이 새 장비의 상세가 된다(J36).
     await waitFor(() => expect(screen.queryByRole('complementary', { name: '장비 등록' })).toBeNull());
+    expect(await screen.findByRole('complementary', { name: '장비 상세: hq-fw-02' })).toBeTruthy();
     const post = api.calls.find((call) => call.method === 'POST' && call.path === '/api/v1/devices');
     expect(post?.body).toEqual({
       name: 'hq-fw-02',
@@ -237,7 +239,7 @@ describe('System › Devices 화면 (J11)', () => {
       timezone: 'Asia/Seoul',
       enabled: true,
     });
-    await waitFor(() => expect(screen.getByText('hq-fw-02')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: '장비 hq-fw-02 상세' })).toBeTruthy());
     expect(screen.queryByRole('button', { name: '10.10.0.31 장비 등록' })).toBeNull();
     expect(screen.getByText('미등록 출발지가 없다')).toBeTruthy();
   });

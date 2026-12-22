@@ -1,6 +1,6 @@
 {
   "version": "v0",
-  "$comment": "D4의 '진행 중 N' (A14) — IR 예제 q16. 공격 단위 행에서 attack_state = open인 공격 수. 집계 뒤 조건(CT-Q1)이 필요 없어졌다(S8). 끝 로그를 못 본 공격은 시간이 지나도 open이다(시간 초과 판정 없음, spec/ir/README.md §3.3).",
+  "$comment": "D4의 '진행 중 N' (A14) — IR 예제 q16. 공격 단위 행에서 attack_state = open인 공격 수. 집계 뒤 조건(CT-Q1)이 필요 없어졌다(S8). 끝 로그를 못 본 공격은 시간이 지나도 open이다(시간 초과 판정 없음, spec/ir/README.md §3.3). A25: 화면 배치에는 두지 않고 Dashboard·보안 관제 DDoS 보기의 머리 숫자(badge)로만 쓴다 — 같은 보기의 진행 중 DDoS 띠·진행 중 공격 표와 같은 정보라서다.",
   "id": "dashboard.ddos_open_count",
   "spec_ref": "D4",
   "title": "DDoS 공격(진행 중)",

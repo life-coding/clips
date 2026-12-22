@@ -12,6 +12,16 @@
   font-size: var(--font-size-sm);
 }
 
+/* 초안 표시(J36): 상태 타일 대신 탭 옆 작은 글자. 초안이 1개 이상일 때만 그린다. */
+.ob-drafts {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  padding: 0 6px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
 .ob-mono {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
