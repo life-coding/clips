@@ -78,7 +78,7 @@ import {
   type DeviceField,
   type DraftProblem,
 } from '../devices/model.ts';
-import { DetailList, FieldError, ListPanelHost, PanelCrumbs, RowOpener, confirmDiscard, useCanChange, useRowClick } from './ListPanel.tsx';
+import { DetailList, FieldError, ListPanelHost, PanelCrumbs, confirmDiscard, useCanChange } from './ListPanel.tsx';
 import './listeners.css';
 
 /** 시간대 칸의 제안 목록(입력은 자유 — IANA 이름이면 받는다). */
@@ -298,12 +298,8 @@ const DEVICE_COLUMNS: readonly TableColumn[] = [
       return <StatusBadge tone={RECEIVE_TONES[code as keyof typeof RECEIVE_TONES]} label={String(value)} />;
     },
   },
-  {
-    key: 'name',
-    label: '이름',
-    // 이름 칸이 행 열기 단추다(키보드 길). 행의 빈 곳을 눌러도 같은 단추로 연다(ListPanel.tsx useRowClick).
-    render: (value, row) => <RowOpener rowKey={row.key} text={String(value ?? '')} selected={row.values.selected === true} label={`장비 ${String(value ?? '')} 상세`} />,
-  },
+  // 행을 한 번 누르면(또는 Enter) 옆 패널에 상세가 열린다 — DataTable `onRowSelect`(J38).
+  { key: 'name', label: '이름' },
   { key: 'type', label: '장비 유형' },
   { key: 'site', label: 'site', numeric: true },
   { key: 'ident', label: '식별 방법' },
@@ -360,7 +356,6 @@ function DeviceTable({
     return {
       key: String(device.id),
       values: {
-        selected: device.id === selectedId,
         state: device.deleted_at !== null ? '삭제됨' : receive === undefined ? '모름' : RECEIVE_STATE_LABELS[receive.state],
         state_code: device.deleted_at !== null ? 'deleted' : (receive?.state ?? 'unknown'),
         name: device.name,
@@ -381,10 +376,6 @@ function DeviceTable({
     () => rows.filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string], filter)),
     [rows, filter],
   );
-  const onTableClick = useRowClick((key) => {
-    const device = byKey.get(key);
-    if (device !== undefined) onOpen(device);
-  });
 
   return (
     <Card
@@ -415,9 +406,14 @@ function DeviceTable({
         />
       }
     >
-      <div onClick={onTableClick}>
       <DataTable
+        label="등록 장비"
         columns={cols.columns}
+        selectedKey={selectedId === null ? null : String(selectedId)}
+        onRowSelect={(row) => {
+          const device = byKey.get(row.key);
+          if (device !== undefined) onOpen(device);
+        }}
         sort={cols.sort}
         onSortChange={cols.onSortChange}
         onReorder={cols.onReorder}
@@ -452,7 +448,6 @@ function DeviceTable({
           </EmptyState>
         }
       />
-      </div>
     </Card>
   );
 }

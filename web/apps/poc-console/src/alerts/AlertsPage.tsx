@@ -10,7 +10,7 @@
  * - 권한: 읽기 관리자(권한 집합에 `change` 없음)는 처리 단추를 **숨긴다**(AC-R11, lead 결정 2026-12-22). 막는 것은 server다.
  * - 로그인 세션이 없으면(`401`) 목록 대신 그 사실을 알린다.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALERT_MEMO_MAX,
   ackAlert,
@@ -23,7 +23,7 @@ import {
   type AlertDetail,
   type ManualResolutionReason,
 } from '@web/api-client';
-import { HelpTip, ProblemView, sanitizeCell } from '@web/design-system';
+import { DataTable, HelpTip, ProblemView, sanitizeCell, type TableColumn, type TableRow } from '@web/design-system';
 import { useContentEnv } from '../content/environment.tsx';
 import { useAlertFeed, useDeviceDirectory, useSessionState, type DeviceDirectory } from './data.ts';
 import {
@@ -437,9 +437,8 @@ interface ListBodyProps {
   readonly tab: AlertTab;
 }
 
-function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, onCheck, onOpenAlways, panelOpen, hasFilters, tab }: ListBodyProps) {
+function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, onCheck, onOpenAlways, hasFilters, tab }: ListBodyProps) {
   const screen = useAlertScreen();
-  const body = useRef<HTMLTableSectionElement | null>(null);
 
   if (feed.status === 'loading' && feed.alerts.length === 0) {
     return (
@@ -512,119 +511,77 @@ function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, on
     );
   }
 
-  const focusRow = (index: number) => {
-    const target = body.current?.querySelectorAll<HTMLTableRowElement>('tr.al-row')[index];
-    target?.focus();
-    return target?.dataset['id'] ?? null;
-  };
+  const columns: TableColumn[] = [
+    {
+      key: 'severity',
+      label: '심각도',
+      render: (_value, row) => {
+        const alert = row.values.alert as Alert;
+        return <Severity value={alert.severity} onFilter={() => screen.addPill({ kind: 'severity', value: alert.severity })} />;
+      },
+    },
+    {
+      key: 'title',
+      label: '알람',
+      render: (_value, row) => {
+        const alert = row.values.alert as Alert;
+        return (
+          <span className="al-title" title={alert.rule_title}>
+            <span className="al-muted al-small al-mono">{alert.id}</span> {sanitizeCell(alert.rule_title)}
+            {feed.fresh.has(alert.id) && (
+              <>
+                {' '}
+                <span className="al-tag al-tag--info">새</span>
+              </>
+            )}
+          </span>
+        );
+      },
+    },
+    { key: 'target', label: '대상', render: (_value, row) => <Target alert={row.values.alert as Alert} /> },
+    {
+      key: 'fire_count',
+      label: '묶인 건수',
+      numeric: true,
+      title: '같은 룰·같은 대상으로 다시 발동한 횟수(AL-K2)',
+      render: (_value, row) => <span className="al-count">{formatCount((row.values.alert as Alert).fire_count)}</span>,
+    },
+    // 옆 패널이 열려 좁을 때는 "처음"을 뺀다(마지막만으로 지금 상태를 읽는다).
+    ...(compact ? [] : [{ key: 'first', label: '처음', render: (_value: unknown, row: TableRow) => <span className="al-mono al-small">{clock((row.values.alert as Alert).first_at)}</span> }]),
+    { key: 'last', label: '마지막', render: (_value, row) => <span className="al-mono al-small">{clock((row.values.alert as Alert).last_at)}</span> },
+    { key: 'device', label: '장비', render: (_value, row) => <DeviceCell alert={row.values.alert as Alert} /> },
+    { key: 'condition', label: '조건', render: (_value, row) => <Condition value={(row.values.alert as Alert).condition_state} /> },
+    { key: 'handling', label: '처리', render: (_value, row) => <Handling alert={row.values.alert as Alert} /> },
+    {
+      key: 'assignee',
+      label: '담당',
+      render: (_value, row) => {
+        const assignee = (row.values.alert as Alert).assignee;
+        return <span className="al-small">{assignee === null || assignee === undefined ? <span className="al-muted">–</span> : sanitizeCell(assignee.display_name ?? assignee.id)}</span>;
+      },
+    },
+  ];
+  const tableRows: TableRow[] = rows.map((alert) => ({ key: alert.id, values: { alert } }));
 
-  const onKey = (event: KeyboardEvent<HTMLTableRowElement>, index: number, alertId: string) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      if ((event.target as HTMLElement).tagName === 'INPUT') return;
-      event.preventDefault();
-      onOpenAlways(alertId);
-    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const next = focusRow(Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))));
-      // 패널이 열려 있으면 다음 알람을 같은 패널에(설계 §2.4 이전·다음).
-      if (panelOpen && next !== null) onOpenAlways(next);
-    }
-  };
-
-  const allChecked = rows.length > 0 && rows.every((alert) => checked.has(alert.id));
   return (
     <div className="al-card">
-      <table className="al-grid" aria-label="알람 목록">
-        <thead>
-          <tr>
-            {canManage && (
-              <th style={{ width: 28 }}>
-                <input type="checkbox" aria-label="모두 고르기" checked={allChecked} onChange={() => onCheck(allChecked ? new Set() : new Set(rows.map((alert) => alert.id)))} />
-              </th>
-            )}
-            <th>심각도</th>
-            <th>알람</th>
-            <th>대상</th>
-            <th className="al-num" title="같은 룰·같은 대상으로 다시 발동한 횟수(AL-K2)">
-              묶인 건수
-            </th>
-            {!compact && <th>처음</th>}
-            <th>마지막</th>
-            <th>장비</th>
-            <th>조건</th>
-            <th>처리</th>
-            <th>담당</th>
-          </tr>
-        </thead>
-        <tbody ref={body}>
-          {rows.map((alert, index) => {
-            const classes = ['al-row'];
-            if (alert.id === selectedAlertId) classes.push('al-row--sel');
-            if (alert.handling_state === 'resolved') classes.push('al-row--resolved');
-            if (feed.fresh.has(alert.id)) classes.push('al-row--fresh');
-            return (
-              <tr
-                key={alert.id}
-                data-id={alert.id}
-                className={classes.join(' ')}
-                tabIndex={0}
-                aria-selected={alert.id === selectedAlertId}
-                onClick={(event) => {
-                  if ((event.target as HTMLElement).closest('input') !== null) return;
-                  onOpenAlways(alert.id);
-                }}
-                onKeyDown={(event) => onKey(event, index, alert.id)}
-              >
-                {canManage && (
-                  <td>
-                    <input
-                      type="checkbox"
-                      aria-label={`${alert.id} 고르기`}
-                      checked={checked.has(alert.id)}
-                      onChange={() => {
-                        const next = new Set(checked);
-                        if (next.has(alert.id)) next.delete(alert.id);
-                        else next.add(alert.id);
-                        onCheck(next);
-                      }}
-                    />
-                  </td>
-                )}
-                <td>
-                  <Severity value={alert.severity} onFilter={() => screen.addPill({ kind: 'severity', value: alert.severity })} />
-                </td>
-                <td className="al-title" title={alert.rule_title}>
-                  <span className="al-muted al-small al-mono">{alert.id}</span> {sanitizeCell(alert.rule_title)}
-                  {feed.fresh.has(alert.id) && (
-                    <>
-                      {' '}
-                      <span className="al-tag al-tag--info">새</span>
-                    </>
-                  )}
-                </td>
-                <td>
-                  <Target alert={alert} />
-                </td>
-                <td className="al-num">
-                  <span className="al-count">{formatCount(alert.fire_count)}</span>
-                </td>
-                {!compact && <td className="al-mono al-small">{clock(alert.first_at)}</td>}
-                <td className="al-mono al-small">{clock(alert.last_at)}</td>
-                <td>
-                  <DeviceCell alert={alert} />
-                </td>
-                <td>
-                  <Condition value={alert.condition_state} />
-                </td>
-                <td>
-                  <Handling alert={alert} />
-                </td>
-                <td className="al-small">{alert.assignee === null || alert.assignee === undefined ? <span className="al-muted">–</span> : sanitizeCell(alert.assignee.display_name ?? alert.assignee.id)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {/* 행 한 번 누르기·Enter = 옆 패널, ↑↓ = 옮기기(패널이 열려 있으면 다음 알람을 같은 패널에, 설계 §2.4) — DataTable(J38). */}
+      <DataTable
+        label="알람 목록"
+        columns={columns}
+        rows={tableRows}
+        empty={null}
+        selectedKey={selectedAlertId}
+        onRowSelect={(row) => onOpenAlways(row.key)}
+        rowClassName={(row) => {
+          const alert = row.values.alert as Alert;
+          const classes: string[] = [];
+          if (alert.handling_state === 'resolved') classes.push('al-row--resolved');
+          if (feed.fresh.has(alert.id)) classes.push('al-row--fresh');
+          return classes.length === 0 ? undefined : classes.join(' ');
+        }}
+        {...(canManage ? { selection: { selected: checked, onChange: onCheck } } : {})}
+      />
     </div>
   );
 }

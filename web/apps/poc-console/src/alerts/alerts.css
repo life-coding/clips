@@ -83,14 +83,10 @@
   background: var(--grid-head-bg); padding: 6px var(--table-cell-padding-x); border-bottom: 1px solid var(--border-strong); white-space: nowrap;
 }
 .al-grid td { padding: 6px var(--table-cell-padding-x); border-bottom: 1px solid var(--grid-line); vertical-align: middle; white-space: nowrap; }
-.al-grid tr.al-row { cursor: pointer; }
 .al-grid tr:nth-child(even) td { background: var(--grid-zebra); }
-.al-grid tr.al-row:hover td { background: var(--grid-hover); }
-.al-grid tr.al-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.al-grid tr.al-row--sel td { background: var(--accent-soft); }
-.al-grid tr.al-row--sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-.al-grid tr.al-row--resolved td { color: var(--text-muted); }
-.al-grid tr.al-row--fresh td { animation: al-fresh 2.4s ease-out; }
+/* 목록 표는 design-system DataTable이다(J38) — 누르기·고른 행 띠·포커스는 그쪽 규칙. 여기는 알람 상태만 더한다. */
+.al-card .ds-table tr.al-row--resolved td { color: var(--text-muted); }
+.al-card .ds-table tr.al-row--fresh td { animation: al-fresh 2.4s ease-out; }
 @keyframes al-fresh { 0% { background: var(--accent-soft); } 100% { background: transparent; } }
 .al-title { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 

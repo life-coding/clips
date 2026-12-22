@@ -40,11 +40,12 @@ import {
   Tabs,
   ToolbarSlot,
   type StatusTone,
+  sanitizeCell,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
 import { HelpIcon } from './HelpIcon.tsx';
 import { viewHref } from './model.ts';
-import { DetailList, ListPanelHost, RowOpener, useCanChange, useRowClick } from '../pages/ListPanel.tsx';
+import { DetailList, ListPanelHost, useCanChange } from '../pages/ListPanel.tsx';
 
 const COUNTER_REFRESH_MS = 5_000;
 
@@ -55,12 +56,8 @@ const FORMAT_LABELS: Record<Candidate['format'], string> = { cef: 'CEF', leef: '
 
 /** 열 차례(docs/ui/list-screen.md). 사용자가 순서·보임을 바꾸면 남는다. */
 const LOG_TYPE_COLUMNS: readonly TableColumn[] = [
-  {
-    key: 'name',
-    label: '이름',
-    // 이름 칸이 행 열기 단추다(키보드 길). 행의 빈 곳을 눌러도 연다.
-    render: (value, row) => <RowOpener rowKey={row.key} text={String(value ?? '')} selected={row.values.selected === true} label={`로그 유형 ${String(value ?? '')} 상세`} />,
-  },
+  // 행을 한 번 누르면(또는 Enter) 옆 패널에 상세가 열린다 — DataTable `onRowSelect`(J38).
+  { key: 'name', label: '이름' },
   { key: 'source', label: '출처' },
   { key: 'class', label: 'OCSF class' },
   { key: 'format', label: '형식' },
@@ -99,7 +96,6 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
       types.map((logType) => ({
         key: logType.id,
         values: {
-          selected: panel?.kind === 'logType' && panel.id === logType.id,
           name: logType.display_name,
           source: [logType.source.product_name, logType.source.log_name].filter(Boolean).join(' / '),
           class: `${logType.class_name} (${logType.class_uid})`,
@@ -110,7 +106,7 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
           module: logType.module_id,
         },
       })),
-    [types, panel],
+    [types],
   );
   const shownLogTypes = useMemo(
     () => logTypeRows.filter((row) => matchesFilter([row.values.name as string, row.values.source as string, row.values.class as string, row.values.format as string], typeFilter)),
@@ -119,7 +115,6 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
 
   // 초안이 있는 유형 수. 0이면 아무것도 보이지 않는다(사용자 피드백 2026-12-23).
   const drafts = useMemo(() => types.filter((logType) => logType.draft_version !== null).length, [types]);
-  const onLogTypeClick = useRowClick((id) => setPanel({ kind: 'logType', id }));
   const panelCandidate = panel?.kind === 'candidate' ? (list.find((candidate) => candidate.id === panel.id) ?? null) : null;
   const panelLogType = panel?.kind === 'logType' ? (types.find((logType) => logType.id === panel.id) ?? null) : null;
 
@@ -198,9 +193,11 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
           {logTypes.data === null && logTypes.error === null ? (
             <Skeleton lines={4} label="로그 유형을 불러오는 중" />
           ) : (
-            <div onClick={onLogTypeClick}>
             <DataTable
+              label="등록된 로그 유형"
               columns={logTypeCols.columns}
+              selectedKey={panel?.kind === 'logType' ? panel.id : null}
+              onRowSelect={(row) => setPanel({ kind: 'logType', id: row.key })}
               sort={logTypeCols.sort}
               onSortChange={logTypeCols.onSortChange}
               onReorder={logTypeCols.onReorder}
@@ -210,7 +207,6 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
               rowLink={(row) => ({ href: viewHref({ kind: 'logType', logTypeId: row.key }), label: canChange ? '매핑 편집' : '매핑 보기' })}
               empty={<EmptyState icon="list-plus" title="등록된 로그 유형이 없다" />}
             />
-            </div>
           )}
         </Card>
       )}
@@ -229,6 +225,42 @@ function candidateHref(candidate: Candidate): string {
   return viewHref(candidate.log_type_id === null ? { kind: 'candidate', candidateId: candidate.id } : { kind: 'logType', logTypeId: candidate.log_type_id });
 }
 
+/** 후보 표의 열. 후보는 server가 정한 차례(마지막으로 본 순)로 보인다 — 정렬·열 설정은 두지 않는다. */
+const CANDIDATE_COLUMNS: readonly TableColumn[] = [
+  { key: 'status', label: '상태', render: (value) => <StatusBadge tone={STATUS_TONES[value as CandidateStatus]} label={STATUS_LABELS[value as CandidateStatus]} /> },
+  { key: 'format', label: '형식' },
+  // 헤더 패턴은 장비가 보낸 값에서 나왔다 — 제어문자를 다듬어 글자로만 그린다.
+  {
+    key: 'signature',
+    label: '헤더 패턴',
+    render: (value) => {
+      const text = sanitizeCell(value) ?? '';
+      return (
+        <span className="ob-mono" title={text}>
+          {text}
+        </span>
+      );
+    },
+  },
+  { key: 'listener', label: '리스너' },
+  {
+    key: 'senders',
+    label: '송신지',
+    render: (_value, row) => {
+      const candidate = row.values.candidate as Candidate;
+      return (
+        <span title={candidate.senders.join(', ')}>
+          {candidate.senders[0] ?? '—'}
+          {candidate.sender_count > 1 && <span className="ds-text-muted"> 외 {candidate.sender_count - 1}</span>}
+        </span>
+      );
+    },
+  },
+  { key: 'count', label: '건수', numeric: true, render: (value) => formatNumber(value as number) },
+  { key: 'first', label: '처음' },
+  { key: 'last', label: '마지막' },
+];
+
 function CandidateTable({
   candidates,
   canChange,
@@ -243,64 +275,47 @@ function CandidateTable({
   readonly onOpen: (id: string) => void;
   readonly onIgnore: (id: string) => void;
 }) {
-  const onClick = useRowClick(onOpen);
+  const rows: readonly TableRow[] = candidates.map((candidate) => ({
+    key: candidate.id,
+    values: {
+      candidate,
+      status: candidate.status,
+      format: FORMAT_LABELS[candidate.format],
+      signature: candidate.signature,
+      listener: `${candidate.listener.protocol}:${candidate.listener.port}`,
+      senders: candidate.senders[0] ?? null,
+      count: candidate.event_count,
+      first: formatTimestamp(candidate.first_seen),
+      last: formatTimestamp(candidate.last_seen),
+    },
+  }));
+  const byKey = new Map(candidates.map((candidate) => [candidate.id, candidate]));
   return (
-    // 행 누르기는 마우스 길이다. 키보드는 헤더 패턴 칸의 단추(RowOpener)로 연다.
-    <div className="ds-table-wrap" onClick={onClick}>
-      <table className="ds-table">
-        <thead>
-          <tr>
-            <th scope="col">상태</th>
-            <th scope="col">형식</th>
-            <th scope="col">헤더 패턴</th>
-            <th scope="col">리스너</th>
-            <th scope="col">송신지</th>
-            <th scope="col" className="th--numeric">건수</th>
-            <th scope="col">처음</th>
-            <th scope="col">마지막</th>
-            <th scope="col" aria-label="동작" />
-          </tr>
-        </thead>
-        <tbody>
-          {candidates.map((candidate) => (
-            <tr key={candidate.id}>
-              <td>
-                <StatusBadge tone={STATUS_TONES[candidate.status]} label={STATUS_LABELS[candidate.status]} />
-              </td>
-              <td>{FORMAT_LABELS[candidate.format]}</td>
-              <td className="ob-mono ob-ellipsis">
-                {/* 헤더 패턴은 장비가 보낸 값에서 나왔다 — 글자로만 그린다. */}
-                <RowOpener rowKey={candidate.id} text={candidate.signature} selected={candidate.id === selectedId} label={`후보 ${candidate.signature.slice(0, 40)} 상세`} />
-              </td>
-              <td>
-                {candidate.listener.protocol}:{candidate.listener.port}
-              </td>
-              <td title={candidate.senders.join(', ')}>
-                {candidate.senders[0] ?? '—'}
-                {candidate.sender_count > 1 && <span className="ds-text-muted"> 외 {candidate.sender_count - 1}</span>}
-              </td>
-              <td className="td--numeric">{formatNumber(candidate.event_count)}</td>
-              <td>{formatTimestamp(candidate.first_seen)}</td>
-              <td>{formatTimestamp(candidate.last_seen)}</td>
-              <td className="ob-actions">
-                {canChange && (
-                  <>
-                    <a className="ds-table__link" href={candidateHref(candidate)}>
-                      {candidate.log_type_id === null ? '매핑 만들기' : '초안 열기'}
-                    </a>
-                    {candidate.status === 'new' && (
-                      <Button variant="secondary" onClick={() => onIgnore(candidate.id)}>
-                        무시
-                      </Button>
-                    )}
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      label="미등록 후보"
+      columns={CANDIDATE_COLUMNS}
+      rows={rows}
+      selectedKey={selectedId}
+      onRowSelect={(row) => onOpen(row.key)}
+      detailTitle={(row) => `후보 ${String(row.values.signature).slice(0, 40)}`}
+      empty={null}
+      rowActions={(row) => {
+        const candidate = byKey.get(row.key);
+        if (candidate === undefined || !canChange) return null;
+        return (
+          <span className="ob-actions">
+            <a className="ds-table__link" href={candidateHref(candidate)}>
+              {candidate.log_type_id === null ? '매핑 만들기' : '초안 열기'}
+            </a>
+            {candidate.status === 'new' && (
+              <Button variant="secondary" onClick={() => onIgnore(candidate.id)}>
+                무시
+              </Button>
+            )}
+          </span>
+        );
+      }}
+    />
   );
 }
 

@@ -4,6 +4,9 @@
  * - 보고서 = 메뉴 구역 `report`의 콘텐츠 화면(A22 `report.daily`·`weekly`·`monthly`). 콘텐츠의 기간 목록(`ranges` — "지난 24시간" 같은 굴러가는 기간)에
  *   **달력 프리셋** 하나를 더한다: 화면 기본 기간이 하루 이하면 어제(0시~24시), 7일 이하면 지난주(월~일), 그보다 길면 지난달(1일~말일).
  *   날 경계는 **브라우저 시간대**다 — 보고서를 읽는 사람의 "어제"다. 주의 시작은 월요일(히트맵 `week_start` 기본과 같다).
+ * - J38(A25 후속): 보고서는 `report.summary` 한 화면이다. 기간 고르개에 **어제·지난주·지난달·직접 지정**을 늘 모두 보인다.
+ *   처음 열 때(주소에 기간이 없을 때)는 주소의 `preset=`(옛 주소 `report.daily|weekly|monthly`가 남긴다), 없으면 화면 기본 기간으로 하나를 고른다.
+ *   직접 지정은 날 단위(시작 날 0시 ~ 끝 날 다음 날 0시)이고 화면 `max_range`를 넘지 못한다.
  * - 프리셋은 주소의 절대 `from`·`to`로 남는다(공유한 링크가 같은 기간을 연다). 비교 기간은 같은 길이의 바로 앞(README §4.3 `previous_period`) —
  *   지난달처럼 길이가 다른 달이면 "바로 앞 같은 길이"라 전달의 일부·전전달이 섞일 수 있다(A22 결정, 머리에 그대로 적는다).
  */
@@ -11,6 +14,19 @@ import type { ContentBoard } from '@web/api-client';
 import { previousRange, relativeMs, type ResolvedRange } from './model.ts';
 
 export type ReportPreset = 'yesterday' | 'last_week' | 'last_month';
+
+/** 기간 단추의 차례(늘 모두 보인다). */
+export const REPORT_PRESETS: readonly ReportPreset[] = ['yesterday', 'last_week', 'last_month'];
+
+/** 주소 `preset=` 값. 외부 입력이라 아는 값만 받는다. */
+export function parsePreset(text: string | null): ReportPreset | null {
+  return text !== null && (REPORT_PRESETS as readonly string[]).includes(text) ? (text as ReportPreset) : null;
+}
+
+/** 그 기간에 맞는 프리셋. 없으면 `null`(직접 지정한 기간). */
+export function matchingPreset(range: ResolvedRange, nowMs: number): ReportPreset | null {
+  return REPORT_PRESETS.find((preset) => isPreset(preset, range, nowMs)) ?? null;
+}
 
 export const PRESET_LABEL: Readonly<Record<ReportPreset, string>> = {
   yesterday: '어제',
@@ -93,4 +109,40 @@ export function describeRange(range: ResolvedRange): string {
     return day(from) === day(last) ? day(from) : `${day(from)} ~ ${day(last)}`;
   }
   return `${minute(from)} ~ ${minute(to)}`;
+}
+
+/** `<input type="date">` 값(`YYYY-MM-DD`, 브라우저 시간대). */
+export function dayInput(ms: number): string {
+  const at = new Date(ms);
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+/** 반열린 기간의 끝(다음 날 0시)을 "끝 날"로. 날 경계가 아니면 그 시각이 든 날. */
+export function lastDayInput(range: ResolvedRange): string {
+  const to = new Date(range.toMs);
+  const midnight = to.getHours() === 0 && to.getMinutes() === 0 && to.getSeconds() === 0 && to.getMilliseconds() === 0;
+  return dayInput(midnight ? new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1).getTime() : range.toMs);
+}
+
+/** `YYYY-MM-DD` → 그날 0시(브라우저 시간대). 모양이 틀리거나 없는 날(2월 30일)이면 `null`. */
+function parseDay(text: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (match === null) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const at = new Date(year, month - 1, day);
+  return at.getFullYear() === year && at.getMonth() === month - 1 && at.getDate() === day ? at : null;
+}
+
+/**
+ * 직접 지정한 날 범위(시작 날·끝 날 포함) → `[시작 날 0시, 끝 날 다음 날 0시)`. 맞지 않으면 이유 글.
+ * `maxMs`는 화면 `max_range`(없으면 `null`). 미래는 막지 않는다 — 데이터가 없을 뿐이다.
+ */
+export function customRange(fromText: string, toText: string, maxMs: number | null): ResolvedRange | { readonly error: string } {
+  const from = parseDay(fromText);
+  const last = parseDay(toText);
+  if (from === null || last === null) return { error: '시작 날과 끝 날을 모두 고른다' };
+  if (last.getTime() < from.getTime()) return { error: '끝 날이 시작 날보다 앞이다' };
+  const to = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+  if (maxMs !== null && to.getTime() - from.getTime() > maxMs) return { error: `최대 ${Math.round(maxMs / DAY_MS)}일까지 고를 수 있다` };
+  return { fromMs: from.getTime(), toMs: to.getTime() };
 }
