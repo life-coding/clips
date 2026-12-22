@@ -1,11 +1,11 @@
 {
   "version": "v0",
-  "$comment": "D11 목록. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 숫자 타일 '끊긴 장비 N'은 dashboard.disconnected_count(row_count, S10). 장비 상태 원천은 보기의 장비 유형 조건(§4.2 7번)도 받지 않으므로 Dashboard 전체 보기에만 둔다(A25 — 유형 보기에 두면 모든 유형의 장비가 보인다).",
+  "$comment": "D11 목록. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 숫자 타일 '끊긴 장비 N'은 dashboard.disconnected_count(row_count, S10). H37부터 장비 상태 원천도 보기의 장비 유형(§4.2 7번)을 API 인자 device_type_code로 받으므로 공통 틀(group any)이다 — 유형 보기의 global이 아닌 자리에서는 그 유형 장비만, 전체 보기·global 자리는 모든 장비.",
   "id": "dashboard.disconnected_devices",
   "spec_ref": "D11",
   "title": "수신이 끊긴 장비",
   "question": "로그가 안 오는 장비가 있나?",
-  "group": "integrated",
+  "group": "any",
   "source": {
     "kind": "device_status",
     "state": "stale",

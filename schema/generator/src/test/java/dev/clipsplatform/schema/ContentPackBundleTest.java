@@ -74,7 +74,7 @@ class ContentPackBundleTest {
     }
 
     @Test
-    @DisplayName("A17·A25: 보안 관제 탭·Dashboard 보기 넷, 상태 띠는 통합(과 DDoS) 보기에만, 유형 보기에 다른 유형 위젯 없음, 대시보드·관제 중복 없음, 공통 틀 같은 자리")
+    @DisplayName("A17·A25·H37: 보안 관제 탭·Dashboard 보기 넷, 상태 띠는 통합(과 DDoS) 보기에만, 유형 보기에 다른 유형 위젯 없음, 대시보드·관제 중복 없음, 공통 틀 같은 자리")
     void realPackViews() {
         JsonNode boards = real().toJson(0).get("boards");
         JsonNode security = boards.get("monitor.security");
@@ -102,7 +102,7 @@ class ContentPackBundleTest {
                     assertTrue(first.path("global").asBoolean(), id);
                     continue;
                 }
-                // A25: 장비 유형 보기에는 다른 유형의 위젯(DDoS 띠·공격 수)도, 유형으로 걸리지 않는 장비 상태 목록도 없다.
+                // A25: 장비 유형 보기에는 다른 유형의 위젯(DDoS 띠·공격 수)이 없다.
                 List<String> types = new ArrayList<>();
                 view.path("device_types").forEach(t -> types.add(t.asText()));
                 if (!types.contains("DDOS")) {
@@ -110,7 +110,15 @@ class ContentPackBundleTest {
                         assertFalse(widgets.contains(ddos), id + ": " + ddos);
                     }
                 }
-                assertFalse(widgets.contains("dashboard.disconnected_devices"), id);
+                // H37: Dashboard 유형 보기에는 수신 끊긴 장비가 global이 아닌 자리에 있다 — 그 보기 유형의 장비만 보인다.
+                if (board == boards.get("dashboard.overview")) {
+                    view.path("layout").path("items").forEach(i -> {
+                        if ("dashboard.disconnected_devices".equals(i.path("widget").asText())) {
+                            assertFalse(i.path("global").asBoolean(), id + ": 끊긴 장비는 보기 유형으로 걸린다");
+                        }
+                    });
+                    assertTrue(widgets.contains("dashboard.disconnected_devices"), id + ": 끊긴 장비");
+                }
                 view.path("layout").path("items").forEach(i -> assertTrue(!i.path("global").asBoolean()
                         || "dashboard.ddos_open_band".equals(i.path("widget").asText()), id + ": global 자리"));
             }
@@ -146,6 +154,14 @@ class ContentPackBundleTest {
             }
         }));
         assertEquals(Set.of("0,7,4"), slots);
+        // H37: 수신 끊긴 장비도 Dashboard 모든 보기의 같은 자리(상태 줄 오른쪽).
+        Set<String> statusSlots = new TreeSet<>();
+        boards.get("dashboard.overview").path("views").forEach(v -> v.path("layout").path("items").forEach(i -> {
+            if ("dashboard.disconnected_devices".equals(i.path("widget").asText())) {
+                statusSlots.add(i.path("x").asInt() + "," + i.path("y").asInt() + "," + i.path("w").asInt());
+            }
+        }));
+        assertEquals(Set.of("8,0,4"), statusSlots);
     }
 
     private static List<String> views(JsonNode board) {

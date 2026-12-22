@@ -15,7 +15,7 @@ import { reduceTile, tileBaseline } from './S11Views.tsx';
 import type { QueryQueue } from './queue.ts';
 import { useWidgetData } from './useWidgetData.ts';
 import type { ViewChoice } from './views.ts';
-import { viewTypeNode } from './views.ts';
+import { viewTypeCodes, viewTypeNode } from './views.ts';
 
 const TONE_ICON: Readonly<Record<string, string>> = { critical: '●', warning: '▲', info: '·' };
 const TONE_WORD: Readonly<Record<string, string>> = { critical: '위험', warning: '주의', info: '알림' };
@@ -170,7 +170,7 @@ function ViewBadgeCount({
     board,
     state: { ...state, range: badge?.range == null ? state.range : { kind: 'relative', text: badge.range }, params: {} },
     conditions: { device: state.device, params: new Map(), extra: typeNode === null ? [] : [typeNode] },
-    slot: { typeNode, inputPills: {}, inputParamFields: {} },
+    slot: { typeNode, typeCodes: viewTypeCodes(view, { global: false }), inputPills: {}, inputParamFields: {} },
     blocked: !usable,
     refreshSeconds: badge?.refresh_s ?? 30,
     queue,

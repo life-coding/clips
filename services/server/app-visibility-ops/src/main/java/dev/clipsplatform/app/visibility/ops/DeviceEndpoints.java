@@ -61,6 +61,8 @@ final class DeviceEndpoints {
             "allowed_sources");
     private static final Set<String> IDENT_MODES = Set.of("ip", "hostname_first", "header_id_first");
     private static final Set<String> STATES = Set.of("receiving", "stale", "never", "unknown");
+    /** spec device-registry.yaml status `device_type_code.maxItems` (= content.yaml BoardView.device_types 상한). */
+    private static final int MAX_STATUS_TYPES = 16;
 
     private final IngestConfig config;
     private final IngestTables tables;
@@ -343,6 +345,9 @@ final class DeviceEndpoints {
         int limit = Parameters.limit(request, problems);
         Optional<String> state = Parameters.text(request, "state", 1, 16, problems);
         Optional<Integer> offset = Parameters.offsetCursor(request, problems);
+        // H37: 장비 유형 보기의 자리가 보기의 유형만 묻는다(spec/content/README.md §4.2 7번). 없으면 모든 유형.
+        Set<Long> types = Parameters.integers(request, "device_type_code", 1, 4_294_967_295L, MAX_STATUS_TYPES,
+                problems);
         if (state.filter(value -> !STATES.contains(value)).isPresent()) {
             problems.add("state");
         }
@@ -350,7 +355,9 @@ final class DeviceEndpoints {
             return Parameters.badRequest(problems, caller.requestId());
         }
         Instant now = clock.instant();
-        List<Device> devices = config.registry().liveDevices(caller.tenantId());
+        // 일 요약 조회(history)가 고른 유형의 장비만 묻도록 먼저 거른다.
+        List<Device> devices = config.registry().liveDevices(caller.tenantId()).stream()
+                .filter(device -> types.isEmpty() || types.contains(device.deviceTypeCode())).toList();
         List<IngestTables.Tables> fresh = tables.latest().stream().filter(t -> t.fresh(now))
                 .filter(t -> t.devices().isPresent()).toList();
         Map<Long, Receipt> receipts = receipts(fresh);

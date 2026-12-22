@@ -72,6 +72,8 @@ export interface WidgetData {
 export interface SlotQueryParts {
   /** §4.2 7번(보기 유형). `global` 자리·통합 보기면 `null`. */
   readonly typeNode: IrNode | null;
+  /** 같은 7번의 유형 코드 — 장비 상태 원천은 IR 대신 API 인자 `device_type_code`로 받는다(H37). 없으면 모든 유형. */
+  readonly typeCodes?: readonly number[] | null;
   /** 보조 질의마다 붙는 알약 조건(`input_fields[id].filter_fields`로 고른 것). */
   readonly inputPills: Readonly<Record<string, readonly IrNode[]>>;
   /** 보조 질의마다 인자 필드(`input_fields[id].param_fields`). 없으면 인자를 붙이지 않는다. */
@@ -239,12 +241,18 @@ async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
       return { rows: response.rows.map((row) => row.fields), previous: null, interval: null, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated };
     }
     case 'device_status': {
-      // §4.2: 장비 상태 원천에는 기간·장비 고르개·인자를 적용하지 않는다(그 API에 인자가 없다).
+      // §4.2: 장비 상태 원천에는 기간·장비 고르개·인자·알약을 적용하지 않는다(그 API에 인자가 없다).
+      // 7번(보기의 유형)만 API 인자로 넘긴다(H37) — 방화벽 보기에 IPS 장비의 끊김이 보이지 않게.
       const query = widget.source.query;
-      const key = `device_status:${JSON.stringify(query)}`;
+      const codes = inputs.slot?.typeCodes ?? [];
+      const key = `device_status:${JSON.stringify(query)}:${codes.join(',')}`;
       const response = await queue.run(
         key,
-        (taskSignal) => listDeviceReceiveStatus({ limit: query.limit, ...(query.state === undefined ? {} : { state: query.state }) }, { signal: taskSignal }),
+        (taskSignal) =>
+          listDeviceReceiveStatus(
+            { limit: query.limit, ...(query.state === undefined ? {} : { state: query.state }), ...(codes.length === 0 ? {} : { deviceTypeCodes: codes }) },
+            { signal: taskSignal },
+          ),
         signal,
       );
       return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: response.page.has_more };

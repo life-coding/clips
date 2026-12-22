@@ -59,8 +59,18 @@ export function layoutOf(board: Pick<ContentBoard, 'layout'>, view: ContentBoard
 
 /** §4.2 7번: 장비 유형 보기이고 자리가 `global`이 아니면 `device_type in (코드…)`. 그 밖은 `null`. */
 export function viewTypeNode(view: ContentBoardView | null, item: Pick<ContentLayoutItem, 'global'>): IrNode | null {
+  const codes = viewTypeCodes(view, item);
+  if (codes === null) return null;
+  return { op: 'in', field: 'device_type', values: codes.map((code) => ({ type: 'int64', value: code })) };
+}
+
+/**
+ * §4.2 7번의 유형 코드. 장비 유형 보기이고 자리가 `global`이 아닐 때만, 아니면 `null`.
+ * IR 노드(`viewTypeNode`)와 장비 상태 API 인자 `device_type_code`(H37)가 같은 판단을 쓰도록 한 곳에 둔다.
+ */
+export function viewTypeCodes(view: ContentBoardView | null, item: Pick<ContentLayoutItem, 'global'>): readonly number[] | null {
   if (view === null || view.group !== 'device_type' || item.global === true || view.device_types.length === 0) return null;
-  return { op: 'in', field: 'device_type', values: view.device_types.map((type) => ({ type: 'int64', value: type.code })) };
+  return view.device_types.map((type) => type.code);
 }
 
 /** 보기 머리 숫자의 질의 기간(`badge.range`, 없으면 화면 기간). */

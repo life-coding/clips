@@ -576,7 +576,7 @@ export interface components {
         };
         /**
          * 근거 구간 (AL-R13)
-         * @description 관련 로그 검색으로 가는 조건. server가 룰 `filter` + `applies_to`(장비 유형) + 대상(장비면 `device_id`) + 묶음 키 값(`eq`)을 `and`로 묶고,
+         * @description 관련 로그 검색으로 가는 조건. server가 룰 `filter` + `applies_to`(장비 유형) + 대상(장비면 `device_id`, 사이트면 `site_id`) + 묶음 키 값(`eq`)을 `and`로 묶고,
          *     기간은 `first_at`부터 `last_at` + 1초까지 **수신 시각**(`recv_time`)으로 준다. `health` 알람은 로그 조건이 없어 `filter`가 `null`이다
          *     (장비 로그 끊김은 화면이 장비 화면으로 간다).
          *
