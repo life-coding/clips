@@ -154,14 +154,33 @@ class ContentPackBundleTest {
             }
         }));
         assertEquals(Set.of("0,7,4"), slots);
-        // H37: 수신 끊긴 장비도 Dashboard 모든 보기의 같은 자리(상태 줄 오른쪽).
-        Set<String> statusSlots = new TreeSet<>();
-        boards.get("dashboard.overview").path("views").forEach(v -> v.path("layout").path("items").forEach(i -> {
-            if ("dashboard.disconnected_devices".equals(i.path("widget").asText())) {
-                statusSlots.add(i.path("x").asInt() + "," + i.path("y").asInt() + "," + i.path("w").asInt());
-            }
-        }));
-        assertEquals(Set.of("8,0,4"), statusSlots);
+        // H37: Dashboard 모든 보기에 빈칸이 없다 — 카드가 있는 줄은 12칸이 다 찬다(사용자는 빈자리에 민감하다).
+        // 숨을 수 있는 띠(hide_when_empty)는 혼자 한 줄이라 숨으면 줄이 접힌다(격자 줄 높이 auto). 끊긴 장비는 타일 줄 오른쪽 끝.
+        boards.get("dashboard.overview").path("views").forEach(v -> {
+            String id = v.path("id").asText();
+            Map<Integer, boolean[]> rows = new java.util.TreeMap<>();
+            Map<Integer, Set<String>> rowWidgets = new java.util.TreeMap<>();
+            v.path("layout").path("items").forEach(i -> {
+                for (int y = i.path("y").asInt(); y < i.path("y").asInt() + i.path("h").asInt(); y++) {
+                    boolean[] cells = rows.computeIfAbsent(y, k -> new boolean[12]);
+                    rowWidgets.computeIfAbsent(y, k -> new TreeSet<>()).add(i.path("widget").asText());
+                    for (int x = i.path("x").asInt(); x < i.path("x").asInt() + i.path("w").asInt(); x++) {
+                        cells[x] = true;
+                    }
+                }
+                if ("dashboard.disconnected_devices".equals(i.path("widget").asText())) {
+                    assertEquals(12, i.path("x").asInt() + i.path("w").asInt(), id + ": 끊긴 장비는 줄 오른쪽 끝");
+                }
+            });
+            rows.forEach((y, cells) -> {
+                for (boolean filled : cells) {
+                    assertTrue(filled, id + ": " + y + "번 줄에 빈칸");
+                }
+                if (rowWidgets.get(y).contains("dashboard.ddos_open_band")) {
+                    assertEquals(Set.of("dashboard.ddos_open_band"), rowWidgets.get(y), id + ": 숨는 띠는 혼자 한 줄");
+                }
+            });
+        });
     }
 
     private static List<String> views(JsonNode board) {
