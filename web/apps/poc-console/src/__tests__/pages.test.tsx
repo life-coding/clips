@@ -258,7 +258,7 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
     const first = LISTENERS.listeners[0];
     await pickRowMenu(`${first?.protocol}/${first?.port} 동작`, '테스트 로그 보내기');
-    const flyout = screen.getByRole('dialog', { name: '테스트 로그 보내기' });
+    const flyout = screen.getByRole('complementary', { name: '테스트 로그 보내기' });
     // 대상은 바꿀 수 없는 글이다. 호스트·포트 입력이 없다.
     expect(within(flyout).queryByLabelText(/호스트/)).toBeNull();
     expect(within(flyout).getByText(new RegExp(`${first?.protocol}/${first?.port}`))).toBeTruthy();
@@ -402,8 +402,8 @@ async function pickRowMenu(menuLabel: string, item: string | RegExp): Promise<vo
   });
 }
 
-describe('J8 — 수신 화면 리스너 추가 모달·행 동작', () => {
-  it('목록 머리줄의 리스너 추가가 모달을 열고, 추가하면 POST 후 닫는다', async () => {
+describe('J8 → J36 — 수신 화면 리스너 추가(옆 패널)·행 동작', () => {
+  it('목록 머리줄의 리스너 추가가 옆 패널을 열고, 추가하면 POST 후 닫는다', async () => {
     const created: unknown[] = [];
     mockFetch([
       route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
@@ -420,19 +420,21 @@ describe('J8 — 수신 화면 리스너 추가 모달·행 동작', () => {
     await act(async () => {
       screen.getAllByRole('button', { name: '리스너 추가' })[0]?.click();
     });
-    const modal = screen.getByRole('dialog', { name: '리스너 추가' });
+    const modal = screen.getByRole('complementary', { name: '리스너 추가' });
     fireEvent.change(within(modal).getByLabelText('포트'), { target: { value: '6514' } });
     await act(async () => {
       within(modal).getByRole('button', { name: '추가' }).click();
     });
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ protocol: 'tcp', port: 6514 });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: '리스너 추가' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: '리스너 추가' })).toBeNull());
+    // 추가하면 같은 옆 패널이 그 리스너의 상세가 된다(J36).
+    expect(await screen.findByRole('complementary', { name: `리스너 상세: ${LISTENERS.listeners[0]?.id}` })).toBeTruthy();
   });
 });
 
 describe('J11 — 리스너 저장(S5): 적용 대기 배지, 중지는 PUT enabled:false, http 리스너는 테스트 로그 불가', () => {
-  it('pending은 "적용 대기", 중지는 본문 전체를 PUT하고, 수정 모달에 장비 유형 칸이 없다', async () => {
+  it('pending은 "적용 대기", 중지는 본문 전체를 PUT하고, 수정 패널에 장비 유형 칸이 없다', async () => {
     const puts: { url: string; body: unknown }[] = [];
     const listeners = {
       ...LISTENERS,
@@ -473,7 +475,7 @@ describe('J11 — 리스너 저장(S5): 적용 대기 배지, 중지는 PUT enab
     await act(async () => {
       fireEvent.doubleClick(screen.getByText('syslog-udp'));
     });
-    const modal = screen.getByRole('dialog', { name: /리스너 수정/ });
+    const modal = screen.getByRole('complementary', { name: '리스너 수정' });
     expect(within(modal).queryByLabelText(/장비 유형/)).toBeNull();
     expect((within(modal).getByLabelText('포트') as HTMLInputElement).value).toBe('514');
     fireEvent.change(within(modal).getByLabelText('프로토콜'), { target: { value: 'tls' } });
