@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentBoard, ContentWidget } from '@web/api-client';
 import { BoardPage } from '../content/BoardPage.tsx';
 import { ContentEnvContext, EMPTY_ENV } from '../content/environment.tsx';
-import { comparisonRange, describeRange, isPreset, isReportBoard, presetRange, reportPreset } from '../content/report.ts';
+import { comparisonRange, customRange, describeRange, isPreset, isReportBoard, lastDayInput, matchingPreset, parsePreset, presetRange, reportPreset } from '../content/report.ts';
 import { ReportScreen } from '../content/screens.tsx';
 import { forgetWidgetData } from '../content/useWidgetData.ts';
 
@@ -40,6 +40,23 @@ describe('달력 프리셋 (브라우저 시간대)', () => {
     expect(describeRange({ fromMs: local(2026, 12, 9, 10, 5), toMs: local(2026, 12, 9, 11) })).toBe('2026-12-09 10:05 ~ 2026-12-09 11:00');
     expect(isPreset('yesterday', day, local(2026, 12, 10, 9))).toBe(true);
     expect(isPreset('yesterday', day, local(2026, 12, 11, 9))).toBe(false);
+  });
+
+  it('J38: preset= 값은 아는 것만, 기간 → 맞는 프리셋, 직접 지정 날 범위(끝 날 포함·없는 날·최대 기간)', () => {
+    expect(parsePreset('last_month')).toBe('last_month');
+    expect(parsePreset('constructor')).toBeNull();
+    expect(parsePreset(null)).toBeNull();
+    const now = local(2026, 12, 10, 15, 30);
+    expect(matchingPreset(presetRange('last_week', now), now)).toBe('last_week');
+    expect(matchingPreset({ fromMs: local(2026, 12, 1), toMs: local(2026, 12, 4) }, now)).toBeNull();
+    expect(customRange('2026-12-01', '2026-12-03', null)).toEqual({ fromMs: local(2026, 12, 1), toMs: local(2026, 12, 4) });
+    expect(customRange('2026-12-03', '2026-12-03', null)).toEqual({ fromMs: local(2026, 12, 3), toMs: local(2026, 12, 4) });
+    expect(customRange('2026-02-30', '2026-03-01', null)).toEqual({ error: '시작 날과 끝 날을 모두 고른다' });
+    expect(customRange('', '2026-03-01', null)).toEqual({ error: '시작 날과 끝 날을 모두 고른다' });
+    expect(customRange('2026-12-05', '2026-12-01', null)).toEqual({ error: '끝 날이 시작 날보다 앞이다' });
+    expect(customRange('2026-09-01', '2026-12-31', 90 * 86_400_000)).toEqual({ error: '최대 90일까지 고를 수 있다' });
+    expect('error' in customRange('2026-10-02', '2026-12-30', 90 * 86_400_000)).toBe(false);
+    expect(lastDayInput({ fromMs: local(2026, 12, 1), toMs: local(2026, 12, 4) })).toBe('2026-12-03');
   });
 });
 
@@ -160,7 +177,7 @@ describe('보고서 화면 (J24)', () => {
     expect(screen.getByText('수동')).toBeTruthy();
   });
 
-  it('표는 "더 보기" 없이 상위 전부, "지난 24h"를 고르면 굴러가는 기간, 인쇄 단추 = 브라우저 인쇄, 보고서 표시(data-report)', async () => {
+  it('표는 "더 보기" 없이 상위 전부, 기간 단추는 어제·지난주·지난달·직접 지정 모두, 인쇄 단추 = 브라우저 인쇄, 보고서 표시(data-report)', async () => {
     serve();
     const print = vi.fn();
     vi.stubGlobal('print', print);
@@ -170,11 +187,17 @@ describe('보고서 화면 (J24)', () => {
     expect(document.documentElement.dataset['report']).toBe('on');
     fireEvent.click(screen.getByRole('button', { name: '인쇄' }));
     expect(print).toHaveBeenCalledTimes(1);
+    // J38: 프리셋 셋과 직접 지정이 늘 함께 보인다(굴러가는 기간 단추는 없다).
+    const group = screen.getByRole('group', { name: '보고 기간' });
+    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['어제', '지난주', '지난달', '직접 지정']);
     act(() => {
-      screen.getByRole('button', { name: '지난 24h' }).click();
+      within(group).getByRole('button', { name: '지난주' }).click();
     });
-    await waitFor(() => expect(hashQuery().get('range')).toBe('24h'));
-    expect(hashQuery().get('from')).toBeNull();
+    const week = presetRange('last_week', Date.now());
+    await waitFor(() => expect(Date.parse(hashQuery().get('from') ?? '')).toBe(week.fromMs));
+    expect(Date.parse(hashQuery().get('to') ?? '')).toBe(week.toMs);
+    expect(hashQuery().get('range')).toBeNull();
+    await waitFor(() => expect(within(group).getByRole('button', { name: '지난주' }).getAttribute('aria-pressed')).toBe('true'));
     view.unmount();
     expect(document.documentElement.dataset['report']).toBeUndefined();
   });
@@ -193,6 +216,55 @@ describe('보고서 화면 (J24)', () => {
     });
     expect(document.documentElement.dataset['theme']).toBe('dark');
     delete document.documentElement.dataset['theme'];
+  });
+
+  it('직접 지정(J38): 날 두 칸 + 적용, 끝 날 포함, 화면 최대 기간을 넘으면 이유를 적고 적용하지 않는다', async () => {
+    serve();
+    renderDaily();
+    await screen.findByText('10.0.0.1');
+    act(() => {
+      screen.getByRole('button', { name: '직접 지정' }).click();
+    });
+    const form = screen.getByRole('form', { name: '직접 지정 기간' });
+    const apply = within(form).getByRole('button', { name: '적용' });
+    // 프리셋과 같은 기간으로 채워져 있고, 바꾸기 전에는 적용할 것이 없다.
+    expect((apply as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(form).getByLabelText('시작 날'), { target: { value: '2026-12-01' } });
+    fireEvent.change(within(form).getByLabelText('끝 날(포함)'), { target: { value: '2026-12-03' } });
+    act(() => {
+      apply.click();
+    });
+    await waitFor(() => expect(Date.parse(hashQuery().get('from') ?? '')).toBe(new Date(2026, 11, 1).getTime()));
+    expect(Date.parse(hashQuery().get('to') ?? '')).toBe(new Date(2026, 11, 4).getTime());
+    expect(screen.getByRole('button', { name: '직접 지정' }).getAttribute('aria-pressed')).toBe('true');
+    // 이 화면의 max_range는 7d — 10일은 막는다.
+    const again = screen.getByRole('form', { name: '직접 지정 기간' });
+    fireEvent.change(within(again).getByLabelText('끝 날(포함)'), { target: { value: '2026-12-10' } });
+    expect(within(again).getByRole('alert').textContent).toMatch(/최대 7일/);
+    expect((within(again).getByRole('button', { name: '적용' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(again).getByLabelText('끝 날(포함)'), { target: { value: '2026-11-20' } });
+    expect(within(again).getByRole('alert').textContent).toMatch(/끝 날이 시작 날보다 앞/);
+  });
+
+  it('옛 주소가 남긴 preset=(J38)은 그 프리셋으로 열고, 굴러가는 기간(range=)은 칩으로 남긴다', async () => {
+    serve();
+    globalThis.location.hash = '#/board/report.daily?preset=last_week';
+    const view = renderDaily();
+    const week = presetRange('last_week', Date.now());
+    await waitFor(() => expect(Date.parse(hashQuery().get('from') ?? '')).toBe(week.fromMs));
+    expect(hashQuery().get('preset')).toBeNull();
+    view.unmount();
+
+    forgetWidgetData();
+    globalThis.location.hash = '#/board/report.daily?range=24h';
+    renderDaily();
+    await screen.findByText('10.0.0.1');
+    expect(screen.getByText('지난 24h')).toBeTruthy();
+    for (const name of ['어제', '지난주', '지난달', '직접 지정']) expect(screen.getByRole('button', { name }).getAttribute('aria-pressed')).toBe('false');
+    act(() => {
+      screen.getByRole('button', { name: '기간 해제' }).click();
+    });
+    await waitFor(() => expect(Date.parse(hashQuery().get('from') ?? '')).toBe(presetRange('yesterday', Date.now()).fromMs));
   });
 
   it('#/report 빈 자리: 보고서 화면이 있으면 첫 보고서로 바꿔 보내고, 없으면 빈 상태', async () => {
