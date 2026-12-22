@@ -1,5 +1,5 @@
 {
-  "$comment": "Monitor › 보안 관제 — 화면 하나 + 탭(SC2-D15, 짝 문서 §1.2). 옛 monitor.firewall·monitor.ips·monitor.ddos 세 화면을 보기 넷(통합 → 방화벽 → IPS → DDoS)으로 모았다(A17). 옛 주소는 navigation.md 규칙으로 ?tab=에 바꿔 보낸다(J16). 탭마다 위젯 배치는 v1 세 화면 그대로이고, 맨 위 진행 중 DDoS 띠는 global(유형으로 거르지 않음)이라 어느 탭에서든 보인다. 통합 탭 = 장비를 가로지르는 숫자·연계 위젯(같은 출발지의 여러 장비 출현, 위협 정보 일치, 장비 건강). IPS 보기는 v1처럼 방화벽 IPS 기능 로그도 다룬다(device_types IPS·NGFW). 탭 머리 숫자(badge): 통합 = 끊긴 장비, IPS = 최근 15분 고위험, DDoS = 진행 중 공격. 방화벽 '!'(기준선 벗어남)는 badge가 숫자만이라 기준선(S11 ②) 뒤.",
+  "$comment": "Monitor › 보안 관제 — 화면 하나 + 탭(SC2-D15, 짝 문서 §1.2). 옛 monitor.firewall·monitor.ips·monitor.ddos 세 화면을 보기 넷(통합 → 방화벽 → IPS → DDoS)으로 모았다(A17). 옛 주소는 navigation.md 규칙으로 ?tab=에 바꿔 보낸다(J16). 보안 관제는 '실시간 감시'(기본 1h, 10초)다 — 실시간 숫자(EPS)·흐름·상위 목록·자원·행위를 두고, 기간 건수·고유 수 타일은 Dashboard에만 둔다(A25 중복 정리 — 차단 비율은 관제 방화벽 탭, 고위험 건수는 양쪽: 대시보드 24h · 관제 1h로 묻는 기간이 다르다). 진행 중 DDoS 띠는 통합 탭에만(global) — 방화벽·IPS 탭에서는 뺐고(DDoS는 DDoS 유형에서만 중요하다, A25), DDoS 탭은 같은 내용을 더 자세히 보이는 '진행 중 공격' 표(M-DD2)가 있다. 통합 탭 = 지금 고위험 건수·흐름과 장비를 가로지르는 연계 위젯(같은 출발지의 여러 장비 출현, 위협 정보 일치, 상위 공격 출발지, 장비 건강). IPS 보기는 v1처럼 방화벽 IPS 기능 로그도 다룬다(device_types IPS·NGFW). 탭 머리 숫자(badge): 통합 = 끊긴 장비, IPS = 최근 15분 고위험, DDoS = 진행 중 공격. 방화벽 '!'(기준선 벗어남).",
   "version": "v0",
   "id": "monitor.security",
   "title": "보안 관제",
@@ -49,38 +49,24 @@
             "global": true
           },
           {
-            "widget": "dashboard.blocked_count",
+            "widget": "dashboard.high_severity_count",
             "x": 0,
             "y": 1,
-            "w": 3,
+            "w": 4,
             "h": 2
           },
           {
-            "widget": "dashboard.threat_count",
-            "x": 3,
+            "widget": "ips.high_severity_feed",
+            "x": 4,
             "y": 1,
-            "w": 3,
-            "h": 2
+            "w": 8,
+            "h": 6
           },
           {
-            "widget": "dashboard.high_severity_count",
-            "x": 6,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.ddos_open_count",
-            "x": 9,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.device_type_activity",
+            "widget": "security.device_health",
             "x": 0,
             "y": 3,
-            "w": 12,
+            "w": 4,
             "h": 4
           },
           {
@@ -103,20 +89,6 @@
             "y": 7,
             "w": 4,
             "h": 5
-          },
-          {
-            "widget": "ips.high_severity_feed",
-            "x": 0,
-            "y": 12,
-            "w": 8,
-            "h": 5
-          },
-          {
-            "widget": "security.device_health",
-            "x": 8,
-            "y": 12,
-            "w": 4,
-            "h": 5
           }
         ]
       }
@@ -133,87 +105,72 @@
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.ddos_open_band",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 1,
-            "global": true
-          },
-          {
             "widget": "fw.allow_eps",
             "x": 0,
-            "y": 1,
-            "w": 3,
+            "y": 0,
+            "w": 4,
             "h": 2
           },
           {
             "widget": "fw.block_eps",
-            "x": 3,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "fw.distinct_sources",
-            "x": 6,
-            "y": 1,
-            "w": 3,
+            "x": 4,
+            "y": 0,
+            "w": 4,
             "h": 2
           },
           {
             "widget": "fw.block_ratio",
-            "x": 9,
-            "y": 1,
-            "w": 3,
+            "x": 8,
+            "y": 0,
+            "w": 4,
             "h": 2
           },
           {
             "widget": "fw.allow_deny_trend",
             "x": 0,
-            "y": 3,
+            "y": 2,
             "w": 12,
             "h": 4
           },
           {
             "widget": "fw.top_blocked_sources",
             "x": 0,
-            "y": 7,
+            "y": 6,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.zone_flows",
             "x": 6,
-            "y": 7,
+            "y": 6,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.top_blocked_ports",
             "x": 0,
-            "y": 12,
+            "y": 11,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.top_policies",
             "x": 6,
-            "y": 12,
+            "y": 11,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.device_resources",
             "x": 0,
-            "y": 17,
+            "y": 16,
             "w": 12,
             "h": 4
           },
           {
             "widget": "fw.scan_sources",
             "x": 0,
-            "y": 21,
+            "y": 20,
             "w": 6,
             "h": 5,
             "refresh_s": 60
@@ -221,7 +178,7 @@
           {
             "widget": "fw.sweep_sources",
             "x": 6,
-            "y": 21,
+            "y": 20,
             "w": 6,
             "h": 5,
             "refresh_s": 60
@@ -252,94 +209,72 @@
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.ddos_open_band",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 1,
-            "global": true
-          },
-          {
             "widget": "ips.detect_eps",
             "x": 0,
-            "y": 1,
-            "w": 3,
+            "y": 0,
+            "w": 6,
             "h": 2
           },
           {
             "widget": "ips.high_severity_count",
-            "x": 3,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "ips.distinct_attackers",
             "x": 6,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "ips.block_ratio",
-            "x": 9,
-            "y": 1,
-            "w": 3,
+            "y": 0,
+            "w": 6,
             "h": 2
           },
           {
             "widget": "ips.detect_trend_baseline",
             "x": 0,
-            "y": 3,
+            "y": 2,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ips.top_signatures",
             "x": 0,
-            "y": 7,
+            "y": 6,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.high_severity_feed",
             "x": 6,
-            "y": 7,
+            "y": 6,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.top_attackers",
             "x": 0,
-            "y": 12,
+            "y": 11,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.top_targets",
             "x": 6,
-            "y": 12,
+            "y": 11,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.direction_split",
             "x": 0,
-            "y": 17,
+            "y": 16,
             "w": 4,
             "h": 4
           },
           {
             "widget": "ips.inspect_vs_detect",
             "x": 4,
-            "y": 17,
+            "y": 16,
             "w": 8,
             "h": 4
           },
           {
             "widget": "ips.device_resources",
             "x": 0,
-            "y": 21,
+            "y": 20,
             "w": 12,
             "h": 4
           }
@@ -363,94 +298,86 @@
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.ddos_open_band",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 1,
-            "global": true
-          },
-          {
             "widget": "ddos.attack_timeline",
             "x": 0,
-            "y": 1,
+            "y": 0,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ddos.attack_table",
             "x": 0,
-            "y": 5,
+            "y": 4,
             "w": 7,
             "h": 5
           },
           {
             "widget": "ddos.attack_types",
             "x": 7,
-            "y": 5,
+            "y": 4,
             "w": 5,
             "h": 5
           },
           {
             "widget": "ddos.attacks_by_zone",
             "x": 0,
-            "y": 10,
+            "y": 9,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.zone_detections",
             "x": 6,
-            "y": 10,
+            "y": 9,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.traffic_inout",
             "x": 0,
-            "y": 14,
+            "y": 13,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ddos.zone_traffic",
             "x": 0,
-            "y": 18,
+            "y": 17,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ddos.pass_vs_drop",
             "x": 0,
-            "y": 22,
+            "y": 21,
             "w": 8,
             "h": 4
           },
           {
             "widget": "ddos.drop_ratio",
             "x": 8,
-            "y": 22,
+            "y": 21,
             "w": 4,
             "h": 4
           },
           {
             "widget": "ddos.attack_rate_by_zone",
             "x": 0,
-            "y": 26,
+            "y": 25,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.device_resources",
             "x": 6,
-            "y": 26,
+            "y": 25,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.health_layers",
             "x": 0,
-            "y": 30,
+            "y": 29,
             "w": 12,
             "h": 5
           }

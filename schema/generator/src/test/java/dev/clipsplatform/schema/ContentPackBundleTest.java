@@ -19,6 +19,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,14 +69,12 @@ class ContentPackBundleTest {
                 Map.entry("entity.signature", "-"),
                 Map.entry("entity.zone", "-"),
                 Map.entry("monitor.security", "monitor#5"),
-                // A22: Report = 일일 요약(10) · 주간 보고(20) · 월간 보고(30) — security-content v1 §4.5.
-                Map.entry("report.daily", "report#10"),
-                Map.entry("report.weekly", "report#20"),
-                Map.entry("report.monthly", "report#30"))), menus);
+                // A25: Report = 보안 요약 하나(일간·주간·월간은 기간 조건으로 — 사용자 피드백 2026-12-23).
+                Map.entry("report.summary", "report#10"))), menus);
     }
 
     @Test
-    @DisplayName("A17: 보안 관제 탭 = 통합·방화벽·IPS·DDoS, Dashboard 보기 = 전체·방화벽·IPS·DDoS, 상태 띠 global, 공통 틀 같은 자리")
+    @DisplayName("A17·A25: 보안 관제 탭·Dashboard 보기 넷, 상태 띠는 통합(과 DDoS) 보기에만, 유형 보기에 다른 유형 위젯 없음, 대시보드·관제 중복 없음, 공통 틀 같은 자리")
     void realPackViews() {
         JsonNode boards = real().toJson(0).get("boards");
         JsonNode security = boards.get("monitor.security");
@@ -90,11 +89,51 @@ class ContentPackBundleTest {
         assertEquals("dashboard.ddos_open_count", security.path("views").get(3).path("badge").path("widget").asText());
         for (JsonNode board : List.of(security, boards.get("dashboard.overview"))) {
             for (JsonNode view : board.path("views")) {
-                // 진행 중 DDoS 띠는 모든 보기의 맨 위, 유형으로 거르지 않는다(SC2-D17 (c)).
-                JsonNode first = view.path("layout").path("items").get(0);
-                assertEquals("dashboard.ddos_open_band", first.path("widget").asText(), view.path("id").asText());
-                assertTrue(first.path("global").asBoolean(), view.path("id").asText());
+                String id = view.path("id").asText();
+                List<String> widgets = new ArrayList<>();
+                view.path("layout").path("items").forEach(i -> widgets.add(i.path("widget").asText()));
+                if ("integrated".equals(view.path("group").asText())) {
+                    // 진행 중 DDoS 띠는 통합 보기의 맨 위, global(DDoS 장비가 없으면 공격 행이 없어 숨는다).
+                    JsonNode first = view.path("layout").path("items").get(0);
+                    assertEquals("dashboard.ddos_open_band", first.path("widget").asText(), id);
+                    assertTrue(first.path("global").asBoolean(), id);
+                    continue;
+                }
+                // A25: 장비 유형 보기에는 다른 유형의 위젯(DDoS 띠·공격 수)도, 유형으로 걸리지 않는 장비 상태 목록도 없다.
+                List<String> types = new ArrayList<>();
+                view.path("device_types").forEach(t -> types.add(t.asText()));
+                if (!types.contains("DDOS")) {
+                    for (String ddos : List.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "dashboard.ddos_attack_count")) {
+                        assertFalse(widgets.contains(ddos), id + ": " + ddos);
+                    }
+                }
+                assertFalse(widgets.contains("dashboard.disconnected_devices"), id);
+                view.path("layout").path("items").forEach(i -> assertTrue(!i.path("global").asBoolean()
+                        || "dashboard.ddos_open_band".equals(i.path("widget").asText()), id + ": global 자리"));
             }
+        }
+        // A25 중복 정리: Dashboard 보기와 보안 관제의 같은 보기가 함께 쓰는 위젯은 하나뿐이다 — 유형 보기는 주 추이,
+        // 통합은 고위험 건수(대시보드 24h 요약 · 관제 1h 감시로 묻는 기간이 다르다).
+        Map<String, String> sharedOk = Map.of("all", "dashboard.high_severity_count",
+                "firewall", "fw.allow_deny_trend", "ips", "ips.detect_trend_baseline");
+        for (JsonNode view : boards.get("dashboard.overview").path("views")) {
+            String id = view.path("id").asText();
+            JsonNode tab = null;
+            for (JsonNode t : security.path("views")) {
+                if (t.path("id").asText().equals("all".equals(id) ? "overview" : id)) {
+                    tab = t;
+                }
+            }
+            Set<String> mine = new TreeSet<>();
+            view.path("layout").path("items").forEach(i -> mine.add(i.path("widget").asText()));
+            Set<String> shared = new TreeSet<>();
+            tab.path("layout").path("items").forEach(i -> {
+                String w = i.path("widget").asText();
+                if (mine.contains(w) && !"dashboard.ddos_open_band".equals(w)) {
+                    shared.add(w);
+                }
+            });
+            assertEquals(sharedOk.containsKey(id) ? Set.of(sharedOk.get(id)) : Set.of(), shared, id);
         }
         // 공통 틀(출발 국가)은 Dashboard 모든 보기의 같은 자리에 남는다.
         Set<String> slots = new TreeSet<>();

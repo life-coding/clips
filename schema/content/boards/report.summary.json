@@ -1,0 +1,120 @@
+{
+  "$comment": "Report 보안 요약(security-content v1 §4.5·SC-R6, A25): 일간·주간·월간 세 화면을 하나로 합쳤다(사용자 피드백 2026-12-23 — 기간 조건만 바꿔 같은 화면에서 본다). 읽기 전용, 고른 기간을 바로 앞 같은 길이 기간과 비교한다. 1h·1d 롤업으로 답한다(IP 차원 표만 원본 — 보고서는 누를 때만 읽는다, SC-N3). 모든 항목이 어느 기간(24h~90d)에서도 뜻이 있게 골랐다: 추이는 auto_interval 위젯(dashboard.event_trend) 하나, 존별 공격 수는 존별 DDoS 통계에 함께 있어 하나만, '수신이 끊긴 장비'(지금 상태)는 기간 요약이 아니라 뺐다 — 기간의 장비 가용성은 장비별 날마다 로그 수(R-W4). 기간에 따라 항목을 숨기는 칸은 계약에 없다(A25 결과 — 필요하면 spec 후속). 화면 기간 고르개의 달력 프리셋(어제·지난주·지난달)은 J 후속(지금 화면은 기본 기간으로 프리셋 하나만 고른다). 예약·PDF는 단계 2. 새로고침은 누를 때만(refresh_s 0). R-M3(정책 위생)은 정책 대장이 없어(v1 G5) 넣지 않았다.",
+  "version": "v0",
+  "id": "report.summary",
+  "spec_ref": "R-D1",
+  "title": "보안 요약",
+  "description": "고른 기간(하루·한 주·한 달·석 달)의 차단·탐지·고위험·DDoS를 바로 앞 같은 길이 기간과 비교한다 — 건수·추이, 상위 공격·공격자·국가·표적과 순위 변화, DDoS 공격 목록·존별 통계, 장비 가용성.",
+  "menu": {
+    "section": "report",
+    "order": 10,
+    "label": "보안 요약"
+  },
+  "time": {
+    "default_range": "7d",
+    "ranges": [
+      "24h",
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "max_range": "90d"
+  },
+  "refresh_s": 0,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "report.blocked_count",
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "report.threat_count",
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "report.high_severity_count",
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.ddos_attack_count",
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.event_trend",
+        "x": 0,
+        "y": 2,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.top_attacks",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "report.top_attackers",
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "report.top_countries",
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "report.top_targets",
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ddos.attack_history",
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 5
+      },
+      {
+        "widget": "ddos.attack_starts_trend",
+        "x": 0,
+        "y": 21,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "report.ddos_zone_stats",
+        "x": 6,
+        "y": 21,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "report.device_daily_logs",
+        "x": 0,
+        "y": 25,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}
