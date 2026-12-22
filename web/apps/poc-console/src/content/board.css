@@ -259,6 +259,44 @@
   cursor: pointer;
 }
 
+/* 보고서 기간 고르개(J38): 프리셋 묶음 + (직접 지정이면) 날 두 칸·적용. 머리줄 한 줄 안에 든다. */
+.cb-report-range {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cb-report-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+}
+
+.cb-report-custom input[type='date'] {
+  height: 28px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color-scheme: inherit;
+}
+
+.cb-report-custom input[aria-invalid='true'] {
+  border-color: var(--status-critical);
+}
+
+.cb-report-custom .ds-button {
+  height: 28px;
+}
+
+.cb-report-custom__error {
+  color: var(--status-critical);
+}
+
 .cb-iconbutton {
   display: inline-flex;
   align-items: center;

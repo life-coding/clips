@@ -2,7 +2,7 @@
  * 콘텐츠 화면(J14) 그리기: 위젯이 실행 API를 직접 부르고(SC-D6) 동적 조건을 더하는지, "원본" 표시, 사용 불가 자리, 꺼진 화면,
  * 이전 기간 비교, row_filter, 탭 숨김 멈춤. fetch를 대역으로 둔다(AGENTS.md §6).
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentBoard, ContentWidget } from '@web/api-client';
 import { NAV_SECTIONS, SideNav, type NavSection } from '@web/shell';
@@ -173,7 +173,11 @@ describe('콘텐츠 화면 그리기', () => {
     expect(screen.getAllByText(/원본 로그에서 계산한다/).length).toBeGreaterThan(0);
     await screen.findByText(/^데이터 기준 /);
     expect(screen.getAllByText(/^데이터 기준 /)).toHaveLength(1);
-    await screen.findByText(/이전 기간 대비 ▲ \+20 \(\+20\.0%\)/);
+    const change = await screen.findByText(/이전 기간 대비 ▲ \+20 \(\+20\.0%\)/);
+    // J38: 숫자 카드의 ⓘ는 카드 머리 하나다 — 자세한 값(단위·기간·증감)도 그 안에 있다.
+    const card = change.closest('section') as HTMLElement;
+    expect(within(card).getAllByRole('button', { name: /도움말|자세히/ })).toHaveLength(1);
+    expect(card.querySelector('.ds-stat')).not.toBeNull();
   });
 
   it('꺼진 화면(SC-D4)은 장비 등록 안내를 두고 위젯 질의를 보내지 않는다', async () => {

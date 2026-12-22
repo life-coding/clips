@@ -21,6 +21,7 @@
 
 대메뉴 6개(Dashboard·Search·Analysis·Monitor·Report·System)이고 해시 라우팅이다. 전체 메뉴 트리와 경로는
 [docs/ui/navigation.md](../docs/ui/navigation.md)에 있다. 기본은 `#/dashboard`. 옛 경로(`#/monitor`·`#/stats`·`#/ingest`·`#/ingest/onboarding`)는 새 경로로 돌린다.
+옛 보고서 주소 `#/board/report.daily|weekly|monthly`는 보고서 하나(`report.summary`)의 어제·지난주·지난달로 돌린다(J38).
 
 ## 2. 준비
 

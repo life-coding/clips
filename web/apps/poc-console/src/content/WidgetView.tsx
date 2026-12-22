@@ -30,6 +30,7 @@ import {
   SegmentedControl,
   Skeleton,
   StatCompare,
+  statDetailLines,
   TimeSeriesChart,
   formatValue,
   type PickIntent,
@@ -281,6 +282,11 @@ export function WidgetView(props: WidgetViewProps) {
   const daily = widget.source.kind !== 'device_status' && widget.source.request['source'] === 'entities';
   const anchorNote = anchorSpec === undefined ? null : `기준 구간 ±${anchorSpec.pad ?? '30m'}`.replace(/m$/, '분').replace(/h$/, '시간');
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
+  // 숫자 타일의 자세한 값(단위·기간·증감·평소 범위)은 카드 머리 ⓘ 하나에 합친다(J38 — 타일에 ⓘ를 따로 두지 않는다).
+  const statLines =
+    viz?.kind === 'stat' && load.data !== null && load.error === null && !unavailable && !blocked
+      ? statDetailLines(statModel(viz, widget, load.data, visibleRows, context).tile)
+      : [];
   const intrinsic = viz !== null && ['gantt', 'top_table', 'list', 'matrix', 'bar', 'stat'].includes(viz.kind);
 
   return (
@@ -300,6 +306,11 @@ export function WidgetView(props: WidgetViewProps) {
           {widget.title}
         </h2>
         <HelpTip label={`${widget.title} 도움말`}>
+          {statLines.map((line) => (
+            <span key={line} className="ds-stat__detail">
+              {line}
+            </span>
+          ))}
           <span>{widget.question}</span>
           {widget.basis === 'raw' && <span className="cb-widget__hint"> 원본 로그에서 계산한다 — 기간이 길면 느릴 수 있다.</span>}
           {daily && <span className="cb-widget__hint"> 개체 상태 표에서 날 단위로 읽는다 — 짧은 기간도 그날 전체를 센다.</span>}
@@ -445,51 +456,75 @@ interface VizBodyProps {
   readonly expandTables?: boolean;
 }
 
+type StatViz = Extract<Viz, { readonly kind: 'stat' }>;
+
+/**
+ * 숫자 타일 하나의 값·비교·기준선(카드 머리 ⓘ와 타일 몸이 같은 값을 쓴다 — 따로 셈하면 둘이 어긋날 수 있다).
+ * 행·이전 기간 행은 화면이 이미 거른 것이다.
+ */
+function statModel(
+  viz: StatViz,
+  widget: ContentWidget,
+  data: WidgetData,
+  rows: readonly ResultRow[],
+  context: DrillContext | null,
+): { readonly tile: Parameters<typeof StatCompare>[0]; readonly foot: ReturnType<typeof tileBaseline>['foot'] } {
+  const measure = viz.value;
+  const spanMs = data.range.toMs - data.range.fromMs;
+  const derive = viz.derive as DeriveSpec | undefined;
+  // 장비 상태 원천의 `row_count` = (row_filter로 거른 뒤) 받은 행 수(README §4.13).
+  const countRows = widget.source.kind === 'device_status' && measure.column === 'row_count';
+  const read = (source: readonly ResultRow[] | null): number | null => {
+    if (source === null) return null;
+    if (countRows) return source.length;
+    // 시계열 원천 타일은 `reduce`로 버킷을 모은다(§4.22 "타일과 시계열 원천").
+    const value = source.some((row) => row['bucket_start'] !== undefined) ? reduceTile(source, measure.column, viz.reduce) : numeric(source[0]?.[measure.column]);
+    return measure.rate === undefined ? value : toRate(value, measure.rate.multiplier, spanMs);
+  };
+  const current = read(rows);
+  const tile = tileBaseline(viz, data, current, Date.now());
+  const spark = viz.spark === true ? tileSpark(data, measure.column) : null;
+  const unit = measure.unit ?? 'count';
+  const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
+  const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
+  const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
+  // 변화 배지: 기준선이 있으면 지난주 같은 시각 대비, 없으면 이전 기간 대비 — 좋고 나쁨 색은 delta_polarity(§4.22).
+  const delta = tile.delta ?? (comparing && viz.delta_polarity !== undefined ? deltaBadge(current, read(previousRows), unit, viz.delta_polarity, '이전 기간 대비') : null);
+  return {
+    tile: {
+      // 위젯 제목이 머리줄에 있으므로 값 아래에는 "단위 · 기간"만 적는다(§6).
+      caption: `${measure.label ?? unitWord(measure.unit, countRows)} · ${countRows ? '지금' : period}`,
+      value: current,
+      unit,
+      atLeast: countRows && data.truncated,
+      ...(comparing && delta === null ? { previous: read(previousRows) } : {}),
+      delta,
+      baseline: tile.baseline,
+      spark,
+      warnWhenNonzero: viz.tone === 'warn_when_nonzero',
+    },
+    foot: tile.foot,
+  };
+}
+
 function VizBody(props: VizBodyProps) {
   const { viz, widget, item, data, rows, labeler, measureIndex, asTable, height, drillable, interactive, context, onDrill } = props;
   switch (viz.kind) {
     case 'stat': {
-      const measure = viz.value;
-      const spanMs = data.range.toMs - data.range.fromMs;
-      const derive = viz.derive as DeriveSpec | undefined;
-      // 장비 상태 원천의 `row_count` = (row_filter로 거른 뒤) 받은 행 수(README §4.13).
-      const countRows = widget.source.kind === 'device_status' && measure.column === 'row_count';
-      const read = (source: readonly ResultRow[] | null): number | null => {
-        if (source === null) return null;
-        if (countRows) return source.length;
-        // 시계열 원천 타일은 `reduce`로 버킷을 모은다(§4.22 "타일과 시계열 원천").
-        const value = source.some((row) => row['bucket_start'] !== undefined) ? reduceTile(source, measure.column, viz.reduce) : numeric(source[0]?.[measure.column]);
-        return measure.rate === undefined ? value : toRate(value, measure.rate.multiplier, spanMs);
-      };
-      const current = read(rows);
-      const tile = tileBaseline(viz, data, current, Date.now());
-      const spark = viz.spark === true ? tileSpark(data, measure.column) : null;
-      const unit = measure.unit ?? 'count';
-      const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
-      const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
+      const model = statModel(viz, widget, data, rows, context);
       const action = drillable && !interactive && context !== null ? drillAction(widget.drilldown, rows[0] ?? {}, context) : null;
-      const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
-      // 변화 배지: 기준선이 있으면 지난주 같은 시각 대비, 없으면 이전 기간 대비 — 좋고 나쁨 색은 delta_polarity(§4.22).
-      const delta = tile.delta ?? (comparing && viz.delta_polarity !== undefined ? deltaBadge(current, read(previousRows), unit, viz.delta_polarity, '이전 기간 대비') : null);
       return (
         <>
         <StatCompare
-          // 위젯 제목이 머리줄에 있으므로 값 아래에는 "단위 · 기간"만 적는다(§6).
-          caption={`${measure.label ?? unitWord(measure.unit, countRows)} · ${countRows ? '지금' : period}`}
-          value={current}
-          unit={unit}
-          atLeast={countRows && data.truncated}
-          {...(comparing && delta === null ? { previous: read(previousRows) } : {})}
-          delta={delta}
-          baseline={tile.baseline}
-          spark={spark}
-          warnWhenNonzero={viz.tone === 'warn_when_nonzero'}
+          {...model.tile}
+          // 자세한 값은 카드 머리 ⓘ에 합쳤다(J38 — 한 카드에 ⓘ 하나).
+          help={false}
           {...(action?.kind === 'href' ? { href: action.href, hrefLabel: `${widget.title} 근거 보기` } : {})}
           {...(interactive
             ? { onPick: (pick: PickIntent) => onDrill(rows[0] ?? {}, { place: 'tile', column: null }, pick), pickLabel: `${widget.title}: 이 숫자의 조건으로 거르기` }
             : {})}
         />
-        {tile.foot !== null && <div className="cb-tablefoot">{tile.foot}</div>}
+        {model.foot !== null && <div className="cb-tablefoot">{model.foot}</div>}
         </>
       );
     }

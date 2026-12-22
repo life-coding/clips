@@ -209,7 +209,8 @@
 
 .ds-flyout {
   position: fixed;
-  top: var(--gnb-height);
+  /* 페이지 머리줄(경로·화면 도구·공유 조건) 아래부터 연다 — 알람 옆 패널과 같은 자리(J38). 머리줄을 가리면 지금 조건을 못 본다. */
+  top: calc(var(--gnb-height) + var(--pagehead-height));
   right: 0;
   bottom: 0;
   z-index: 250;
@@ -1253,6 +1254,24 @@ span.ds-pill__label {
 
 .ds-table__row--activatable {
   cursor: default;
+}
+
+/* J38 행 고르기: 행 전체가 누르는 자리다. 고른 행은 왼쪽 띠 + 바탕(aria-current도 단다 — 색만으로 알리지 않는다). */
+.ds-table tbody tr.ds-table__row--selectable {
+  cursor: pointer;
+}
+
+.ds-table tbody tr.ds-table__row--selectable:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ds-table tbody tr.ds-table__row--selected > td {
+  background: var(--accent-soft);
+}
+
+.ds-table tbody tr.ds-table__row--selected > td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* --- 열 설정 ------------------------------------------------------------- */

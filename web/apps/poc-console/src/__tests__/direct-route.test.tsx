@@ -42,9 +42,22 @@ describe('주소로 바로 들어오기 (J37)', () => {
   });
 
   it('콘텐츠 화면 주소(#/board/<id>)는 화면 목록이 오기 전에도 아는 경로다', () => {
-    const path = contentBoardPath('report.daily');
+    const path = contentBoardPath('report.summary');
     expect(enter(`#${path}?from=2026-12-21T15:00:00.000Z`)).toBe(path);
     expect(globalThis.location.hash).toContain(path);
+  });
+
+  it('옛 보고서 주소(report.daily|weekly|monthly, J38)는 보고서 하나로 — 기간이 없으면 그 화면의 프리셋, 있으면 그 기간', () => {
+    const summary = contentBoardPath('report.summary');
+    expect(enter('#/board/report.daily')).toBe(summary);
+    expect(globalThis.location.hash).toBe(`#${summary}?preset=yesterday`);
+    expect(enter('#/board/report.weekly?device=3')).toBe(summary);
+    expect(globalThis.location.hash).toBe(`#${summary}?device=3&preset=last_week`);
+    expect(enter('#/board/report.monthly')).toBe(summary);
+    expect(globalThis.location.hash).toBe(`#${summary}?preset=last_month`);
+    // 공유한 옛 링크에 기간이 있으면 그 기간 그대로(프리셋을 덧붙이지 않는다).
+    expect(enter('#/board/report.weekly?from=2026-12-07T00:00:00.000Z&to=2026-12-14T00:00:00.000Z')).toBe(summary);
+    expect(globalThis.location.hash).toBe(`#${summary}?from=2026-12-07T00%3A00%3A00.000Z&to=2026-12-14T00%3A00%3A00.000Z`);
   });
 
   it('옛 경로는 새 경로로 돌리고(? 뒤 유지), 모르는 경로만 기본 화면으로 간다', () => {

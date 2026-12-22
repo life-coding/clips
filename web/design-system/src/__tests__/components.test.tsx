@@ -3,8 +3,8 @@
  *
  * 특히 두 가지: "데이터 없음"과 0을 섞지 않는다, 로그 값을 HTML로 해석하지 않는다.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '@web/api-client';
 import type { PipelineSnapshot, SearchMeta, StatsMeta } from '@web/api-client';
 import { DataTable } from '../DataTable.tsx';
@@ -13,6 +13,7 @@ import { ProblemView } from '../ProblemView.tsx';
 import { QueryMetaBar } from '../QueryMetaBar.tsx';
 import { Skeleton, StatTile } from '../primitives.tsx';
 import { StackedHistogram } from '../StackedHistogram.tsx';
+import { StatCompare } from '../viz/StatCompare.tsx';
 
 afterEach(cleanup);
 
@@ -110,6 +111,73 @@ describe('DataTable', () => {
       <DataTable columns={[{ key: 'a', label: 'a' }]} rows={[]} empty={<span>결과가 없다</span>} />,
     );
     expect(screen.getByText('결과가 없다')).toBeTruthy();
+  });
+});
+
+describe('DataTable 행 고르기 (J38)', () => {
+  const columns = [{ key: 'name', label: '이름' }];
+  const rows = ['a', 'b', 'c'].map((key) => ({ key, values: { name: `행 ${key}` } }));
+  const rowOf = (text: string): HTMLElement => screen.getByText(text).closest('tr') as HTMLElement;
+
+  it('한 번 누르면 고르고, 행 안의 체크박스·단추는 고르기가 아니다. 고른 행은 aria-current', () => {
+    const onRowSelect = vi.fn();
+    const { rerender } = render(
+      <DataTable
+        label="표"
+        columns={columns}
+        rows={rows}
+        empty={null}
+        onRowSelect={(row) => onRowSelect(row.key)}
+        selection={{ selected: new Set(), onChange: () => undefined }}
+        rowActions={(row) => <button type="button">{row.key} 동작</button>}
+      />,
+    );
+    fireEvent.click(rowOf('행 b'));
+    expect(onRowSelect).toHaveBeenLastCalledWith('b');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'a 고르기' }));
+    fireEvent.click(screen.getByRole('button', { name: 'c 동작' }));
+    expect(onRowSelect).toHaveBeenCalledTimes(1);
+    rerender(<DataTable label="표" columns={columns} rows={rows} empty={null} selectedKey="b" onRowSelect={(row) => onRowSelect(row.key)} />);
+    expect(rowOf('행 b').getAttribute('aria-current')).toBe('true');
+    expect(rowOf('행 a').getAttribute('aria-current')).toBeNull();
+    // 탭 자리는 하나(고른 행).
+    expect(within(screen.getByRole('table', { name: '표' })).getAllByRole('row').filter((row) => row.tabIndex === 0)).toEqual([rowOf('행 b')]);
+  });
+
+  it('Enter·Space = 고르기, ↑↓ = 옮기기 — 고른 행이 있으면 고르기도 따라간다', () => {
+    const onRowSelect = vi.fn();
+    const { rerender } = render(<DataTable columns={columns} rows={rows} empty={null} onRowSelect={(row) => onRowSelect(row.key)} />);
+    const first = rowOf('행 a');
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rowOf('행 b'));
+    // 아무것도 고르지 않았으면 포커스만 옮긴다.
+    expect(onRowSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(rowOf('행 b'), { key: 'Enter' });
+    expect(onRowSelect).toHaveBeenLastCalledWith('b');
+    rerender(<DataTable columns={columns} rows={rows} empty={null} selectedKey="b" onRowSelect={(row) => onRowSelect(row.key)} />);
+    fireEvent.keyDown(rowOf('행 b'), { key: 'ArrowDown' });
+    expect(onRowSelect).toHaveBeenLastCalledWith('c');
+    expect(document.activeElement).toBe(rowOf('행 c'));
+    fireEvent.keyDown(rowOf('행 c'), { key: 'ArrowDown' });
+    // 끝에서는 그대로다.
+    expect(onRowSelect).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(rowOf('행 a'), { key: ' ' });
+    expect(onRowSelect).toHaveBeenLastCalledWith('a');
+  });
+
+  it('onRowSelect가 없으면 행은 포커스를 받지 않는다(읽기 표)', () => {
+    render(<DataTable columns={columns} rows={rows} empty={null} />);
+    expect(rowOf('행 a').getAttribute('tabindex')).toBeNull();
+  });
+});
+
+describe('StatCompare ⓘ (J38)', () => {
+  it('help={false}면 타일에 ⓘ를 그리지 않는다(카드 머리 ⓘ 하나로 합친다)', () => {
+    const { rerender } = render(<StatCompare caption="건 · 지난 24h" value={12} previous={10} />);
+    expect(screen.getByRole('button', { name: '지표 자세히' })).toBeTruthy();
+    rerender(<StatCompare caption="건 · 지난 24h" value={12} previous={10} help={false} />);
+    expect(screen.queryByRole('button', { name: '지표 자세히' })).toBeNull();
   });
 });
 
