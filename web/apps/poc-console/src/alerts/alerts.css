@@ -33,16 +33,19 @@
 .al-live--stale { color: var(--status-warning); border-color: var(--status-warning); }
 @keyframes al-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-.al-tiles { display: flex; gap: var(--space-2); margin: var(--space-2) 0; flex-wrap: wrap; }
-.al-tile {
-  background: var(--surface-1); border: 1px solid var(--border-hairline); border-radius: var(--radius-md);
-  padding: 6px var(--space-3); min-width: 128px; cursor: pointer; text-align: left; font: inherit; color: inherit;
+/* J35 요약 띠: 숫자(고정폭·굵게) + 짧은 라벨, 사이는 가는 세로줄. 카드 5개를 한 줄로 줄였다. */
+.al-sumbar { display: inline-flex; align-items: stretch; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background: var(--surface-1); overflow: hidden; }
+.al-sumbar__item {
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 3px var(--space-3); border: 0; border-left: 1px solid var(--border-hairline);
+  background: none; font: inherit; color: inherit; cursor: pointer; white-space: nowrap;
 }
-.al-tile:hover { border-color: var(--border-strong); }
-.al-tile[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
-.al-tile__k { font-size: var(--font-size-xs); color: var(--text-secondary); }
-.al-tile__v { font-size: var(--font-size-kpi); font-weight: 500; font-family: var(--font-mono); line-height: 1.2; }
-.al-tile--crit .al-tile__v { color: var(--status-critical); }
+.al-sumbar__item:first-child { border-left: 0; }
+.al-sumbar__item:hover { background: var(--surface-hover); }
+.al-sumbar__item[aria-pressed='true'] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.al-sumbar__item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.al-sumbar__v { font-size: var(--font-size-lg); font-weight: 700; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.al-sumbar__k { font-size: var(--font-size-xs); color: var(--text-secondary); }
+.al-sumbar__item--crit .al-sumbar__v { color: var(--status-critical); }
 
 .al-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-hairline); margin-top: var(--space-2); }
 .al-tabs button {
@@ -77,11 +80,12 @@
 .al-grid { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
 .al-grid th {
   text-align: left; font-weight: 600; font-size: var(--font-size-xs); color: var(--text-secondary);
-  background: var(--surface-sunken); padding: 6px var(--table-cell-padding-x); border-bottom: 1px solid var(--border-hairline); white-space: nowrap;
+  background: var(--grid-head-bg); padding: 6px var(--table-cell-padding-x); border-bottom: 1px solid var(--border-strong); white-space: nowrap;
 }
 .al-grid td { padding: 6px var(--table-cell-padding-x); border-bottom: 1px solid var(--grid-line); vertical-align: middle; white-space: nowrap; }
 .al-grid tr.al-row { cursor: pointer; }
-.al-grid tr.al-row:hover td { background: var(--surface-hover); }
+.al-grid tr:nth-child(even) td { background: var(--grid-zebra); }
+.al-grid tr.al-row:hover td { background: var(--grid-hover); }
 .al-grid tr.al-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .al-grid tr.al-row--sel td { background: var(--accent-soft); }
 .al-grid tr.al-row--sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

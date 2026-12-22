@@ -32,6 +32,7 @@ import {
   type ChartMark,
   type ChartShade,
   type DeltaBadge,
+  compactPercent,
   type PickIntent,
   type RankRow,
   type StatBaseline,
@@ -108,9 +109,9 @@ export function tileSpark(data: WidgetData, column: string): (number | null)[] |
 const DIRECTION_WORD = { up: '많음', down: '적음' } as const;
 
 /** 좋고 나쁨 배지(지난주 대비 또는 이전 기간 대비). 값이 없거나 비교 값이 0이면 "비교 불가". */
-export function deltaBadge(current: number | null, before: number | null, unit: ValueUnit, polarity: DeltaPolarity | undefined, against: string): DeltaBadge | null {
+export function deltaBadge(current: number | null, before: number | null, unit: ValueUnit, polarity: DeltaPolarity | undefined, against: string, basis: string = against): DeltaBadge | null {
   if (current === null) return null;
-  if (before === null || (before === 0 && unit !== 'percent')) return { text: `${against}: 비교 불가`, tone: 'neutral', spoken: `${against} 비교 불가` };
+  if (before === null || (before === 0 && unit !== 'percent')) return { text: `${against}: 비교 불가`, tone: 'neutral', spoken: `${against} 비교 불가`, amount: null, basis };
   const delta = current - before;
   const direction = delta >= 0 ? 'up' : 'down';
   const tone = delta === 0 ? 'neutral' : polarityOf(polarity, direction);
@@ -118,7 +119,10 @@ export function deltaBadge(current: number | null, before: number | null, unit: 
   const magnitude = unit === 'percent' ? `${Math.abs(delta).toFixed(1)}%p` : formatValue(Math.abs(delta), unit);
   const pct = unit === 'percent' || before === 0 ? '' : ` (${delta >= 0 ? '+' : '−'}${Math.abs((delta / before) * 100).toFixed(1)}%)`;
   const word = tone === 'bad' ? ' — 나쁨' : tone === 'good' ? ' — 좋음' : '';
-  return { text: `${against} ${sign}${magnitude}${pct}`, tone, spoken: `${against}보다 ${delta === 0 ? '같음' : DIRECTION_WORD[direction]}${word}` };
+  // 타일 칩(J35)은 비율 하나만: 비율 지표는 %p, 비교 값이 0인 비율은 크기 그대로.
+  const amount = unit === 'percent' || before === 0 ? magnitude : compactPercent((delta / before) * 100);
+  const arrow = delta > 0 ? '▲' : delta < 0 ? '▼' : '–';
+  return { text: `${against} ${sign}${magnitude}${pct}`, tone, spoken: `${against}보다 ${delta === 0 ? '같음' : DIRECTION_WORD[direction]}${word}`, arrow, amount, basis };
 }
 
 export interface TileBaselineResult {
@@ -142,7 +146,7 @@ export function tileBaseline(viz: StatViz, data: WidgetData, value: number | nul
     const raw = reduceTile(base.lastWeek, viz.value.column, viz.reduce);
     return raw === null ? null : toUnit(raw);
   })();
-  const delta = base.lastWeek === null ? null : deltaBadge(value, lastWeekValue, unit, viz.delta_polarity, '지난주 같은 시각 대비');
+  const delta = base.lastWeek === null ? null : deltaBadge(value, lastWeekValue, unit, viz.delta_polarity, '지난주 같은 시각 대비', '지난주 대비');
   if (base.failed || base.hourly === null || base.dataStartMs === undefined) {
     return { baseline: null, delta, badOutside: false, foot: '평소 범위를 읽지 못했습니다 · 다시 시도' };
   }
