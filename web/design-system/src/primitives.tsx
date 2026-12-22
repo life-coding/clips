@@ -84,6 +84,7 @@ export interface StatTileProps {
    * (common.yaml §6).
    */
   readonly value: string | null;
+  /** 보조 글씨. 보통은 값 아래에 작게, `kpi`면 라벨 옆 ⓘ 안에 둔다(J35). */
   readonly hint?: string;
   /**
    * 상태. `neutral`이 아니면 기호와 라벨(`toneLabel`)을 함께 그린다 — 색만으로 알리지 않는다.
@@ -121,12 +122,15 @@ export function StatTile({
   const missing = value === null || value === NO_DATA;
   const shownTone = toneLabel === undefined ? 'neutral' : tone;
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
+  // KPI 줄(J35): 보조 글씨(단위·근거·내역)는 늘 펼치지 않고 라벨 옆 ⓘ로 — 숫자가 먼저 읽히게.
+  const helpHint = kpi && hint !== undefined;
   return (
     <div className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}`}>
       <span className="ds-tile__head">
         <span className="ds-tile__labelgroup">
           <span className="ds-tile__label">{label}</span>
           {labelExtra}
+          {helpHint && <HelpTip label={`${label} 자세히`}>{hint}</HelpTip>}
         </span>
         {shownTone !== 'neutral' && toneLabel !== undefined && (
           <span className={`ds-badge ds-badge--${shownTone} ds-tile__tone`}>
@@ -139,7 +143,7 @@ export function StatTile({
         {missing ? '데이터 없음' : value}
       </span>
       {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
-      {hint !== undefined && <span className="ds-tile__hint">{hint}</span>}
+      {hint !== undefined && !helpHint && <span className="ds-tile__hint">{hint}</span>}
       {link !== undefined && (
         <a className="ds-tile__link" href={link}>
           {hrefLabel ?? `${label} 근거 로그 보기`}

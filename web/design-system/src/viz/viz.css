@@ -385,7 +385,7 @@
   top: 0;
   z-index: 1;
   padding: var(--space-1) var(--space-2);
-  background: var(--surface-sunken);
+  background: var(--grid-head-bg);
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -409,6 +409,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* J35 그리드 공통: 머리 아래 진한 선, 옅은 줄무늬, 강조색 hover(tokens.css `--grid-*`). */
+.ds-viz__table th {
+  border-bottom-color: var(--border-strong);
+}
+
+.ds-viz__table td {
+  border-bottom-color: var(--grid-line);
+}
+
+.ds-viz__table tbody tr:nth-child(even) {
+  background: var(--grid-zebra);
+}
+
 .ds-viz__celltext {
   position: relative;
 }
@@ -426,7 +439,7 @@
 
 .ds-viz__row--link:hover,
 .ds-viz__row--link:focus-visible {
-  background: var(--surface-hover);
+  background: var(--grid-hover);
   outline: none;
 }
 
@@ -478,25 +491,33 @@
   opacity: 0.55;
 }
 
-/* --- 숫자 타일 (§6 배치) --- */
+/* --- 숫자 타일 (J35 스플렁크형: 큰 값 + 증감 칩 + 비교 기준 한 단어 + 작은 추이) --- */
 .ds-stat {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+  gap: 4px;
   height: 100%;
-  padding: 8px var(--panel-pad-x) 8px calc(var(--panel-pad-x) + 3px);
+  min-height: 0;
+  padding: 10px var(--panel-pad-x) 8px calc(var(--panel-pad-x) + 3px);
 }
 
 .ds-stat--warning {
   box-shadow: inset 3px 0 0 var(--status-warning);
 }
 
+.ds-stat__main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
 .ds-stat__value {
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -504,13 +525,44 @@
 .ds-stat__value--nodata {
   font-size: var(--font-size-md);
   font-weight: 500;
+  letter-spacing: 0;
   color: var(--text-muted);
 }
 
-.ds-stat__caption {
+/* 증감 칩: 값 바로 옆, 색 + ▲▼ + 크기. 위험이 늘면 빨강(delta_polarity), 좋고 나쁨이 없으면 무채색. */
+.ds-stat__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateY(-3px);
+}
+
+.ds-stat__chip--bad {
+  color: var(--status-critical);
+  background: color-mix(in srgb, var(--status-critical) 14%, transparent);
+}
+
+.ds-stat__chip--good {
+  color: var(--status-good);
+  background: color-mix(in srgb, var(--status-good) 14%, transparent);
+}
+
+.ds-stat__chip--neutral {
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+}
+
+.ds-stat__meta {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-height: 18px;
   font-size: var(--font-size-xs);
   color: var(--text-muted);
 }
@@ -527,6 +579,29 @@
   background: var(--status-warning);
 }
 
+.ds-stat__detail {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 키 큰 카드: 값 묶음은 가운데쯤, 작은 추이는 맨 아래(높이 28~64px)에 붙는다 — 남는 높이를 위아래로 나눠 빈 띠가 한쪽에 몰리지 않게. */
+.ds-stat:has(.ds-stat__spark) .ds-stat__main {
+  margin-top: auto;
+}
+
+.ds-stat__spark {
+  display: flex;
+  align-items: flex-end;
+  flex: 0 1 64px;
+  min-height: 28px;
+  margin-top: auto;
+}
+
+.ds-stat__spark .ds-spark--fluid {
+  height: 100%;
+}
+
+/* 이전 이름(J14·J15) — 다른 화면이 아직 쓸 수 있어 남긴다. */
 .ds-stat__delta {
   font-size: var(--font-size-xs);
   color: var(--text-secondary);
@@ -679,6 +754,23 @@
   fill: var(--series-1);
 }
 
+.ds-spark--fluid {
+  width: 100%;
+}
+
+.ds-spark__area {
+  fill: color-mix(in srgb, var(--series-1) 14%, transparent);
+  stroke: none;
+}
+
+.ds-spark--warning .ds-spark__line {
+  stroke: var(--status-warning);
+}
+
+.ds-spark--warning .ds-spark__area {
+  fill: color-mix(in srgb, var(--status-warning) 14%, transparent);
+}
+
 .ds-spark__band {
   fill: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
@@ -698,41 +790,6 @@
   font-size: 11px;
   line-height: 18px;
   white-space: nowrap;
-}
-
-/* --- J15 숫자 타일: 좋고 나쁨 변화 배지, 작은 추이, 평소 범위 --- */
-.ds-stat__delta--bad {
-  color: var(--status-critical);
-  font-weight: 600;
-}
-
-.ds-stat__delta--good {
-  color: var(--status-good);
-  font-weight: 600;
-}
-
-.ds-stat__delta--neutral {
-  color: var(--text-secondary);
-}
-
-.ds-stat__spark {
-  display: block;
-  margin-top: 4px;
-}
-
-.ds-stat__usual {
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-}
-
-.ds-stat__dev--bad {
-  color: var(--status-critical);
-  font-weight: 600;
-}
-
-.ds-stat__dev--low {
-  color: var(--series-1);
-  font-weight: 600;
 }
 
 /* J19 꼬리표 칩 색(글자 + 색, 상태색은 꼬리표가 상태를 뜻할 때만). */

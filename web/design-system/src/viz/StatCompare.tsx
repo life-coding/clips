@@ -7,6 +7,7 @@
  */
 import { formatValue, pickHandlers, type PickIntent, type ValueUnit } from './shared.tsx';
 import { Sparkline } from './Sparkline.tsx';
+import { HelpTip } from '../HelpTip.tsx';
 
 /**
  * 좋고 나쁨이 있는 변화 배지(J15, README §4.22 `delta_polarity`): 나쁨 = 위험 상태색, 좋음 = 성공 상태색, 중립 = 보조 글자색.
@@ -17,6 +18,12 @@ export interface DeltaBadge {
   readonly tone: 'bad' | 'good' | 'neutral';
   /** 화면 읽기 문구(예 "지난주 같은 시각보다 많음 — 나쁨"). */
   readonly spoken: string;
+  /** J35 타일 칩: 화살표. 없으면 칩을 그리지 않는다. */
+  readonly arrow?: '▲' | '▼' | '–';
+  /** J35 타일 칩: 짧은 크기("12%", "1.2%p"). `null`이면 비교 불가. */
+  readonly amount?: string | null;
+  /** J35 비교 기준 한 단어(예 "지난주 대비"). */
+  readonly basis?: string;
 }
 
 /** 기준선(J15): 평소 범위·벗어남·쌓는 중. */
@@ -88,54 +95,62 @@ export interface StatCompareProps {
 }
 
 /**
- * 숫자 타일(docs/ui/security-boards-design.md §6 배치): 값(크게) → 단위·기간 → 변화 줄. 상태가 있으면 왼쪽 3px 막대 + "● 주의" 라벨
- * (색만으로 알리지 않는다). 변화 배지의 좋고 나쁨 색·작은 추이·평소 범위는 콘텐츠 `delta_polarity`·`spark`(S11) 뒤 J15에서.
+ * 숫자 타일(J35, 스플렁크형): **큰 값 + 증감 칩(▲▼ %, 좋고 나쁨 색) + 비교 기준 한 단어 + 작은 추이**만 늘 보인다.
+ * 단위·기간, 증감의 자세한 값, 평소 범위·벗어남은 ⓘ 뒤로 내린다(사용자 피드백 2026-12-23 "지표에 글씨가 많다").
+ * ⓘ 설명은 닫혀 있어도 DOM에 있어(`aria-describedby`) 화면 낭독기는 전부 읽는다.
+ * 상태가 있으면 왼쪽 3px 막대 + "● 주의" 라벨(색만으로 알리지 않는다).
  */
 export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel, onPick, pickLabel, delta = null, baseline = null, spark = null }: StatCompareProps) {
   // 상태 테두리: 주의 라벨(warn_when_nonzero) 또는 나쁜 쪽 벗어남(§6 "상태가 있을 때만 왼쪽 3px 막대 + 아이콘 + 라벨").
   const warn = (warnWhenNonzero && value !== null && value !== 0) || baseline?.deviation?.tone === 'bad';
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   const shown = value === null ? null : `${formatValue(value, unit)}${atLeast ? '+' : ''}`;
+  const chip = shown === null ? null : delta !== null ? chipOfBadge(delta) : previous !== undefined ? chipOfChange(changeFor(value, previous, unit), unit) : null;
+  const detail: string[] = [caption];
+  if (shown !== null && delta !== null) detail.push(delta.text);
+  else if (shown !== null && previous !== undefined) detail.push(describeChange(changeFor(value, previous, unit), unit));
+  if (baseline !== null) {
+    const usual = baseline.note ?? baseline.rangeText;
+    if (usual !== null) detail.push(baseline.deviation === null ? usual : `${usual} · ${baseline.deviation.direction === 'above' ? '▲' : '▼'} ${baseline.deviation.text}`);
+  }
   return (
     <div className={warn ? 'ds-stat ds-stat--warning' : 'ds-stat'}>
-      {onPick !== undefined && shown !== null ? (
-        <button type="button" className="ds-stat__value ds-stat__value--button" aria-label={pickLabel} title={pickLabel} {...pickHandlers(onPick, false)}>
-          {shown}
-        </button>
-      ) : (
-        <span className={shown === null ? 'ds-stat__value ds-stat__value--nodata' : 'ds-stat__value'}>{shown ?? '데이터 없음'}</span>
-      )}
-      <span className="ds-stat__caption">
-        {caption}
+      <span className="ds-stat__main">
+        {onPick !== undefined && shown !== null ? (
+          <button type="button" className="ds-stat__value ds-stat__value--button" aria-label={pickLabel} title={pickLabel} {...pickHandlers(onPick, false)}>
+            {shown}
+          </button>
+        ) : (
+          <span className={shown === null ? 'ds-stat__value ds-stat__value--nodata' : 'ds-stat__value'}>{shown ?? '데이터 없음'}</span>
+        )}
+        {chip !== null && chip.amount !== null && (
+          <span className={`ds-stat__chip ds-stat__chip--${chip.tone}`}>
+            <span aria-hidden="true">
+              {chip.arrow} {chip.amount}
+            </span>
+            <span className="ds-sr-only">{chip.spoken}</span>
+          </span>
+        )}
+      </span>
+      <span className="ds-stat__meta">
+        {chip !== null && <span className="ds-stat__basis">{chip.amount === null ? `${chip.basis} · 비교 불가` : chip.basis}</span>}
         {warn && (
           <span className="ds-stat__status">
             <span className="ds-badge__dot ds-stat__dot" aria-hidden="true" />
             주의
           </span>
         )}
+        <HelpTip label="지표 자세히">
+          {detail.map((line) => (
+            <span key={line} className="ds-stat__detail">
+              {line}
+            </span>
+          ))}
+        </HelpTip>
       </span>
-      {delta !== null && shown !== null ? (
-        <span className={`ds-stat__delta ds-stat__delta--${delta.tone}`}>
-          <span aria-hidden="true">{delta.text}</span>
-          <span className="ds-sr-only">{delta.spoken}</span>
-        </span>
-      ) : (
-        previous !== undefined && shown !== null && <span className="ds-stat__delta">{describeChange(changeFor(value, previous, unit), unit)}</span>
-      )}
       {spark !== null && spark.length > 1 && (
         <span className="ds-stat__spark">
-          <Sparkline values={spark} width={160} height={24} label="작은 추이" band={null} />
-        </span>
-      )}
-      {baseline !== null && (baseline.rangeText !== null || baseline.note !== null) && (
-        <span className="ds-stat__usual">
-          {baseline.note ?? baseline.rangeText}
-          {baseline.deviation !== null && (
-            <span className={`ds-stat__dev ds-stat__dev--${baseline.deviation.tone}`}>
-              {' '}
-              {baseline.deviation.direction === 'above' ? '▲' : '▼'} {baseline.deviation.text}
-            </span>
-          )}
+          <Sparkline values={spark} height={32} fluid label="작은 추이" band={null} tone={warn ? 'warning' : 'default'} />
         </span>
       )}
       {link !== undefined && onPick === undefined && (
@@ -145,4 +160,40 @@ export function StatCompare({ caption, value, unit = 'count', previous, warnWhen
       )}
     </div>
   );
+}
+
+/** 타일 칩 한 개: 화살표·크기(없으면 비교 불가)·좋고 나쁨·비교 기준 한 단어. */
+export interface StatChip {
+  readonly arrow: '▲' | '▼' | '–';
+  /** "12%", "1.2%p", "+4". `null`이면 비교 불가. */
+  readonly amount: string | null;
+  readonly tone: 'bad' | 'good' | 'neutral';
+  readonly basis: string;
+  readonly spoken: string;
+}
+
+/** 칩에 쓰는 짧은 비율: 100% 이상은 정수(743%), 그 아래는 소수 한 자리. */
+export function compactPercent(percent: number): string {
+  const size = Math.abs(percent);
+  return `${size >= 100 ? Math.round(size).toLocaleString('en-US') : size.toFixed(1)}%`;
+}
+
+function chipOfBadge(badge: DeltaBadge): StatChip {
+  const basis = badge.basis ?? '비교';
+  if (badge.amount === undefined || badge.amount === null) return { arrow: '–', amount: null, tone: 'neutral', basis, spoken: badge.spoken };
+  return { arrow: badge.arrow ?? '–', amount: badge.amount, tone: badge.tone, basis, spoken: badge.spoken };
+}
+
+/** 좋고 나쁨이 정해지지 않은 이전 기간 비교 — 색 없이 기호만(이 파일 머리 규칙). */
+export function chipOfChange(change: PeriodChange | null, unit: ValueUnit): StatChip {
+  const basis = '이전 기간 대비';
+  if (change === null) return { arrow: '–', amount: null, tone: 'neutral', basis, spoken: `${basis} 비교 불가` };
+  const arrow = change.delta > 0 ? '▲' : change.delta < 0 ? '▼' : '–';
+  const amount =
+    unit === 'percent'
+      ? `${Math.abs(change.delta).toFixed(1)}%p`
+      : change.percent === null
+        ? formatValue(Math.abs(change.delta), unit)
+        : compactPercent(change.percent);
+  return { arrow, amount, tone: 'neutral', basis, spoken: `${basis} ${arrow === '▲' ? '늘었음' : arrow === '▼' ? '줄었음' : '같음'} ${amount}` };
 }

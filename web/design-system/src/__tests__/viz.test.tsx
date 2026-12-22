@@ -7,7 +7,7 @@ import { CategoryBarChart } from '../viz/CategoryBarChart.tsx';
 import { GanttChart, assignLanes } from '../viz/GanttChart.tsx';
 import { HeatMatrix, matrixKey } from '../viz/HeatMatrix.tsx';
 import { RankTable } from '../viz/RankTable.tsx';
-import { StatCompare, changeFor, describeChange, periodChange } from '../viz/StatCompare.tsx';
+import { StatCompare, changeFor, compactPercent, describeChange, periodChange } from '../viz/StatCompare.tsx';
 import { CardMenu } from '../viz/CardMenu.tsx';
 import { TimeSeriesChart } from '../viz/TimeSeriesChart.tsx';
 import { Sparkline } from '../viz/Sparkline.tsx';
@@ -368,6 +368,32 @@ describe('StatCompare (SC-R2)', () => {
     render(<StatCompare caption="건 · 지난 24h" value={null} warnWhenNonzero />);
     expect(screen.getByText('데이터 없음')).toBeTruthy();
     expect(screen.queryByText('주의')).toBeNull();
+  });
+
+  it('J35 스플렁크형: 큰 값 옆 증감 칩(색 = 좋고 나쁨) + 비교 기준 한 단어, 단위·기간·자세한 증감은 ⓘ 안', () => {
+    const { container } = render(
+      <StatCompare
+        caption="건 · 지난 24h"
+        value={150}
+        delta={{ text: '지난주 같은 시각 대비 ▲ +50 (+50.0%)', tone: 'bad', spoken: '지난주 같은 시각보다 많음 — 나쁨', arrow: '▲', amount: '50.0%', basis: '지난주 대비' }}
+        spark={[1, 2, 3]}
+      />,
+    );
+    const chip = container.querySelector('.ds-stat__chip--bad');
+    expect(chip?.textContent).toContain('▲ 50.0%');
+    expect(screen.getByText('지난주 대비')).toBeTruthy();
+    // 보조 글씨는 ⓘ 설명(role=tooltip) 안에만 있다.
+    const tip = screen.getByRole('tooltip', { hidden: true });
+    expect(tip.textContent).toContain('건 · 지난 24h');
+    expect(tip.textContent).toContain('지난주 같은 시각 대비 ▲ +50 (+50.0%)');
+    expect(container.querySelector('.ds-spark--fluid')).toBeTruthy();
+  });
+
+  it('좋고 나쁨이 없는 이전 기간 비교는 무채색 칩, 100% 넘는 비율은 정수', () => {
+    const { container } = render(<StatCompare caption="건" value={120} previous={100} />);
+    expect(container.querySelector('.ds-stat__chip--neutral')?.textContent).toContain('▲ 20.0%');
+    expect(compactPercent(1234.5)).toBe('1,235%');
+    expect(compactPercent(-12.34)).toBe('12.3%');
   });
 });
 

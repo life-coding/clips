@@ -1,0 +1,118 @@
+/*
+ * System 목록 + 오른쪽 상세 패널(J36). 패널 자체는 design-system Flyout이다 — 여기는 목록 쪽(밀기·고른 행)과 패널 안 글자만.
+ * 색·간격은 tokens.css 값만 쓴다(새 색 없음). 이름은 `lp-`로 시작한다.
+ */
+
+.lp-host {
+  min-width: 0;
+  transition: padding-right var(--duration-fast);
+}
+
+/* CF-D4: 1600px 이상이면 패널 폭만큼 목록을 민다(가려지는 칸이 없다). 좁으면 겹친다. */
+@media (min-width: 1600px) {
+  .lp-host--open {
+    padding-right: var(--flyout-width);
+  }
+}
+
+/* 행 전체가 누르는 자리다. */
+.lp-host .ds-table tbody tr:has([data-lp-row]) {
+  cursor: pointer;
+}
+
+/* 패널에 열린 행. 띠(왼쪽 선)와 바탕을 함께 바꾼다 — 색만으로 알리지 않는다(aria-current도 단다). */
+.lp-host .ds-table tbody tr:has([data-lp-selected='true']) > td {
+  background: var(--accent-soft);
+}
+.lp-host .ds-table tbody tr:has([data-lp-selected='true']) > td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* 이름 칸 = 행 열기 단추. 글처럼 보이고 누르면 연다. */
+.lp-rowlink {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-rowlink:hover,
+.lp-rowlink:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.lp-rowlink[data-lp-selected='true'] {
+  font-weight: 600;
+}
+
+/* 패널 안 쌓기 줄(CF-D5). */
+.lp-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+.lp-crumbs button {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.lp-crumbs button:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.lp-crumbs__here {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* 칸 바로 아래 오류. 칸과 붙여 둔다(폼 간격보다 좁게). */
+.lp-field-error {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  color: var(--status-critical);
+}
+
+/* 읽기 상세: 왼쪽 이름, 오른쪽 값. 촘촘하게. */
+.lp-dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) 1fr;
+  column-gap: var(--space-3);
+  row-gap: 4px;
+  font-size: var(--font-size-sm);
+}
+.lp-dl__row {
+  display: contents;
+}
+.lp-dl dt {
+  color: var(--text-muted);
+}
+.lp-dl dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.lp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.lp-section + .lp-section {
+  margin-top: var(--space-3);
+}
