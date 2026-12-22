@@ -126,15 +126,21 @@ export function listUnregisteredSources(
   return getJson(`${BASE}/unregistered${query({ cursor: filter.cursor, limit: filter.limit })}`, options);
 }
 
-/** 장비별 마지막 수신·EPS·상태(IC-R10). 삭제된 장비는 담지 않는다. */
+/**
+ * 장비별 마지막 수신·EPS·상태(IC-R10). 삭제된 장비는 담지 않는다.
+ * `deviceTypeCodes`를 주면 그 유형 코드의 장비만(H37, 코드마다 `device_type_code`를 한 번씩). 비었거나 없으면 모든 유형.
+ */
 export function listDeviceReceiveStatus(
-  filter: PageFilter & { readonly state?: DeviceReceiveState } = {},
+  filter: PageFilter & { readonly state?: DeviceReceiveState; readonly deviceTypeCodes?: readonly number[] } = {},
   options?: RequestOptions,
 ): Promise<DeviceStatusListResponse> {
-  return getJson(
-    `${BASE}/status${query({ cursor: filter.cursor, limit: filter.limit, state: filter.state })}`,
-    options,
-  );
+  const search = new URLSearchParams();
+  if (filter.cursor !== undefined) search.set('cursor', filter.cursor);
+  if (filter.limit !== undefined) search.set('limit', String(filter.limit));
+  if (filter.state !== undefined) search.set('state', filter.state);
+  for (const code of filter.deviceTypeCodes ?? []) search.append('device_type_code', String(code));
+  const qs = search.toString();
+  return getJson(`${BASE}/status${qs.length > 0 ? `?${qs}` : ''}`, options);
 }
 
 /** 장비 유형(내장 1~999 + 사용자 정의 1000+). 페이징하지 않는다. */

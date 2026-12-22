@@ -1142,6 +1142,11 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: components["parameters"]["Cursor"];
+                /** @description 이 유형 코드 중 하나인 장비만(H37). 여러 번 줄 수 있다(`?device_type_code=1&device_type_code=2`). 생략하면 모든 유형.
+                 *     화면은 장비 유형 보기의 자리에서 보기의 유형(content.yaml `BoardView.device_types`)을 넣는다(spec/content/README.md §4.2 7번).
+                 *     등록되지 않았거나 폐기된 코드는 오류가 아니다 — 그 코드의 장비가 없을 뿐이다.
+                 *      */
+                device_type_code?: components["schemas"]["DeviceTypeCode"][];
                 limit?: components["parameters"]["Limit"];
                 state?: components["schemas"]["DeviceReceiveState"];
             };

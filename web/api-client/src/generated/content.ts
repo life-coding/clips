@@ -197,7 +197,7 @@ export interface components {
              * @enum {string}
              */
             kind: "device_status";
-            /** @description `GET /api/v1/devices/status`의 질의 인자. */
+            /** @description `GET /api/v1/devices/status`의 질의 인자. `device_type_code`는 콘텐츠에 적지 않는다 — 화면이 보기의 유형으로 넣는다(H37). */
             query: {
                 /** @description 1~1000(device-registry.yaml 상한, spec/content/README.md §4.13 — 숫자 타일이 건수를 센다). 목록은 100 이하를 권한다. S11-IA에서 100 → 1000으로 콘텐츠 형식과 맞췄다(J14가 찾은 어긋남). */
                 limit: number;

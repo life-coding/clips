@@ -10,9 +10,11 @@ import dev.clipsplatform.data.query.json.JsonObject;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 
 /** 질의 인자 도우미. 상태가 없다. */
 final class Parameters {
@@ -57,6 +59,35 @@ final class Parameters {
         }
         problems.add(name);
         return Optional.empty();
+    }
+
+    /**
+     * 여러 번 줄 수 있는 정수 인자(OpenAPI {@code explode: true}). 없으면 빈 집합.
+     * 개수는 {@code maxCount}까지만 받는다 — 질의 문자열로 큰 목록을 밀어 넣지 못하게(입력은 적대적이다).
+     * 범위 밖·숫자가 아님·개수 초과면 이름을 {@code problems}에 넣고 빈 집합을 돌려준다.
+     */
+    static Set<Long> integers(ApiRequest request, String name, long min, long max, int maxCount,
+            List<String> problems) {
+        List<String> values = request.queryParameters().getOrDefault(name, List.of());
+        if (values.size() > maxCount) {
+            problems.add(name);
+            return Set.of();
+        }
+        Set<Long> out = new LinkedHashSet<>();
+        for (String value : values) {
+            try {
+                long number = Long.parseLong(value);
+                if (number >= min && number <= max) {
+                    out.add(number);
+                    continue;
+                }
+            } catch (NumberFormatException e) {
+                // 아래에서 이 인자를 틀렸다고 알린다.
+            }
+            problems.add(name);
+            return Set.of();
+        }
+        return out;
     }
 
     static Optional<String> text(ApiRequest request, String name, int min, int max, List<String> problems) {

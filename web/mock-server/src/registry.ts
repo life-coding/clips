@@ -371,7 +371,14 @@ export class DeviceRegistry {
     if (wanted !== null && !['receiving', 'stale', 'never', 'unknown'].includes(wanted)) {
       throw badRequest('state는 receiving·stale·never·unknown 중 하나다.', [{ pointer: '/state', reason: '모르는 값' }]);
     }
+    // H37: 보기의 유형만(여러 번 줄 수 있다). 비었으면 모든 유형.
+    const rawTypes = params.getAll('device_type_code');
+    const types = new Set(rawTypes.map(Number));
+    if (rawTypes.length > 16 || [...types].some((code) => !Number.isInteger(code) || code < 1 || code > 4_294_967_295)) {
+      throw badRequest('device_type_code는 1 이상의 정수, 16개까지다.', [{ pointer: '/device_type_code', reason: '틀린 값' }]);
+    }
     const rows: DeviceReceiveStatus[] = this.active()
+      .filter((device) => types.size === 0 || types.has(device.device_type_code))
       .sort((a, b) => a.id - b.id)
       .map((device) => {
         const seed = this.receive.get(device.id) ?? { eps: null, lastAgoMs: null, lastDateAgoDays: null };

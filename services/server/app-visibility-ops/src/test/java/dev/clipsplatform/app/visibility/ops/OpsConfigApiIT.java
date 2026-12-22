@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
 import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -232,6 +233,11 @@ class OpsConfigApiIT {
         RecordingSink created = call("POST", "/api/v1/devices",
                 "{\"name\":\"FW\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.9.0.1\"]}}");
         String id = json(created.json(), "/id");
+        // H37: 다른 유형의 장비 하나(아래 device_type_code 거르기). 리비전을 읽기 전에 만든다.
+        RecordingSink ips = call("POST", "/api/v1/devices",
+                "{\"name\":\"IPS\",\"device_type_code\":5,\"match\":{\"source_ips\":[\"10.9.0.2\"]}}");
+        assertEquals(201, ips.status, ips.body::toString);
+        String ipsId = json(ips.json(), "/id");
         long revision = config.serverRevision();
         ingest.reply(FakeProcess.Reply.json(metrics(List.of(listening("udp-5514", 5514)),
                 List.of("{\"device_id\":" + id + ",\"events_total\":10,\"eps\":2.5,\"last_received_at\":\""
@@ -247,6 +253,20 @@ class OpsConfigApiIT {
         assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceStatusListResponse", status.json());
         assertEquals("\"receiving\"", json(status.json(), "/devices/0/state"));
         assertEquals("false", json(status.json(), "/history_available"));
+
+        // H37: 방화벽 보기는 방화벽 장비만 묻는다 — IPS 장비의 끊김이 보이지 않는다.
+        RecordingSink firewallOnly = call("GET", "/api/v1/devices/status",
+                Map.of("device_type_code", List.of("1")), "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceStatusListResponse", firewallOnly.json());
+        assertEquals(id, json(firewallOnly.json(), "/devices/0/device_id"));
+        assertEquals(1, ((JsonArray) OpsFixture.at(firewallOnly.json(), "/devices")).size(), "IPS 장비는 담지 않는다");
+        RecordingSink ipsOnly = call("GET", "/api/v1/devices/status", Map.of("device_type_code", List.of("5")), "");
+        assertEquals(ipsId, json(ipsOnly.json(), "/devices/0/device_id"));
+        assertEquals(1, ((JsonArray) OpsFixture.at(ipsOnly.json(), "/devices")).size());
+        RecordingSink both = call("GET", "/api/v1/devices/status", Map.of("device_type_code", List.of("1", "5")), "");
+        assertEquals(ipsId, json(both.json(), "/devices/1/device_id"));
+        assertProblem(call("GET", "/api/v1/devices/status", Map.of("device_type_code", List.of("0")), ""), 400,
+                OpsProblems.BAD_REQUEST);
 
         RecordingSink unregistered = call("GET", "/api/v1/devices/unregistered", "");
         assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "UnregisteredListResponse", unregistered.json());

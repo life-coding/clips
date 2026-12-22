@@ -68,6 +68,7 @@ describe('장비 대장 (device-registry.yaml)', () => {
     const calls = recordCalls();
     await listUnregisteredSources({ limit: 50 });
     await listDeviceReceiveStatus({ state: 'stale' });
+    await listDeviceReceiveStatus({ limit: 20, state: 'stale', deviceTypeCodes: [1, 5] });
     await listDeviceTypes();
     await getConfigRevision();
     await getCandidateQuarantine('ab', { cursor: 'c1', limit: 20 });
@@ -75,6 +76,7 @@ describe('장비 대장 (device-registry.yaml)', () => {
     expect(calls).toEqual([
       'GET /api/v1/devices/unregistered?limit=50',
       'GET /api/v1/devices/status?state=stale',
+      'GET /api/v1/devices/status?limit=20&state=stale&device_type_code=1&device_type_code=5',
       'GET /api/v1/device-types',
       'GET /api/v1/ingest/config/revision',
       'GET /api/v1/ingest/candidates/ab/quarantine?cursor=c1&limit=20',

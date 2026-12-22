@@ -21,7 +21,7 @@ import type { DynamicConditions, BoardUrlState, IrNode, ResultRow } from './mode
 import { slotPills, type ConstTable, type Pill } from './pills.ts';
 import type { QueryQueue } from './queue.ts';
 import { PLAIN_LABELER, makeLabeler, shortTitle, type Labeler } from './shape.ts';
-import { viewTypeNode } from './views.ts';
+import { viewTypeCodes, viewTypeNode } from './views.ts';
 import { WidgetView, type WidgetViewProps } from './WidgetView.tsx';
 
 /** 코드값 사전 — 앱에서 한 번 읽어 나눠 쓴다(값 → 표시 이름). 실패하면 값 그대로 그린다(사전은 보조 정보다). */
@@ -162,7 +162,7 @@ export function BoardGrid(props: BoardGridProps) {
             state={props.state}
             conditions={conditions}
             extra={extra}
-            slot={{ typeNode, inputPills, inputParamFields }}
+            slot={{ typeNode, typeCodes: viewTypeCodes(view, item), inputPills, inputParamFields }}
             {...(view?.group === 'device_type' ? { viewTypeCodes: view.device_types.map((type) => type.code) } : {})}
             scopeNotes={notes}
             blocked={blocked}
