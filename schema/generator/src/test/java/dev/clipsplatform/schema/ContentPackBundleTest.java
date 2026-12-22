@@ -92,6 +92,9 @@ class ContentPackBundleTest {
                 String id = view.path("id").asText();
                 List<String> widgets = new ArrayList<>();
                 view.path("layout").path("items").forEach(i -> widgets.add(i.path("widget").asText()));
+                // A25(J35): 진행 중 DDoS는 한 보기에 한 번 — 띠·진행 중 타일·진행 중 표 중 하나만(타일 숫자는 badge로).
+                assertTrue(Stream.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "ddos.attack_table")
+                        .filter(widgets::contains).count() <= 1, id + ": 진행 중 DDoS 중복");
                 if ("integrated".equals(view.path("group").asText())) {
                     // 진행 중 DDoS 띠는 통합 보기의 맨 위, global(DDoS 장비가 없으면 공격 행이 없어 숨는다).
                     JsonNode first = view.path("layout").path("items").get(0);
