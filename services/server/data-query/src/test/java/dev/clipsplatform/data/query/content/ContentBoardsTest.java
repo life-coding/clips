@@ -69,8 +69,8 @@ class ContentBoardsTest {
             for (Json widgetJson : ((JsonObject) board.find("widgets").orElseThrow()).members().values()) {
                 JsonObject source = (JsonObject) ((JsonObject) widgetJson).find("source").orElseThrow();
                 String kind = text(source, "kind");
-                if (kind.equals("device_status") || kind.equals("alerts")) {
-                    // IR이 아닌 원천(§4.13 장비 상태, §4.35 알람 목록)은 IR로 검증하지 않는다.
+                if (kind.equals("device_status") || kind.equals("alerts") || kind.equals("device_outages")) {
+                    // IR이 아닌 원천(§4.13 장비 상태, §4.35 알람 목록, H39 장비 끊긴 시간)은 IR로 검증하지 않는다.
                     continue;
                 }
                 JsonObject request = (JsonObject) source.find("request").orElseThrow();

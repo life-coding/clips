@@ -30,6 +30,7 @@ import { TMPFS_WARN_RATIO, collectSignals, signalsFor, type Signal } from '../mo
 import { diskDaysLeft, storeProcesses } from '../monitor/system-view.ts';
 import { Trend } from '../monitor/Trend.tsx';
 import { SystemInfoCard } from '../monitor/SystemInfoCard.tsx';
+import { StorageDailyCard } from '../monitor/StorageDailyCard.tsx';
 import { useAuth } from '../access/AuthGate.tsx';
 import { has } from '../access/model.ts';
 import '../monitor/monitor.css';
@@ -72,6 +73,7 @@ export function MonitorSystemPage() {
         <PipelineSummary snapshot={snapshot} signals={pipelineSignals} />
         <DiskPanel snapshot={snapshot} />
         <StorePanel snapshot={full} />
+        <StorageDailyCard />
 
         <h2 className="ds-group-title">
           추이 · {TREND_NOTE}

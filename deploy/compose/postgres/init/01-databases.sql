@@ -26,6 +26,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
     ('clips_h33'), -- H33. 주기 룰·7일 미리보기·로그 끊김 학습(data-alerting 통합 테스트가 data·platform 스키마를 지우고 만든다)
     ('clips_h34'), -- H34. 알람 근거 e2e(bootstrap AlertEvidenceE2eIT가 platform·data·device 스키마를 지우고 만든다 — ClickHouse에도 같은 이름)
     ('clips_h38'), -- H38. 보고서(app-visibility-report 통합 테스트가 visibility·platform·data 스키마를 지우고 만든다)
+    ('clips_h39'), -- H39. 장비 끊김 기록(data-ingest-config DeviceOutagesIT가 device·data 스키마를 지우고 만든다)
     ('clips_i'),  -- I. bench
     ('clips_op2'), -- OP2. 설정 백업·복원 왕복(bootstrap BackupRoundTripIT가 platform·data·device·visibility 스키마를 지우고 두 번 띄운다)
     ('clips_p3'), -- P3. 계정·세션(platform-iam·bootstrap AccessHttpIT가 platform·data·device 스키마를 지우고 만든다)
@@ -63,6 +64,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
 \connect clips_h34
 \i /opt/clips/sql/schemas.sql
 \connect clips_h38
+\i /opt/clips/sql/schemas.sql
+\connect clips_h39
 \i /opt/clips/sql/schemas.sql
 \connect clips_i
 \i /opt/clips/sql/schemas.sql

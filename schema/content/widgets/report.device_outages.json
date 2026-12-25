@@ -1,0 +1,30 @@
+{
+  "$comment": "보고서 장비 가용성(작업 H39, docs/spec/report.md RP-R10): 기간 안 장비별 수신 끊긴 시간. IR이 아니라 끊김 기록 API(device-registry.yaml listDeviceOutages)다 — 화면 기간을 from·to로, 보기의 장비 유형을 device_type_code로 넘긴다(README §4.2). 보고서 머리의 'n대 수신 끊김(합계 h시간)'과 같은 값이다(RP-R12). 끊김 = 마지막 수신 뒤 stale_after(기본 300초)가 지난 구간.",
+  "version": "v0",
+  "id": "report.device_outages",
+  "spec_ref": "RP-R10",
+  "title": "장비별 수신 끊긴 시간",
+  "question": "기간 안에 로그가 끊긴 장비는? 얼마나 오래?",
+  "group": "any",
+  "source": {
+    "kind": "device_outages",
+    "limit": 20
+  },
+  "viz": {
+    "kind": "list",
+    "columns": [
+      { "column": "name", "label": "장비" },
+      { "column": "outage_seconds", "label": "끊긴 시간", "unit": "seconds", "bar": true },
+      { "column": "outages", "label": "끊김 수", "unit": "count" }
+    ]
+  },
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      { "kind": "open", "label": "장비 수신 상태(Devices)" }
+    ],
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

@@ -99,6 +99,14 @@ final class ReportJobs {
         storeLag.set(java.util.Objects.requireNonNull(supplier, "supplier"));
     }
 
+    /** 장비 끊김 기록(H39). 기본은 없음 — 머리에 "읽지 못했다"로 적는다. */
+    private final java.util.concurrent.atomic.AtomicReference<Optional<dev.clipsplatform.device.registry.DeviceOutages>>
+            outages = new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+
+    void useDeviceOutages(dev.clipsplatform.device.registry.DeviceOutages store) {
+        outages.set(Optional.of(java.util.Objects.requireNonNull(store, "store")));
+    }
+
     /** 실행 계층 질의(QueryStats)로 만든다. */
     static WidgetStatsFactory executorStats(QueryExecutor executor, Duration timeout) {
         return (tenantId, runId) -> new QueryStats(executor, tenantId, "report-" + runId, timeout);
@@ -177,7 +185,10 @@ final class ReportJobs {
         context.reportProgress(new JobProgress(0, OptionalLong.of(total + run.formats().size()),
                 JobProgress.Unit.TARGETS));
         ReportGenerator generator = new ReportGenerator(labels.withZone(ZoneId.of(run.timeZone())),
-                settings.maxParallelQueries(), clock, storeLag.get());
+                settings.maxParallelQueries(), clock, storeLag.get(), outages.get()
+                        .<ReportGenerator.Outages>map(recorded -> outageRange -> Optional.of(recorded.totals(tenantId,
+                                outageRange.from(), outageRange.to(), java.util.Set.of(), clock.instant())))
+                        .orElse(ReportGenerator.NO_OUTAGES));
         ReportGenerator.Generated generated = generator.generate(template.get(), range,
                 new HashSet<>(run.disabledItems()), stats.forRun(tenantId, runId),
                 () -> context.cancelRequested() || clock.instant().isAfter(deadline));
