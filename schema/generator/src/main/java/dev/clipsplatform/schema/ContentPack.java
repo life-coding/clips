@@ -777,6 +777,29 @@ public final class ContentPack {
                 throw new IllegalStateException(where + " / default: '" + def + "'이 동작 " + kinds + "에 없다"
                         + (actions == null ? "(actions가 없어 묵시 동작으로 계산)" : "") + "(V18)");
             }
+            checkEntityDefault(fieldColumns, kinds, def, where);
+        }
+
+        /**
+         * V18 개체 칸 기본(README §4.18, G7·SS-D22): 개체 값(IP·공격명·장비·존)은 옆 패널, 범주 값(장비 유형·심각도·국가)은 거르기.
+         * 필드 칸에 개체 사전의 필드가 있으면 {@code peek}이 동작에 있고 값 누르기 기본이 거르기가 아니어야 한다 — {@code default}가 없으면
+         * §4.18 표로 {@code filter}가 되므로 적어야 한다. 범주 칸을 누르면 화면이 {@code filter}로 거른다(같은 절). 새 위젯이 이 규칙을
+         * 어기면 콘텐츠 검사에서 실패시켜, 화면마다 누르기 뜻이 갈리는 일을 막는다.
+         */
+        void checkEntityDefault(List<String> fieldColumns, Set<String> kinds, String def, String where) {
+            List<String> entityColumns = fieldColumns.stream().filter(entityOfField::containsKey).toList();
+            if (entityColumns.isEmpty()) {
+                return;
+            }
+            if (!kinds.contains("peek")) {
+                throw new IllegalStateException(where + ": 개체 칸 " + entityColumns + "이 있는데 peek 동작이 없다 — "
+                        + "개체 값은 옆 패널로 연다(V18, G7)");
+            }
+            String effective = def.isEmpty() && kinds.contains("filter") ? "filter" : def;
+            if ("filter".equals(effective) || "exclude".equals(effective)) {
+                throw new IllegalStateException(where + " / default: 개체 칸 " + entityColumns + "이 있으면 기본은 '" + effective
+                        + "'이 아니라 peek이다 — 범주 칸은 화면이 거른다(V18, G7)");
+            }
         }
 
         /** 숫자 타일의 묵시 filter(README §4.18): 옛 {@code drilldown.filter}가 상수 참조·{@code eq}·{@code in}뿐일 때. */

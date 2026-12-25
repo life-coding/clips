@@ -178,7 +178,7 @@ class ContentViewsTest {
         assertEquals(List.of("src_ip", "src_country"), names(at(action(sources, "search"), "columns")),
                 "대상이 search가 아니면 누른 행의 필드 칸");
         assertEquals("대상 조사 화면", text(action(sources, "open"), "label"));
-        assertEquals(List.of("filter", "filter", "search", "filter"), defaults(sources));
+        assertEquals(List.of("peek", "peek", "search", "peek"), defaults(sources), "개체 칸 표 기본 = peek(V18, G7)");
 
         JsonObject tile = interaction(board, "dashboard.high_severity_count");
         assertEquals(List.of("filter", "search"), kinds(tile));
@@ -190,7 +190,7 @@ class ContentViewsTest {
 
         JsonObject feed = interaction(board, "ips.high_severity_feed");
         assertEquals(List.of("expand", "filter", "exclude", "peek", "open"), kinds(feed));
-        assertEquals(List.of("filter", "filter", "open", "expand"), defaults(feed), "행 = expand, 값 = filter");
+        assertEquals(List.of("peek", "peek", "open", "expand"), defaults(feed), "행 = expand, 값 = peek(V18, G7)");
 
         JsonObject activity = interaction(board, "dashboard.device_type_activity");
         assertEquals(List.of("filter", "filter", "open", "filter"), defaults(activity));
