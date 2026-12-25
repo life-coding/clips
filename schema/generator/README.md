@@ -10,7 +10,7 @@
 ```bash
 ./gradlew :schema:generator:mappingDraft        # schema/model/mappings-draft/<모듈>.json + REPORT.md를 다시 만든다
 ./gradlew :schema:generator:mappingDraftCheck   # 커밋된 초안·보고서가 지금 콘텐츠로 만든 것과 바이트 단위로 같은지 본다
-./gradlew :schema:generator:test                # 엔진 규칙·결정성·입력 상한·PoC 일치율 하한 테스트 포함
+./gradlew :schema:generator:test :schema:suggest:test   # 결정성·입력 상한·PoC 일치율 하한(생성기) + 엔진 규칙(제안 모듈)
 ```
 
 규칙 기반이고 결정적이다(같은 입력 → 같은 바이트). 네트워크·LLM을 부르지 않는다.
@@ -38,8 +38,11 @@
 
 ### 제안 엔진 — 화면에서도 같은 엔진
 
-제안 로직은 라이브러리(`dev.clipsplatform.schema.suggest`)이고 일괄 도구(`MappingDraftMain`)는 그 위의 얇은 명령이다.
-로그 등록 화면(ADR-0011 §9)의 자동 매핑 제안도 같은 엔진을 쓴다.
+제안 로직은 공유 모듈 **`:schema:suggest`**(`schema/suggest/`, 패키지 `dev.clipsplatform.data.schema.suggest`)에 있고, 일괄 도구
+(`MappingDraftMain`, 이 모듈의 `dev.clipsplatform.schema.suggest`)는 그 위의 얇은 명령이다. 로그 등록 화면(ADR-0011 §9, server
+`data-ingest-config`)도 같은 모듈을 쓴다 — 패키지가 데이터 계층이라 server의 패키지 규칙(ADR-0008, architecture-test)을 지킨다(J44에서 옮김).
+엔진이 읽는 콘텐츠 해석기(`Content`·`Model`·`ModelField`·`StandardType`·`TypeTable`·`OcsfSchema`·`SourceSchema`)도 같은 모듈의
+`content` 패키지에 있고 생성기도 그것을 쓴다. 자세한 것은 [schema/suggest/README.md](../suggest/README.md).
 
 ```java
 SuggestionKnowledge knowledge = SuggestionKnowledge.load(schemaDir);          // 또는 SuggestionKnowledge.of(model, ocsf, SuggestRules.loadDefault())
@@ -50,7 +53,7 @@ ModuleSuggestion s = suggester.suggest(new ModuleInput(key, logName, device, Lis
 
 - 입력: 칸 정보(이름·타입·description·example 또는 샘플 값), 공통 모델(`schema/model/`), OCSF 스냅샷(`schema/ocsf/`), 규칙.
 - 출력: 모듈의 카테고리·class_uid·activity_id 후보와 칸별 후보·확신도·근거(`ModuleSuggestion`).
-- **규칙**은 엔진 코드가 아니라 `src/main/resources/dev/clipsplatform/schema/suggest/suggest-rules.json`(클래스패스 리소스)에 있다.
+- **규칙**은 엔진 코드가 아니라 `schema/suggest/src/main/resources/dev/clipsplatform/data/schema/suggest/suggest-rules.json`(클래스패스 리소스)에 있다.
   이름 동의어, 이름 규칙, description 키워드 + example 모양, OCSF 경로 규칙, 카테고리·클래스·활동 규칙. 장비 지식은 여기에만 둔다(ADR-0009).
   규칙을 고치면 `mappingDraft`로 다시 만들고 `REPORT.md` §2의 일치율이 떨어지지 않았는지 본다(테스트가 PoC 10개 하한 90%를 지킨다).
 - **입력은 적대적이다**(docs/coding-rules.md §3.1): 원천 파일 16 MiB, 모듈 2,000개, 모듈당 칸 1,000개(장비 field_id 블록 크기),

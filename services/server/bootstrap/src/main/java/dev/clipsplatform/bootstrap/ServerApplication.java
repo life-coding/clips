@@ -223,10 +223,25 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        // 감사 본체(작업 P4): 아웃박스 → ClickHouse audit_event 전달, 조회·CSV·무결성 검사. 설정 저장소(아웃박스)가 있어야 연다 —
+        // 없으면 감사 API가 503이다. 전용 계정에 지우기 권한이 있으면 기동을 멈춘다(AC-N9).
+        Optional<AuditAssembly> audit;
+        try {
+            audit = store.map(opened -> AuditAssembly.start(config, opened.dataSource(), jobs,
+                    access::auditRetentionDays, clock));
+        } catch (RuntimeException e) {
+            reports.ifPresent(ReportAssembly::close);
+            ops.close();
+            forwarding.ifPresent(ForwardingAssembly::close);
+            alerting.ifPresent(AlertingAssembly::close);
+            jobs.ifPresent(JobAssembly::close);
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
         SystemApi system = new SystemApi(new SystemInfoReader(config.system(), config.report().zone(),
                 () -> backups.flatMap(Backups::lastCreated)), backups, clock);
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
-                forwarding, reports, access, config.staticDir(), system);
+                forwarding, reports, access, config.staticDir(), system, audit);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

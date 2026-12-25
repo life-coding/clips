@@ -1,5 +1,10 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+import dev.clipsplatform.data.schema.suggest.content.ModelField;
+import dev.clipsplatform.data.schema.suggest.content.OcsfSchema;
+import dev.clipsplatform.data.schema.suggest.content.SourceSchema;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
