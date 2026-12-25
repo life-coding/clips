@@ -1,0 +1,81 @@
+{
+  "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다.",
+  "version": "v0",
+  "id": "monitor.overview",
+  "title": "보안 관제 — 통합",
+  "description": "지금 위험한 것과 장비를 가로지르는 흐름(기본 1시간).",
+  "menu": {
+    "section": "monitor",
+    "order": 5,
+    "label": "통합",
+    "tab": "overview"
+  },
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 30,
+  "badge": {
+    "widget": "dashboard.disconnected_count",
+    "tone": "warning"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "dashboard.high_severity_count",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ips.high_severity_feed",
+        "x": 4,
+        "y": 0,
+        "w": 8,
+        "h": 6
+      },
+      {
+        "widget": "security.device_health",
+        "x": 0,
+        "y": 2,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "security.multi_device_sources",
+        "x": 0,
+        "y": 6,
+        "w": 4,
+        "h": 5
+      },
+      {
+        "widget": "security.threat_intel_matches",
+        "x": 4,
+        "y": 6,
+        "w": 4,
+        "h": 5
+      },
+      {
+        "widget": "dashboard.top_attack_sources",
+        "x": 8,
+        "y": 6,
+        "w": 4,
+        "h": 5
+      }
+    ]
+  }
+}

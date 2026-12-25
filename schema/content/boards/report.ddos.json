@@ -1,0 +1,55 @@
+{
+  "$comment": "J39(type-tabs T2·T3): 보고서 DDoS 탭 — 옛 report.summary의 DDoS 구역(공격 목록·시작 추이·존별 통계)을 옮겼다. 통합 보고서에는 장비를 가로지르는 것만 남는다.",
+  "version": "v0",
+  "id": "report.ddos",
+  "spec_ref": "R-D1",
+  "title": "DDoS 보고서",
+  "description": "고른 기간의 DDoS 공격 목록, 시작한 공격 추이, 존별 통계.",
+  "menu": {
+    "section": "report",
+    "order": 40,
+    "label": "DDoS",
+    "tab": "ddos",
+    "tab_label": "DDoS"
+  },
+  "device_types": [
+    "DDOS"
+  ],
+  "time": {
+    "default_range": "7d",
+    "ranges": [
+      "24h",
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "max_range": "90d"
+  },
+  "refresh_s": 0,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_starts_trend",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "report.ddos_zone_stats",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_history",
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 5
+      }
+    ]
+  }
+}

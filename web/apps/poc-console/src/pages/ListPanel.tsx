@@ -29,9 +29,12 @@ export function confirmDiscard(dirty: boolean): boolean {
   return globalThis.confirm('저장하지 않은 변경이 있습니다. 버리고 닫을까요?');
 }
 
-/** 패널이 열리면 1600px 이상에서 목록을 민다. 화면 전체를 감싼다. */
-export function ListPanelHost({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
-  return <div className={open ? 'lp-host lp-host--open' : 'lp-host'}>{children}</div>;
+/** 패널이 열리면 1600px 이상에서 목록을 민다. 화면 전체를 감싼다. `wide`는 넓은 패널(720px, J34 새 전송)만큼 민다. */
+export function ListPanelHost({ open, wide = false, children }: { readonly open: boolean; readonly wide?: boolean; readonly children: ReactNode }) {
+  const classes = ['lp-host'];
+  if (open) classes.push('lp-host--open');
+  if (open && wide) classes.push('lp-host--wide');
+  return <div className={classes.join(' ')}>{children}</div>;
 }
 
 /** 패널 안 쌓기 줄(CF-D5): `‹ 앞 단계 / 지금`. 한 단계면 그리지 않는다. */

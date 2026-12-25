@@ -1,0 +1,89 @@
+{
+  "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다.",
+  "version": "v0",
+  "id": "dashboard.firewall",
+  "title": "대시보드 — 방화벽",
+  "description": "방화벽 장비의 숫자·추이·주요 목록(기본 24시간).",
+  "menu": {
+    "section": "dashboard",
+    "order": 20,
+    "label": "방화벽",
+    "tab": "firewall",
+    "tab_label": "방화벽"
+  },
+  "device_types": [
+    "NGFW"
+  ],
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "refresh_s": 60,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "dashboard.blocked_count",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "fw.distinct_sources",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.disconnected_devices",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "fw.allow_deny_trend",
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 5
+      },
+      {
+        "widget": "fw.new_allowed_ports",
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 5
+      },
+      {
+        "widget": "dashboard.top_src_countries",
+        "x": 0,
+        "y": 7,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "fw.new_apps",
+        "x": 4,
+        "y": 7,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "fw.app_bytes_p95",
+        "x": 0,
+        "y": 11,
+        "w": 12,
+        "h": 4,
+        "refresh_s": 300
+      }
+    ]
+  }
+}

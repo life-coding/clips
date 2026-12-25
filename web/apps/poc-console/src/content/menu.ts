@@ -7,10 +7,13 @@
  * - Analysis: 내장 "조사"(5) · 콘텐츠 화면 · "Statistics"(90). 개체 사전의 전체 화면(v1 "대상 조사")은 조사가 그리므로 메뉴에서 뺀다(SC2-D18).
  * - Report: 콘텐츠 화면이 오면 빈 자리를 대신한다.
  * - 같은 구역에서 `order` 오름차순, 같으면 내장이 먼저. `enabled: false` 화면은 숨기지 않고 흐리게 둔다(SC-D4).
+ * - J39(README §4.34): 탭 보드(`menu.tab`)는 메뉴 줄이 되지 않는다 — 구역의 탭 화면(내장 경로) 하나가 탭으로 그린다.
+ *   Analysis는 조사 화면이 탭 화면, Report는 빈 자리(`#/report`)가 탭 화면이 된다.
  */
 import type { ContentBoardSummary, ContentEntity, ContentMenuSection } from '@web/api-client';
 import type { IconName } from '@web/design-system';
 import { PATHS, contentBoardPath, type NavScreen, type NavSection } from '@web/shell';
+import { tabOf } from './views.ts';
 
 /** 내장 화면의 메뉴 자리(§4.6 표). 콘텐츠는 이 값을 피한다. */
 export const BUILTIN_ORDER: Readonly<Record<string, number>> = {
@@ -59,7 +62,8 @@ export function mergeContentMenu(
     }
     if (ABSORBED.has(section.id)) return section;
     const own = boards.filter(
-      (board) => board.menu?.section === section.id && board.presentation !== 'drawer' && !entityPages.has(board.id),
+      (board) =>
+        board.menu?.section === section.id && board.presentation !== 'drawer' && !entityPages.has(board.id) && tabOf(board) === null,
     );
     if (own.length === 0) return section;
     const content = own.map((board) => ({

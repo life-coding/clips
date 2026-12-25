@@ -21,7 +21,7 @@ import type { DynamicConditions, BoardUrlState, IrNode, ResultRow } from './mode
 import { slotPills, type ConstTable, type Pill } from './pills.ts';
 import type { QueryQueue } from './queue.ts';
 import { PLAIN_LABELER, makeLabeler, shortTitle, type Labeler } from './shape.ts';
-import { viewTypeCodes, viewTypeNode } from './views.ts';
+import { tabTypeCodes, tabTypeLabel, viewTypeCodes, viewTypeNode } from './views.ts';
 import { WidgetView, type WidgetViewProps } from './WidgetView.tsx';
 
 /** 코드값 사전 — 앱에서 한 번 읽어 나눠 쓴다(값 → 표시 이름). 실패하면 값 그대로 그린다(사전은 보조 정보다). */
@@ -126,7 +126,9 @@ export function slotKey(item: Pick<ContentLayoutItem, 'widget' | 'x' | 'y'>): st
 
 export function BoardGrid(props: BoardGridProps) {
   const { board, items, view, conditions, pills, fields, constants, describeField, blocked } = props;
-  const typeNames = view?.group === 'device_type' ? view.label : null;
+  // 장비 유형 보기 또는 장비 유형 탭 보드(J39): 공통 틀 위젯에 "‹유형›으로 거름"을 단다.
+  const typeNames = view?.group === 'device_type' ? view.label : tabTypeLabel(board);
+  const tabCodes = view === null ? tabTypeCodes(board) : null;
   // J23: 같은 격자의 시계열은 십자선을 맞춘다(한 그림에 올리면 다른 그림도 같은 시각에 옅은 선).
   return (
     <CrosshairProvider>
@@ -162,8 +164,12 @@ export function BoardGrid(props: BoardGridProps) {
             state={props.state}
             conditions={conditions}
             extra={extra}
-            slot={{ typeNode, typeCodes: viewTypeCodes(view, item), inputPills, inputParamFields }}
-            {...(view?.group === 'device_type' ? { viewTypeCodes: view.device_types.map((type) => type.code) } : {})}
+            slot={{ typeNode, typeCodes: viewTypeCodes(view, item) ?? tabCodes, inputPills, inputParamFields }}
+            {...(view?.group === 'device_type'
+              ? { viewTypeCodes: view.device_types.map((type) => type.code) }
+              : tabCodes !== null
+                ? { viewTypeCodes: tabCodes }
+                : {})}
             scopeNotes={notes}
             blocked={blocked}
             queue={props.queue}

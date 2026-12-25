@@ -376,6 +376,17 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+        tab:
+          description: |
+            탭 보드의 탭 키(J39, spec/content/README.md §4.34). `overview` = 통합 탭, 그 밖 = 장비 유형 탭(주소 `?tab=`).
+            `null`이거나 빠졌으면 탭 보드가 아니다(빠짐 = J39 이전 server — 화면은 v1 메뉴 줄로 그린다).
+          type: ['string', 'null']
+          pattern: '^[a-z][a-z0-9_]{0,31}$'
+        tab_label:
+          description: 장비 유형 탭의 글자(콘텐츠 `menu.tab_label`). 통합 탭·탭 보드가 아니면 `null`(통합 탭 글자는 화면이 "통합").
+          type: ['string', 'null']
+          minLength: 1
+          maxLength: 64
 
     DeviceTypeRef:
       title: 장비 유형(코드로 푼 것)
@@ -394,7 +405,7 @@ components:
           maxLength: 32
 
     DisabledReason:
-      description: '`no_registered_device`: 이 화면의 장비 유형으로 등록된(삭제되지 않은) 장비가 테넌트에 없다(SC-D4).'
+      description: '`no_registered_device`: 이 화면의 장비 유형으로 등록된(삭제되지 않은) 장비가 테넌트에 없다(SC-D4). 장비 유형 탭 보드(`menu.tab` ≠ `overview`)면 화면은 흐리게가 아니라 탭을 숨긴다(spec/content/README.md §4.34).'
       type: ['string', 'null']
       enum: [no_registered_device, null]
 
@@ -537,8 +548,16 @@ components:
           description: |
             배치. `tabs`·`selector` 화면이면 **기본 보기(첫 보기)의 배치와 같다**(S11-IA — 보기를 모르는 화면을 위한 옛 칸).
           $ref: '#/components/schemas/Layout'
+        badge:
+          description: |
+            탭 보드의 탭 머리 상태 숫자(J39, spec/content/README.md §4.34 — 보기 `badge`와 같은 모양·뜻). 위젯은 이 보드에서 펼친 것(`widgets`에 있다).
+            `menu.tab`이 있는 장비 유형 탭은 `device_status` 위젯에 보드 `device_types`의 코드를 `device_type_code`로 넣는다(README §4.2).
+            없거나 빠졌으면 머리 숫자를 그리지 않는다.
+          oneOf:
+            - $ref: '#/components/schemas/ViewBadge'
+            - type: 'null'
         widgets:
-          description: 배치(모든 보기)와 보기 머리 숫자(`badge`)에 쓰인 위젯. 키 = 위젯 ID. S11-IA에서 상한을 32 → 128로 올렸다(보기 여럿).
+          description: 배치(모든 보기)와 머리 숫자(보기 `badge`·보드 `badge`)에 쓰인 위젯. 키 = 위젯 ID. S11-IA에서 상한을 32 → 128로 올렸다(보기 여럿).
           type: object
           maxProperties: 128
           additionalProperties:
