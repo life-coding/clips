@@ -58,9 +58,12 @@ public final class MappingPreview {
                         List.of(error("", mapping.format() + " 형식으로 나눌 수 없다"))));
                 continue;
             }
-            if (!identifies(mapping, parsed.get(), sample)) {
+            Optional<String> unmatched = firstUnmatched(mapping, parsed.get(), sample);
+            if (unmatched.isPresent()) {
                 notIdentified++;
-                rows.add(row(sample.id(), "not_identified", parsed.get(), new JsonObject(Map.of()), Map.of(), List.of()));
+                // spec PreviewRow.errors: 미식별 줄도 이유를 한 줄 준다(작업 J44 — 왜 이 매핑에 안 걸리는지 화면이 보인다).
+                rows.add(row(sample.id(), "not_identified", parsed.get(), new JsonObject(Map.of()), Map.of(),
+                        List.of(error("", unmatched.get()))));
                 continue;
             }
             Outcome outcome = apply(mapping, parsed.get(), stats);
@@ -105,23 +108,36 @@ public final class MappingPreview {
         return new JsonArray(items);
     }
 
-    private static boolean identifies(MappingDocument mapping, Map<String, String> parsed, LogSamples.Sample sample) {
-        for (MappingDocument.Condition condition : mapping.conditions()) {
-            String value = condition.value().orElse("");
-            String field = condition.field().orElse("");
-            boolean match = switch (condition.kind()) {
-                case "listener" -> value.equals(sample.listenerKey());
-                case "sender_cidr" -> inCidr(sample.senderIp(), value);
-                case "header_equals" -> value.equals(parsed.getOrDefault("cef." + field, parsed.get("leef." + field)));
-                case "field_equals" -> value.equals(parsed.get(field));
-                case "field_exists" -> parsed.containsKey(field);
-                default -> sample.raw().startsWith(value);
-            };
-            if (!match) {
-                return false;
+    /**
+     * 맞지 않는 첫 식별 조건의 설명. 모두 맞으면 빈 값. 조건 값은 관리자가 쓴 글이지만 화면에 글자로만 보이므로 그대로
+     * 넣되, 오류 문장 길이에 맞게 자른다(row의 error가 256자에서 자른다).
+     */
+    private static Optional<String> firstUnmatched(MappingDocument mapping, Map<String, String> parsed,
+            LogSamples.Sample sample) {
+        List<MappingDocument.Condition> conditions = mapping.conditions();
+        for (int i = 0; i < conditions.size(); i++) {
+            MappingDocument.Condition condition = conditions.get(i);
+            if (!matches(condition, parsed, sample)) {
+                String field = condition.field().map(f -> " " + snippet(f)).orElse("");
+                String value = condition.value().map(v -> " = " + snippet(v)).orElse("");
+                return Optional.of("식별 조건 " + (i + 1) + "(" + condition.kind() + field + value + ")에 맞지 않는다");
             }
         }
-        return true;
+        return Optional.empty();
+    }
+
+    private static boolean matches(MappingDocument.Condition condition, Map<String, String> parsed,
+            LogSamples.Sample sample) {
+        String value = condition.value().orElse("");
+        String field = condition.field().orElse("");
+        return switch (condition.kind()) {
+            case "listener" -> value.equals(sample.listenerKey());
+            case "sender_cidr" -> inCidr(sample.senderIp(), value);
+            case "header_equals" -> value.equals(parsed.getOrDefault("cef." + field, parsed.get("leef." + field)));
+            case "field_equals" -> value.equals(parsed.get(field));
+            case "field_exists" -> parsed.containsKey(field);
+            default -> sample.raw().startsWith(value);
+        };
     }
 
     /** IPv4·IPv6 CIDR 포함 검사(정규화한 바이트로). */

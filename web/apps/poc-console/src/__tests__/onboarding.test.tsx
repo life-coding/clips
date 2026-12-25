@@ -11,13 +11,16 @@ import type {
   MappingSuggestion,
   MappingVersion,
   OcsfCatalog,
+  PastedSuggestion,
   PreviewResponse,
 } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
 import { OnboardingPage } from '../pages/OnboardingPage.tsx';
 import {
   BUFFER_PER_CANDIDATE,
+  acceptance,
   addToBuffer,
+  draftSamplesFrom,
   issuesFor,
   parseDictText,
   previewSet,
@@ -393,5 +396,110 @@ describe('저장 충돌', () => {
     await waitFor(() => expect(screen.getByRole('list', { name: '필드 매핑' })).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '다시 불러오기' })).toBeTruthy());
+  });
+});
+
+// ---------- 새 형식: 샘플 붙여넣기 (J44) ----------
+
+const PASTED: PastedSuggestion = {
+  split: {
+    lines_total: 3, lines_used: 2, lines_empty: 0, lines_dropped: 0, lines_truncated: 0,
+    header_line: 'src_ip,cs1', column_names: ['src_ip', 'cs1'], detected_envelope: 'none', csv_delimiter: ',',
+  },
+  samples: [
+    { ...sample('paste-1', '10.20.0.5,rule-1', 'x'), candidate_id: null, sender_ip: '' },
+    { ...sample('paste-2', '<img src=x onerror=alert(1)>,rule-2', 'x'), candidate_id: null, sender_ip: '' },
+  ],
+  suggestion: {
+    ...SUGGESTION,
+    candidate_id: null,
+    detected_format: 'csv',
+    field_suggestions: [
+      { source: 'col_1', source_label: 'src_ip', disposition: 'promote', target_path: 'src_endpoint.ip', flat_name: 'src_ip', transform: 'copy', confidence: 0.9, level: 'high', reasons: [{ kind: 'name_match', detail: 'searchIndex이 필드 이름과 같다' }] },
+      { source: 'col_2', source_label: 'cs1', disposition: 'unmapped', target_path: null, flat_name: null, transform: 'copy', confidence: 0.3, level: 'low', reasons: [{ kind: 'name_alias', detail: '규칙에 맞는 필드가 없다 — 뜻을 확인한다' }] },
+    ],
+    mapping: {
+      ...MAPPING,
+      format: 'csv',
+      fields: [
+        { from: ['col_1'], disposition: 'promote', target_path: 'src_endpoint.ip', flat_name: 'src_ip', transform: 'copy' },
+        { from: ['col_2'], disposition: 'unmapped', target_path: null, flat_name: null, transform: 'copy' },
+      ],
+    },
+    sample_ids: ['paste-1', 'paste-2'],
+  },
+};
+
+describe('새 형식: 샘플 붙여넣기 (J44)', () => {
+  it('수락률은 제안이 보낸 줄 중 고치지 않은 줄의 비율이다', () => {
+    const mapping = PASTED.suggestion.mapping;
+    expect(acceptance(PASTED.suggestion, mapping, new Set())).toEqual({ suggested: 1, accepted: 1, ratio: 1 });
+    expect(acceptance(PASTED.suggestion, mapping, new Set([0]))).toEqual({ suggested: 1, accepted: 0, ratio: 0 });
+    expect(acceptance(null, mapping, new Set()).ratio).toBeNull();
+  });
+
+  it('초안 샘플은 앞에서부터 20건까지', () => {
+    const many = Array.from({ length: 30 }, (_, index) => sample(`p${index}`, `a=${index}`));
+    expect(draftSamplesFrom(many).map((entry) => entry.id)).toEqual(many.slice(0, 20).map((entry) => entry.id));
+  });
+
+  it('해시로 새 형식 화면을 연다', () => {
+    expect(readView('#/system/ingestion/log-types?new=paste')).toEqual({ kind: 'paste' });
+    expect(viewHref({ kind: 'paste' })).toBe('#/system/ingestion/log-types?new=paste');
+  });
+
+  it('붙여넣기 → 칸 분할·제안(근거·낮은 확신도) → 미리보기 → 저장, 수락률 표시', async () => {
+    globalThis.location.hash = '#/system/ingestion/log-types?new=paste';
+    let saved: { mapping: MappingDocument; samples: LogSample[]; candidate_id: string | null } | null = null;
+    const calls = mockApi({
+      'GET /api/v1/ingest/ocsf/classes': { body: CATALOG },
+      'POST /api/v1/ingest/sample-suggestion': { body: PASTED },
+      'POST /api/v1/ingest/mapping-preview': { body: PREVIEW },
+      'POST /api/v1/ingest/log-types': (body) => {
+        saved = body as typeof saved;
+        return { status: 400, body: { type: 'urn:problem:common.bad-request', title: '테스트', status: 400, request_id: 'test-1' } };
+      },
+    });
+    render(<OnboardingPage />);
+    // 스트림은 열지 않는다(미등록 후보가 아니다).
+    expect(FakeEventSource.latest()?.url ?? '').not.toContain('candidate_id');
+
+    const submit = screen.getByRole('button', { name: '칸 나누고 제안 받기' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('붙여넣을 샘플 로그'), { target: { value: 'src_ip,cs1\n10.20.0.5,rule-1\n' } });
+    fireEvent.change(screen.getByPlaceholderText('예: 방화벽 허용 로그'), { target: { value: '방화벽 허용 로그' } });
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(screen.getByRole('list', { name: '필드 매핑' })).toBeTruthy());
+    const request = calls.find((call) => call.url.endsWith('/api/v1/ingest/sample-suggestion'))?.body;
+    expect(request).toMatchObject({ listener: { protocol: 'udp', port: 514 }, log_name: '방화벽 허용 로그', csv_header: 'auto', format: null });
+
+    // 나눈 결과와 칸 이름(col_N 옆), 근거 한 줄, 낮은 확신도 강조.
+    expect(screen.getByLabelText('나눈 결과').textContent).toContain('샘플 2 / 줄 3');
+    const low = screen.getByRole('listitem', { name: '필드 col_2' });
+    expect(low.className).toContain('ob-field--low');
+    expect(within(low).getByText('규칙에 맞는 필드가 없다 — 뜻을 확인한다')).toBeTruthy();
+    expect(within(low).getByText(/cs1/)).toBeTruthy();
+    // 붙여넣은 원본도 글자로만 그린다.
+    expect(document.querySelector('img')).toBeNull();
+
+    // 미리보기는 붙여넣은 샘플로 바로 돈다.
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith('/api/v1/ingest/mapping-preview'))).toBe(true));
+    const previewCall = calls.find((call) => call.url.endsWith('/api/v1/ingest/mapping-preview'));
+    expect((previewCall?.body as { samples: LogSample[] }).samples.map((entry) => entry.id)).toEqual(['paste-1', 'paste-2']);
+
+    // 수락률: 제안이 보낸 1줄 중 1줄 그대로 → 100%. 고치면 0%.
+    expect(screen.getByText('제안 수락률')).toBeTruthy();
+    expect(screen.getByText('1/1줄')).toBeTruthy();
+    fireEvent.change(within(screen.getByRole('listitem', { name: '필드 col_1' })).getByLabelText('col_1 처리'), { target: { value: 'unmapped' } });
+    await waitFor(() => expect(screen.getByText('0/1줄')).toBeTruthy());
+
+    // 저장: 이름은 로그 이름에서, 샘플은 붙여넣은 줄, 후보 없음.
+    // 로그 이름 칸과 저장 카드의 "이름" 칸 둘 다 같은 값이다(이름 기본값 = 로그 이름).
+    expect(screen.getAllByDisplayValue('방화벽 허용 로그')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!.candidate_id).toBeNull();
+    expect(saved!.samples.map((entry) => entry.id)).toEqual(['paste-1', 'paste-2']);
   });
 });

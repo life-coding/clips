@@ -364,3 +364,40 @@ describe('HTTP', () => {
     expect(created.headers.get('Location')).toMatch(/^\/api\/v1\/ingest\/log-types\/custom-vpn$/);
   });
 });
+
+describe('붙여넣은 샘플 (J44)', () => {
+  it('CSV 칸 이름 줄을 근거로 제안하고 명세를 지킨다', () => {
+    const { store } = setup();
+    const result = store.suggestPasted({
+      text: 'src,dst,dpt,act\n10.20.0.5,10.30.0.9,443,allow\n10.20.0.6,10.30.0.8,80,deny\n',
+      listener: { protocol: 'udp', port: 514 },
+      log_name: '방화벽',
+    });
+    check('PastedSuggestion', result);
+    expect(result.split.column_names).toEqual(['src', 'dst', 'dpt', 'act']);
+    expect(result.samples.map((entry) => entry.id)).toEqual(['paste-1', 'paste-2']);
+    const src = result.suggestion.field_suggestions.find((field) => field.source === 'col_1');
+    expect(src?.target_path).toBe('src_endpoint.ip');
+    expect(src?.source_label).toBe('src');
+    expect(result.suggestion.mapping.fields[0]?.from).toEqual(['col_1']);
+    // 미리보기에 그대로 보낸다. 미식별 줄은 이유가 있다.
+    const preview = store.preview({ mapping: result.suggestion.mapping, samples: result.samples });
+    check('PreviewResponse', preview);
+    const other = { ...result.samples[0]!, id: 'other', listener: { protocol: 'tcp' as const, port: 601 } };
+    const missed = store.preview({ mapping: result.suggestion.mapping, samples: [other] });
+    expect(missed.rows[0]?.status).toBe('not_identified');
+    expect(missed.rows[0]?.errors[0]?.reason).toContain('식별 조건 1(listener = udp:514)');
+  });
+
+  it('상한: 빈 줄·200줄·8192자를 세고, 256 KiB를 넘으면 413', () => {
+    const { store } = setup();
+    const lines = Array.from({ length: 230 }, (_, index) => `a=${index} b=2 c=3`).join('\n');
+    const result = store.suggestPasted({ text: `\n${lines}\n${'x'.repeat(9000)} b=1 c=2`, listener: { protocol: 'udp', port: 514 } });
+    expect(result.samples).toHaveLength(200);
+    expect(result.split.lines_empty).toBe(1);
+    expect(result.split.lines_dropped).toBe(31);
+    expect(problemOf(() => store.suggestPasted({ text: 'é'.repeat(140_000), listener: { protocol: 'udp', port: 514 } })).status).toBe(413);
+    expect(problemOf(() => store.suggestPasted({ text: 'a=1', listener: { protocol: 'udp', port: 0 } })).status).toBe(400);
+    expect(problemOf(() => store.suggestPasted({ text: '\n\n', listener: { protocol: 'udp', port: 514 } })).status).toBe(400);
+  });
+});

@@ -341,6 +341,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ingest/sample-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 붙여넣은 샘플 글을 줄·칸으로 나누고 매핑 제안
+         * @description 새 형식 정의(작업 J44, MG IN-K4·IN-K5): 관리자가 장비 로그 몇 줄을 붙여넣으면 server가
+         *
+         *     1. 글을 **byte 단위로** 줄로 나눈다(`LF`, 줄 끝 `CR`은 뗀다, 첫 줄의 UTF-8 BOM은 뗀다, 빈 줄은 건너뛴다).
+         *        줄마다 샘플(`LogSample`) 하나를 만든다 — `id`는 `paste-1`부터, `candidate_id`는 `null`, `received_at`은 요청을 받은 시각,
+         *        `sender_ip`는 빈 문자열, `listener`는 요청의 `listener`다.
+         *     2. 형식을 판별한다(`format`을 주면 그것을 쓴다): syslog 봉투(RFC 3164·5424) 뒤의 본문을 CEF·LEEF·JSON·`key=value`·CSV 순으로 본다.
+         *        CSV는 구분자 후보(`,` 탭 `|` `;`) 중 **여러 줄에서 칸 수가 같은** 것을 고른다.
+         *     3. CSV의 첫 줄이 **칸 이름 줄**로 보이면(`csv_header: auto` — 모든 칸이 이름 모양이고 둘째 줄부터와 모양이 다르다) 샘플에서 빼고
+         *        그 이름을 제안 근거로 쓴다. 매핑의 `from`은 여전히 `col_N`이다(ingest는 칸 번호로 가른다).
+         *     4. 앞 50줄로 `POST /api/v1/ingest/suggestion`과 **같은 엔진**으로 제안한다. 칸 이름 줄이 있으면 엔진은 그 이름을 칸의 이름 단서로 본다.
+         *
+         *     화면은 응답의 `suggestion.mapping`을 편집기의 시작값으로, `samples`를 미리보기(`mapping-preview`)와 초안 저장(`samples`, 20건·64 KiB)에 쓴다.
+         *     붙여넣은 글은 적대적 입력이다 — 크기·줄 수·줄 길이·칸 수에 상한이 있다(위 "상한" 표). 글도 제안도 **저장하지 않는다.**
+         *
+         */
+        post: operations["suggestFromPastedSample"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingest/suggestion": {
         parameters: {
             query?: never;
@@ -355,7 +388,9 @@ export interface paths {
          * @description 본문의 샘플(브라우저가 스트림에서 모은 원본)로 형식을 감지하고 필드를 나눈 뒤, OCSF class 후보와 필드별 OCSF 속성을 **확신도와 근거**와 함께 제안한다.
          *     응답의 `mapping`은 가장 그럴듯한 제안을 채운 매핑 문서다. 화면은 이것을 편집기의 시작값으로 쓴다.
          *
-         *     제안 방식(`method`)은 v0에서 규칙 기반(`rules`)이다. AI 보조를 쓸지는 결정 필요 D3(S9)이다.
+         *     제안 방식(`method`)은 규칙 기반(`rules`)이다. 칸별 제안은 **A7 제안 엔진 하나**(`schema/generator`의
+         *     `dev.clipsplatform.schema.suggest`, 규칙은 `suggest-rules.json`)가 낸다 — `sample-suggestion`과 같은 엔진이다
+         *     (log-onboarding-ops.md LO-R7·LO-D18). AI 보조를 쓸지는 결정 필요 D3(S9)이다.
          *     제안도, 받은 샘플도 **저장하지 않는다.** 같은 요청을 다시 보내도 상태가 바뀌지 않는다.
          *
          */
@@ -613,10 +648,17 @@ export interface components {
         };
         FieldSuggestion: {
             confidence: components["schemas"]["Confidence"];
+            /** @description 제안한 처리(`mapping.fields`의 그 줄과 같다). `promote` 기존 공통·카테고리 필드로, `path_only` 장비 칸으로 두고
+             *     OCSF 경로만, `unmapped` 뜻을 확인하지 못했다. 생략하면 `target_path`가 있으면 `promote`, 없으면 `unmapped`로 본다(옛 응답).
+             *      */
+            disposition?: components["schemas"]["FieldDisposition"];
             flat_name: string | null;
             level: components["schemas"]["ConfidenceLevel"];
             reasons: components["schemas"]["SuggestionReason"][];
             source: string;
+            /** @description 칸 이름 줄(CSV 머리)에서 읽은 이 칸의 이름. `source`가 `col_N`일 때 사람이 알아볼 이름이고 제안 근거로도 썼다. 없으면 `null`·생략.
+             *      */
+            source_label?: string | null;
             /** @description OCSF 속성 경로(`src_endpoint.ip`). 제안이 없으면 `null`이고 그 필드는 `unmapped`로 제안된다. */
             target_path: string | null;
             transform: components["schemas"]["TransformKind"];
@@ -861,6 +903,55 @@ export interface components {
             /** @description 다음 페이지 커서. 더 없으면 `null`이다. */
             next_cursor?: components["schemas"]["Cursor"] | null;
         };
+        PastedSampleRequest: {
+            /** @description 관리자가 class를 먼저 골랐으면 그 class 기준으로 필드를 제안한다. */
+            class_uid?: number;
+            /**
+             * @description CSV 첫 줄을 칸 이름 줄로 볼지. `auto`(기본) 모양으로 판단 / `first_line` 첫 줄은 언제나 이름 줄 / `none` 첫 줄도 샘플이다.
+             *
+             * @default auto
+             * @enum {string}
+             */
+            csv_header?: "auto" | "first_line" | "none";
+            /** @description 형식을 정해 줄 때. `null`·생략이면 자동 판별한다. */
+            format?: components["schemas"]["LogFormat"] | null;
+            /** @description 이 로그가 들어올 리스너. 샘플의 `listener`와 제안하는 식별 조건(`listener`)에 쓴다. */
+            listener: components["schemas"]["ListenerRef"];
+            /** @description 관리자가 붙인 로그 이름(예 `방화벽 허용 로그`). 카테고리·class 추정의 단서로만 쓴다. */
+            log_name?: string | null;
+            /** @description 붙여넣은 글. 한 줄이 로그 한 건이다. server가 UTF-8 256 KiB를 넘으면 `413`으로 거절한다. */
+            text: string;
+        };
+        PastedSuggestion: {
+            /** @description 줄마다 하나인 샘플. 미리보기와 초안 저장에 그대로 보낸다. */
+            samples: components["schemas"]["LogSample"][];
+            split: components["schemas"]["PasteSplit"];
+            suggestion: components["schemas"]["MappingSuggestion"];
+        };
+        /** @description 붙여넣은 글을 나눈 결과. 줄 수는 상한까지만 센다. */
+        PasteSplit: {
+            /** @description 칸 이름 줄에서 읽은 이름. 순서대로 `col_1`, `col_2` …에 대응한다. 이름 줄이 없으면 빈 배열. */
+            column_names: string[];
+            /** @description CSV면 고른 구분자(1바이트), 아니면 `null`. */
+            csv_delimiter: string | null;
+            /**
+             * @description 첫 샘플에서 본 syslog 봉투. 봉투가 없으면 `none`.
+             * @enum {string}
+             */
+            detected_envelope: "none" | "syslog_rfc3164" | "syslog_rfc5424";
+            /** @description CSV 칸 이름 줄로 보고 샘플에서 뺀 첫 줄. 없으면 `null`. */
+            header_line: string | null;
+            /** @description 200줄 상한을 넘어 버린 줄. */
+            lines_dropped: number;
+            /** @description 비어 있거나 공백뿐이라 건너뛴 줄. */
+            lines_empty: number;
+            /** @description 글의 줄 수(빈 줄·칸 이름 줄 포함). */
+            lines_total: number;
+            /** @description 8192자를 넘어 자른 줄. */
+            lines_truncated: number;
+            /** @description 샘플이 된 줄 수(`samples`의 건수). */
+            lines_used: number;
+        };
         PreviewFieldStat: {
             applied: number;
             /** @description 원본 필드가 없거나 빈 값이라 적용하지 않은 건수. */
@@ -883,6 +974,10 @@ export interface components {
             summary: components["schemas"]["PreviewSummary"];
         };
         PreviewRow: {
+            /** @description 이 줄의 문제. `failed`·`not_identified`이면 **이유가 한 건 이상** 있다 — `field`가 빈 문자열이면 줄 전체의 이유다
+             *     (예: `csv 형식으로 나눌 수 없다`, `식별 조건 2(header_equals device_vendor = Example)에 맞지 않는다`).
+             *     `partial`이면 실패한 변환마다 한 건이다(`field`는 원본 필드 이름).
+             *      */
             errors: {
                 field: string;
                 reason: string;
@@ -1780,6 +1875,39 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    suggestFromPastedSample: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PastedSampleRequest"];
+            };
+        };
+        responses: {
+            /** @description 나눈 결과와 제안 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PastedSuggestion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
         };
     };

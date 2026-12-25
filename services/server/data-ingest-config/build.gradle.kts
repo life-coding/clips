@@ -14,6 +14,10 @@ dependencies {
     "api"(project(":services:server:data-query"))
     // 콘텐츠 팩: 내장 장비 유형 사전, 내장 로그 유형(파서 정의 id), schema_version(리비전의 바닥, IC-D12).
     "implementation"(project(":schema:model"))
+    // 매핑 제안 엔진(작업 A7 dev.clipsplatform.schema.suggest, 작업 J44). 제안 엔진은 하나다(log-onboarding-ops.md LO-R7·LO-D18) —
+    // 일괄 초안 도구와 등록 화면이 같은 규칙 파일(suggest-rules.json)로 제안한다. schema/는 ADR-0001 표의 데이터 플랫폼
+    // 계층(②, "스키마")이고 생성기는 server를 모른다(Jackson만 쓴다) — data → schema 방향이라 계층 규칙에 맞는다.
+    "implementation"(project(":schema:generator"))
 
     // Flyway (Apache License 2.0): device-registry와 같은 이유·버전. data 스키마의 이력 표를 따로 둔다(ADR-0005 결정 4).
     "implementation"("org.flywaydb:flyway-core:11.20.0")
@@ -39,6 +43,16 @@ tasks.named<ProcessResources>("processResources") {
     into("ingest-config-content/dictionaries") {
         from(schemaDir.dir("dictionaries")) { include("action.json", "direction.json", "proto.json", "session-state.json", "severity.json") }
     }
+    // 제안 엔진이 읽는 콘텐츠(SuggestionKnowledge.load가 보는 schema/ 배치 그대로, 작업 J44). 위치는 SuggestEngine.RESOURCE_ROOT.
+    into("suggest-content") {
+        from(schemaDir) { include("registry.json", "types.json", "type-overrides.json") }
+        into("model") {
+            from(schemaDir.dir("model")) { include("common-fields.json", "categories.json", "aliases.json") }
+        }
+        into("ocsf") {
+            from(schemaDir.dir("ocsf")) { include("1.10.0/snapshot.json", "extension/**/*.json") }
+        }
+    }
 }
 
 val sourceSets = the<SourceSetContainer>()
@@ -61,4 +75,8 @@ tasks.register<Test>("integrationTest") {
 tasks.withType<Test>().configureEach {
     // 스냅샷 대조 테스트가 spec/openapi 원본을 읽는다. 경로를 소스에 하드코딩하지 않는다.
     systemProperty("spec.dir", rootProject.file("spec").absolutePath)
+    // 제안 일치율 테스트(작업 J44)가 확정 매핑(schema/model/mappings)과 원천 example(log-schema.json)을 읽는다.
+    systemProperty("schema.dir", rootProject.file("schema").absolutePath)
+    inputs.dir(rootProject.file("schema/model/mappings")).withPropertyName("confirmedMappings")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

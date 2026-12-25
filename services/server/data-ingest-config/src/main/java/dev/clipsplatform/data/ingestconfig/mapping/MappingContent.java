@@ -100,7 +100,8 @@ public final class MappingContent {
             Map<Long, Map<String, String>> classAttributeTypes) {
         this.classes = Map.copyOf(classes);
         this.timeFormats = Set.copyOf(timeFormats);
-        this.dictionaryTargets = Map.copyOf(dictionaryTargets);
+        // 순서를 지킨다: dictionaryTablesFor가 사전 파일 순서로 돌려줘야 제안이 결정적이다.
+        this.dictionaryTargets = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(dictionaryTargets));
         this.dictionaryValues = Map.copyOf(dictionaryValues);
         this.objects = Map.copyOf(objects);
         this.classAttributeTypes = Map.copyOf(classAttributeTypes);
@@ -241,6 +242,17 @@ public final class MappingContent {
     /** 내장 사전 표의 대상 필드. 모르는 표면 빈 값. */
     public Optional<String> dictionaryTarget(String table) {
         return Optional.ofNullable(dictionaryTargets.get(table));
+    }
+
+    /** 그 필드를 대상으로 하는 내장 사전 표 이름(사전 파일 순서). 제안의 "사전 값 일치"(LO-R7 ②)가 쓴다. */
+    public List<String> dictionaryTablesFor(String targetField) {
+        List<String> out = new ArrayList<>();
+        dictionaryTargets.forEach((table, target) -> {
+            if (target.equals(targetField)) {
+                out.add(table);
+            }
+        });
+        return out;
     }
 
     /** 내장 사전 표의 값(미리보기가 쓴다). */
