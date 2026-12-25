@@ -5,21 +5,26 @@
  *   탭으로 묶는다(호환 — 통합 탭·머리 숫자 없이, 탭마다 그 화면을 그대로).
  * - Dashboard › Overview `#/dashboard?view=`: 구역 dashboard의 첫 화면(고르개가 있으면 고르개). 없으면 빈 자리.
  * - Analysis › 조사 `#/analysis/investigate?entity=&v=`: 개체 종류 고르개 + 값 입력, 아래는 그 개체의 전체 화면(인자 = `v`).
+ * - J39(type-tabs): 구역에 탭 보드(`menu.tab`)가 있으면 네 화면 모두 같은 탭 줄(`TabScreen`)이다 — 위 방식은 탭 보드를 모르는 server·콘텐츠의 호환.
+ *   Analysis는 통합 탭이 조사 화면(T5), Report는 `#/report`가 탭 화면이다.
  */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { getContentBoard, type ContentBoardSummary, type ContentEntity } from '@web/api-client';
 import { Icon, Page, Skeleton } from '@web/design-system';
 import { PATHS } from '@web/shell';
 import { BoardPage, useHashSearch } from './BoardPage.tsx';
 import { useContentEnv } from './environment.tsx';
 import { toLiteral } from './model.ts';
-import { compatMonitorTabs, dashboardBoard, investigateHref, securityBoard, singleParam } from './routes.ts';
+import { compatMonitorTabs, dashboardBoard, hasTabBoards, investigateHref, securityBoard, singleParam } from './routes.ts';
+import { TabScreen } from './TabScreen.tsx';
+import type { ScreenTabs } from './BoardPage.tsx';
 import { DashboardPage, ReportPage } from '../pages/PlaceholderPage.tsx';
 import { firstBoardPath } from './menu.ts';
 
 export function SecurityMonitorScreen() {
   const env = useContentEnv();
   const loaded = env.listed;
+  if (hasTabBoards(env.boards, 'monitor')) return <TabScreen section="monitor" base={PATHS.monitorSecurity} label="보안 관제 탭" rotate />;
   const tabsBoard = securityBoard(env.boards);
   if (tabsBoard !== null) return <BoardPage boardId={tabsBoard.id} route={{ base: PATHS.monitorSecurity }} />;
   const compat = compatMonitorTabs(env.boards);
@@ -84,6 +89,7 @@ function CompatTabs({ tabs }: { readonly tabs: readonly { readonly tab: string; 
 export function DashboardScreen() {
   const env = useContentEnv();
   const loaded = env.listed;
+  if (hasTabBoards(env.boards, 'dashboard')) return <TabScreen section="dashboard" base={PATHS.dashboard} label="대시보드 탭" />;
   const board = dashboardBoard(env.boards);
   if (board !== null) return <BoardPage boardId={board.id} route={{ base: PATHS.dashboard }} />;
   return loaded ? (
@@ -101,10 +107,12 @@ export function DashboardScreen() {
  */
 export function ReportScreen() {
   const env = useContentEnv();
-  const target = firstBoardPath(env.boards, 'report');
+  const tabbed = hasTabBoards(env.boards, 'report');
+  const target = tabbed ? null : firstBoardPath(env.boards, 'report');
   useEffect(() => {
     if (target !== null) globalThis.location.replace(`#${target}`);
   }, [target]);
+  if (tabbed) return <TabScreen section="report" base={PATHS.report} label="보고서 탭" />;
   if (target !== null || !env.listed) {
     return (
       <Page>
@@ -177,6 +185,22 @@ function InvestigatePicker({ entities, current, value }: { readonly entities: re
 
 export function InvestigateScreen() {
   const env = useContentEnv();
+  if (hasTabBoards(env.boards, 'analysis')) {
+    return (
+      <TabScreen
+        section="analysis"
+        base={PATHS.investigate}
+        label="분석 탭"
+        builtinOverview={(header, tabs) => <Investigate tabsHeader={header} tabs={tabs} />}
+      />
+    );
+  }
+  return <Investigate />;
+}
+
+/** 조사 화면 본문. 탭 화면(J39)이면 탭 줄을 머리 위에 두고 탭 단축키를 넘긴다. */
+function Investigate({ tabsHeader, tabs }: { readonly tabsHeader?: ReactNode; readonly tabs?: ScreenTabs } = {}) {
+  const env = useContentEnv();
   const search = useHashSearch();
   const query = new URLSearchParams(search);
   const loaded = env.entitiesReady;
@@ -210,7 +234,12 @@ export function InvestigateScreen() {
       </Page>
     );
   }
-  const header = <InvestigatePicker entities={entities} current={entity} value={value} />;
+  const header = (
+    <>
+      {tabsHeader}
+      <InvestigatePicker entities={entities} current={entity} value={value} />
+    </>
+  );
   if (param === null || param.page !== entity.page) {
     return (
       <Page>
@@ -230,6 +259,7 @@ export function InvestigateScreen() {
         paramValue: param.name === null || !literalOk ? null : { name: param.name, value },
         hideParamForm: param.name !== null,
         header,
+        ...(tabs === undefined ? {} : { tabs }),
       }}
     />
   );

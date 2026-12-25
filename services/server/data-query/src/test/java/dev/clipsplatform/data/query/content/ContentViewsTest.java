@@ -282,7 +282,7 @@ class ContentViewsTest {
     // ------------------------------------------------------------------ 실제 팩 (A17부터 새 모양)
 
     @Test
-    @DisplayName("실제 팩(A17 — 보안 관제 tabs, Dashboard selector, 개체 drawer): 네 모양이 모두 나오고 views ⇔ tabs·selector, 자리 filter_fields ⊆ 화면, group·interaction 일관")
+    @DisplayName("실제 팩(A17 → J39 — 탭 보드 page, 개체 drawer): 모양이 page·drawer이고 views ⇔ tabs·selector, 자리 filter_fields ⊆ 화면, group·interaction 일관, 탭 보드는 menu.tab·badge를 옮긴다")
     void realPackServes() {
         ContentBoards boards = new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
                 Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
@@ -325,7 +325,19 @@ class ContentViewsTest {
                 assertEquals(original.has("drilldown"), !(widget.find("drilldown").orElseThrow() instanceof JsonNull));
             }
         }
-        assertEquals(Set.of("page", "tabs", "selector", "drawer"), presentations);
+        // J39(README §4.34): 보기 화면(tabs·selector)은 탭 보드(page + menu.tab)로 나뉘었다.
+        assertEquals(Set.of("page", "drawer"), presentations);
+        JsonObject firewall = boards.board("monitor.firewall", TENANT).orElseThrow();
+        assertEquals("firewall", text(at(firewall, "menu"), "tab"));
+        assertEquals("방화벽", text(at(firewall, "menu"), "tab_label"));
+        assertEquals("outside_baseline", text(at(firewall, "badge"), "when"));
+        JsonObject overview = boards.board("dashboard.overview", TENANT).orElseThrow();
+        assertEquals("overview", text(at(overview, "menu"), "tab"));
+        assertTrue(at(overview, "menu", "tab_label") instanceof JsonNull, "통합 탭에는 글자가 없다(화면이 \"통합\")");
+        assertTrue(at(overview, "badge") instanceof JsonNull);
+        // 머리 숫자 위젯은 배치에 없어도 widgets에 펼쳐진다.
+        JsonObject ddos = boards.board("dashboard.ddos", TENANT).orElseThrow();
+        assertTrue(((JsonObject) at(ddos, "widgets")).has(text(at(ddos, "badge"), "widget")));
         assertTrue(implicitFilters > 0, "누르면 제자리에서 거른다(SC2-R13)");
     }
 
