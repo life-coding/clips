@@ -45,7 +45,16 @@
           "maximum": 1000
         },
         "label": {
-          "description": "메뉴 글자. 없으면 `title`.",
+          "description": "메뉴 글자. 없으면 `title`. 탭 보드(`tab`)에서는 같은 탭 안에 보드가 여럿일 때 탭 안에서 고르는 글자다.",
+          "$ref": "common.schema.json#/$defs/Title"
+        },
+        "tab": {
+          "title": "장비 유형 탭 (J39, type-tabs T3)",
+          "description": "있으면 **탭 보드**: 같은 `section`의 탭 보드들이 화면 하나의 탭 줄 [통합] [유형…]이 된다(README §4.34). `overview` = 통합 탭(장비를 가로지르는 공통 질문, T2). 그 밖의 값 = 장비 유형 탭의 키(주소 `?tab=`, 예: `firewall`·`ips`·`ddos`) — 보드 `device_types`·`menu.tab_label`이 있어야 한다. 같은 `section`·`tab`에 보드가 여럿이면 `order` 순이고 첫 보드가 기본이다. 탭 보드는 `presentation: page`(또는 없음)만.",
+          "$ref": "common.schema.json#/$defs/ViewId"
+        },
+        "tab_label": {
+          "description": "장비 유형 탭의 글자(예: `방화벽`). `tab`이 `overview`가 아닐 때 필수이고, 같은 `section`·`tab`의 보드끼리 같아야 한다(생성기 V34). 통합 탭의 글자는 화면이 \"통합\"으로 고정한다 — 여기 두지 않는다.",
           "$ref": "common.schema.json#/$defs/Title"
         }
       }
@@ -113,10 +122,27 @@
       "title": "위젯 배치",
       "description": "`page`·`drawer` 화면의 배치. `tabs`·`selector` 화면은 보기마다 `views[].layout`에 둔다.",
       "$ref": "#/$defs/Layout"
+    },
+
+    "badge": {
+      "title": "탭 머리 상태 숫자 (J39)",
+      "description": "탭 보드(`menu.tab`)의 탭 이름 옆 숫자 — 보기 `badge`(§4.16)와 같은 모양·뜻. 위젯은 이 보드 배치에 있지 않아도 되며, 이 보드의 정적 조건(§4.2 1~4)·장비 고르개를 받는다. 한 탭(`section`·`tab`)에 하나만(생성기 V34). 탭이 숨었으면(장비 없음) 질의하지 않는다. README §4.34.",
+      "$ref": "#/$defs/ViewBadge"
     }
   },
 
   "allOf": [
+    {
+      "$comment": "탭 보드(menu.tab, J39 README §4.34): page 모양만, 보기 없음. 장비 유형 탭이면 device_types·tab_label 필수, 통합 탭이면 tab_label 없음.",
+      "if": { "required": ["menu"], "properties": { "menu": { "required": ["tab"] } } },
+      "then": {
+        "properties": { "presentation": { "const": "page" } },
+        "if": { "properties": { "menu": { "properties": { "tab": { "const": "overview" } } } } },
+        "then": { "properties": { "menu": { "not": { "required": ["tab_label"] } } } },
+        "else": { "required": ["device_types"], "properties": { "menu": { "required": ["tab_label"] } } }
+      },
+      "else": { "properties": { "menu": { "not": { "required": ["tab_label"] } } }, "not": { "required": ["badge"] } }
+    },
     {
       "$comment": "tabs·selector는 보기마다 배치, 그 밖은 화면 배치 하나(README §4.16).",
       "if": { "required": ["presentation"], "properties": { "presentation": { "enum": ["tabs", "selector"] } } },
