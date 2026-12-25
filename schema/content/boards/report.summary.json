@@ -87,6 +87,13 @@
         "y": 16,
         "w": 12,
         "h": 4
+      },
+      {
+        "widget": "report.device_outages",
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 4
       }
     ]
   }

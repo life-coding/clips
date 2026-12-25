@@ -7,6 +7,7 @@ import { getJson, sendJson, type RequestOptions } from './http.js';
 import type { components } from './generated/ops-metrics.js';
 
 export type PipelineSnapshot = components['schemas']['PipelineSnapshot'];
+export type StorageDailyUsage = components['schemas']['StorageDailyUsage'];
 export type ProcessStatus = components['schemas']['ProcessStatus'];
 export type ProcessName = components['schemas']['ProcessName'];
 export type CollectStatus = components['schemas']['CollectStatus'];
@@ -59,6 +60,11 @@ export const PIPELINE_STREAM_PATH = '/api/v1/ops/pipeline/stream';
 
 export function getPipelineSnapshot(options?: RequestOptions): Promise<PipelineSnapshot> {
   return getJson(PIPELINE_PATH, options);
+}
+
+/** 일별 저장 사용량(H39, ST-K6) — 최근 `days`일(기본 30, 오늘 포함), 끝난 날의 평균·최대. ClickHouse가 아니면 503. */
+export function getStorageDailyUsage(days?: number, options?: RequestOptions): Promise<StorageDailyUsage> {
+  return getJson(`/api/v1/ops/storage/daily${days === undefined ? '' : `?days=${String(days)}`}`, options);
 }
 
 export function listListeners(options?: RequestOptions): Promise<ListenerListResponse> {

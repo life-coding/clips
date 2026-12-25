@@ -22,6 +22,19 @@ dependencies {
     "testImplementation"("org.postgresql:postgresql:42.7.8")
 }
 
+// AN-K3(H39): 원천 attacks의 레코드 카테고리(spec/ir/sources.json)와 개체 종류 기본(storage.properties entity.*)을 코드 상수 대신
+// 리소스로 읽는다(source/SourceDefaults). **원본 경로에서 가져온다** — 복사본을 두면 두 벌이 되어 어긋난다.
+val specIrDir = rootProject.layout.projectDirectory.dir("spec/ir")
+val clickhouseDdlDir = rootProject.layout.projectDirectory.dir("schema/ddl/clickhouse")
+tasks.named<ProcessResources>("processResources") {
+    into("spec/ir") {
+        from(specIrDir) { include("sources.json") }
+    }
+    into("schema/ddl/clickhouse") {
+        from(clickhouseDdlDir) { include("storage.properties") }
+    }
+}
+
 val sourceSets = the<SourceSetContainer>()
 
 tasks.named<Test>("test") {
