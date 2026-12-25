@@ -11,7 +11,7 @@
  * 바꾸는 요청은 server 리비전을 올리고, ingest 반영 여부는 System › Ingestion › Status의 "설정 리비전"에서 본다.
  * 수신 상태는 5초, 미등록 출발지는 10초마다 다시 읽는다(ops-metrics.yaml 권고 주기와 같다).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ApiError,
   DEVICE_TOKENS_MAX,
@@ -20,7 +20,9 @@ import {
   deleteDevice,
   formatNumber,
   formatTimestamp,
+  getPipelineSnapshot,
   issueDeviceToken,
+  listCandidates,
   listDeviceReceiveStatus,
   listDeviceTypes,
   listDevices,
@@ -35,6 +37,7 @@ import {
   type DeviceType,
   type IdentMode,
   type IssuedDeviceToken,
+  type ConfigRevisionSummary,
   type Listener,
   type UnregisteredSource,
 } from '@web/api-client';
@@ -79,6 +82,9 @@ import {
   type DraftProblem,
 } from '../devices/model.ts';
 import { DetailList, FieldError, ListPanelHost, PanelCrumbs, confirmDiscard, useCanChange } from './ListPanel.tsx';
+import { applyState, diagnoseDevice, type Diagnosis, type DiagnosisInputs } from '../devices/diagnosis.ts';
+import { DiagnosisLine, LogCheck } from '../devices/Onboarding.tsx';
+import { deviceLogsHref } from '../devices/links.ts';
 import './listeners.css';
 
 /** 시간대 칸의 제안 목록(입력은 자유 — IANA 이름이면 받는다). */
@@ -127,20 +133,35 @@ export function DevicesPage() {
   const types = useRequest(useCallback((signal: AbortSignal) => listDeviceTypes({}, { signal }), []));
   const logTypes = useRequest(useCallback((signal: AbortSignal) => listLogTypes({ limit: 200 }, { signal }), []));
   const listeners = useRequest(useCallback((signal: AbortSignal) => listListeners({ signal }), []));
+  // 행 진단(J45)에만 쓰는 값. 못 읽어도 화면 오류로 올리지 않는다 — 진단이 그 이유를 건너뛸 뿐이다.
+  const candidates = useRequest(useCallback((signal: AbortSignal) => listCandidates({ limit: 200 }, { signal }), []));
+  const pipeline = useRequest(useCallback((signal: AbortSignal) => getPipelineSnapshot({ signal }), []));
 
   const { run: runDevices } = devices;
   const { run: runUnregistered } = unregistered;
   const { run: runStatus } = status;
+  const { run: runListeners } = listeners;
+  const { run: runCandidates } = candidates;
+  const { run: runPipeline } = pipeline;
+  // 수신 상태와 함께 읽는 것(5초): 설정 반영·리스너는 등록 직후 몇 초 사이에 바뀐다.
+  const pollFast = useCallback(() => {
+    void runStatus();
+    void runPipeline();
+    void runListeners();
+  }, [runStatus, runPipeline, runListeners]);
+  const pollSlow = useCallback(() => {
+    void runUnregistered();
+    void runCandidates();
+  }, [runUnregistered, runCandidates]);
   const reloadAll = useCallback(() => {
     void runDevices(includeDeleted);
-    void runUnregistered();
-    void runStatus();
-  }, [runDevices, runUnregistered, runStatus, includeDeleted]);
+    pollFast();
+    pollSlow();
+  }, [runDevices, pollFast, pollSlow, includeDeleted]);
 
   useEffect(() => {
     void types.run();
     void logTypes.run();
-    void listeners.run();
     // 참조 목록은 화면을 열 때 한 번이면 된다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -148,13 +169,13 @@ export function DevicesPage() {
     reloadAll();
   }, [reloadAll]);
   useEffect(() => {
-    const statusTimer = setInterval(() => void runStatus(), STATUS_POLL_MS);
-    const sourcesTimer = setInterval(() => void runUnregistered(), UNREGISTERED_POLL_MS);
+    const statusTimer = setInterval(pollFast, STATUS_POLL_MS);
+    const sourcesTimer = setInterval(pollSlow, UNREGISTERED_POLL_MS);
     return () => {
       clearInterval(statusTimer);
       clearInterval(sourcesTimer);
     };
-  }, [runStatus, runUnregistered]);
+  }, [pollFast, pollSlow]);
 
   const deviceList = useMemo(() => devices.data?.devices ?? [], [devices.data]);
   const active = deviceList.filter((device) => device.deleted_at === null);
@@ -165,6 +186,17 @@ export function DevicesPage() {
   const silent = (status.data?.devices ?? []).filter((row) => row.state === 'stale' || row.state === 'never').length;
   const unregisteredTotal = unregistered.data?.counters.total ?? null;
   const defaultType = typeList[0]?.code ?? 1;
+
+  const listenerList = listeners.data?.listeners ?? null;
+  const config = pipeline.data?.config ?? null;
+  const diagnosisInputs: DiagnosisInputs = {
+    listeners: listenerList,
+    sources,
+    candidates: candidates.data?.candidates ?? [],
+    modules: pipeline.data?.ingest?.by_module ?? null,
+    config,
+  };
+  const diagnosisById = new Map(deviceList.map((device) => [device.id, diagnoseDevice(device, statusById.get(device.id), diagnosisInputs)]));
 
   const logTypeOptions = useMemo(() => logTypeChoices(typeList, logTypes.data?.log_types ?? []), [typeList, logTypes.data]);
 
@@ -195,6 +227,7 @@ export function DevicesPage() {
       devices={deviceList}
       types={typeList}
       statusById={statusById}
+      diagnosisById={diagnosisById}
       includeDeleted={includeDeleted}
       canChange={canChange}
       selectedId={panelDeviceId}
@@ -205,6 +238,10 @@ export function DevicesPage() {
       }}
       onAdd={() => setPanel({ kind: 'new', draft: emptyDraft(defaultType) })}
       onEdit={(device) => setPanel({ kind: 'edit', deviceId: device.id })}
+      onConnect={(device) => {
+        if (panel !== null && panel.kind === 'view' && panel.deviceId === device.id) return;
+        setPanel({ kind: 'view', deviceId: device.id });
+      }}
       onTokens={(device) => setPanel({ kind: 'tokens', deviceId: device.id })}
       onDelete={(device) => setPanel({ kind: 'delete', deviceId: device.id })}
     />
@@ -241,6 +278,9 @@ export function DevicesPage() {
           devices={active}
           types={typeList}
           receive={panelDevice === null ? undefined : statusById.get(panelDevice.id)}
+          diagnosis={panelDevice === null ? null : (diagnosisById.get(panelDevice.id) ?? null)}
+          listeners={listenerList}
+          config={config}
           logTypeOptions={logTypeOptions}
           logTypesUnavailable={logTypes.error !== null}
           canChange={canChange}
@@ -298,6 +338,8 @@ const DEVICE_COLUMNS: readonly TableColumn[] = [
       return <StatusBadge tone={RECEIVE_TONES[code as keyof typeof RECEIVE_TONES]} label={String(value)} />;
     },
   },
+  // 한 줄 진단(J45): 왜 안 들어오나 + 할 일. 값(글)으로 정렬하고, 그리기는 행이 만든 노드(할 일 단추가 행의 콜백을 쓴다).
+  { key: 'diagnosis', label: '진단', render: (_value, row) => row.values.diagnosis_node as ReactNode },
   // 행을 한 번 누르면(또는 Enter) 옆 패널에 상세가 열린다 — DataTable `onRowSelect`(J38).
   { key: 'name', label: '이름' },
   { key: 'type', label: '장비 유형' },
@@ -322,6 +364,7 @@ function DeviceTable({
   devices,
   types,
   statusById,
+  diagnosisById,
   includeDeleted,
   canChange,
   selectedId,
@@ -329,12 +372,15 @@ function DeviceTable({
   onOpen,
   onAdd,
   onEdit,
+  onConnect,
   onTokens,
   onDelete,
 }: {
   readonly devices: readonly Device[];
   readonly types: readonly DeviceType[];
   readonly statusById: ReadonlyMap<number, DeviceReceiveStatus>;
+  /** 장비별 한 줄 진단(diagnosis.ts). 삭제한 장비는 `null`. */
+  readonly diagnosisById: ReadonlyMap<number, Diagnosis | null>;
   readonly includeDeleted: boolean;
   /** `false`(읽기 관리자)면 등록·수정·토큰·삭제 단추를 숨긴다. */
   readonly canChange: boolean;
@@ -345,6 +391,8 @@ function DeviceTable({
   readonly onOpen: (device: Device) => void;
   readonly onAdd: () => void;
   readonly onEdit: (device: Device) => void;
+  /** 진단의 "보낼 곳": 그 장비 상세(맨 위 "로그 확인")를 연다. */
+  readonly onConnect: (device: Device) => void;
   readonly onTokens: (device: Device) => void;
   readonly onDelete: (device: Device) => void;
 }) {
@@ -353,11 +401,17 @@ function DeviceTable({
   const byKey = new Map(devices.map((device) => [String(device.id), device]));
   const rows: readonly TableRow[] = devices.map((device) => {
     const receive = statusById.get(device.id);
+    const diagnosis = diagnosisById.get(device.id) ?? null;
     return {
       key: String(device.id),
       values: {
         state: device.deleted_at !== null ? '삭제됨' : receive === undefined ? '모름' : RECEIVE_STATE_LABELS[receive.state],
         state_code: device.deleted_at !== null ? 'deleted' : (receive?.state ?? 'unknown'),
+        diagnosis: diagnosis?.text ?? null,
+        diagnosis_node:
+          diagnosis === null ? null : (
+            <DiagnosisLine diagnosis={diagnosis} onEdit={canChange ? () => onEdit(device) : undefined} onConnect={() => onConnect(device)} />
+          ),
         name: device.name,
         type: deviceTypeLabel(types, device.device_type_code),
         site: device.site_id,
@@ -373,7 +427,7 @@ function DeviceTable({
     };
   });
   const shownRows = useMemo(
-    () => rows.filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string], filter)),
+    () => rows.filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string, (row.values.diagnosis as string | null) ?? ''], filter)),
     [rows, filter],
   );
 
@@ -386,7 +440,7 @@ function DeviceTable({
       hint="식별: 호스트 이름·헤더 장비 ID(켠 장비만, 허용 출발지 안에서) → 출발지 IP(HTTP는 토큰) 순(ingest-config.md §4.2). 장비는 리스너에 묶이지 않는다 — 어느 리스너로 보내도 같은 장비다. 삭제해도 저장된 로그와 검색의 장비 이름은 남는다."
       actions={
         <ListToolbar
-          search={{ value: filter, onChange: setFilter, fields: '이름 · 장비 유형 · 식별 키 · 로그 유형', total: rows.length, shown: shownRows.length }}
+          search={{ value: filter, onChange: setFilter, fields: '이름 · 장비 유형 · 식별 키 · 로그 유형 · 진단', total: rows.length, shown: shownRows.length }}
           actions={
             <>
               <label className="devices-toggle">
@@ -424,6 +478,8 @@ function DeviceTable({
         }}
         pageSize={LIST_PAGE_SIZE}
         rows={shownRows}
+        // 그 장비(device_id)의 로그 — 장비 유형이 아니다(J45). 받은 시각 기준 최근 15분.
+        rowLink={(row) => (byKey.get(row.key)?.deleted_at === null ? { href: deviceLogsHref(Number(row.key)), label: '로그' } : null)}
         detailTitle={(row) => `장비 ${String(row.values['name'])}`}
         rowActions={(row) => {
           const device = byKey.get(row.key);
@@ -531,6 +587,12 @@ interface DevicePanelProps {
   readonly devices: readonly Device[];
   readonly types: readonly DeviceType[];
   readonly receive: DeviceReceiveStatus | undefined;
+  /** 이 장비의 한 줄 진단. `new`·삭제한 장비면 `null`. */
+  readonly diagnosis: Diagnosis | null;
+  /** 열린 리스너 안내("보낼 곳"). 못 읽었으면 `null`. */
+  readonly listeners: readonly Listener[] | null;
+  /** 설정 반영 확인. 못 읽었으면 `null`. */
+  readonly config: ConfigRevisionSummary | null;
   readonly logTypeOptions: readonly { readonly id: string; readonly label: string }[];
   readonly logTypesUnavailable: boolean;
   readonly canChange: boolean;
@@ -567,7 +629,7 @@ function DevicePanel(props: DevicePanelProps) {
 }
 
 /** 읽기 상세. 바꾸는 단추(수정·토큰·삭제)는 `change` 권한이 있고 지우지 않은 장비에만 있다. */
-function DeviceView({ device, types, receive, canChange, onPanel, onClose }: DevicePanelProps & { readonly device: Device }) {
+function DeviceView({ device, types, receive, diagnosis, listeners, config, canChange, onPanel, onClose }: DevicePanelProps & { readonly device: Device }) {
   const deleted = device.deleted_at !== null;
   const stateCode = deleted ? 'deleted' : (receive?.state ?? 'unknown');
   const badge =
@@ -607,6 +669,17 @@ function DeviceView({ device, types, receive, canChange, onPanel, onClose }: Dev
         ) : undefined
       }
     >
+      {!deleted && (
+        <>
+          {/* 경고·오류만 위에 한 줄로. "아직 로그 없음"·"반영 중"은 아래 "로그 확인" 단계가 같은 말을 한다(중복을 두지 않는다). */}
+          {diagnosis !== null && (diagnosis.tone === 'warning' || diagnosis.tone === 'critical') && (
+            <p className="devices-panel-diag">
+              <DiagnosisLine diagnosis={diagnosis} onEdit={editable ? () => onPanel({ kind: 'edit', deviceId: device.id }) : undefined} />
+            </p>
+          )}
+          <LogCheck device={device} receiving={receive?.state === 'receiving'} apply={applyState(device, config)} listeners={listeners} />
+        </>
+      )}
       <div className="lp-section">
         <h3 className="ds-section-title">누가 보내나 · 어떻게 알아보나</h3>
         <DetailList
