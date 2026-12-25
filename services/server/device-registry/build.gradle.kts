@@ -8,6 +8,8 @@
 dependencies {
     // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
     "api"(project(":services:server:platform-backup"))
+    // 감사 이음매(TransactionAudit, 작업 P5): 쓰기 틀이 커밋 직전에 HTTP 쪽이 걸어 둔 감사를 같은 트랜잭션에 넣는다. 아래 계층(④)이다.
+    "implementation"(project(":services:server:platform-audit"))
     // Flyway (Apache License 2.0): 모듈별 마이그레이션과 스키마마다의 이력 표(ADR-0005 결정 4가 이름으로 든 도구).
     // Community 판만 쓴다. PostgreSQL 방언은 별도 모듈이다(Flyway 10+).
     "implementation"("org.flywaydb:flyway-core:11.20.0")

@@ -56,3 +56,79 @@
   gap: var(--space-3);
   font-size: var(--font-size-xs);
 }
+
+/* ---- J43 통계 빌더: 무엇을 | 무엇별로 | 어떻게 나눠 | 지난 기간 대비, 아래 줄에 자주 쓰는 통계 ---- */
+
+.stats-builder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stats-group {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.stats-group > legend {
+  padding: 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.stats-field {
+  width: 168px;
+}
+
+.stats-limit {
+  width: 72px;
+}
+
+.stats-compare {
+  align-self: center;
+}
+
+.stats-note {
+  margin: 0;
+  font-size: var(--font-size-xs);
+}
+
+.stats-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--font-size-xs);
+}
+
+.stats-preset {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--surface-input);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.stats-preset:hover,
+.stats-preset:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.stats-basis {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--font-size-xs);
+}
+
+.stats-tiles {
+  margin-bottom: var(--panel-gap);
+}

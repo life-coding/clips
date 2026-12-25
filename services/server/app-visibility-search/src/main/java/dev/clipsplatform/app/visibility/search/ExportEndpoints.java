@@ -380,7 +380,8 @@ public final class ExportEndpoints {
                 .append(",\"state\":\"").append(job.state().wire()).append('"')
                 .append(",\"created_at\":\"").append(job.createdAt()).append('"')
                 .append(",\"created_by\":\"").append(job.createdBy()).append('"')
-                .append(",\"attempt\":").append(job.attempt());
+                // 아직 집어 가지 않은 작업은 저장소에서 0번째 시도다. 계약은 1부터(jobs.yaml attempt.minimum) — 기다리는 것도 첫 시도로 보인다.
+                .append(",\"attempt\":").append(Math.max(1, job.attempt()));
         job.startedAt().ifPresent(at -> json.append(",\"started_at\":\"").append(at).append('"'));
         job.finishedAt().ifPresent(at -> json.append(",\"finished_at\":\"").append(at).append('"'));
         job.progress().ifPresent(progress -> {

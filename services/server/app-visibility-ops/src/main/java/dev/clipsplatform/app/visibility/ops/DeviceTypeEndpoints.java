@@ -27,9 +27,9 @@ final class DeviceTypeEndpoints {
             "default_log_type_id");
 
     private final IngestConfig config;
-    private final AuditLog audit;
+    private final ChangeAudit audit;
 
-    DeviceTypeEndpoints(IngestConfig config, AuditLog audit) {
+    DeviceTypeEndpoints(IngestConfig config, ChangeAudit audit) {
         this.config = config;
         this.audit = audit;
     }
@@ -86,10 +86,11 @@ final class DeviceTypeEndpoints {
             return parsed.rejected().get();
         }
         try {
-            DeviceType created = config.deviceTypes().create(parsed.spec().orElseThrow(), caller.actor());
+            DeviceType created = audit.change(who(caller), DeviceType.class,
+                    type -> Optional.of(entry("ingest.device-type.create", type.code(), Optional.empty(),
+                            Optional.of(ConfigJson.deviceType(type)))),
+                    () -> config.deviceTypes().create(parsed.spec().orElseThrow(), caller.actor()));
             JsonObject body = ConfigJson.deviceType(created);
-            audit.record("ingest.device-type.create", "device-type/" + created.code(), caller.actor(),
-                    caller.requestId(), Optional.empty(), Optional.of(body));
             Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
             headers.put("Location", PREFIX + "/" + created.code());
             return new ApiResponse(201, ApiResponse.JSON, headers, body.toJson());
@@ -104,10 +105,12 @@ final class DeviceTypeEndpoints {
             return parsed.rejected().get();
         }
         try {
-            DeviceTypes.Change change = config.deviceTypes().update(code, parsed.spec().orElseThrow(), caller.actor());
+            DeviceTypes.Change change = audit.change(who(caller), DeviceTypes.Change.class,
+                    result -> Optional.of(entry("ingest.device-type.update", code,
+                            Optional.of(ConfigJson.deviceType(result.before())),
+                            Optional.of(ConfigJson.deviceType(result.after())))),
+                    () -> config.deviceTypes().update(code, parsed.spec().orElseThrow(), caller.actor()));
             JsonObject after = ConfigJson.deviceType(change.after());
-            audit.record("ingest.device-type.update", "device-type/" + code, caller.actor(), caller.requestId(),
-                    Optional.of(ConfigJson.deviceType(change.before())), Optional.of(after));
             return OpsProblems.json(200, after.toJson(), caller.requestId());
         } catch (ConfigRejection e) {
             return ConfigProblems.of(e, caller.requestId());
@@ -116,13 +119,22 @@ final class DeviceTypeEndpoints {
 
     private ApiResponse retire(long code, Caller caller) {
         try {
-            config.deviceTypes().retire(code, caller.actor()).ifPresent(before -> audit.record(
-                    "ingest.device-type.retire", "device-type/" + code, caller.actor(), caller.requestId(),
-                    Optional.of(ConfigJson.deviceType(before)), Optional.empty()));
+            audit.changeOptional(who(caller), DeviceType.class, before -> entry("ingest.device-type.retire", code,
+                    Optional.of(ConfigJson.deviceType(before)), Optional.empty()),
+                    () -> config.deviceTypes().retire(code, caller.actor()));
             return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
         } catch (ConfigRejection e) {
             return ConfigProblems.of(e, caller.requestId());
         }
+    }
+
+    private static ChangeAudit.Who who(Caller caller) {
+        return new ChangeAudit.Who(caller.tenantId(), caller.actor(), caller.requestId());
+    }
+
+    private static ChangeAudit.Entry entry(String legacy, long code, Optional<Json> before, Optional<Json> after) {
+        return new ChangeAudit.Entry(ChangeAudit.INGEST_WRITE, "device_type", Long.toString(code),
+                ChangeAudit.nameOf(after.isPresent() ? after : before), before, after, legacy);
     }
 
     private static Parsed spec(ApiRequest request, String requestId) {

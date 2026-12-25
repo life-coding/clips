@@ -215,10 +215,12 @@ ensure_secrets() {
   load_env_file "$CLIPS_SECRETS/server.env"
   [ -n "${DATA_ALERTING_SECRET_KEY:-}" ] && [ -n "${PLATFORM_DB_POSTGRESQL_PASSWORD:-}" ] \
     && [ -n "${DATA_STORE_CLICKHOUSE_PASSWORD:-}" ] || die "$CLIPS_SECRETS/server.env에 비밀 값이 빠졌다"
+  ensure_audit_secrets
   # ingest는 ClickHouse 비밀번호만 받는다(필요한 것만 넘긴다). 원본은 server.env 하나다.
   printf '%s=%s\n' DATA_STORE_CLICKHOUSE_PASSWORD "$DATA_STORE_CLICKHOUSE_PASSWORD" \
     | install_atomic root:root 0600 "$CLIPS_SECRETS/ingest.env"
 }
+
 
 # --- 설정 파일 (§4.3: 장비에 묶인 값은 파일) ------------------------------------------------------------------------
 console_address() {
@@ -238,6 +240,8 @@ console_address() {
 render() {
   sed -e "s|@HTTP_PORT@|$HTTP_PORT|g" -e "s|@PUBLIC_URL@|$PUBLIC_URL|g" \
     -e "s|@CH_DATABASE@|$CH_DATABASE|g" -e "s|@CH_USER@|$CH_USER|g" \
+    -e "s|@CH_AUDIT_DATABASE@|$CH_AUDIT_DATABASE|g" -e "s|@CH_AUDIT_USER@|$CH_AUDIT_USER|g" \
+    -e "s|@CH_AUDIT_ADMIN@|$CH_AUDIT_ADMIN|g" \
     -e "s|@PG_DATABASE@|$PG_DATABASE|g" -e "s|@PG_USER@|$PG_USER|g" \
     -e "s|@CLICKHOUSE_DISK_MAX_USED_RATIO@|$CLICKHOUSE_DISK_MAX_USED_RATIO|g" \
     -e "s|@CLICKHOUSE_DISK_WARN_USED_RATIO@|$CLICKHOUSE_DISK_WARN_USED_RATIO|g" \
@@ -256,6 +260,7 @@ ensure_config_files() {
     render "$CLIPS_SHARE/templates/$name.in" | install_atomic root:"$CLIPS_USER" 0640 "$CLIPS_ETC/$name"
     log "설정 파일을 만들었다: $CLIPS_ETC/$name"
   done
+  ensure_audit_keys
   if [ ! -f "$JOURNAL_FILE" ]; then
     journal_json init "$JOURNAL_MODE" "$JOURNAL_TMPFS_ROOT" "$JOURNAL_DISK_ROOT" "$JOURNAL_SPILL_MAX_BYTES" \
       | install_atomic root:"$CLIPS_USER" 0640 "$JOURNAL_FILE"
@@ -358,16 +363,19 @@ ch_query() {
   return "$status"
 }
 
+
 ensure_clickhouse() {
   local hash changed=0 waited=0 file target
   hash="$(printf '%s' "$DATA_STORE_CLICKHOUSE_PASSWORD" | sha256sum | cut -d' ' -f1)"
-  for file in config.d/02-insert-durability.xml config.d/10-clips-profile.xml users.d/10-clips-service-user.xml; do
+  for file in config.d/02-insert-durability.xml config.d/10-clips-profile.xml users.d/10-clips-service-user.xml \
+    users.d/11-clips-audit-users.xml; do
     target="/etc/clickhouse-server/$file"
     case "$file" in
       config.d/02-insert-durability.xml) cat "$CLIPS_SHARE/clickhouse/02-insert-durability.xml" ;;
       config.d/10-clips-profile.xml) render "$CLIPS_SHARE/clickhouse/10-profile.xml.in" ;;
       users.d/10-clips-service-user.xml)
         render "$CLIPS_SHARE/clickhouse/10-service-user.xml.in" | sed "s|@CH_PASSWORD_SHA256@|$hash|g" ;;
+      users.d/11-clips-audit-users.xml) render_audit_users ;;
     esac >"$target.new"
     if ! cmp -s "$target.new" "$target" 2>/dev/null; then
       changed=1
@@ -388,8 +396,11 @@ ensure_clickhouse() {
     waited=$((waited + 2))
   done
   ch_query "CREATE DATABASE IF NOT EXISTS $CH_DATABASE" >/dev/null || die "ClickHouse DB를 만들지 못했다"
+  # 감사 DB는 감사 관리 계정이 만든다(서비스 계정은 다른 DB를 만들 권한이 없다). 표는 server가 기동 때 같은 계정으로 만든다.
+  ensure_audit_database
   log "ClickHouse DB 준비: $CH_DATABASE(계정 $CH_USER, 루프백만). 표는 ingest가 기동 때 create.sql로 만든다"
 }
+
 
 # --- 판 링크 (OP-R5 준비) ---------------------------------------------------------------------------------------
 ensure_current_link() {
