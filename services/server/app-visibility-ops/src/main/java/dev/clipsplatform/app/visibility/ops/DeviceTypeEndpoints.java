@@ -119,10 +119,8 @@ final class DeviceTypeEndpoints {
 
     private ApiResponse retire(long code, Caller caller) {
         try {
-            audit.change(who(caller), ChangeAudit.OPTIONAL, removed -> removed
-                    .filter(DeviceType.class::isInstance).map(DeviceType.class::cast)
-                    .map(before -> entry("ingest.device-type.retire", code, Optional.of(ConfigJson.deviceType(before)),
-                            Optional.empty())),
+            audit.changeOptional(who(caller), DeviceType.class, before -> entry("ingest.device-type.retire", code,
+                    Optional.of(ConfigJson.deviceType(before)), Optional.empty()),
                     () -> config.deviceTypes().retire(code, caller.actor()));
             return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
         } catch (ConfigRejection e) {

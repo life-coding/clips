@@ -98,9 +98,8 @@ final class ListenerEndpoints {
         if (!Listeners.ID.matcher(id).matches()) {
             return OpsProblems.problem(OpsProblems.BAD_REQUEST, "리스너 id 규칙에 맞지 않는다", requestId);
         }
-        audit.change(who(actor, requestId), ChangeAudit.OPTIONAL, removed -> removed
-                .filter(StoredListener.class::isInstance).map(StoredListener.class::cast)
-                .map(before -> entry("ingest.listener.delete", id, Optional.of(view(before).audit()), Optional.empty())),
+        audit.changeOptional(who(actor, requestId), StoredListener.class,
+                before -> entry("ingest.listener.delete", id, Optional.of(view(before).audit()), Optional.empty()),
                 () -> config.listeners().delete(id, actor));
         return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(requestId), "");
     }

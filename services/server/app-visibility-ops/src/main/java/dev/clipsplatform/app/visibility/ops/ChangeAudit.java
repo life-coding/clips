@@ -60,13 +60,6 @@ final class ChangeAudit {
     record Who(long tenantId, String actor, String requestId) {
     }
 
-    /**
-     * 멱등 삭제처럼 {@code Optional}을 돌려주는 모듈 쓰기의 결과 형. 클래스 표기는 형 인자를 담을 수 없어 한 번만 바꿔 둔다 —
-     * 안의 값은 각 describe가 형을 확인하고 꺼낸다.
-     */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    static final Class<Optional<?>> OPTIONAL = (Class) Optional.class;
-
     private final Optional<dev.clipsplatform.platform.audit.AuditLog> outbox;
     private final AuditLog logger;
     private final Clock clock;
@@ -104,6 +97,16 @@ final class ChangeAudit {
                 log.recordInTransaction(tx, event(log.newEventId(), who, entry.get()));
             }
         }, call::run);
+    }
+
+    /**
+     * 멱등 삭제처럼 "지운 것(없으면 빈 값)"을 돌려주는 모듈 쓰기. 클래스 표기는 형 인자를 담을 수 없어 결과 형을 {@code Optional}로만
+     * 확인하고, 안의 값은 {@code valueType}으로 다시 확인한다 — 빈 값이면 바뀐 것이 없어 감사하지 않는다.
+     */
+    <V, E extends Exception> Optional<V> changeOptional(Who who, Class<V> valueType,
+            java.util.function.Function<V, Entry> describe, Call<Optional<V>, E> call) throws E {
+        return change(who, Optional.class, removed -> removed.isPresent() && valueType.isInstance(removed.get())
+                ? Optional.of(describe.apply(valueType.cast(removed.get()))) : Optional.empty(), call);
     }
 
     private AuditEvent event(String eventId, Who who, Entry entry) {

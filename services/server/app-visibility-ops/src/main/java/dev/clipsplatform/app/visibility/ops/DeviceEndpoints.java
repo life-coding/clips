@@ -198,10 +198,8 @@ final class DeviceEndpoints {
 
     private ApiResponse delete(long id, Caller caller) {
         try {
-            audit.change(who(caller), ChangeAudit.OPTIONAL, removed -> removed
-                    .filter(Device.class::isInstance).map(Device.class::cast)
-                    .map(before -> entry("device.delete", "device", Long.toString(id),
-                            Optional.of(ConfigJson.device(before)), Optional.empty())),
+            audit.changeOptional(who(caller), Device.class, before -> entry("device.delete", "device", Long.toString(id),
+                            Optional.of(ConfigJson.device(before)), Optional.empty()),
                     () -> config.registry().delete(caller.tenantId(), id, caller.actor()));
             return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
         } catch (RegistryRejection e) {
