@@ -150,6 +150,21 @@ final class AuditOutbox {
         }
     }
 
+    /**
+     * 적체 수와 가장 오래된 시각. 전달한 행은 지우므로(deleteDelivered) 아웃박스에 남은 것이 곧 적체다.
+     */
+    static AuditLog.Backlog backlogStatus(Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT count(*), min(occurred_at) FROM platform.audit_outbox");
+                ResultSet rows = statement.executeQuery()) {
+            if (!rows.next()) {
+                return new AuditLog.Backlog(0, Optional.empty());
+            }
+            OffsetDateTime oldest = rows.getObject(2, OffsetDateTime.class);
+            return new AuditLog.Backlog(rows.getLong(1), Optional.ofNullable(oldest).map(OffsetDateTime::toInstant));
+        }
+    }
+
     /** 아웃박스 행 하나. */
     record Pending(long seq, AuditEvent event) {
     }

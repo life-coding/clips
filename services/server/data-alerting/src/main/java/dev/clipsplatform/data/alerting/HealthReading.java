@@ -21,13 +21,29 @@ import java.util.OptionalLong;
  * @param forwarder forwarder 전송 상태. 전송 모듈이 없는 구성이면 빈 값
  */
 public record HealthReading(Optional<ProcessRound> processes, Optional<List<DeviceReading>> devices,
-        Optional<ForwarderReading> forwarder) {
+        Optional<ForwarderReading> forwarder, Optional<AuditReading> audit) {
 
     /** 아무것도 모른다. */
-    public static final HealthReading EMPTY = new HealthReading(Optional.empty(), Optional.empty(), Optional.empty());
+    public static final HealthReading EMPTY = new HealthReading(Optional.empty(), Optional.empty(), Optional.empty(),
+            Optional.empty());
 
     public HealthReading {
         devices = devices.map(List::copyOf);
+    }
+
+    /** 감사 적체를 모를 때(감사 조립이 없다 — 시험·옛 조립). */
+    public HealthReading(Optional<ProcessRound> processes, Optional<List<DeviceReading>> devices,
+            Optional<ForwarderReading> forwarder) {
+        this(processes, devices, forwarder, Optional.empty());
+    }
+
+    /**
+     * 감사 아웃박스 적체(access.md §4.4.3, AC-R21, 작업 P5). 본체(ClickHouse) 전달이 멈추면 감사는 아웃박스에 조용히 쌓인다.
+     *
+     * @param pending 아직 본체에 넣지 못한 감사 수
+     * @param oldestPendingAt 그중 가장 오래된 것이 일어난 시각. 없으면 빈 값
+     */
+    public record AuditReading(long pending, Optional<Instant> oldestPendingAt) {
     }
 
     /**

@@ -196,6 +196,29 @@
       "auto_resolve": false,
       "default_enabled": true
     },
+    "sys.audit_backlog": {
+      "$comment": "감사 적체 기본 알람(작업 P5, access.md §4.4.3·AC-R21). 감사가 아웃박스에서 본체(ClickHouse)로 못 넘어가면 조용히 쌓인다 — 10,000건 또는 가장 오래된 것이 10분을 넘으면 알린다. 판정은 server 상태 평가기(HealthEvaluator audit.backlog).",
+      "version": "v0",
+      "id": "sys.audit_backlog",
+      "rule_version": 1,
+      "spec_ref": "AC-R21",
+      "kind": "health",
+      "title": "감사 기록 적체",
+      "help": "감사 기록이 저장소에 들어가지 못하고 쌓인다. 설정 변경은 계속되지만 감사 조회·무결성 검사에 늦게 나타난다",
+      "applies_to": "*",
+      "scope": "process",
+      "health": {
+        "check": "audit.backlog",
+        "params": {
+          "max_pending": 10000,
+          "max_age": "10m"
+        }
+      },
+      "suppress": "15m",
+      "severity": "high",
+      "auto_resolve": true,
+      "default_enabled": true
+    },
     "sys.device_log_gap": {
       "$comment": "기본 알람(A24). alerting.md §4.4.1 #1: 학습 전 마지막 수신 후 5분(G4), 학습 후 MO-R2 판정. 묶음 키 = 장비.",
       "version": "v0",

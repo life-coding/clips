@@ -74,6 +74,28 @@ class HealthEvaluatorTest {
         assertEquals("sys.process_down", clear.ruleId());
     }
 
+    // 감사 적체(작업 P5, AC-R21): 건수 기준 또는 나이 기준 하나만 넘어도 알리고, 비워지면 두 번 뒤 해소한다.
+    @Test
+    void auditBacklogFiresOnCountOrAgeAndClears() {
+        input.set(new HealthReading(Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new HealthReading.AuditReading(3, Optional.of(START)))));
+        assertEquals(List.of(), evaluator.tick(), "조금 쌓였고 오래되지 않았다");
+        input.set(new HealthReading(Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new HealthReading.AuditReading(10_000, Optional.of(START)))));
+        Firing many = single(evaluator.tick());
+        assertEquals("sys.audit_backlog", many.ruleId());
+        assertEquals("server", many.scopeId());
+        input.set(new HealthReading(Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new HealthReading.AuditReading(0, Optional.empty()))));
+        evaluator.tick();
+        assertEquals(Firing.Kind.CLEAR, single(evaluator.tick()).kind(), "두 번 연속 비면 해소");
+
+        // 설정 변경이 드문 장비: 한 건이어도 10분 넘게 못 넘어가면 알린다.
+        input.set(new HealthReading(Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new HealthReading.AuditReading(1, Optional.of(START.minus(Duration.ofMinutes(11)))))));
+        assertEquals("sys.audit_backlog", single(evaluator.tick()).ruleId());
+    }
+
     @Test
     void diskLevelsRaiseSeverity() {
         round(new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of("data", 0.90),

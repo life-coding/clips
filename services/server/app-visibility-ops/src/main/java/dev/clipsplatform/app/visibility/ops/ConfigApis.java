@@ -42,18 +42,19 @@ final class ConfigApis implements AutoCloseable {
      * @param latest 1초 수집의 최신 스냅샷
      * @param history 장비별 마지막 수신 날짜(ClickHouse 일 요약). 없으면 날짜를 모른다
      * @param deviceStaleAfter 장비 "수신 중"과 "끊김"의 경계(device-registry.yaml stale_after_seconds)
+     * @param changes 수신 설정·장비 변경의 감사(변경과 같은 트랜잭션, 작업 P5)
      * @param streamWriteTimeout SSE 쓰기 하나가 막혀도 되는 시간(실시간 원본 스트림)
      */
     ConfigApis(IngestConfig config, List<ScrapeTarget> targets, Supplier<Optional<CollectedSnapshot>> latest,
-            Optional<DeviceHistory> history, Duration deviceStaleAfter, AuditLog audit, Clock clock,
+            Optional<DeviceHistory> history, Duration deviceStaleAfter, AuditLog audit, ChangeAudit changes, Clock clock,
             Duration streamWriteTimeout) {
         this.config = config;
         this.latest = latest;
         this.tables = new IngestTables(targets, clock);
         this.testLogs = new TestLogSender(config, latest, audit, clock);
-        this.listeners = new ListenerEndpoints(config, latest, audit, testLogs);
-        this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, audit, clock);
-        this.deviceTypes = new DeviceTypeEndpoints(config, audit);
+        this.listeners = new ListenerEndpoints(config, latest, changes, testLogs);
+        this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, changes, clock);
+        this.deviceTypes = new DeviceTypeEndpoints(config, changes);
         this.candidates = new CandidateEndpoints(config, tables, audit, clock);
         this.logTypes = new LogTypeEndpoints(config, audit, clock);
         this.unmatched = new UnmatchedStream(candidates, audit, clock, streamWriteTimeout);

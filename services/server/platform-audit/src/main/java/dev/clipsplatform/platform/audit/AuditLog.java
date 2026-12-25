@@ -94,6 +94,24 @@ public final class AuditLog {
     }
 
     /**
+     * 적체 상태(작업 P5, AC-R21): 아직 본체에 못 넣은 수와 그중 가장 오래된 것의 시각.
+     *
+     * @param pending 아직 전달되지 않은 수
+     * @param oldestPendingAt 그중 가장 오래된 것이 일어난 시각. 없으면 빈 값
+     */
+    public record Backlog(long pending, java.util.Optional<java.time.Instant> oldestPendingAt) {
+    }
+
+    /** 적체 상태. 잠금을 잡지 않는다 — 전달기와 겨루지 않는 읽기 하나다(값은 그 순간의 근사다). */
+    public Backlog backlogStatus() {
+        try (Connection connection = dataSource.getConnection()) {
+            return AuditOutbox.backlogStatus(connection);
+        } catch (SQLException e) {
+            throw new AuditStorageException("적체 상태 조회", e);
+        }
+    }
+
+    /**
      * 아직 전달되지 않은 이벤트 수. 적체 감시용이다.
      *
      * <p><b>이 값이 계속 늘면 전달이 멈춘 것이다.</b> 감사는 멈춰도 변경은 계속되므로 조용히 쌓인다 —
