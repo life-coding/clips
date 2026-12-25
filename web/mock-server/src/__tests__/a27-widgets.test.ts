@@ -97,16 +97,16 @@ describe('A27 알람 원천(CC1) — 목 알람 목록', () => {
     });
   });
 
-  it('유형 탭: 룰마다 요청 하나 — 방화벽 탭에는 방화벽 룰의 알람만', () => {
-    for (const [board, id, rule] of [
-      ['monitor.firewall', 'fw.open_alerts', 'fw.mass_block_same_src'],
-      ['monitor.ips', 'ips.open_alerts', 'ips.high_severity_attack'],
-      ['monitor.ddos', 'ddos.open_alerts', 'ddos.attack_start'],
+  it('유형 탭: 룰을 고르지 않는다 — 유형은 화면이 device_type_code로 넣는다(FC1, 사용자 룰 알람도 나오게)', () => {
+    for (const [board, id] of [
+      ['monitor.firewall', 'fw.open_alerts'],
+      ['monitor.ips', 'ips.open_alerts'],
+      ['monitor.ddos', 'ddos.open_alerts'],
     ] as const) {
       const widget = state.content.get(board, context).widgets[id];
       expect(widget?.source.kind).toBe('alerts');
       if (widget?.source.kind !== 'alerts') continue;
-      expect(widget.source.queries.map((q) => q.rule_id)).toEqual([rule]);
+      expect(widget.source.queries.map((q) => q.rule_id)).toEqual([undefined]);
       expect(widget.drilldown?.target).toEqual({ screen: 'alerts' });
     }
   });

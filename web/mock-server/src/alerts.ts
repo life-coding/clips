@@ -14,6 +14,7 @@
 import type { AlertingComponents, AccessComponents } from '@web/api-client';
 import { HttpProblem, badRequest, notFound } from './problems.ts';
 import { evaluateFilter } from './ir-filter.ts';
+import { deviceTypeCodeOf } from './catalog.ts';
 import { INCIDENT, INCIDENT_START_MS } from './incident.ts';
 import type { MockEvent } from './log-store.ts';
 
@@ -124,7 +125,7 @@ const RULES: readonly AlertRule[] = [
     id: 'fw.mass_block_same_src',
     kind: 'realtime',
     title: '방화벽: 같은 출발지 대량 차단',
-    applies_to: ['FIREWALL'],
+    applies_to: ['NGFW'],
     scope: 'device',
     severity: 'high',
     filter: strIn('action', ['deny', 'drop']) as AlertRule['filter'],
@@ -430,6 +431,18 @@ export class AlertStore {
     const kinds = params.getAll('kind');
     for (const kind of kinds) if (!['realtime', 'periodic', 'health'].includes(kind)) throw badRequest(`kind 값이 아니다: ${kind.slice(0, 32)}`);
     const ruleId = params.get('rule_id');
+    // FC1: 장비 유형 코드 — 룰 `applies_to`를 코드로 풀어 겹치는 룰의 알람만. `"*"` 룰·풀 수 없는 룰은 들지 않는다(alerting.yaml).
+    const rawTypes = params.getAll('device_type_code');
+    const types = new Set(rawTypes.map(Number));
+    if (rawTypes.length > 16 || [...types].some((code) => !Number.isInteger(code) || code < 1 || code > 4_294_967_295)) {
+      throw badRequest('device_type_code는 1 이상의 정수, 16개까지다.');
+    }
+    const ruleMatchesTypes = (id: string): boolean => {
+      const applies = (this.ruleLookup?.(id) ?? RULES.find((candidate) => candidate.id === id))?.applies_to;
+      if (applies === undefined || applies === '*') return false;
+      const codes = applies.map(deviceTypeCodeOf);
+      return codes.every((code) => code !== null) && codes.some((code) => code !== null && types.has(code));
+    };
     const condition = params.get('condition_state');
     if (condition !== null && condition !== 'active' && condition !== 'cleared') throw badRequest('condition_state는 active·cleared 중 하나다.');
     const sort = params.get('sort') ?? 'severity';
@@ -453,6 +466,7 @@ export class AlertStore {
       .filter((alert) => condition === null || alert.condition_state === condition)
       .filter((alert) => kinds.length === 0 || kinds.includes(alert.kind))
       .filter((alert) => ruleId === null || alert.rule_id === ruleId)
+      .filter((alert) => types.size === 0 || ruleMatchesTypes(alert.rule_id))
       .filter((alert) => assignee === null || alert.assignee?.id === assignee)
       .filter((alert) => from === null || alert.last_at >= from)
       .filter((alert) => to === null || alert.last_at < to)

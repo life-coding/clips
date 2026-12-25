@@ -20,9 +20,11 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 
@@ -36,16 +38,31 @@ final class AlertQueries {
     static final int DETAIL_NOTIFICATIONS = 50;
 
     private static final Pattern ALERT_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    /** alerting.yaml listAlerts {@code device_type_code} maxItems — devices/status와 같다(BoardView.device_types 상한). */
+    static final int MAX_DEVICE_TYPE_CODES = 16;
+    /** device-registry.yaml {@code DeviceTypeCode}: 1 ~ uint32 최대(레코드 {@code device_type}). 0은 미지정이라 받지 않는다. */
+    private static final long MAX_DEVICE_TYPE_CODE = 4_294_967_295L;
+
+    /** 장비 유형 코드 → 그 코드에 걸린 룰 ID(Rules#idsAppliedTo). 알람에는 장비 유형 칸이 없어 룰로 고른다(FC1). */
+    @FunctionalInterface
+    interface RuleTypeScope {
+        Set<String> ruleIds(long tenantId, Set<Long> codes);
+    }
 
     private final DataSource dataSource;
     private final OperatorDirectory operators;
     private final TypedConditions conditions;
+    private final RuleTypeScope ruleScope;
 
-    /** @param conditions H34 전에 저장된 근거 필터를 읽을 때 고친다(TypedConditions.repair) */
-    AlertQueries(DataSource dataSource, OperatorDirectory operators, TypedConditions conditions) {
+    /**
+     * @param conditions H34 전에 저장된 근거 필터를 읽을 때 고친다(TypedConditions.repair)
+     * @param ruleScope {@code device_type_code} 거르기에 쓸 룰 범위
+     */
+    AlertQueries(DataSource dataSource, OperatorDirectory operators, TypedConditions conditions, RuleTypeScope ruleScope) {
         this.dataSource = dataSource;
         this.operators = operators;
         this.conditions = conditions;
+        this.ruleScope = ruleScope;
     }
 
     static boolean validId(String id) {
@@ -102,6 +119,21 @@ final class AlertQueries {
         anyOf(query, "severity", 6, value -> Wire.Severity.of(value).isPresent(), sql, values);
         anyOf(query, "kind", 3, value -> Wire.RuleKind.of(value).isPresent(), sql, values);
         equal(query, "rule_id", BuiltinRules.RULE_ID, sql, values);
+        Set<Long> codes = deviceTypeCodes(query);
+        if (!codes.isEmpty()) {
+            Set<String> ruleIds = ruleScope.ruleIds(operator.tenantId(), codes);
+            if (ruleIds.isEmpty()) {
+                // 그 유형에 걸린 룰이 없다 — 알람도 없다. 빈 IN ()은 SQL 문법 오류라 질의하지 않고 빈 쪽을 준다.
+                return emptyPage();
+            }
+            sql.append(" AND rule_id IN (");
+            int i = 0;
+            for (String ruleId : ruleIds) {
+                sql.append(i++ == 0 ? "?" : ", ?");
+                values.add(ruleId);
+            }
+            sql.append(')');
+        }
         Optional<String> scopeType = single(query, "scope_type");
         if (scopeType.isPresent()) {
             if (!Wire.SCOPE_TYPES.contains(scopeType.get())) {
@@ -170,6 +202,34 @@ final class AlertQueries {
                             .put("has_more", next.isPresent()).build())
                     .build();
         });
+    }
+
+    /** {@code device_type_code}(여러 번). 정수 1 ~ uint32 최대, 16개까지. 모르는 코드는 오류가 아니다(걸린 룰이 없을 뿐). */
+    private static Set<Long> deviceTypeCodes(Map<String, List<String>> query) throws Rejection {
+        List<String> given = query.getOrDefault("device_type_code", List.of());
+        if (given.size() > MAX_DEVICE_TYPE_CODES) {
+            throw Rejection.badRequest("device_type_code는 " + MAX_DEVICE_TYPE_CODES + "개까지다");
+        }
+        Set<Long> codes = new HashSet<>();
+        for (String text : given) {
+            long code;
+            try {
+                code = Long.parseLong(text);
+            } catch (NumberFormatException e) {
+                throw Rejection.badRequest("device_type_code는 1 이상 정수다");
+            }
+            if (code < 1 || code > MAX_DEVICE_TYPE_CODE) {
+                throw Rejection.badRequest("device_type_code는 1~" + MAX_DEVICE_TYPE_CODE + "이다");
+            }
+            codes.add(code);
+        }
+        return codes;
+    }
+
+    private static JsonObject emptyPage() {
+        return JsonObject.builder().put("alerts", JsonArray.of(List.of()))
+                .put("page", JsonObject.builder().put("next_cursor", Json.ofNull()).put("has_more", false).build())
+                .build();
     }
 
     /** 커서에 넣을 마지막 행의 정렬 칸. */

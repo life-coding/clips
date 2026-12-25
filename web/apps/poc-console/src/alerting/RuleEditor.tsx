@@ -6,11 +6,13 @@
  * 이름 → 7일 미리보기 → 바닥 고정 줄(지금 막힌 이유 · 취소 · 저장). 머리 아래 줄은 "저장하면 실시간(5초) / 주기(30초) — 이유"다.
  *
  * 조건의 기준은 DSL 글 하나다. 조건 줄 모드는 그 글을 고친다(AND로 이은 단순 비교만 줄이 된다 — 그 밖은 DSL로만).
- * 저장하는 것은 IR이다(dsl-ir.ts). 필드 목록(`GET /api/v1/logs/fields`)의 타입으로 값을 읽는다.
+ * 저장하는 것은 IR이다. DSL → IR은 server가 한다(`POST /api/v1/query/parse`, FC1 — 검색과 같은 파서·필드 목록). 고치는 동안
+ * 잠깐 멈춘 뒤(300ms) 묻고, 답을 기다리는 동안은 저장을 막는다. 필드 목록(`GET /api/v1/logs/fields`)은 이름 고르개에만 쓴다.
  */
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import {
   createAlertRule,
+  parseQueryDsl,
   listAllLogFields,
   listDeviceTypes,
   listNotificationChannels,
@@ -32,7 +34,8 @@ import {
   SEVERITY_LABEL,
   SUPPRESS_OPTIONS,
   WINDOW_OPTIONS,
-  checkCondition,
+  conditionOfError,
+  conditionOfParse,
   durationText,
   estimateKind,
   irToRows,
@@ -41,6 +44,7 @@ import {
   rowsToDsl,
   ruleDraftErrors,
   ruleSpecOf,
+  type ConditionCheck,
   type ConditionRow,
   type RuleDraft,
   type RowOp,
@@ -99,29 +103,20 @@ function toggle<T>(list: readonly T[], value: T): T[] {
 
 export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }: RuleEditorProps) {
   const [draft, setDraft] = useState<RuleDraft>(initial);
-  const [mode, setMode] = useState<'rows' | 'dsl'>(() => (irToRowsFromDsl(initial.dsl) === null ? 'dsl' : 'rows'));
+  // 조건 줄로 보일 수 있는지는 server가 IR로 바꾼 뒤에 안다. 그 전(null)에는 DSL로 보인다. 고치는 룰은 저장된 IR로 바로 정한다.
+  const initialRows = rule?.filter == null ? null : irToRows(rule.filter);
+  const [mode, setMode] = useState<'rows' | 'dsl' | null>(() => (initial.dsl.trim().length === 0 ? 'rows' : rule === undefined ? null : initialRows === null ? 'dsl' : 'rows'));
   const [groupInput, setGroupInput] = useState('');
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [preview, setPreview] = useState<AlertRulePreviewResult | null>(null);
-  const { fields, failed: fieldsFailed } = useFieldTypes();
+  const { fields } = useFieldTypes();
   const refs = useRuleRefs();
   const listId = useId();
   const titleId = useId();
   const dslId = useId();
   const editing = rule !== undefined;
-
-  const byName = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const field of fields) {
-      map.set(field.name, field.type);
-      for (const alias of field.aliases ?? []) if (!map.has(alias)) map.set(alias, field.type);
-    }
-    return map;
-  }, [fields]);
-  // 필드 목록이 오기 전·실패했을 때는 이름 규칙만 보고 글자 필드로 읽는다. 목록이 오면 다시 읽는다.
-  const typeOf = useCallback((name: string): string | null => (byName.size === 0 ? (/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(name) ? 'string' : null) : (byName.get(name) ?? null)), [byName]);
 
   const set = (patch: Partial<RuleDraft>): void => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -130,8 +125,9 @@ export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }:
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
-  const condition = useMemo(() => checkCondition(draft.dsl, typeOf), [draft.dsl, typeOf]);
+  const condition = useParsedCondition(draft.dsl);
   const rows = useMemo(() => (condition.kind === 'ok' ? irToRows(condition.filter) : condition.kind === 'empty' ? [] : null), [condition]);
+  const shownMode = mode ?? 'dsl';
   const errors = ruleDraftErrors(draft, condition);
   const spec = ruleSpecOf(draft, condition);
   const firstError = Object.values(errors)[0]?.[0] ?? null;
@@ -143,7 +139,13 @@ export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }:
   const show = (key: string): readonly string[] | undefined => (touched ? errors[key] : undefined);
 
   const setRows = (next: readonly ConditionRow[]): void => set({ dsl: rowsToDsl(next) });
-  const [draftRows, setDraftRows] = useState<readonly ConditionRow[]>(() => irToRowsFromDsl(initial.dsl) ?? []);
+  const [draftRows, setDraftRows] = useState<readonly ConditionRow[]>(() => initialRows ?? []);
+  // 새 룰(검색에서 연 것): 첫 해석 결과로 줄 모드를 고른다. 사용자가 모드를 바꿨으면(null이 아니면) 건드리지 않는다.
+  useEffect(() => {
+    if (mode !== null || condition.kind === 'checking') return;
+    setDraftRows(rows ?? []);
+    setMode(rows === null ? 'dsl' : 'rows');
+  }, [mode, condition, rows]);
   // 조건 줄은 빈 줄(필드·값을 아직 안 적은 줄)도 화면에 남아야 해서 따로 든다. DSL 글은 채운 줄로만 만든다.
   const editRows = (next: readonly ConditionRow[]): void => {
     setDraftRows(next);
@@ -219,7 +221,7 @@ export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }:
             <span className="als-spacer" />
             <SegmentedControl<'rows' | 'dsl'>
               ariaLabel="조건 쓰는 법"
-              value={mode}
+              value={shownMode}
               options={[
                 { value: 'rows', label: '조건 줄' },
                 { value: 'dsl', label: 'DSL' },
@@ -230,7 +232,7 @@ export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }:
               }}
             />
           </h3>
-          {mode === 'rows' ? (
+          {shownMode === 'rows' ? (
             <ConditionRows rows={draftRows} listId={listId} onChange={editRows} />
           ) : (
             <label className="fw-field" htmlFor={dslId}>
@@ -254,8 +256,8 @@ export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }:
               {condition.message}
             </p>
           )}
-          {mode === 'dsl' && rows === null && condition.kind === 'ok' && <p className="fw-hint">OR·NOT·범위가 든 조건이라 조건 줄로는 고치지 못한다 — DSL로 고친다.</p>}
-          {fieldsFailed && <p className="fw-hint">필드 목록을 읽지 못해 값의 타입을 모른다 — 숫자·IP 필드는 저장할 때 server가 거절할 수 있다.</p>}
+          {shownMode === 'dsl' && rows === null && condition.kind === 'ok' && <p className="fw-hint">OR·NOT·범위가 든 조건이라 조건 줄로는 고치지 못한다 — DSL로 고친다.</p>}
+          {condition.kind === 'checking' && <p className="fw-hint">조건을 확인하는 중…</p>}
           <FieldError messages={show('condition')} />
           <div className="fw-field">
             <span>장비 유형</span>
@@ -419,10 +421,34 @@ export function RuleEditor({ initial, rule, origin, onDirty, onClose, onSaved }:
   );
 }
 
-/** DSL 글 → 조건 줄(필드 타입을 모르는 채 이름만으로 읽는다 — 줄 모양을 고를 때만 쓴다). */
-function irToRowsFromDsl(dsl: string): ConditionRow[] | null {
-  const check = checkCondition(dsl, (name) => (/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(name) ? 'string' : null));
-  return check.kind === 'ok' ? irToRows(check.filter) : check.kind === 'empty' ? [] : null;
+/** 고치다 멈춘 뒤 묻기까지(ms). 글자마다 묻지 않는다. */
+const PARSE_DEBOUNCE_MS = 300;
+
+/**
+ * DSL 글 → 조건 상태. server(`POST /api/v1/query/parse`)가 IR로 바꾼다. 빈 글(공백만)은 묻지 않고 "조건 없음"이다(server 규칙과 같다).
+ * 글이 바뀌면 진행 중 요청을 끊는다 — 늦게 온 옛 답이 새 글의 결과를 덮지 않게.
+ */
+export function useParsedCondition(dsl: string): ConditionCheck {
+  const [result, setResult] = useState<{ readonly dsl: string; readonly check: ConditionCheck } | null>(null);
+  const blank = dsl.trim().length === 0;
+  useEffect(() => {
+    if (blank) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      parseQueryDsl(dsl, { signal: controller.signal }).then(
+        (response) => setResult({ dsl, check: conditionOfParse(response.filter as Record<string, unknown> | null) }),
+        (cause: unknown) => {
+          if (!controller.signal.aborted) setResult({ dsl, check: conditionOfError(cause) });
+        },
+      );
+    }, PARSE_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [dsl, blank]);
+  if (blank) return { kind: 'empty' };
+  return result !== null && result.dsl === dsl ? result.check : { kind: 'checking' };
 }
 
 function ConditionRows({ rows, listId, onChange }: { readonly rows: readonly ConditionRow[]; readonly listId: string; readonly onChange: (rows: readonly ConditionRow[]) => void }) {

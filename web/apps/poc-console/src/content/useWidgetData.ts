@@ -248,10 +248,13 @@ export function compareAlerts(sort: ContentAlertsSource['sort']): (a: Alert, b: 
 /**
  * 알람 원천(README §4.35): 요청(룰)마다 `GET /api/v1/alerts`를 부르고 받은 행을 합쳐 `sort` 순서로 다시 늘어놓은 뒤 `limit`까지.
  * 화면의 장비 고르개·인자·알약은 붙이지 않는다(그 API에 그런 인자가 없다). `range: board`면 화면 기간을 `from`·`to`로.
+ * 장비 유형 보기·탭 보드면 그 유형 코드를 `device_type_code`로 넣는다(장비 상태 원천과 같은 자리 값, FC1) — server가 룰 `applies_to`로
+ * 골라 사용자 룰(`user.*`)의 알람도 그 유형 탭에 나온다.
  * 응답 하나라도 `has_more`면 합친 결과도 잘린 것이다("N+").
  */
 async function fetchAlerts(source: ContentAlertsSource, inputs: WidgetDataInputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
   const window = source.range === 'board' ? { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString() } : {};
+  const codes = inputs.slot?.typeCodes ?? [];
   const pages = await Promise.all(
     source.queries.map((query) => {
       const filter = {
@@ -260,6 +263,7 @@ async function fetchAlerts(source: ContentAlertsSource, inputs: WidgetDataInputs
         ...(query.severity === undefined ? {} : { severities: query.severity }),
         ...(query.kind === undefined ? {} : { kinds: query.kind }),
         ...(query.rule_id === undefined ? {} : { ruleId: query.rule_id }),
+        ...(codes.length === 0 ? {} : { deviceTypeCodes: codes }),
         ...window,
         sort: source.sort,
         limit: source.limit,
