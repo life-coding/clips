@@ -1,4 +1,4 @@
-# 감사로그 조회 API v0 (작업 S19, S28 보강)
+# 감사로그 조회 API v0 (작업 S19, S28 보강, P4 대상 종류 거르기)
 #
 # ADR-0006(감사로그 모델) 승인(2026-12-20)의 계약 면이고, 구현은 P2(`platform-audit`)·P5(조회·무결성 검사)·F-a(ClickHouse 본체)다.
 # S28: docs/spec/access.md 확정 v1 §4.4(MVP 감사 = 주요 설정 변경만, AC-D4)·§4.5.1(CSV·무결성 검사 경로)을 반영했다.
@@ -96,6 +96,15 @@ paths:
           schema:
             type: string
             maxLength: 128
+        - name: resource_type
+          in: query
+          required: false
+          description: |
+            (P4) 대상 종류로 거르기 — `AuditTarget.resource_type`과 **정확히 같은** 값만(`device`, `rule`, `user` …).
+            대상이 없는 이벤트(`target: null`)는 이 인자가 오면 빠진다.
+          schema:
+            type: string
+            maxLength: 64
         - name: action
           in: query
           required: false
@@ -494,6 +503,10 @@ components:
         actor_id:
           type: string
           maxLength: 128
+        resource_type:
+          description: (P4) 대상 종류. `GET /api/v1/audit-events`의 `resource_type`과 같다
+          type: string
+          maxLength: 64
         actions:
           type: array
           minItems: 1
