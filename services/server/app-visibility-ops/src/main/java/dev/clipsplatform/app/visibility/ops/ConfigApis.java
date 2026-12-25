@@ -56,7 +56,7 @@ final class ConfigApis implements AutoCloseable {
         this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, changes, clock);
         this.deviceTypes = new DeviceTypeEndpoints(config, changes);
         this.candidates = new CandidateEndpoints(config, tables, audit, clock);
-        this.logTypes = new LogTypeEndpoints(config, audit, clock);
+        this.logTypes = new LogTypeEndpoints(config, changes, clock);
         this.unmatched = new UnmatchedStream(candidates, audit, clock, streamWriteTimeout);
     }
 
