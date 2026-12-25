@@ -97,9 +97,9 @@ final class Wire {
     static final String CONDITION_ACTIVE = "active";
     static final String CONDITION_CLEARED = "cleared";
 
-    /** 대상 종류(alert-rule.schema.json AlertScopeType). */
+    /** 대상 종류(alert-rule.schema.json AlertScopeType). {@code report}는 보고서 생성·발송 실패 알람(H38, RP-D10)의 대상이다. */
     static final java.util.Set<String> SCOPE_TYPES = java.util.Set.of("tenant", "site", "device", "listener",
-            "process", "log_type", "channel");
+            "process", "log_type", "channel", "report");
 
     /** 사용자 룰이 고를 수 있는 대상(위협 룰). */
     static final java.util.Set<String> USER_SCOPES = java.util.Set.of("tenant", "site", "device");

@@ -24,6 +24,9 @@ dependencies {
     "implementation"(project(":services:server:data-alerting"))
     // 전송 규칙·스냅샷·전송 상태(H32): 공개 API(/api/v1/forwarding/*)와 내부 경로(/internal/forwarding/*).
     "implementation"(project(":services:server:data-forwarding"))
+    // 보고서(H38): 예약·이력·생성 작업·API(app-visibility-report)와 예약 깨우기(platform-scheduler)를 조립한다.
+    "implementation"(project(":services:server:app-visibility-report"))
+    "implementation"(project(":services:server:platform-scheduler"))
     // 기본 알람 룰 묶음(schema/gen/json/alert-rules.json, A24)을 클래스패스에서 읽어 알람 모듈에 싣는다(H32 — H30 TODO).
     "implementation"(project(":schema:model"))
     // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 데이터 소스를 만드는 곳이 조립이다. data-ingest-config와 같은 버전.

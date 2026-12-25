@@ -94,6 +94,8 @@ public final class Alerting implements AutoCloseable {
     private final AtomicReference<PeriodicJob> periodic = new AtomicReference<>();
     /** 알람 상세의 주의 문장(S30). 질의 경로가 이어지기 전({@link #attachJobs} 전)에는 빈 값 — 주의 문장은 늘 {@code null}이다. */
     private final AtomicReference<AlertCautions> cautions = new AtomicReference<>();
+    /** 메일 발송기. 통지와 보고서 메일(H38 — {@link #mail()})이 같이 쓴다(상태가 없다). */
+    private final SmtpSender smtp;
 
     private Alerting(DataSource dataSource, AuditLog auditLog, Settings settings, Clock clock, AddressPolicy addresses,
             List<Duration> retryDelays) {
@@ -112,7 +114,8 @@ public final class Alerting implements AutoCloseable {
         this.handling = new AlertHandling(dataSource, settings.operators(), clock);
         this.queries = new AlertQueries(dataSource, settings.operators(), conditions);
         this.maintenance = new MaintenanceWindows(dataSource, audit, settings.operators(), clock);
-        this.notifier = new Notifier(dataSource, channels, new WebhookSender(addresses, clock), new SmtpSender(),
+        this.smtp = new SmtpSender();
+        this.notifier = new Notifier(dataSource, channels, new WebhookSender(addresses, clock), smtp,
                 settings.console(), metrics, clock, settings.publicUrl(), this::notifyFailure, intake::purgeSeen,
                 retryDelays);
         this.api = new AlertingApi(this);
@@ -147,6 +150,76 @@ public final class Alerting implements AutoCloseable {
     public AlertingApi api() {
         return api;
     }
+
+    /**
+     * 알림 채널(메일)로 메일 보내기 — 보고서 모듈이 쓴다(report.md §4.6, RP-D11). 채널의 비밀번호는 이 모듈 안에서만 푼다.
+     * 꺼진 채널·메일이 아닌 채널로는 보내지 않는다(쓸 수 없는 이유를 결과로 준다).
+     */
+    public ChannelMail mail() {
+        return new ChannelMail() {
+            @Override
+            public Optional<String> unusable(long tenantId, String channelId) {
+                Optional<Channels.Channel> channel = channels.find(tenantId, channelId);
+                if (channel.isEmpty()) {
+                    return Optional.of("그런 알림 채널이 없다");
+                }
+                if (!Channels.EMAIL.equals(channel.get().type())) {
+                    return Optional.of("메일 채널이 아니다");
+                }
+                if (!channel.get().enabled()) {
+                    return Optional.of("알림 채널이 꺼져 있다");
+                }
+                return Optional.empty();
+            }
+
+            @Override
+            public Result send(long tenantId, String channelId, List<String> recipients, String subject, String text,
+                    String messageId, List<Attachment> attachments) {
+                Optional<String> unusable = unusable(tenantId, channelId);
+                if (unusable.isPresent()) {
+                    return new Result(false, Optional.of("channel_unusable"), unusable);
+                }
+                Channels.Channel channel = channels.find(tenantId, channelId).orElseThrow();
+                return Result.of(smtp.send(channel, new SmtpSender.Mail(subject, text, messageId, attachments),
+                        recipients));
+            }
+        };
+    }
+
+    /**
+     * 보고서 시스템 알람을 내거나 해소한다(RP-R9·RP-D10 — {@code sys.report_failure}·{@code sys.report_delivery_failure}, 대상 종류
+     * {@code report}). 화면으로만 간다({@link RuleDefinition#consoleOnly()}) — 생성 실패의 소유자 메일은 보고서 모듈이 따로 보낸다.
+     * 룰이 콘텐츠에 없으면 경고 로그만 남기고 돌아온다(통지 실패 알람과 같은 규칙 — 보고서 생성 결과를 바꾸지 않는다).
+     *
+     * @param ruleId {@link #REPORT_FAILURE_RULE} 또는 {@link #REPORT_DELIVERY_FAILURE_RULE}
+     * @param scopeId 예약 ID(예약 없는 실행이면 실행 ID)
+     * @param firing 참이면 내고, 거짓이면 해소한다(열린 알람이 없으면 아무 일도 없다)
+     * @param memo 사람이 읽는 한 줄(이유). 장비 문자열을 넣지 않는다
+     */
+    public void reportAlarm(long tenantId, String ruleId, String scopeId, boolean firing, String memo) {
+        if (!REPORT_FAILURE_RULE.equals(ruleId) && !REPORT_DELIVERY_FAILURE_RULE.equals(ruleId)) {
+            throw new IllegalArgumentException("보고서 알람 룰이 아니다: " + ruleId);
+        }
+        Optional<RuleDefinition> rule = rules.find(tenantId, ruleId);
+        if (rule.isEmpty()) {
+            LOG.log(System.Logger.Level.WARNING, "보고서 알람 룰({0})이 콘텐츠에 없어 알람을 내지 못한다: scope_id={1}", ruleId,
+                    scopeId);
+            return;
+        }
+        Instant now = clock.instant();
+        // 발동 ID는 멱등 키다 — 같은 알람을 두 번 내지 않게 하려는 것은 열린 알람 색인(묶음 키)이 한다. 여기서는 겹치지 않게만.
+        String firingId = (firing ? "rf-" : "rc-") + Long.toString(now.toEpochMilli(), 36) + "-"
+                + Integer.toHexString((ruleId + scopeId).hashCode());
+        Firing event = new Firing(firingId, firing ? Firing.Kind.FIRE : Firing.Kind.CLEAR, rule.get().id(),
+                rule.get().ruleVersion(), tenantId, OptionalLong.empty(), scopeId, List.of(), firing ? 1 : 0, now, now,
+                now, false, Optional.of(memo), Optional.empty());
+        accept(List.of(event), System.nanoTime());
+    }
+
+    /** 보고서 생성 실패 시스템 알람의 룰 ID(RP-D10, spec/content/README.md §4.33 {@code report.failure}). */
+    public static final String REPORT_FAILURE_RULE = RuleDefinition.REPORT_FAILURE_RULE;
+    /** 보고서 발송 실패 시스템 알람의 룰 ID({@code report.delivery_failure}). */
+    public static final String REPORT_DELIVERY_FAILURE_RULE = RuleDefinition.REPORT_DELIVERY_FAILURE_RULE;
 
     /** 유지보수 창(HTTP는 {@link #api()}의 /api/v1/maintenance-windows). */
     MaintenanceWindows maintenance() {

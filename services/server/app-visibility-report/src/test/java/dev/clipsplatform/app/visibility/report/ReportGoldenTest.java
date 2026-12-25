@@ -1,0 +1,167 @@
+package dev.clipsplatform.app.visibility.report;
+
+// 위젯 해석 골든(RP-D2, spec/content/report-goldens.json): 보고서 화면 report.summary의 위젯마다, 부른 질의(기간·간격·차례)와
+// 결과 모양(타일 값·표 행·순위 변화·시계열 버킷)이 웹과 같은 규칙인지 본다. 웹도 같은 파일을 읽는다(J 후속 — 지금은 server만).
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.data.query.QueryException;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonNull;
+import dev.clipsplatform.data.query.json.JsonObject;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+
+class ReportGoldenTest {
+
+    static JsonObject goldens() throws IOException, dev.clipsplatform.data.query.json.JsonParseException {
+        Path file = Path.of(System.getProperty("spec.dir"), "content", "report-goldens.json");
+        return (JsonObject) Json.parse(Files.readString(file));
+    }
+
+    @Test
+    void everySummaryWidgetHasAGolden() throws Exception {
+        Set<String> covered = new HashSet<>();
+        for (Json item : Js.array(goldens(), "cases")) {
+            covered.add(Js.text((JsonObject) item, "widget").orElseThrow());
+        }
+        Set<String> widgets = new HashSet<>();
+        ReportFixture.summary().widgets().forEach(widget -> widgets.add(Js.text(widget, "id").orElseThrow()));
+        assertEquals(widgets, covered, "report.summary의 위젯마다 골든 사례가 하나 이상 있다(RP-D2)");
+    }
+
+    @TestFactory
+    Stream<DynamicTest> goldenCases() throws Exception {
+        List<DynamicTest> tests = new ArrayList<>();
+        for (Json item : Js.array(goldens(), "cases")) {
+            JsonObject golden = (JsonObject) item;
+            tests.add(DynamicTest.dynamicTest(Js.text(golden, "name").orElseThrow(), () -> check(golden)));
+        }
+        return tests.stream();
+    }
+
+    private static void check(JsonObject golden) throws Exception {
+        JsonObject widget = ReportFixture.widget(Js.text(golden, "widget").orElseThrow());
+        JsonObject rangeJson = Js.object(golden, "range");
+        WidgetQuery.Range range = new WidgetQuery.Range(Instant.parse(Js.text(rangeJson, "from").orElseThrow()),
+                Instant.parse(Js.text(rangeJson, "to").orElseThrow()));
+        List<Json> results = Js.array(golden, "results");
+        List<JsonObject> requests = new ArrayList<>();
+        WidgetRunner.Stats stats = ir -> {
+            JsonObject result = (JsonObject) results.get(requests.size());
+            requests.add(ir);
+            Optional<String> error = Js.text(result, "error");
+            if (error.isPresent()) {
+                throw new QueryException(error.get(), "골든 실패 결과");
+            }
+            List<List<Object>> rows = new ArrayList<>();
+            for (Json row : Js.array(result, "rows")) {
+                List<Object> cells = new ArrayList<>();
+                for (Json cell : ((JsonArray) row).items()) {
+                    cells.add(Js.value(cell));
+                }
+                rows.add(cells);
+            }
+            return new WidgetData.StatsResult(Js.texts(result, "columns"), rows, false, Optional.empty());
+        };
+        WidgetData data = WidgetRunner.run(widget, range, ReportPeriods.compare(range, ReportFixture.SEOUL), stats);
+        JsonObject expect = Js.object(golden, "expect");
+        JsonObject request = Js.object(Js.object(widget, "source"), "request");
+        List<Json> expectedRequests = Js.array(expect, "requests");
+        assertEquals(expectedRequests.size(), requests.size(), "부른 질의 수");
+        for (int i = 0; i < requests.size(); i++) {
+            checkRequest(request, (JsonObject) expectedRequests.get(i), requests.get(i));
+        }
+        assertEquals(Js.object(expect, "view"), view(ItemShaper.shape(widget, data)));
+    }
+
+    /** time_range·간격만 다르고 나머지는 펼친 request 그대로(filter·source·집계의 다른 칸). */
+    private static void checkRequest(JsonObject request, JsonObject expected, JsonObject actual) {
+        JsonObject time = Js.object(expected, "time_range");
+        assertEquals(JsonObject.builder().put("from", Js.text(time, "from").orElseThrow())
+                .put("to", Js.text(time, "to").orElseThrow()).put("field", "event_time").build(),
+                actual.find("time_range").orElseThrow(), "time_range");
+        JsonObject aggregation = Js.object(actual, "aggregation");
+        Json interval = expected.find("interval").orElse(JsonNull.INSTANCE);
+        assertEquals(interval, aggregation.find("interval").filter(ignored -> WidgetQuery.isTimeSeries(aggregation))
+                .orElse(JsonNull.INSTANCE), "간격");
+        Map<String, Json> rest = new LinkedHashMap<>(actual.members());
+        rest.remove("time_range");
+        Map<String, Json> original = new LinkedHashMap<>(request.members());
+        assertEquals(original.keySet(), rest.keySet(), "IR 칸");
+        for (String name : original.keySet()) {
+            if (!"aggregation".equals(name)) {
+                assertEquals(original.get(name), rest.get(name), name);
+            }
+        }
+        Map<String, Json> sentAggregation = new LinkedHashMap<>(aggregation.members());
+        Map<String, Json> writtenAggregation = new LinkedHashMap<>(Js.object(request, "aggregation").members());
+        sentAggregation.remove("interval");
+        writtenAggregation.remove("interval");
+        assertEquals(writtenAggregation, sentAggregation, "집계의 간격 밖 칸");
+    }
+
+    /** ItemView → 골든 모양. */
+    static JsonObject view(ItemView view) {
+        return switch (view) {
+            case ItemView.Stat stat -> JsonObject.builder().put("kind", "stat").put("value", number(stat.value()))
+                    .put("previous", number(stat.previous())).build();
+            case ItemView.Table table -> JsonObject.builder().put("kind", "table")
+                    .put("columns", Js.strings(table.columns().stream().map(ItemView.Column::column).toList()))
+                    .put("rows", JsonArray.of(table.values().stream().<Json>map(row -> JsonArray.of(row.stream()
+                            .map(Js::scalar).toList())).toList()))
+                    .put("rank_changes", table.rankChanges().<Json>map(changes -> JsonArray.of(changes.stream()
+                            .map(Js::nullable).toList())).orElse(JsonNull.INSTANCE))
+                    .build();
+            case ItemView.Series series -> {
+                List<Json> lines = new ArrayList<>();
+                int last = series.buckets().size() - 1;
+                boolean openTail = false;
+                for (ItemView.Line line : series.lines()) {
+                    JsonObject.Builder nonzero = JsonObject.builder();
+                    for (int i = 0; i < series.buckets().size(); i++) {
+                        Double value = line.values().get(i);
+                        if (value == null) {
+                            assertEquals(last, i, "null은 마지막 열린 버킷뿐");
+                            openTail = true;
+                        } else if (value != 0) {
+                            nonzero.put(series.buckets().get(i).toString(), Js.scalar(whole(value)));
+                        }
+                    }
+                    lines.add(JsonObject.builder().put("value", Js.scalar(line.value()))
+                            .put("total", Js.scalar(whole(line.total()))).put("nonzero", nonzero.build()).build());
+                }
+                assertTrue(series.buckets().size() > 0);
+                yield JsonObject.builder().put("kind", "series").put("interval", series.interval())
+                        .put("bucket_count", series.buckets().size())
+                        .put("first_bucket", series.buckets().get(0).toString())
+                        .put("last_bucket", series.buckets().get(last).toString())
+                        .put("open_tail", openTail).put("lines", JsonArray.of(lines)).build();
+            }
+        };
+    }
+
+    private static Json number(Optional<Double> value) {
+        return value.<Json>map(v -> Js.scalar(whole(v))).orElse(JsonNull.INSTANCE);
+    }
+
+    /** 골든은 정수로 적는다 — 정수인 수는 long으로 비교한다. */
+    private static Object whole(double value) {
+        return value == Math.rint(value) ? (Object) (long) value : (Object) value;
+    }
+}

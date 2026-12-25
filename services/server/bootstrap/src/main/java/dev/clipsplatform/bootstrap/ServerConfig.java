@@ -62,6 +62,23 @@ public final class ServerConfig {
 
     /** 내보내기 기본 경로. 저장소·Journal과 섞이지 않는 자리다. */
     private static final String DEFAULT_EXPORT_DIR = "./data/export";
+
+    /**
+     * 보고서 결과 파일 영역(report.md §4.7, 작업 H38). 내보내기와 따로다 — 내보내기는 7일·1 GiB, 보고서는 1년·영역 5 GiB라 정리 규칙이 다르다.
+     */
+    static final String REPORT_DIR = "data.report.dir";
+    private static final String DEFAULT_REPORT_DIR = "./data/report";
+    /** 보고서 파일 보관 일수(RP-D7 1년). */
+    static final String REPORT_KEEP_DAYS = "data.report.keep-days";
+    /** 보고서 영역 전체 상한 바이트(RP-D7 5 GiB). 넘으면 오래된 파일부터 지운다. */
+    static final String REPORT_MAX_STORE_BYTES = "data.report.max-store-bytes";
+    /** 메일 첨부 합계 상한 바이트(RP-D5 10 MiB, 원본 크기). 넘으면 첨부 없이 링크만. */
+    static final String REPORT_ATTACHMENT_MAX_BYTES = "data.report.attachment-max-bytes";
+    /**
+     * 시스템 시간대(RP-N9·RP-D3 — 설치 때 정한다, 기본 Asia/Seoul). 예약 시각·달력 기간(어제·지난주·지난달)을 이 값으로 센다.
+     * IANA 이름만 받는다.
+     */
+    static final String TIME_ZONE = "platform.time.zone";
     static final String LIMIT_MAX_FILTER_NODES = "data.query.limits.max-filter-nodes";
     static final String LIMIT_MAX_DSL_LENGTH = "data.query.limits.max-dsl-length";
     static final String OPS_TARGETS = "app.visibility.ops.targets";
@@ -128,7 +145,8 @@ public final class ServerConfig {
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
-            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.", "data.forwarding.");
+            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.", "data.forwarding.",
+            "data.report.", "platform.time.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -137,7 +155,8 @@ public final class ServerConfig {
             OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT,
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
             SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL, IAM_DEVELOPMENT_NO_AUTH,
-            IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL);
+            IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL,
+            REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -195,10 +214,13 @@ public final class ServerConfig {
     private final AlertingSettings alerting;
     private final IamSettings iam;
     private final ForwardingSettings forwarding;
+    private final ReportConfig report;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
-            Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding) {
+            Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding,
+            ReportConfig report) {
+        this.report = report;
         this.forwarding = forwarding;
         this.iam = iam;
         this.exportDir = exportDir;
@@ -291,7 +313,51 @@ public final class ServerConfig {
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
                 limits, store, ops(merged), database(merged),
                 Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http),
-                forwarding(merged));
+                forwarding(merged), report(merged));
+    }
+
+    /**
+     * 보고서 설정(작업 H38).
+     *
+     * @param dir 결과 파일 영역
+     * @param zone 시스템 시간대
+     * @param keepDays 파일 보관 일수
+     * @param maxStoreBytes 영역 상한
+     * @param attachmentMaxBytes 메일 첨부 합계 상한
+     */
+    public record ReportConfig(Path dir, java.time.ZoneId zone, int keepDays, long maxStoreBytes,
+            long attachmentMaxBytes) {
+    }
+
+    private static ReportConfig report(Map<String, String> merged) {
+        java.time.ZoneId zone;
+        String zoneText = merged.getOrDefault(TIME_ZONE, "Asia/Seoul");
+        try {
+            // 고정 오프셋("+09:00")도 ZoneId로 읽히지만 일광 절약 시간 규칙이 없다 — 지역 이름만 받는다(달력 기간이 틀어지지 않게).
+            if (!zoneText.matches("^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$")) {
+                throw new java.time.DateTimeException("지역 이름이 아니다");
+            }
+            zone = java.time.ZoneId.of(zoneText);
+        } catch (java.time.DateTimeException e) {
+            throw new IllegalArgumentException(TIME_ZONE + ": IANA 시간대 이름이다(예 Asia/Seoul)", e);
+        }
+        int keepDays = integer(merged, REPORT_KEEP_DAYS, 365, 1, 3650);
+        long maxStore = longValue(merged, REPORT_MAX_STORE_BYTES, 5L << 30);
+        long attachment = longValue(merged, REPORT_ATTACHMENT_MAX_BYTES, 10L << 20);
+        if (maxStore < (1L << 20)) {
+            throw new IllegalArgumentException(REPORT_MAX_STORE_BYTES + ": 1 MiB 이상이다");
+        }
+        // 첨부는 0(늘 링크만)부터 50 MiB(결과 파일 상한 — RP-N6)까지.
+        if (attachment < 0 || attachment > (50L << 20)) {
+            throw new IllegalArgumentException(REPORT_ATTACHMENT_MAX_BYTES + ": 0~52428800 밖이다");
+        }
+        return new ReportConfig(Path.of(merged.getOrDefault(REPORT_DIR, DEFAULT_REPORT_DIR)), zone, keepDays, maxStore,
+                attachment);
+    }
+
+    /** 보고서(작업 H38). 설정 저장소가 있을 때만 쓴다. */
+    public ReportConfig report() {
+        return report;
     }
 
     /** 전송(H32): forwarder 주소는 경로·질의·사용자 정보 없는 http://host:port만 받는다(내부 포트는 루프백 평문 — v0). */
@@ -517,7 +583,7 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding);
+                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding, report);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
@@ -588,7 +654,8 @@ public final class ServerConfig {
                         : "(미구성 — 수신 설정 API 503)")
                 + ", iam=" + (iam.developmentBypass() ? "개발 우회(인증 없음)" : "세션 인증")
                 + ", forwarding=[max-enabled=" + forwarding.maxEnabledRules() + ", forwarder="
-                        + forwarding.forwarderUrl().map(URI::toString).orElse("(미구성)") + "]";
+                        + forwarding.forwarderUrl().map(URI::toString).orElse("(미구성)") + "]"
+                + ", report=[dir=" + report.dir() + ", time-zone=" + report.zone().getId() + "]";
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

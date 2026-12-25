@@ -107,11 +107,16 @@ record RuleDefinition(
 
     /** 통지 실패 알람인가 — 화면으로만 보낸다(alerting.yaml "통지": 같은 채널로 실패를 알리면 또 실패한다). */
     boolean consoleOnly() {
-        return NOTIFY_FAILURE_RULE.equals(id);
+        // 보고서 알람도 화면으로만 — 메일로 메일 실패를 알리면 또 실패하고, 생성 실패는 소유자 메일이 따로 간다(RP-D10).
+        return NOTIFY_FAILURE_RULE.equals(id) || REPORT_FAILURE_RULE.equals(id) || REPORT_DELIVERY_FAILURE_RULE.equals(id);
     }
 
     /** 통지 실패 장애 알람의 룰 ID(alerting.md §4.4.1 #6, AL-R14). */
     static final String NOTIFY_FAILURE_RULE = "sys.notify_failure";
+
+    /** 보고서 생성·발송 실패 시스템 알람의 룰 ID(RP-D10, H38). 콘텐츠 룰 파일은 schema/content/alerts가 낸다(A 후속). */
+    static final String REPORT_FAILURE_RULE = "sys.report_failure";
+    static final String REPORT_DELIVERY_FAILURE_RULE = "sys.report_delivery_failure";
 
     /**
      * API 응답 모양(alerting.yaml AlertRule).

@@ -222,4 +222,26 @@ class ServerConfigTest {
             assertFalse(rejected.getMessage().contains("pw@"), "주소의 사용자 정보가 오류 문장에 나온다");
         }
     }
+
+    @Test
+    @DisplayName("보고서(H38): 기본 영역·시간대 Asia/Seoul, 지역 이름이 아닌 시간대·범위 밖 상한은 거절")
+    void reportSettings() {
+        ServerConfig.ReportConfig defaults = ServerConfig.from(Map.of(), Map.of()).report();
+        assertEquals(java.nio.file.Path.of("./data/report"), defaults.dir());
+        assertEquals(java.time.ZoneId.of("Asia/Seoul"), defaults.zone());
+        assertEquals(365, defaults.keepDays());
+        assertEquals(10L << 20, defaults.attachmentMaxBytes());
+        ServerConfig.ReportConfig custom = ServerConfig.from(Map.of("platform.time.zone", "Europe/Berlin",
+                "data.report.attachment-max-bytes", "0"), Map.of()).report();
+        assertEquals("Europe/Berlin", custom.zone().getId());
+        assertEquals(0, custom.attachmentMaxBytes(), "0이면 늘 링크만");
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of("platform.time.zone", "+09:00"), Map.of()), "고정 오프셋은 받지 않는다");
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of("platform.time.zone", "Mars/Olympus"), Map.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of("data.report.attachment-max-bytes", "999999999"), Map.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of("data.report.dirr", "x"), Map.of()), "모르는 보고서 키");
+    }
 }
