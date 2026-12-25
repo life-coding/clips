@@ -18,6 +18,8 @@ export const HELP = {
   mappedRatio: '식별된 건의 원본 필드 중 저장 컬럼(매핑·승격)이 된 비율.',
   apply: '적용은 비동기다. 대기 → 적용됨/실패. 실패하면 앞 활성 버전이 계속 쓰인다.',
   builtinNoSamples: '기본 콘텐츠는 초안 샘플이 없다. 미리보기는 샘플을 고른 초안에서만 된다.',
+  paste: '붙여넣은 글은 server가 줄로 나누고 형식(syslog 머리·CSV·key=value·JSON·CEF·LEEF)을 판별한다. 글은 저장하지 않는다 — 앞 20건(64 KiB)만 초안과 함께 저장된다.',
+  acceptance: '제안이 OCSF로 보낸 줄 중 고치지 않은 줄의 비율. 목표는 80% 이상, 붙여넣기부터 저장까지 30분 안.',
 } as const;
 
 export type HelpKey = keyof typeof HELP;
@@ -37,4 +39,6 @@ export const HELP_LABELS: Record<HelpKey, string> = {
   mappedRatio: '매핑률',
   apply: '적용',
   builtinNoSamples: '기본 콘텐츠 샘플',
+  paste: '샘플 붙여넣기',
+  acceptance: '제안 수락률',
 };

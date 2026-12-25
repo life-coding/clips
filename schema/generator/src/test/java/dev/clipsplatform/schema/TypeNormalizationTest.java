@@ -1,5 +1,8 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.SourceSchema;
+import dev.clipsplatform.data.schema.suggest.content.StandardType;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

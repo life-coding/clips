@@ -100,6 +100,7 @@ export function MappingEditor({ mapping, onChange, catalog, suggestion, edited, 
               onChange={onChange}
               catalogClass={eventClass}
               suggestion={edited.has(index) ? undefined : suggestionFor(suggestion, field)}
+              label={suggestionFor(suggestion, field)?.source_label ?? null}
               edited={edited.has(index)}
               issues={issuesFor(issues, index)}
             />
@@ -300,6 +301,7 @@ function FieldRow({
   onChange,
   catalogClass,
   suggestion,
+  label,
   edited,
   issues,
 }: {
@@ -309,6 +311,8 @@ function FieldRow({
   readonly onChange: (next: MappingDocument, editedIndex?: number, removedIndex?: number) => void;
   readonly catalogClass: OcsfCatalogClass;
   readonly suggestion: FieldSuggestion | undefined;
+  /** 붙여넣은 CSV의 칸 이름 줄에서 읽은 이름(J44). `col_N`만으로는 무슨 칸인지 모른다. */
+  readonly label: string | null;
   readonly edited: boolean;
   readonly issues: readonly MappingIssue[];
 }) {
@@ -325,8 +329,9 @@ function FieldRow({
   return (
     <div className={classes.join(' ')} role="listitem" aria-label={`필드 ${name}`}>
       <div className="ob-field__head">
-        <span className="ob-mono ob-field__name" title={name}>
+        <span className="ob-mono ob-field__name" title={label === null ? name : `${name} · ${label}`}>
           {name}
+          {label !== null && <span className="ds-text-muted"> · {label}</span>}
         </span>
         {suggestion !== undefined && (
           <span title={suggestion.reasons.map((reason) => reason.detail).join('\n')}>
@@ -338,6 +343,10 @@ function FieldRow({
           <Icon name="x" size="sm" />
         </button>
       </div>
+      {suggestion !== undefined && suggestion.reasons[0] !== undefined && (
+        // 근거 첫 줄을 늘 보인다(J44): 왜 이 필드로 제안했는지 보고 고칠지 정한다. 나머지는 확신도에 마우스를 올리면 보인다.
+        <p className={low ? 'ob-field__why ob-field__why--low' : 'ob-field__why'}>{suggestion.reasons[0].detail}</p>
+      )}
       <div className="ob-field__controls">
         <select
           className="ds-select"

@@ -22,6 +22,7 @@ import dev.clipsplatform.data.query.fields.LayeredFieldRegistry;
 import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.memory.MemoryRecord;
+import dev.clipsplatform.data.query.saved.JdbcSavedSearchStore;
 import dev.clipsplatform.platform.backup.Backups;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -133,6 +134,14 @@ final class ServerApplication implements AutoCloseable {
         }
         QueryApi api = new QueryApi(executor, fields, access.identity(), dictionaries,
                 SearchPresets.load(dictionaries, fields), contentBoards);
+        // 저장된 검색(J42): 설정 저장소와 같은 DB의 data.saved_search. 없으면 꽂지 않고 그 API가 503이다. 마이그레이션이 실패하면 기동을
+        // 멈춘다 — 운영자가 PostgreSQL을 구성했는데 저장 검색만 조용히 503이 되면 원인을 찾기 어렵다.
+        try {
+            store.ifPresent(opened -> api.useSavedSearches(JdbcSavedSearchStore.open(opened.dataSource()), clock));
+        } catch (RuntimeException e) {
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
         // 작업 실행·감사·내보내기(ADR-0007·0006, SS-D17). PostgreSQL이 있어야 작업 저장소를 만들 수 있다 —
         // 없으면 꽂지 않고, 내보내기 API가 503을 준다(QueryApi.route).
         Optional<JobAssembly> jobs = store.map(opened -> JobAssembly.start(

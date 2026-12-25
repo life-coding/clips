@@ -39,6 +39,15 @@ export type DictionaryListResponse = components['schemas']['DictionaryListRespon
 export type DictionarySummary = components['schemas']['DictionarySummary'];
 export type DeviceTypePresenceResponse = components['schemas']['DeviceTypePresenceResponse'];
 export type DeviceTypePresence = components['schemas']['DeviceTypePresence'];
+export type BareValue = components['schemas']['BareValue'];
+export type ValueSuggestRequest = components['schemas']['ValueSuggestRequest'];
+export type ValueSuggestResponse = components['schemas']['ValueSuggestResponse'];
+export type ValueSuggestion = components['schemas']['ValueSuggestion'];
+export type SavedSearch = components['schemas']['SavedSearch'];
+export type SavedSearchInput = components['schemas']['SavedSearchInput'];
+export type SavedSearchList = components['schemas']['SavedSearchList'];
+export type SavedSearchTime = components['schemas']['SavedSearchTime'];
+export type LogExportEstimate = components['schemas']['LogExportEstimate'];
 
 export function searchLogs(body: SearchRequest, options?: RequestOptions): Promise<SearchResponse> {
   return sendJson('POST', '/api/v1/logs/search', body, options);
@@ -54,6 +63,43 @@ export function queryStats(body: StatsRequest, options?: RequestOptions): Promis
  */
 export function parseQueryDsl(dsl: string, options?: RequestOptions): Promise<QueryParseResponse> {
   return sendJson('POST', '/api/v1/query/parse', { dsl } satisfies QueryParseRequest, options);
+}
+
+/**
+ * 검색창 값 자동완성(J42, `suggestLogValues`). 상한(2초·500만 행·끝 24시간·20개)에 닿아도 오류가 아니라 `complete: false`다.
+ */
+export function suggestLogValues(body: ValueSuggestRequest, options?: RequestOptions): Promise<ValueSuggestResponse> {
+  return sendJson('POST', '/api/v1/logs/suggest', body, options);
+}
+
+const SAVED_SEARCHES = '/api/v1/logs/saved-searches';
+
+/** 저장된 검색 목록 — 내 것 + 남이 공유한 것(J42). */
+export function listSavedSearches(options?: RequestOptions): Promise<SavedSearchList> {
+  return getJson(SAVED_SEARCHES, options);
+}
+
+/** 검색 저장. 공유(`shared`)는 변경 권한이 있어야 한다 — 읽기 관리자는 `403`. */
+export function createSavedSearch(body: SavedSearchInput, options?: RequestOptions): Promise<SavedSearch> {
+  return sendJson('POST', SAVED_SEARCHES, body, options);
+}
+
+/** 저장된 검색 고치기(주인만, 전체 바꾸기). */
+export function updateSavedSearch(id: string, body: SavedSearchInput, options?: RequestOptions): Promise<SavedSearch> {
+  return sendJson('PUT', `${SAVED_SEARCHES}/${encodeURIComponent(id)}`, body, options);
+}
+
+/** 저장된 검색 지우기(주인만). */
+export function deleteSavedSearch(id: string, options?: RequestOptions): Promise<void> {
+  return sendJson('DELETE', `${SAVED_SEARCHES}/${encodeURIComponent(id)}`, undefined, options);
+}
+
+/** 내보내기 크기 어림(J42, SR-G4). 만들기의 사전 검사와 같은 계산이고 작업을 만들지 않는다. 모르면 `estimated_bytes: null`. */
+export function estimateLogExport(
+  body: components['schemas']['LogExportRequest'],
+  options?: RequestOptions,
+): Promise<LogExportEstimate> {
+  return sendJson('POST', '/api/v1/logs/export/estimate', body, options);
 }
 
 /** PoC 전용. 단계 2에서 제거된다 (data-query.yaml `tags: poc`). */

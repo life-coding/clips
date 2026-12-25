@@ -1,5 +1,10 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+import dev.clipsplatform.data.schema.suggest.content.Model;
+import dev.clipsplatform.data.schema.suggest.content.ModelField;
+import dev.clipsplatform.data.schema.suggest.content.StandardType;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

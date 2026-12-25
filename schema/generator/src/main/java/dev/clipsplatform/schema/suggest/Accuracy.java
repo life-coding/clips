@@ -1,5 +1,9 @@
 package dev.clipsplatform.schema.suggest;
 
+import dev.clipsplatform.data.schema.suggest.Disposition;
+import dev.clipsplatform.data.schema.suggest.FieldSuggestion;
+import dev.clipsplatform.data.schema.suggest.ModuleSuggestion;
+
 import java.util.Optional;
 import java.util.Set;
 

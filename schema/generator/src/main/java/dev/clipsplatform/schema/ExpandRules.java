@@ -1,5 +1,11 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+import dev.clipsplatform.data.schema.suggest.content.Model;
+import dev.clipsplatform.data.schema.suggest.content.ModelField;
+import dev.clipsplatform.data.schema.suggest.content.SourceSchema;
+import dev.clipsplatform.data.schema.suggest.content.StandardType;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;

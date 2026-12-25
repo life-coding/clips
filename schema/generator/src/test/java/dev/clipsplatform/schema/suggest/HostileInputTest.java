@@ -1,5 +1,12 @@
 package dev.clipsplatform.schema.suggest;
 
+import dev.clipsplatform.data.schema.suggest.BoundedJson;
+import dev.clipsplatform.data.schema.suggest.FieldInput;
+import dev.clipsplatform.data.schema.suggest.InputLimits;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.NameTokens;
+import dev.clipsplatform.data.schema.suggest.ValueShape;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

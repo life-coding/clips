@@ -1,0 +1,86 @@
+{
+  "$comment": "맨 값(bare value) 규칙 표 — spec/dsl/README.md §11이 이 파일을 계약으로 가리킨다(J42). 값 모양을 위에서부터 차례로 보고 처음 맞는 모양의 후보 필드에서 찾는다. 필드 이름은 공통·카테고리 계층(schema/model/field-index.json의 common·category)만 쓴다 — 장비 고유 칸을 두지 않는다(ADR-0009). 필드가 지금 필드 목록에 없으면 건너뛴다. match: eq = 필드 타입대로 읽은 같음, contains = 부분 일치(대소문자 무시), cidr_range = 대역의 첫 주소~끝 주소 range(양끝 포함). fields가 빈 모양은 거절한다(reason).",
+  "version": 1,
+  "max_value_length": 1024,
+  "shapes": [
+    {
+      "shape": "cidr",
+      "label": "IP 대역",
+      "fields": [
+        { "field": "src_ip", "match": "cidr_range" },
+        { "field": "dst_ip", "match": "cidr_range" },
+        { "field": "nat_src_ip", "match": "cidr_range" },
+        { "field": "nat_dst_ip", "match": "cidr_range" },
+        { "field": "virtual_ip", "match": "cidr_range" }
+      ]
+    },
+    {
+      "shape": "ipv4",
+      "label": "IP",
+      "fields": [
+        { "field": "src_ip", "match": "eq" },
+        { "field": "dst_ip", "match": "eq" },
+        { "field": "nat_src_ip", "match": "eq" },
+        { "field": "nat_dst_ip", "match": "eq" },
+        { "field": "virtual_ip", "match": "eq" }
+      ]
+    },
+    {
+      "shape": "ipv6",
+      "label": "IP",
+      "fields": [
+        { "field": "src_ip", "match": "eq" },
+        { "field": "dst_ip", "match": "eq" },
+        { "field": "nat_src_ip", "match": "eq" },
+        { "field": "nat_dst_ip", "match": "eq" },
+        { "field": "virtual_ip", "match": "eq" }
+      ]
+    },
+    {
+      "shape": "md5",
+      "label": "MD5 해시",
+      "fields": [{ "field": "target_file_md5", "match": "eq" }]
+    },
+    {
+      "shape": "sha256",
+      "label": "SHA-256 해시",
+      "fields": [{ "field": "target_file_sha256", "match": "eq" }]
+    },
+    {
+      "shape": "email",
+      "label": "메일 주소",
+      "fields": [
+        { "field": "user", "match": "eq" },
+        { "field": "user_name", "match": "eq" },
+        { "field": "user_uid", "match": "eq" },
+        { "field": "dst_user_uid", "match": "eq" }
+      ]
+    },
+    {
+      "shape": "domain",
+      "label": "도메인",
+      "fields": [
+        { "field": "src_hostname", "match": "eq" },
+        { "field": "dst_hostname", "match": "eq" },
+        { "field": "query_hostname", "match": "eq" },
+        { "field": "url", "match": "contains" }
+      ]
+    },
+    {
+      "shape": "number",
+      "label": "숫자",
+      "fields": [],
+      "reason": "숫자만으로는 필드를 고를 수 없다 — 'dst_port = 445'처럼 필드를 적는다"
+    },
+    {
+      "shape": "word",
+      "label": "사용자",
+      "fields": [
+        { "field": "user", "match": "eq" },
+        { "field": "user_name", "match": "eq" },
+        { "field": "user_uid", "match": "eq" },
+        { "field": "dst_user_uid", "match": "eq" }
+      ]
+    }
+  ]
+}
