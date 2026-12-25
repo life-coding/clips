@@ -28,8 +28,9 @@ type Severity = S['Severity'];
 type HandlingState = S['HandlingState'];
 type SessionInfo = AccessComponents['schemas']['SessionInfo'];
 
-export type SessionMode = 'admin' | 'readonly' | 'none';
-export const SESSION_MODES: readonly SessionMode[] = ['admin', 'readonly', 'none'];
+// 세션 상황은 계정 목(access.ts, J34)이 갖는다. 알람 목만 따로 쓸 때(단위 테스트)는 이 세 값으로 충분하다.
+export { SESSION_MODES, type SessionMode } from './access.ts';
+type AlertSessionMode = 'admin' | 'readonly' | 'none';
 
 interface MockUser {
   readonly id: string;
@@ -40,7 +41,7 @@ interface MockUser {
 
 /** 목 계정. 이름은 사람 이름이 아닌 가짜 값이다(docs/coding-rules.md §3.5). */
 const USERS: readonly MockUser[] = [
-  { id: 'u-100', login_id: 'root', display_name: 'root', kind: 'superadmin' },
+  { id: 'u-100', login_id: 'admin', display_name: 'admin', kind: 'superadmin' },
   { id: 'u-101', login_id: 'kim.sec', display_name: 'kim.sec', kind: 'admin' },
   { id: 'u-102', login_id: 'lee.soc', display_name: 'lee.soc', kind: 'admin' },
   { id: 'u-103', login_id: 'view.soc', display_name: 'view.soc', kind: 'readonly' },
@@ -199,15 +200,18 @@ export class AlertStore {
   private readonly records = new Map<string, AlertRecord>();
   private nextActivity = 1;
   private readonly events: () => readonly MockEvent[];
-  mode: SessionMode;
+  mode: AlertSessionMode;
+  /** 지금 세션의 계정(J34 — 계정 목이 로그인·로그아웃을 안다). 주면 `mode`보다 앞선다. `null`이면 세션 없음. */
+  private readonly who: (() => MockUser | null) | undefined;
 
   /**
    * @param startMs 목이 뜬 시각. 고정 알람의 시각은 여기서 잰다.
    * @param events 지금 목 로그(진행 중 사건 알람의 건수를 센다).
    */
-  constructor(startMs: number, events: () => readonly MockEvent[], mode: SessionMode = 'admin') {
+  constructor(startMs: number, events: () => readonly MockEvent[], mode: AlertSessionMode = 'admin', who?: () => MockUser | null) {
     this.events = events;
     this.mode = mode;
+    this.who = who;
     const min = 60_000;
     const kim = user('u-101');
     const lee = user('u-102');
@@ -342,16 +346,19 @@ export class AlertStore {
 
   // ---------------------------------------------------------------- 세션
 
-  private currentUser(): MockUser {
+  private currentUser(): MockUser | null {
+    if (this.who !== undefined) return this.who();
+    if (this.mode === 'none') return null;
     return this.mode === 'readonly' ? user('u-103') : user('u-101');
   }
 
-  /** 세션·알람 경로의 인증. `none`이면 `401`. */
+  /** 세션·알람 경로의 인증. 세션이 없으면 `401`. */
   requireSession(): MockUser {
-    if (this.mode === 'none') {
+    const me = this.currentUser();
+    if (me === null) {
       throw new HttpProblem(401, 'urn:problem:common.unauthorized', '인증이 필요하다', '로그인 세션이 없다(목 MOCK_SESSION=none).');
     }
-    return this.currentUser();
+    return me;
   }
 
   private requireManage(): MockUser {

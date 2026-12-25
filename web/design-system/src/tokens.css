@@ -170,6 +170,8 @@
   --fieldlist-width: 264px;
   --flyout-width: 560px;
   --flyout-width-sm: 420px;
+  /* 넓은 옆 패널(J34 새 전송 — 미리 보기 줄이 길어 560px로는 모자란다, AF-D2). */
+  --flyout-width-lg: 720px;
   /* 설정 폼 모달(2026-12-16 목록 화면 패턴). s = 칸이 적은 폼(리스너), m = 칸이 많은 폼(장비 등록). */
   --modal-width-sm: 480px;
   --modal-width-md: 680px;

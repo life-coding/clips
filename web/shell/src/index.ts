@@ -10,3 +10,4 @@ export * from './SideNav.tsx';
 export * from './WallMode.ts';
 export * from './PageTools.tsx';
 export * from './useHashRoute.ts';
+export * from './AccountMenu.tsx';
