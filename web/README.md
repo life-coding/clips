@@ -90,7 +90,7 @@ System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만
 | `MOCK_HOST` | `127.0.0.1` | 바인드 주소 |
 | `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[/<instance>][:<상태>]`를 쉼표로 이은 것 |
 | `MOCK_INGEST_INSTANCES` | – | ingest를 여럿 띄운 구성 재현(S4 언어 스파이크). 예: `go,java`. 비우면 ingest 하나(`instance` 생략) |
-| `MOCK_SESSION` | `admin` | 로그인 세션 상황(J31 → J34). `admin` 일반 관리자(개발 우회처럼 늘 로그인 — 콘솔이 로그인 화면 없이 바로 열린다), `superadmin` 최상위 관리자(System › Access › Users·보안 정책이 보인다), `readonly` 읽기 관리자(바꾸는 요청 `403`, 화면은 단추를 숨긴다), `first` 최상위 관리자 첫 로그인(비밀번호 변경 화면만), `none` 세션 없음(로그인 화면 — 목은 비밀번호를 검사하지 않는다, 빈 값만 거절) |
+| `MOCK_SESSION` | `superadmin` | 로그인 세션 상황(J31 → J34). `superadmin` 최상위 관리자(기본 — 개발 우회처럼 늘 로그인, 콘솔이 로그인 화면 없이 모든 화면으로 열린다, lead 결정 2026-12-25), `admin` 일반 관리자(Users·보안 정책 메뉴 없음), `readonly` 읽기 관리자(바꾸는 요청 `403`, 화면은 단추를 숨긴다), `first` 최상위 관리자 첫 로그인(비밀번호 변경 화면만), `none` 세션 없음(로그인 화면 — 목은 비밀번호를 검사하지 않는다, 빈 값만 거절) |
 | `MOCK_FORWARDING` | `normal` | 전송 상황(J34). `normal` 씨앗 규칙 4개(전송 중·따라잡는 중·다시 연결 중+잃은 구간·꺼 둠), `empty` 규칙 없음, `down` forwarder 응답 없음(미리 보기·테스트 `503`, 상태 지표 `null`) |
 | `MOCK_AUDIT_BROKEN` | – | `1`이면 감사 무결성 검사가 끊김을 알린다(J34 화면 상태) |
 | `MOCK_CONTENT_UNAVAILABLE` | – | 지금 못 하는 콘텐츠 기능(spec/content/README.md §4.5). 예: `store.category.metrics`(카운터 저장 전 = F11 전 실제 상태), `ir.metric.min,ir.metric.max`. 그 기능을 쓰는 위젯은 `availability: unavailable`로 나가고 화면은 "데이터 없음 — <이유>"를 그린다 |
@@ -254,7 +254,7 @@ docs/ui/access-forwarding.md 확정 v1(AF-D1~D10), 시안 `docs/ui/mockups/acces
 | System › Forwarding | `forwarding/ForwardingPage.tsx`(목록·상세), `RuleEditor.tsx`(넓은 옆 패널 720px — 새 전송·고치기), 규칙 `forwarding/model.ts`. `?new=1`·`?peek=rule:<id>` |
 | 목 | `mock-server/src/access.ts`·`audit.ts`·`forwarding.ts`, 경로 `access-routes.ts` |
 
-**개발 중에는 로그인 입력 없이 바로 들어간다**(사용자 요청 2026-12-23): 목 기본 세션(`admin`)·server 개발 우회는 세션을 돌려주므로 바로 메인이고,
+**개발 중에는 로그인 입력 없이 바로 들어간다**(사용자 요청 2026-12-23): 목 기본 세션(`superadmin`)·server 개발 우회는 세션을 돌려주므로 바로 메인이고,
 세션 API가 없으면 개발 우회(`VITE_AUTH_BYPASS`, 개발 빌드 기본 켬)로 들어간다. 로그인 화면을 보려면 `MOCK_SESSION=none`(또는 `first`)으로 목을 띄운다.
 
 ## 7. 로그 값은 적대적 입력이다

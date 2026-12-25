@@ -96,11 +96,11 @@ function readContentUnavailable(raw: string | undefined): readonly string[] {
 }
 
 /**
- * `MOCK_SESSION`(J31 → J34): 로그인 세션 상황. `admin`(기본 — 일반 관리자, 로그인 화면 없이 바로 들어간다), `superadmin`(최상위 관리자 —
- * Users·보안 정책), `readonly`(읽기 관리자 — 바꾸는 단추가 숨는다), `first`(최상위 관리자 첫 로그인 — 비밀번호 변경 화면만), `none`(세션 없음 → 로그인 화면).
+ * `MOCK_SESSION`(J31 → J34): 로그인 세션 상황. `superadmin`(기본 — 최상위 관리자, 로그인 화면 없이 모든 화면 — lead 결정 2026-12-25), `admin`(일반 관리자 —
+ * Users·보안 정책 없음), `readonly`(읽기 관리자 — 바꾸는 단추가 숨는다), `first`(최상위 관리자 첫 로그인 — 비밀번호 변경 화면만), `none`(세션 없음 → 로그인 화면).
  */
 function readSession(raw: string | undefined): (typeof SESSION_MODES)[number] {
-  if (raw === undefined || raw.length === 0) return 'admin';
+  if (raw === undefined || raw.length === 0) return 'superadmin';
   const found = SESSION_MODES.find((mode) => mode === raw);
   if (found === undefined) throw new Error(`MOCK_SESSION은 ${SESSION_MODES.join('·')} 중 하나다: ${raw.slice(0, 32)}`);
   return found;

@@ -436,7 +436,7 @@ export function createMockServer(options: MockServerOptions): Server {
   // J34: 계정·세션·보안 정책, 감사, 전송 규칙. 계정 목의 바꾸는 요청은 감사 목에 남는다.
   const startMs = Date.now();
   const audit = new AuditStore(Date.now, startMs, options.scenario?.auditBroken === true);
-  const access = new AccessStore(startMs, options.scenario?.session ?? 'admin', (entry) => audit.record(entry));
+  const access = new AccessStore(startMs, options.scenario?.session ?? 'superadmin', (entry) => audit.record(entry));
   const forwarding = new ForwardingStore(startMs, options.scenario?.forwarding ?? 'normal', () => ready.events);
   const j34: J34Stores = { access, audit, forwarding };
   // J31: 알람 목록·처리. 처리한 사람은 계정 목의 지금 세션이다. 진행 중 사건 알람의 건수는 지금 목 로그에서 센다.

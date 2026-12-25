@@ -41,7 +41,7 @@ let seq = 0;
 const fresh = (): string => `Qw7-${Date.now().toString(36)}x${(seq += 1)}`;
 
 describe('세션·로그인 (access.yaml)', () => {
-  it('admin(기본)은 바로 세션이 있고, none은 401 → 로그인하면 세션이 생긴다', async () => {
+  it('admin은 바로 세션이 있고, none은 401 → 로그인하면 세션이 생긴다', async () => {
     const admin = stores('admin');
     const session = await call(admin, 'GET', '/api/v1/session');
     check('access.yaml', 'SessionInfo', session.body);
@@ -50,7 +50,8 @@ describe('세션·로그인 (access.yaml)', () => {
     const login = await call(none, 'POST', '/api/v1/session', { login_id: 'admin', password: fresh() });
     expect(login.status).toBe(200);
     check('access.yaml', 'SessionInfo', login.body);
-  });
+    // 첫 테스트가 목 로그를 만들고 스키마를 컴파일한다 — 다른 패키지 테스트와 함께 돌면 5초를 넘을 수 있다.
+  }, 30_000);
 
   it('없는 ID·비활성은 같은 401, 잠긴 계정은 403 account-locked', async () => {
     const s = stores('none');

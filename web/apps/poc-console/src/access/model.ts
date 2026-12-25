@@ -16,7 +16,7 @@ export interface AuthEnv {
 /**
  * 개발 우회가 켜졌나. 켜져 있으면 세션 API가 없거나 답하지 않을 때(로그인이 없는 PoC server·목 없이 띄운 화면) 로그인 화면 없이 바로 들어간다.
  * server가 `401`로 "로그인이 필요하다"고 분명히 답하면(목 `MOCK_SESSION=none`, 개발 우회를 끈 server) 우회와 상관없이 로그인 화면이다 —
- * 그래야 로그인 흐름을 개발 중에도 볼 수 있다. 목 기본(`MOCK_SESSION=admin`)·server 개발 우회(`platform.iam.development_bypass`)는 세션을
+ * 그래야 로그인 흐름을 개발 중에도 볼 수 있다. 목 기본(`MOCK_SESSION=superadmin`)·server 개발 우회(`platform.iam.development_bypass`)는 세션을
  * 돌려주므로 그대로 들어간다. 제품 빌드의 기본은 꺼짐이다.
  */
 export function resolveAuthBypass(env: AuthEnv): boolean {

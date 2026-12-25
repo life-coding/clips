@@ -60,7 +60,7 @@ export interface MockScenario {
    */
   readonly contentUnavailable?: readonly string[];
   /**
-   * 로그인 세션 상황(J31 → J34, access.ts): `admin`(기본 — 개발 우회처럼 늘 로그인), `superadmin`(최상위 관리자), `readonly`(읽기 관리자),
+   * 로그인 세션 상황(J31 → J34, access.ts): `superadmin`(기본 — 최상위 관리자로 늘 로그인, lead 결정 2026-12-25), `admin`(일반 관리자), `readonly`(읽기 관리자),
    * `first`(최상위 관리자 첫 로그인 — 비밀번호 변경 강제), `none`(세션 없음 → 로그인 화면).
    */
   readonly session?: SessionMode;

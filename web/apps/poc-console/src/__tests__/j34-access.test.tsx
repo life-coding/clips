@@ -2,7 +2,7 @@
  * J34 로그인 문·계정·보안 정책·감사(docs/ui/access-forwarding.md 확정 v1). 네트워크에 붙지 않는다(AGENTS.md §6).
  *
  * 고정하는 것:
- * - **개발 중에는 로그인 입력 없이 바로 메인으로 들어간다**(사용자 요청 2026-12-23): 목 기본 세션(admin)이면, 또는 개발 우회가 켜졌고
+ * - **개발 중에는 로그인 입력 없이 바로 메인으로 들어간다**(사용자 요청 2026-12-23): 목 기본 세션(superadmin)이면, 또는 개발 우회가 켜졌고
  *   세션 API가 없으면 로그인 화면이 없다. 우회를 끄거나 server가 401(MOCK_SESSION=none)이면 로그인 화면이다.
  * - 첫 로그인 비밀번호 변경 강제(셸 없음), 세션 만료 시 그 자리 로그인 창(AF-D7), 내 계정 메뉴(AF-D10).
  * - 최상위 관리자가 아니면 Users·보안 정책이 메뉴에 없고 주소로 열면 권한 없음.
@@ -84,11 +84,22 @@ afterEach(() => {
 });
 
 describe('로그인 문 — 개발 중에는 입력 없이 바로 들어간다 (사용자 요청 2026-12-23)', () => {
-  it('목 기본(admin 세션)이면 로그인 화면 없이 바로 메인이다 — 우회를 꺼도 같다(이미 로그인한 세션)', async () => {
+  it('목 기본(superadmin 세션)이면 로그인 화면 없이 바로 메인이고 Users·보안 정책까지 메뉴에 있다 — 우회를 꺼도 같다(이미 로그인한 세션)', async () => {
+    mockFetch((url, init) => (key(url, init) === 'GET /api/v1/session' ? { status: 200, body: session('superadmin') } : background(url, init)));
+    globalThis.location.hash = '#/system/access/audit';
+    render(<App authBypass={false} />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Audit'));
+    expect(screen.queryByRole('form', { name: '로그인' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Users' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '보안 정책' })).toBeTruthy();
+    // 내 계정 메뉴(AF-D10): 이름 · 계정 종류.
+    expect(screen.getByRole('button', { name: '내 계정: admin · 최상위 관리자' })).toBeTruthy();
+  });
+
+  it('MOCK_SESSION=admin(일반 관리자)도 바로 메인이다', async () => {
     mockFetch((url, init) => (key(url, init) === 'GET /api/v1/session' ? { status: 200, body: session('admin') } : background(url, init)));
     render(<App authBypass={false} />);
     await expectMain();
-    // 내 계정 메뉴(AF-D10): 이름 · 계정 종류.
     expect(screen.getByRole('button', { name: '내 계정: kim.sec · 일반 관리자' })).toBeTruthy();
   });
 
