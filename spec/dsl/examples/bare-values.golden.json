@@ -1,0 +1,923 @@
+{
+  "$comment": "맨 값 골든(spec/dsl/README.md §11, J42). classify = 값 글 → 모양(Java DslParser·Go spec/verify·web 목 서버가 모두 이 표로 검사한다). parse = DSL → IR 필터 노드와 bare_values(POST /api/v1/query/parse 응답), 또는 오류. 필드 목록은 schema/model/field-index.json 전체다. IR은 정규형(스키마 기본값과 같은 칸 — case_sensitive false, include_from true, include_to false — 을 빼고 비교한다).",
+  "version": 1,
+  "classify": [
+    {
+      "value": "10.1.2.3",
+      "shape": "ipv4"
+    },
+    {
+      "value": "0.0.0.0",
+      "shape": "ipv4"
+    },
+    {
+      "value": "255.255.255.255",
+      "shape": "ipv4"
+    },
+    {
+      "value": "256.1.1.1",
+      "shape": "number"
+    },
+    {
+      "value": "010.1.2.3",
+      "shape": "number"
+    },
+    {
+      "value": "1.2.3",
+      "shape": "number"
+    },
+    {
+      "value": "2001:db8::1",
+      "shape": "ipv6"
+    },
+    {
+      "value": "::1",
+      "shape": "ipv6"
+    },
+    {
+      "value": "::ffff:192.0.2.1",
+      "shape": "ipv6"
+    },
+    {
+      "value": "2001:DB8:0:0:0:0:0:1",
+      "shape": "ipv6"
+    },
+    {
+      "value": "fe80::1%eth0",
+      "shape": "word"
+    },
+    {
+      "value": "2001:db8:::1",
+      "shape": "word"
+    },
+    {
+      "value": "10.0.0.0/8",
+      "shape": "cidr"
+    },
+    {
+      "value": "10.1.2.3/8",
+      "shape": "cidr"
+    },
+    {
+      "value": "0.0.0.0/0",
+      "shape": "cidr"
+    },
+    {
+      "value": "10.0.0.0/33",
+      "shape": "word"
+    },
+    {
+      "value": "10.0.0.0/08",
+      "shape": "word"
+    },
+    {
+      "value": "2001:db8::/32",
+      "shape": "cidr"
+    },
+    {
+      "value": "d41d8cd98f00b204e9800998ecf8427e",
+      "shape": "md5"
+    },
+    {
+      "value": "D41D8CD98F00B204E9800998ECF8427E",
+      "shape": "md5"
+    },
+    {
+      "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "shape": "sha256"
+    },
+    {
+      "value": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+      "shape": "word"
+    },
+    {
+      "value": "alice@example.com",
+      "shape": "email"
+    },
+    {
+      "value": "a.b+tag@mail.example.co.kr",
+      "shape": "email"
+    },
+    {
+      "value": "alice@@example.com",
+      "shape": "word"
+    },
+    {
+      "value": "alice@localhost",
+      "shape": "word"
+    },
+    {
+      "value": "example.com",
+      "shape": "domain"
+    },
+    {
+      "value": "www.Example.CO.kr",
+      "shape": "domain"
+    },
+    {
+      "value": "web-01.lab",
+      "shape": "domain"
+    },
+    {
+      "value": "notepad.exe",
+      "shape": "domain"
+    },
+    {
+      "value": "-bad.example.com",
+      "shape": "word"
+    },
+    {
+      "value": "example.c0m",
+      "shape": "word"
+    },
+    {
+      "value": "example.",
+      "shape": "word"
+    },
+    {
+      "value": "445",
+      "shape": "number"
+    },
+    {
+      "value": "-1",
+      "shape": "number"
+    },
+    {
+      "value": "1.5",
+      "shape": "number"
+    },
+    {
+      "value": "alice",
+      "shape": "word"
+    },
+    {
+      "value": "홍길동",
+      "shape": "word"
+    },
+    {
+      "value": "CORP\u0007lice",
+      "shape": "word"
+    },
+    {
+      "value": "john smith",
+      "shape": "word"
+    }
+  ],
+  "parse": [
+    {
+      "dsl": "10.1.2.3",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "src_ip",
+            "value": {
+              "type": "ip",
+              "value": "10.1.2.3"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "dst_ip",
+            "value": {
+              "type": "ip",
+              "value": "10.1.2.3"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "nat_src_ip",
+            "value": {
+              "type": "ip",
+              "value": "10.1.2.3"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "nat_dst_ip",
+            "value": {
+              "type": "ip",
+              "value": "10.1.2.3"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "virtual_ip",
+            "value": {
+              "type": "ip",
+              "value": "10.1.2.3"
+            }
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "10.1.2.3",
+          "shape": "ipv4",
+          "line": 1,
+          "column": 1,
+          "length": 8,
+          "fields": [
+            "src_ip",
+            "dst_ip",
+            "nat_src_ip",
+            "nat_dst_ip",
+            "virtual_ip"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "\"2001:db8::1\"",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "src_ip",
+            "value": {
+              "type": "ip",
+              "value": "2001:db8::1"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "dst_ip",
+            "value": {
+              "type": "ip",
+              "value": "2001:db8::1"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "nat_src_ip",
+            "value": {
+              "type": "ip",
+              "value": "2001:db8::1"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "nat_dst_ip",
+            "value": {
+              "type": "ip",
+              "value": "2001:db8::1"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "virtual_ip",
+            "value": {
+              "type": "ip",
+              "value": "2001:db8::1"
+            }
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "2001:db8::1",
+          "shape": "ipv6",
+          "line": 1,
+          "column": 1,
+          "length": 13,
+          "fields": [
+            "src_ip",
+            "dst_ip",
+            "nat_src_ip",
+            "nat_dst_ip",
+            "virtual_ip"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "10.1.2.3/8",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "range",
+            "field": "src_ip",
+            "from": {
+              "type": "ip",
+              "value": "10.0.0.0"
+            },
+            "to": {
+              "type": "ip",
+              "value": "10.255.255.255"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "dst_ip",
+            "from": {
+              "type": "ip",
+              "value": "10.0.0.0"
+            },
+            "to": {
+              "type": "ip",
+              "value": "10.255.255.255"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "nat_src_ip",
+            "from": {
+              "type": "ip",
+              "value": "10.0.0.0"
+            },
+            "to": {
+              "type": "ip",
+              "value": "10.255.255.255"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "nat_dst_ip",
+            "from": {
+              "type": "ip",
+              "value": "10.0.0.0"
+            },
+            "to": {
+              "type": "ip",
+              "value": "10.255.255.255"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "virtual_ip",
+            "from": {
+              "type": "ip",
+              "value": "10.0.0.0"
+            },
+            "to": {
+              "type": "ip",
+              "value": "10.255.255.255"
+            },
+            "include_to": true
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "10.1.2.3/8",
+          "shape": "cidr",
+          "line": 1,
+          "column": 1,
+          "length": 10,
+          "fields": [
+            "src_ip",
+            "dst_ip",
+            "nat_src_ip",
+            "nat_dst_ip",
+            "virtual_ip"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "\"2001:db8::/32\"",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "range",
+            "field": "src_ip",
+            "from": {
+              "type": "ip",
+              "value": "2001:db8::"
+            },
+            "to": {
+              "type": "ip",
+              "value": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "dst_ip",
+            "from": {
+              "type": "ip",
+              "value": "2001:db8::"
+            },
+            "to": {
+              "type": "ip",
+              "value": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "nat_src_ip",
+            "from": {
+              "type": "ip",
+              "value": "2001:db8::"
+            },
+            "to": {
+              "type": "ip",
+              "value": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "nat_dst_ip",
+            "from": {
+              "type": "ip",
+              "value": "2001:db8::"
+            },
+            "to": {
+              "type": "ip",
+              "value": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
+            },
+            "include_to": true
+          },
+          {
+            "op": "range",
+            "field": "virtual_ip",
+            "from": {
+              "type": "ip",
+              "value": "2001:db8::"
+            },
+            "to": {
+              "type": "ip",
+              "value": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"
+            },
+            "include_to": true
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "2001:db8::/32",
+          "shape": "cidr",
+          "line": 1,
+          "column": 1,
+          "length": 15,
+          "fields": [
+            "src_ip",
+            "dst_ip",
+            "nat_src_ip",
+            "nat_dst_ip",
+            "virtual_ip"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "example.com",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "src_hostname",
+            "value": {
+              "type": "string",
+              "value": "example.com"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "dst_hostname",
+            "value": {
+              "type": "string",
+              "value": "example.com"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "query_hostname",
+            "value": {
+              "type": "string",
+              "value": "example.com"
+            }
+          },
+          {
+            "op": "contains",
+            "field": "url",
+            "value": "example.com"
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "example.com",
+          "shape": "domain",
+          "line": 1,
+          "column": 1,
+          "length": 11,
+          "fields": [
+            "src_hostname",
+            "dst_hostname",
+            "query_hostname",
+            "url"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "alice@example.com",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "user",
+            "value": {
+              "type": "string",
+              "value": "alice@example.com"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "user_name",
+            "value": {
+              "type": "string",
+              "value": "alice@example.com"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "user_uid",
+            "value": {
+              "type": "string",
+              "value": "alice@example.com"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "dst_user_uid",
+            "value": {
+              "type": "string",
+              "value": "alice@example.com"
+            }
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "alice@example.com",
+          "shape": "email",
+          "line": 1,
+          "column": 1,
+          "length": 17,
+          "fields": [
+            "user",
+            "user_name",
+            "user_uid",
+            "dst_user_uid"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "alice AND action = deny",
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "or",
+            "nodes": [
+              {
+                "op": "eq",
+                "field": "user",
+                "value": {
+                  "type": "string",
+                  "value": "alice"
+                }
+              },
+              {
+                "op": "eq",
+                "field": "user_name",
+                "value": {
+                  "type": "string",
+                  "value": "alice"
+                }
+              },
+              {
+                "op": "eq",
+                "field": "user_uid",
+                "value": {
+                  "type": "string",
+                  "value": "alice"
+                }
+              },
+              {
+                "op": "eq",
+                "field": "dst_user_uid",
+                "value": {
+                  "type": "string",
+                  "value": "alice"
+                }
+              }
+            ]
+          },
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "deny"
+            }
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "alice",
+          "shape": "word",
+          "line": 1,
+          "column": 1,
+          "length": 5,
+          "fields": [
+            "user",
+            "user_name",
+            "user_uid",
+            "dst_user_uid"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "NOT d41d8cd98f00b204e9800998ecf8427e",
+      "filter": {
+        "op": "not",
+        "node": {
+          "op": "eq",
+          "field": "target_file_md5",
+          "value": {
+            "type": "string",
+            "value": "d41d8cd98f00b204e9800998ecf8427e"
+          }
+        }
+      },
+      "bare_values": [
+        {
+          "value": "d41d8cd98f00b204e9800998ecf8427e",
+          "shape": "md5",
+          "line": 1,
+          "column": 5,
+          "length": 32,
+          "fields": [
+            "target_file_md5"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "(10.1.2.3 OR 10.1.2.4) AND dst_port = 445",
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "or",
+            "nodes": [
+              {
+                "op": "or",
+                "nodes": [
+                  {
+                    "op": "eq",
+                    "field": "src_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.3"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "dst_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.3"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "nat_src_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.3"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "nat_dst_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.3"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "virtual_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.3"
+                    }
+                  }
+                ]
+              },
+              {
+                "op": "or",
+                "nodes": [
+                  {
+                    "op": "eq",
+                    "field": "src_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.4"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "dst_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.4"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "nat_src_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.4"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "nat_dst_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.4"
+                    }
+                  },
+                  {
+                    "op": "eq",
+                    "field": "virtual_ip",
+                    "value": {
+                      "type": "ip",
+                      "value": "10.1.2.4"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "op": "eq",
+            "field": "dst_port",
+            "value": {
+              "type": "int64",
+              "value": 445
+            }
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "10.1.2.3",
+          "shape": "ipv4",
+          "line": 1,
+          "column": 2,
+          "length": 8,
+          "fields": [
+            "src_ip",
+            "dst_ip",
+            "nat_src_ip",
+            "nat_dst_ip",
+            "virtual_ip"
+          ]
+        },
+        {
+          "value": "10.1.2.4",
+          "shape": "ipv4",
+          "line": 1,
+          "column": 14,
+          "length": 8,
+          "fields": [
+            "src_ip",
+            "dst_ip",
+            "nat_src_ip",
+            "nat_dst_ip",
+            "virtual_ip"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "\"john smith\"",
+      "filter": {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "user",
+            "value": {
+              "type": "string",
+              "value": "john smith"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "user_name",
+            "value": {
+              "type": "string",
+              "value": "john smith"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "user_uid",
+            "value": {
+              "type": "string",
+              "value": "john smith"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "dst_user_uid",
+            "value": {
+              "type": "string",
+              "value": "john smith"
+            }
+          }
+        ]
+      },
+      "bare_values": [
+        {
+          "value": "john smith",
+          "shape": "word",
+          "line": 1,
+          "column": 1,
+          "length": 12,
+          "fields": [
+            "user",
+            "user_name",
+            "user_uid",
+            "dst_user_uid"
+          ]
+        }
+      ]
+    },
+    {
+      "dsl": "src_ip = 10.1.2.3",
+      "filter": {
+        "op": "eq",
+        "field": "src_ip",
+        "value": {
+          "type": "ip",
+          "value": "10.1.2.3"
+        }
+      },
+      "bare_values": []
+    },
+    {
+      "dsl": "445",
+      "error": {
+        "type": "urn:problem:data.query.dsl-parse-error",
+        "line": 1,
+        "column": 1
+      }
+    },
+    {
+      "dsl": "action = deny AND 8080",
+      "error": {
+        "type": "urn:problem:data.query.dsl-parse-error",
+        "line": 1,
+        "column": 19
+      }
+    },
+    {
+      "dsl": "admin*",
+      "error": {
+        "type": "urn:problem:data.query.dsl-parse-error",
+        "line": 1,
+        "column": 1
+      }
+    },
+    {
+      "dsl": "alice bob",
+      "error": {
+        "type": "urn:problem:data.query.dsl-parse-error",
+        "line": 1,
+        "column": 7
+      }
+    },
+    {
+      "dsl": "\"\"",
+      "error": {
+        "type": "urn:problem:data.query.dsl-parse-error",
+        "line": 1,
+        "column": 1
+      }
+    }
+  ]
+}
