@@ -31,6 +31,8 @@ export const SPEC_FILES = [
   'jobs.yaml',
   'audit.yaml',
   'forwarding.yaml',
+  // J40: 보고서 만들기·이력·예약.
+  'reports.yaml',
 ] as const;
 export type SpecFile = (typeof SPEC_FILES)[number];
 

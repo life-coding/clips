@@ -118,3 +118,11 @@ export function addAlertMemo(alertId: string, text: string, options?: RequestOpt
 export function getAlertRule(ruleId: string, options?: RequestOptions): Promise<AlertRule> {
   return getJson(`/api/v1/alert-rules/${encodeURIComponent(ruleId)}`, options);
 }
+
+export type NotificationChannel = Schemas['NotificationChannel'];
+export type NotificationChannelListResponse = Schemas['NotificationChannelListResponse'];
+
+/** 통지 채널 목록(비밀 값 없이). 보고서 예약이 메일 서버로 메일 채널 하나를 고른다(RP-D11, J40). */
+export function listNotificationChannels(options?: RequestOptions): Promise<NotificationChannelListResponse> {
+  return getJson('/api/v1/notification-channels', options);
+}

@@ -875,7 +875,7 @@ export interface components {
          * @description spec/content alert-rule.schema.json `AlertScopeType`와 같은 값(AL-R5).
          * @enum {string}
          */
-        AlertScopeType: "tenant" | "site" | "device" | "listener" | "process" | "log_type" | "channel";
+        AlertScopeType: "tenant" | "site" | "device" | "listener" | "process" | "log_type" | "channel" | "report";
         AlertTransitionRequest: {
             /** @description 전이와 함께 남길 메모(선택). */
             memo?: string;

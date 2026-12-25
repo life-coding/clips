@@ -57,6 +57,8 @@ for (const [spec, out] of [
   // J34: 감사 조회·CSV·무결성 검사(S28)와 로그 전송 규칙·미리 보기·테스트·상태(S27). System › Access·Forwarding 화면.
   ['audit.yaml', 'audit.ts'],
   ['forwarding.yaml', 'forwarding.ts'],
+  // J40: 보고서 만들기·이력·받기·다시 보내기·예약(H38). Report › 받기·예약·이력 화면.
+  ['reports.yaml', 'reports.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {
