@@ -69,3 +69,118 @@
   flex: 1;
   font-family: var(--font-mono);
 }
+
+/* 장비 행 한 줄 진단(J45): 색 점 + 글 + 할 일 하나. 칸을 한 줄로 두고 넘치면 말줄임(설명은 title). */
+.devices-diag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.devices-diag__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.devices-diag__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.devices-diag--good .devices-diag__dot { background: var(--status-good); }
+.devices-diag--warning .devices-diag__dot { background: var(--status-warning); }
+.devices-diag--critical .devices-diag__dot { background: var(--status-critical); }
+.devices-diag--critical .devices-diag__text { color: var(--status-critical); }
+.devices-diag--good .devices-diag__text { color: var(--text-secondary); }
+
+.devices-panel-diag {
+  margin: 0 0 var(--space-3);
+}
+
+/* 옆 패널 "로그 확인": 설정 반영 → 보낼 곳 → 첫 로그, 단계마다 왼쪽에 상태 점. */
+.devices-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+
+.devices-step {
+  display: grid;
+  grid-template-columns: 14px 72px 1fr;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.devices-step::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.devices-step--done::before { background: var(--status-good); }
+.devices-step--fail::before { background: var(--status-critical); }
+.devices-step--wait::before { background: var(--status-warning); }
+
+.devices-step__label {
+  color: var(--text-muted);
+}
+
+.devices-targets,
+.devices-first {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.devices-target {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.devices-lines {
+  width: 100%;
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs, 11px);
+}
+
+.devices-lines li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.devices-line {
+  color: var(--text-primary);
+}
+
+/* 첫 로그를 기다리는 중: 단계 점이 깜빡인다. 움직임 줄이기 설정이면 멈춘다. */
+.devices-step--live::before {
+  animation: devices-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes devices-pulse {
+  50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .devices-step--live::before { animation: none; }
+}

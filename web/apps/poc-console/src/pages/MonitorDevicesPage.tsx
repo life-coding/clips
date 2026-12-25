@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKGROUND_HEADERS, formatNumber, formatTimestamp, listAlerts, listDeviceReceiveStatus, listDeviceTypes, listUnregisteredSources } from '@web/api-client';
 import { Button, Card, DataTable, EmptyState, Page, ProblemView, SegmentedControl, StatTile, StatusBadge, ToolbarSlot } from '@web/design-system';
 import { PATHS } from '@web/shell';
-import { drilldownHash, recentRange } from '../context/console-context.ts';
+import { deviceLogsHref } from '../devices/links.ts';
 import { useRequest } from '../hooks/useRequest.ts';
 import { lastReceived } from '../monitor/device-reception.ts';
 import { UNREGISTERED_HREF, deviceTypeLabel } from '../devices/model.ts';
@@ -36,7 +36,6 @@ import {
 } from '../monitor/device-health.ts';
 import '../monitor/monitor.css';
 
-const DRILLDOWN_SECONDS = 900;
 const STATUS_POLL_MS = 5_000;
 /** 알람·자원 갱신(MO-K1 10초 이내). */
 const DETAIL_POLL_MS = 10_000;
@@ -234,7 +233,8 @@ export function MonitorDevicesPage() {
               onRowSelect={(row) => setSelected(Number(row.key))}
               selectedKey={selected === null ? null : String(selected)}
               rowLink={(row) => ({
-                href: drilldownHash({ timeRange: recentRange(DRILLDOWN_SECONDS), conditions: [{ field: 'device_id', value: Number(row.key) }] }),
+                // 그 장비(device_id) + 받은 시각 최근 15분 — System › Devices와 같은 링크(J45).
+                href: deviceLogsHref(Number(row.key)),
                 label: '로그',
               })}
               empty={
