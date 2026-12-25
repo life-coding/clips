@@ -624,18 +624,15 @@ public final class ContentPack {
         }
 
         /**
-         * V35 자리 쪽: 장비 유형 탭·보기에 놓인 알람 위젯은 {@code rule_ids}로 유형을 고른다. 알람에는 장비 유형 칸이 없어 화면
-         * {@code device_types}가 닿지 않는다(README §4.35) — 룰 없이 두면 모든 유형의 알람이 그 유형 탭에 나온다(T4).
+         * V35 자리 쪽: 장비 유형 탭·보기에 놓인 알람 위젯. FC1부터 유형은 화면이 넣는 API {@code device_type_code}가 고른다(server가
+         * 룰 {@code applies_to}로 — 사용자 룰 {@code user.*}도 든다, README §4.35). 그래서 {@code rule_ids}는 선택이다. 있으면 더 좁히는
+         * 것이라 룰마다 {@code applies_to}가 자리 유형과 겹쳐야 한다 — 안 겹치거나 {@code "*"} 룰이면 늘 빈 결과다.
          *
          * @param types 자리의 장비 유형(보드·보기 {@code device_types})
          */
         void checkAlertsPlacement(JsonNode widget, List<String> types, String where) {
             String widgetId = widget.path("id").asText();
             JsonNode rules = widget.path("source").path("rule_ids");
-            if (rules.isEmpty()) {
-                throw new IllegalStateException(where + ": 알람 위젯 '" + widgetId + "'을 장비 유형 탭에 두려면 source.rule_ids가 있어야 한다 "
-                        + "— 알람에는 장비 유형 칸이 없다(README §4.35, V35)");
-            }
             for (JsonNode rule : rules) {
                 List<String> applies = alertRules.getOrDefault(rule.asText(), List.of());
                 if (applies.contains(APPLIES_TO_ANY) || applies.stream().noneMatch(types::contains)) {

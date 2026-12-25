@@ -217,3 +217,19 @@
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
 }
+
+/* 덮어쓰기 패널: 기본값과 다른 칸의 "기본값: … · 기본값으로"(FC1) */
+.als-default {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+.als-default__reset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}

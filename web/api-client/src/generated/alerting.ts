@@ -714,6 +714,11 @@ export interface components {
             condition?: Record<string, unknown> | null;
             created_at?: components["schemas"]["Timestamp"] | null;
             created_by?: string | null;
+            /** @description 기본 룰의 **콘텐츠 값**(덮어쓰기를 적용하기 전, FC1). 덮어쓸 수 있는 칸(`AlertRuleOverride`)마다 원래 값을 준다 — 화면이
+             *     칸 하나만 기본값으로 되돌리거나 "기본값과 다름"을 보일 수 있게. 사용자 룰은 늘 `null`(되돌릴 기본값이 없다).
+             *     옛 server는 이 칸을 주지 않는다 — 없으면 화면은 칸 단위 되돌리기를 감춘다.
+             *      */
+            defaults?: components["schemas"]["AlertRuleDefaults"] | null;
             description?: string | null;
             enabled: boolean;
             evaluate_every?: components["schemas"]["Duration"] | null;
@@ -739,6 +744,22 @@ export interface components {
             title: string;
             updated_at?: components["schemas"]["Timestamp"] | null;
             updated_by?: string | null;
+        };
+        /**
+         * 기본 룰의 콘텐츠 값 (덮어쓰기 전)
+         * @description `AlertRuleOverride`의 칸마다 콘텐츠(alert-rule.schema.json)가 정한 값이다. 칸 하나를 기본값으로 되돌리려면 덮어쓰기
+         *     본문에서 **그 칸을 빼고** `PUT .../override`로 다시 보낸다(덮어쓰기는 전체 바꾸기다). 남은 칸이 없으면 `DELETE .../override`.
+         *     `enabled`는 콘텐츠 `default_enabled`, `channels`는 콘텐츠에 칸이 없어 늘 빈 배열(화면 알림만)이다. `threshold`는 건수 임계 룰만,
+         *     `health_params`·`health_levels`는 `health` 룰만 값이 있고 아니면 `null`이다.
+         *
+         */
+        AlertRuleDefaults: {
+            channels: components["schemas"]["ChannelId"][];
+            enabled: boolean;
+            health_levels: unknown[] | null;
+            health_params: Record<string, unknown> | null;
+            suppress: components["schemas"]["Duration"];
+            threshold: components["schemas"]["Threshold"] | null;
         };
         /**
          * @description 룰 ID. 기본 룰은 콘텐츠 ID(spec/content alert-rule.schema.json `AlertRuleId`, 예: `sys.device_log_gap`), 사용자 룰은 server가 발급하는
@@ -916,6 +937,8 @@ export interface components {
          * @description 불투명 문자열. 클라이언트가 만들거나 해석하지 않는다.
          */
         Cursor: string;
+        /** @description 장비 유형 코드(레코드 `device_type` uint32). 내장 1~999, 사용자 정의 1000 이상. 0은 미지정이라 쓰지 않는다. */
+        DeviceTypeCode: number;
         /** @description spec/content alert-rule.schema.json `Duration`과 같은 모양(`1m`, `15m`). */
         Duration: string;
         /**
@@ -1826,6 +1849,15 @@ export interface operations {
                 assignee?: string;
                 condition_state?: components["schemas"]["ConditionState"];
                 cursor?: components["parameters"]["Cursor"];
+                /** @description 이 장비 유형 코드 중 하나에 **룰이 걸린** 알람만(FC1). 여러 번 줄 수 있다(`?device_type_code=1&device_type_code=2`).
+                 *     생략하면 모든 알람. 알람에는 장비 유형 칸이 없어 **룰의 `applies_to`** 로 고른다: `applies_to`를 코드로 푼 목록이
+                 *     요청 코드와 하나라도 겹치는 룰(기본·사용자 모두)의 알람이다. `"*"` 룰의 알람은 들지 않는다 — 어느 유형의 알람인지
+                 *     룰로 알 수 없다. 이름을 코드로 풀 수 없는 룰(지금은 평가하지 않는 룰)의 알람도 들지 않는다. 지운 룰의 알람은
+                 *     룰이 없어 들지 않는다. `rule_id`와 함께 주면 둘 다 맞는 알람이다.
+                 *     화면은 장비 유형 탭 보드의 알람 위젯에서 보드의 유형 코드를 넣는다(spec/content/README.md §4.35 — `devices/status`의
+                 *     같은 이름 인자와 같은 모양). 등록되지 않았거나 폐기된 코드는 오류가 아니다 — 그 코드에 걸린 룰이 없을 뿐이다.
+                 *      */
+                device_type_code?: components["schemas"]["DeviceTypeCode"][];
                 from?: components["schemas"]["Timestamp"];
                 /** @description 처리 상태. 여러 번 줄 수 있다. 생략하면 모두. */
                 handling_state?: components["schemas"]["HandlingState"][];

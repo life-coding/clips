@@ -26,6 +26,7 @@ import {
   selectPreset,
 } from './catalog.ts';
 import { HttpProblem, badRequest, notFound } from './problems.ts';
+import { parseMockDsl } from './dsl.ts';
 import {
   DEFAULT_ENGINE,
   REGISTERED_ENGINES,
@@ -616,6 +617,16 @@ async function handle(
     const body = await readBody(request);
     const outcome = runStats(body, state.eventsFor(body), requestId);
     sendJson(response, 200, outcome.response, requestId);
+    return;
+  }
+  // FC1: DSL → IR 필터 노드(실행 안 함). 검색과 같은 목 파서다(server는 data-query DslParser).
+  if (path === '/api/v1/query/parse' && method === 'POST') {
+    const body = await readBody(request);
+    const record = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+    if (record === null || typeof record['dsl'] !== 'string' || Object.keys(record).some((key) => key !== 'dsl')) {
+      throw badRequest('본문은 {"dsl": 문자열}이다.', [{ pointer: '/dsl', reason: '문자열이 와야 한다' }]);
+    }
+    sendJson(response, 200, { filter: parseMockDsl(record['dsl']) }, requestId);
     return;
   }
   if (path === '/api/v1/query/compare' && method === 'POST') {

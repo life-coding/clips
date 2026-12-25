@@ -29,11 +29,12 @@ import java.util.Optional;
 /**
  * 검색·통계 API.
  *
- * <p>엔드포인트 여덟 개를 처리한다 (spec/openapi/data-query.yaml):
+ * <p>엔드포인트 아홉 개를 처리한다 (spec/openapi/data-query.yaml):
  * <ul>
  *   <li>{@code POST /api/v1/logs/search} — 로그 검색 (S1)</li>
  *   <li>{@code POST /api/v1/stats/query} — 통계 집계 (S2)</li>
  *   <li>{@code POST /api/v1/query/compare} — 저장소 비교 (PoC 전용)</li>
+ *   <li>{@code POST /api/v1/query/parse} — 필터 DSL → IR 필터 노드 (FC1, 실행하지 않는다)</li>
  *   <li>{@code GET /api/v1/logs/fields} — 검색에 쓸 수 있는 필드 목록</li>
  *   <li>{@code GET /api/v1/logs/presets} — 범위별 검색 프리셋 (H3)</li>
  *   <li>{@code GET /api/v1/dictionaries}, {@code GET /api/v1/dictionaries/{name}} — 코드값 사전 (H3)</li>
@@ -54,6 +55,7 @@ public final class QueryApi {
     private static final String SEARCH_PATH = "/api/v1/logs/search";
     private static final String STATS_PATH = "/api/v1/stats/query";
     private static final String COMPARE_PATH = "/api/v1/query/compare";
+    private static final String PARSE_PATH = "/api/v1/query/parse";
     private static final String FIELDS_PATH = "/api/v1/logs/fields";
     private static final String PRESETS_PATH = "/api/v1/logs/presets";
     private static final String DICTIONARIES_PATH = "/api/v1/dictionaries";
@@ -75,6 +77,7 @@ public final class QueryApi {
     private final CatalogEndpoints catalog;
     private final DeviceTypesEndpoint deviceTypes;
     private final ContentEndpoints content;
+    private final DslParse dslParse;
 
     /**
      * 내보내기·작업 엔드포인트. <b>빈 값일 수 있다</b> — PostgreSQL이 설정되지 않으면 작업 저장소가 없다.
@@ -122,6 +125,7 @@ public final class QueryApi {
         this.identity = identity;
         DslParser parser = new DslParser(fields, executor.limits());
         this.searchRequests = new SearchRequests(parser);
+        this.dslParse = new DslParse(parser);
         this.statsRequests = new StatsRequests(parser);
         this.compare = new Compare(executor, searchRequests, statsRequests);
         this.fieldList = new FieldList(fields);
@@ -279,6 +283,10 @@ public final class QueryApi {
                     return;
                 case COMPARE_PATH:
                     response.complete(compare(request, caller));
+                    return;
+                case PARSE_PATH:
+                    response.complete(ApiResponse.json(dslParse.write(JsonRequests.body(request.body())),
+                            caller.requestId()));
                     return;
                 default:
                     break;

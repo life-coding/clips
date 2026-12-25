@@ -1286,3 +1286,13 @@ tr:focus .cb-cellacts,
   align-items: flex-start;
   gap: 4px;
 }
+
+/* T7 "로그 없음 — 수신 설정으로"(FC1): 탭 줄 바로 아래 한 줄. 경고가 아니라 안내라 흐린 띠로 둔다. */
+.cb-nologs {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}

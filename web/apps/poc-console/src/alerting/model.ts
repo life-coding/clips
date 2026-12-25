@@ -4,8 +4,10 @@
  * 화면 코드는 여기 함수를 부르기만 한다 — 테스트가 네트워크·DOM 없이 규칙을 잡는다.
  * 뜻은 server가 정한다(종류 판정 AL-D22, 칸 거절 `422`). 여기 판정은 저장 전 안내용이고, 저장 뒤에는 응답 값을 그대로 보인다.
  */
+import { ApiError } from '@web/api-client';
 import type {
   AlertRule,
+  AlertRuleDefaults,
   AlertRuleKind,
   AlertRuleSpec,
   AlertRuleOverride,
@@ -21,7 +23,6 @@ import { PATHS } from '@web/shell';
 import { irToDsl } from '../content/drilldown.ts';
 import { isValidFieldName, quoteDslValue } from '../search/query.ts';
 import { SEVERITY_LABEL } from '../alerts/model.ts';
-import { DslError, dslToIr, type FieldTypeOf } from './dsl-ir.ts';
 
 // ---------------------------------------------------------------- 경로
 
@@ -214,20 +215,29 @@ export function rowsToDsl(rows: readonly ConditionRow[]): string {
   return parts.join(' AND ');
 }
 
+/**
+ * 룰 조건의 상태. DSL → IR은 server가 한다(`POST /api/v1/query/parse`, FC1) — 검색과 같은 파서·필드 목록이라 화면이 문법을
+ * 따로 읽지 않는다. `checking`은 server 답을 기다리는 중이다(저장을 막는다).
+ */
 export type ConditionCheck =
   | { readonly kind: 'empty' }
+  | { readonly kind: 'checking' }
   | { readonly kind: 'ok'; readonly filter: Record<string, unknown> }
   | { readonly kind: 'error'; readonly message: string; readonly column: number | null };
 
-/** DSL 글 → 룰 조건 IR. 필드 목록이 아직 없으면 모든 이름을 문자열로 본다(저장 때 server가 다시 본다). */
-export function checkCondition(dsl: string, typeOf: FieldTypeOf): ConditionCheck {
-  try {
-    const filter = dslToIr(dsl, typeOf);
-    return filter === null ? { kind: 'empty' } : { kind: 'ok', filter };
-  } catch (cause) {
-    if (cause instanceof DslError) return { kind: 'error', message: cause.message, column: cause.column };
-    throw cause;
+/** parse 응답의 `filter` → 조건 상태. `null`이면 조건 없음. */
+export function conditionOfParse(filter: Record<string, unknown> | null | undefined): ConditionCheck {
+  return filter === null || filter === undefined ? { kind: 'empty' } : { kind: 'ok', filter };
+}
+
+/** parse 실패 → 조건 상태. 해석 오류(400)는 server 문장과 열을, 그 밖(닿지 않음·5xx)은 "확인할 수 없다"를 보인다. */
+export function conditionOfError(cause: unknown): ConditionCheck {
+  if (cause instanceof ApiError && cause.status === 400) {
+    const item = cause.items[0];
+    const message = item?.reason ?? cause.problem?.detail ?? cause.displayMessage;
+    return { kind: 'error', message: message.slice(0, 256), column: item?.column ?? null };
   }
+  return { kind: 'error', message: '조건을 확인할 수 없다 — server에 닿지 않는다. 잠시 뒤 다시 고쳐 본다', column: null };
 }
 
 // ---------------------------------------------------------------- 실시간/주기 판정 (AL-D22 — 안내용)
@@ -324,6 +334,7 @@ export function ruleDraftErrors(draft: RuleDraft, condition: ConditionCheck): Dr
   if (draft.description.length > 2048) add('description', '설명은 2048자까지다');
   if (condition.kind === 'empty') add('condition', '조건을 하나 이상 둔다 — 모든 로그에 울리는 룰은 만들지 않는다');
   if (condition.kind === 'error') add('condition', condition.message);
+  if (condition.kind === 'checking') add('condition', '조건을 확인하는 중이다');
   const count = Number(draft.countGte);
   if (!/^[1-9][0-9]{0,8}$/.test(draft.countGte.trim()) || count > 100_000_000) add('threshold', '건수는 1 이상 정수다');
   if (durationMs(draft.window) === null) add('threshold', '창 길이를 고른다');
@@ -372,11 +383,65 @@ export function overrideDraftOf(rule: AlertRule): OverrideDraft {
   };
 }
 
+/** 칸 단위 되돌리기를 하는 칸(AlertRuleOverride 중 화면이 고치는 것). */
+export type OverrideField = 'enabled' | 'threshold' | 'suppress' | 'channels';
+
+const sameChannels = (a: readonly string[], b: readonly string[]): boolean => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+
+/** 콘텐츠 기본값으로 만든 초안(응답 `defaults`, FC1). 옛 server라 `defaults`가 없으면 `null` — 칸 단위 되돌리기를 감춘다. */
+export function defaultsDraftOf(rule: AlertRule): OverrideDraft | null {
+  const defaults: AlertRuleDefaults | null | undefined = rule.defaults;
+  if (defaults === null || defaults === undefined) return null;
+  return {
+    enabled: defaults.enabled,
+    window: defaults.threshold?.window ?? rule.threshold?.window ?? '1m',
+    countGte: String(defaults.threshold?.count_gte ?? rule.threshold?.count_gte ?? 1),
+    suppress: defaults.suppress,
+    channels: [...defaults.channels],
+  };
+}
+
+/** 칸마다 초안이 기본값과 다른가. 기본값을 모르면 모두 `false`. */
+export function differsFromDefaults(draft: OverrideDraft, rule: AlertRule): Readonly<Record<OverrideField, boolean>> {
+  const base = defaultsDraftOf(rule);
+  if (base === null) return { enabled: false, threshold: false, suppress: false, channels: false };
+  return {
+    enabled: draft.enabled !== base.enabled,
+    threshold: rule.kind !== 'health' && rule.defaults?.threshold != null && (draft.window !== base.window || draft.countGte.trim() !== base.countGte),
+    suppress: draft.suppress !== base.suppress,
+    channels: !sameChannels(draft.channels, base.channels),
+  };
+}
+
+/** 초안의 칸 하나를 기본값으로. 기본값을 모르면 그대로. */
+export function resetOverrideField(draft: OverrideDraft, rule: AlertRule, field: OverrideField): OverrideDraft {
+  const base = defaultsDraftOf(rule);
+  if (base === null) return draft;
+  switch (field) {
+    case 'enabled':
+      return { ...draft, enabled: base.enabled };
+    case 'threshold':
+      return { ...draft, window: base.window, countGte: base.countGte };
+    case 'suppress':
+      return { ...draft, suppress: base.suppress };
+    case 'channels':
+      return { ...draft, channels: base.channels };
+    default: {
+      const exhaustive: never = field;
+      return exhaustive;
+    }
+  }
+}
+
 /**
- * 덮어쓰기 본문. 전체 바꾸기라 **있던 덮어쓰기 칸은 다시 보내고**, 지금 적용 값과 달라진 칸을 더한다.
- * 생략한 칸은 기본 룰 값을 쓴다 — 응답에는 기본값이 따로 없어서, 기본값으로 돌리려면 "기본값으로 되돌리기"(덮어쓰기 지우기)를 쓴다.
+ * 덮어쓰기 본문(전체 바꾸기).
+ *
+ * - 응답에 `defaults`가 있으면(FC1) **기본값과 다른 칸만** 싣는다 — 칸을 기본값으로 되돌리면 그 칸이 빠진다. 화면이 고치지 않는
+ *   장애 판정 값(`health_params`·`health_levels`)은 있던 덮어쓰기를 그대로 다시 보낸다. 빈 본문이면 덮어쓰기를 지운다(호출자).
+ * - 옛 server라 `defaults`가 없으면 있던 덮어쓰기 칸을 다시 보내고 지금 적용 값과 달라진 칸을 더한다(칸 단위로 되돌릴 수 없다).
  */
 export function overrideSpecOf(draft: OverrideDraft, rule: AlertRule): AlertRuleOverride {
+  if (rule.defaults !== null && rule.defaults !== undefined) return overrideAgainstDefaults(draft, rule);
   const out: AlertRuleOverride = { ...(rule.override ?? {}) };
   if (draft.enabled !== rule.enabled) out.enabled = draft.enabled;
   if (rule.kind !== 'health' && rule.threshold !== null && rule.threshold !== undefined) {
@@ -386,6 +451,23 @@ export function overrideSpecOf(draft: OverrideDraft, rule: AlertRule): AlertRule
   if (draft.suppress !== rule.suppress) out.suppress = draft.suppress;
   if (JSON.stringify([...draft.channels].sort()) !== JSON.stringify([...rule.channels].sort())) out.channels = [...draft.channels];
   return out;
+}
+
+function overrideAgainstDefaults(draft: OverrideDraft, rule: AlertRule): AlertRuleOverride {
+  const out: AlertRuleOverride = {};
+  if (rule.override?.health_params !== undefined) out.health_params = rule.override.health_params;
+  if (rule.override?.health_levels !== undefined) out.health_levels = rule.override.health_levels;
+  const differs = differsFromDefaults(draft, rule);
+  if (differs.enabled) out.enabled = draft.enabled;
+  if (differs.threshold) out.threshold = { window: draft.window, count_gte: Number(draft.countGte) };
+  if (differs.suppress) out.suppress = draft.suppress;
+  if (differs.channels) out.channels = [...draft.channels];
+  return out;
+}
+
+/** 덮어쓰기 본문이 비었나 — 비었으면 PUT 대신 DELETE …/override로 지운다(alerting.yaml AlertRuleDefaults). */
+export function isEmptyOverride(override: AlertRuleOverride): boolean {
+  return Object.keys(override).length === 0;
 }
 
 export function overrideDraftErrors(draft: OverrideDraft, rule: AlertRule): DraftErrors {

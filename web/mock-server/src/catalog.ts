@@ -176,6 +176,12 @@ export const DEVICE_TYPE_CODES: readonly number[] = (dictionary('device_type')?.
   Number(entry.code),
 );
 
+/** 장비 유형 이름(사전 `label`, 대문자) → 코드. 룰 `applies_to`를 코드로 풀 때 쓴다(알람 목록 `device_type_code`, FC1). */
+export function deviceTypeCodeOf(name: string): number | null {
+  const entry = (dictionary('device_type')?.entries ?? []).find((candidate) => String(candidate.label).toUpperCase() === name.toUpperCase());
+  return entry === undefined ? null : Number(entry.code);
+}
+
 /** 스키마에 있는 카테고리 (H3: `module_id` 사전의 `category` ∪ 프리셋의 카테고리 키). */
 export const CATEGORIES: ReadonlySet<string> = new Set([
   ...MAPPED_MODULES.map((module) => module.category as string),
