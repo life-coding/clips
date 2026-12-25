@@ -253,12 +253,12 @@ describe('S11-IA 펼치기 (J16 목 — README §4.16~§4.20)', () => {
     for (const item of board.layout.items) for (const field of item.filter_fields ?? []) expect(names).toContain(field);
   });
 
-  it('누르기: 명시 동작은 순서대로, 표 기본 = filter, peek은 개체 사전으로 drawer를 채운다', () => {
+  it('누르기: 명시 동작은 순서대로, 개체 칸 표 기본 = peek(V18, G7), peek은 개체 사전으로 drawer를 채운다', () => {
     const board = state.content.get('monitor.firewall', context);
     const table = board.widgets['fw.top_blocked_sources'];
     check('Widget', table);
     expect(table?.interaction?.actions.map((action) => action.kind)).toEqual(['filter', 'exclude', 'peek', 'search', 'open']);
-    expect(table?.interaction?.defaults.value).toBe('filter');
+    expect(table?.interaction?.defaults.value).toBe('peek');
     const peek = table?.interaction?.actions.find((action) => action.kind === 'peek');
     expect(peek).toMatchObject({ column: 'src_ip', entity: 'ip', drawer: 'entity.ip' });
     expect(board.filter_fields?.find((entry) => entry.field === 'src_ip')).toEqual({ field: 'src_ip', type: 'ip', entity: 'ip' });

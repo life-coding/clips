@@ -119,6 +119,18 @@ class StatsApiTest {
     }
 
     @Test
+    @DisplayName("자료 기준 시각은 알 때만 싣는다 — 모르면 생략해 0 지연으로 보이지 않게 한다(H39)")
+    void statsMetaCarriesDataAsOfOnlyWhenKnown() {
+        String body = "{\"time_range\":" + ApiFixture.dayRange() + ",\"aggregation\":{\"kind\":\"count\"}}";
+        JsonObject unknown = ApiFixture.post(api, PATH, body);
+        assertTrue(((JsonObject) JsonAt.at(unknown, "/meta")).find("data_as_of").isEmpty());
+
+        QueryApi known = ApiFixture.api();
+        known.useDataFreshness(() -> java.util.Optional.of(java.time.Instant.parse("2026-12-26T01:02:03Z")));
+        assertEquals("2026-12-26T01:02:03Z", JsonAt.text(ApiFixture.post(known, PATH, body), "/meta/data_as_of"));
+    }
+
+    @Test
     @DisplayName("engine으로 구현을 고를 수 있다")
     void engineSelection() {
         JsonObject response = ApiFixture.post(api, PATH,

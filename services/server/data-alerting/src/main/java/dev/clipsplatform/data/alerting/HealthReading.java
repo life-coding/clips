@@ -70,13 +70,22 @@ public record HealthReading(Optional<ProcessRound> processes, Optional<List<Devi
      * @param storeLagSeconds store 소비자 지연(초). 이 프로세스가 내지 않으면 빈 값
      * @param dropping 이번 회차에 수신 역압이 섰거나 UDP 버림이 늘었다. 모르면 빈 값
      * @param realtimeLagSeconds realtime 소비자 지연(초). 이 프로세스가 내지 않으면 빈 값
+     * @param rollupErrorsTotal 롤업(MV) 오류 누적 수(io.store_rollup_errors_total, H39). 이 프로세스가 내지 않거나 모르면 빈 값
      */
     public record ProcessReading(String process, Optional<String> instance, boolean failed,
             Map<String, Double> diskUsage, OptionalDouble storeLagSeconds, Optional<Boolean> dropping,
-            OptionalDouble realtimeLagSeconds) {
+            OptionalDouble realtimeLagSeconds, OptionalLong rollupErrorsTotal) {
 
         public ProcessReading {
             diskUsage = Map.copyOf(diskUsage);
+        }
+
+        /** 롤업 오류 수를 모르는 읽기(롤업이 없는 프로세스). */
+        public ProcessReading(String process, Optional<String> instance, boolean failed,
+                Map<String, Double> diskUsage, OptionalDouble storeLagSeconds, Optional<Boolean> dropping,
+                OptionalDouble realtimeLagSeconds) {
+            this(process, instance, failed, diskUsage, storeLagSeconds, dropping, realtimeLagSeconds,
+                    OptionalLong.empty());
         }
 
         /** 알람 대상 값({@code scope_id}): {@code process} 또는 {@code process/instance}. */

@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect } from 'react';
 import { UPGRADE_OUTCOME_LABELS, UPGRADE_OUTCOME_TONES, getSystemInfo, type SystemInfo } from '@web/api-client';
-import { Card, MetricList, ProblemView, StatusBadge, type MetricItem } from '@web/design-system';
+import { Card, HelpTip, MetricList, ProblemView, StatusBadge, type MetricItem } from '@web/design-system';
 import { PATHS } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { instantText } from '../report/model.ts';
@@ -20,7 +20,7 @@ const CLOCK_SKEW_WARN_MS = 60_000;
 
 const JOURNAL_LABELS: Readonly<Record<NonNullable<SystemInfo['journal_mode']>, string>> = {
   performance: '성능(메모리 + 디스크)',
-  durable: '내구(디스크)',
+  durable: '안정(디스크)',
 };
 
 /** 브라우저의 지금 UTC 차이(`+09:00`). */
@@ -37,6 +37,28 @@ export function timeZoneText(info: Pick<SystemInfo, 'time_zone'>, browser: strin
   return browser === info.time_zone.utc_offset ? system : `${system} — 이 브라우저는 UTC${browser}`;
 }
 
+/**
+ * Journal 모드별 유실 가능 범위(J46, 최종 점검 ST-K3·ST-K7). 숫자는 C8 측정·계산(docs/poc/journal-mode-compare.md, tasks/C8.md 결과),
+ * 모드 바꾸기는 operations.md §4.4·C10(`MigrateMode`). 유실은 Journal에 들어온 뒤 기준이다 — 정상 종료·강제 종료(kill -9)는 두 모드 모두 0.
+ * `line`은 늘 보이는 한 줄, `detail`은 ⓘ.
+ */
+export const JOURNAL_LOSS: Readonly<Record<NonNullable<SystemInfo['journal_mode']>, { readonly line: string; readonly detail: string }>> = {
+  performance: {
+    line: '정상 종료·프로세스 재시작은 유실 0. 전원 장애·OS 비정상 종료 때는 아직 디스크에 쓰지 않은 몫을 잃을 수 있다',
+    detail:
+      '성능 모드는 받은 로그를 메모리(tmpfs)에 먼저 쓰고 저장이 끝난 몫부터 디스크에서 지운다. 전원이 나가면 메모리에만 있던 몫(평소 수 초~수십 초분, 저장이 밀리면 더 — 상한은 tmpfs 70%)을 잃는다. 소비자 위치는 디스크에 남아 다시 읽을 때 중복은 생기지 않는다.',
+  },
+  durable: {
+    line: '전원 장애 때도 마지막 확정(약 0.2초분) 뒤만 잃을 수 있다. 대신 쓰기가 느려진다',
+    detail:
+      '안정 모드는 0.2초마다 디스크에 확정(fsync)한다. 전원 장애 때 잃을 수 있는 것은 마지막 확정 뒤의 몫뿐이다(2만 EPS면 약 4천 건). 디스크 확정을 기다리므로 쓰기가 느려지고, 많이 받을 때는 수신이 밀릴 수 있다.',
+  },
+};
+
+/** 모드 바꾸기 안내(ⓘ 끝). */
+export const JOURNAL_SET_MODE =
+  '바꾸기: sudo clips-ctl journal set-mode <performance|durable> — 수신을 잠깐 멈추고, 다음 수신 시작 때 Journal을 새 위치로 자동으로 옮긴다(유실·중복 0).';
+
 /** 운영 정보 줄. 화면과 시험이 같이 쓴다. */
 export function systemInfoItems(info: SystemInfo, nowMs: number = Date.now(), browser: string = browserOffset()): readonly MetricItem[] {
   const skew = Math.abs(Date.parse(info.server_time) - nowMs);
@@ -47,7 +69,6 @@ export function systemInfoItems(info: SystemInfo, nowMs: number = Date.now(), br
     {
       label: 'Journal 모드',
       value: info.journal_mode === null ? null : JOURNAL_LABELS[info.journal_mode],
-      hint: '바꾸기는 명령: sudo clips-ctl journal set-mode',
     },
     {
       label: '시스템 시간대',
@@ -102,6 +123,7 @@ export function SystemInfoCard({ canBackup }: { readonly canBackup: boolean }) {
       {info.data !== null && (
         <div className="mon-sysinfo">
           <MetricList items={systemInfoItems(info.data)} />
+          {info.data.journal_mode !== null && <JournalLossNote mode={info.data.journal_mode} />}
         </div>
       )}
       {canBackup && (
@@ -110,5 +132,20 @@ export function SystemInfoCard({ canBackup }: { readonly canBackup: boolean }) {
         </a>
       )}
     </Card>
+  );
+}
+
+/** Journal 모드 옆 유실 가능 범위 한 줄 + ⓘ(긴 설명·모드 바꾸기). */
+export function JournalLossNote({ mode }: { readonly mode: NonNullable<SystemInfo['journal_mode']> }) {
+  const loss = JOURNAL_LOSS[mode];
+  return (
+    <p className="mon-journal-loss">
+      <span>
+        Journal {JOURNAL_LABELS[mode]}: {loss.line}
+      </span>
+      <HelpTip label="Journal 모드 유실 범위">
+        <span>{loss.detail}</span> <span>{JOURNAL_SET_MODE}</span>
+      </HelpTip>
+    </p>
   );
 }

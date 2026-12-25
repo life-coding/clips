@@ -79,7 +79,9 @@ type App struct {
 	// storeDisk는 저장 소비자가 마지막으로 잰 저장소 디스크 상태다(디스크 상한을 정했을 때만, ST-K5). 없으면 nil.
 	storeDisk atomic.Pointer[clickhouse.DiskStatus]
 	// rawCleaner는 재처리가 성공한 줄의 원문 행(log_raw)을 지운다(H13). 저장을 띄우지 않았으면 nil.
-	rawCleaner  *clickhouse.RawCleaner
+	rawCleaner *clickhouse.RawCleaner
+	// rollupWatch는 롤업(MV) 오류를 센다(H39 PA-4, 지표 io.store_rollup_errors_total). 저장을 띄우지 않았으면 nil.
+	rollupWatch *clickhouse.RollupWatch
 	storeCancel context.CancelFunc
 	storeDone   chan error
 
@@ -420,6 +422,9 @@ func (a *App) startStore() error {
 		return m.CommittedNextOffset
 	}, a.log)
 	a.goServe(func() error { a.rawCleaner.Run(ctx); return nil })
+	// MV 오류는 INSERT를 실패시키지 않는다(writer.go insert) — 빠진 롤업을 여기서 세어 지표·알람으로 알린다.
+	a.rollupWatch = clickhouse.NewRollupWatch(w, time.Now(), a.log)
+	a.goServe(func() error { a.rollupWatch.Run(ctx); return nil })
 	a.registry.Store.Enabled.Store(true)
 	go func() {
 		// 감독은 ctx가 끝날 때까지 돌아온다. 멈춘 런너의 오류는 감독이 로그에 남기고 다시 띄운다.
@@ -579,6 +584,14 @@ func (a *App) ioMetrics() *metrics.IOMetrics {
 	if m, ok := a.store.Metrics(); ok {
 		out.RetentionDeleteActive = metrics.Bool(m.RetentionActive)
 		out.RetentionDeletedBytesTotal = metrics.U64(m.RetentionDeletedBytes)
+	}
+	if a.rollupWatch != nil {
+		if n, ok := a.rollupWatch.Total(); ok {
+			out.StoreRollupErrorsTotal = metrics.U64(n)
+		}
+		if v := a.rollupWatch.LastView(); v != "" {
+			out.StoreRollupLastErrorView = metrics.Str(v)
+		}
 	}
 	if st := a.storeDisk.Load(); st != nil {
 		out.StoreDiskUsedBytes = metrics.U64(st.UsedBytes)

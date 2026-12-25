@@ -11,6 +11,7 @@ import {
   NO_DATA,
   engineLabel,
   formatNumber,
+  freshnessText,
   type SearchMeta,
   type StatsMeta,
 } from '@web/api-client';
@@ -71,6 +72,7 @@ export function QueryMetaBar({ meta, showRollup = false, showStoreTime = false }
       />
       <Metric label="반환 행" value={formatNumber(meta.returned_rows)} />
       {showRollup && <Metric label="집계 원천" value={rollupText(meta)} />}
+      {showRollup && <Freshness meta={meta} />}
       {meta.truncated && (
         <StatusBadge tone="warning" label="결과가 잘렸다" title="실행 계층의 상한에 걸렸다" />
       )}
@@ -82,6 +84,13 @@ export function QueryMetaBar({ meta, showRollup = false, showStoreTime = false }
       ))}
     </div>
   );
+}
+
+/** 자료 기준 시각(H39) — 서버가 모르면 그리지 않는다. 그 뒤에 발생한 로그는 숫자에 없다. */
+function Freshness({ meta }: { readonly meta: SearchMeta | StatsMeta }) {
+  const text = freshnessText(meta as StatsMeta, Date.now());
+  if (text === null) return null;
+  return <Metric label="신선도" value={text} hint="이 시각 뒤에 발생한 로그는 아직 저장되지 않아 숫자에 없다" />;
 }
 
 function Metric({

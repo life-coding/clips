@@ -76,7 +76,7 @@
     "series": "device_id"
   },
   "drilldown": {
-    "default": "filter",
+    "default": "peek",
     "actions": [
       {
         "kind": "time_zoom"

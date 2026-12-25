@@ -2015,6 +2015,18 @@ components:
         store_refresh_failures_total:
           description: 근실시간 저장소의 검색기 새로 고침이 실패한 누적 횟수(S18). 늘고 있으면 검색 결과가 멈춰 있을 수 있다. 해당 없으면 `null`.
           $ref: '#/components/schemas/Count'
+        store_rollup_errors_total:
+          description: |
+            롤업(Materialized View)이 오류를 내 **롤업에 반영되지 않은** 원본 INSERT 수(누적, 이 프로세스 기동 뒤 — H39 PA-4).
+            원본 저장은 멈추지 않는다: 저장 소비자는 `materialized_views_ignore_errors=1`로 INSERT하고 원본은 그대로 들어간다.
+            ClickHouse `system.query_views_log`에서 이 DB의 오류 행을 센다(1분마다). 늘었으면 그 시각 무렵의 롤업 숫자가 모자라다 —
+            `clips-ctl rollup recompute`로 원본에서 다시 만든다. 기동 직후 첫 확인 전이거나 그 표를 읽을 수 없으면(롤업이 없는
+            저장소 포함) `null`이다. 판정 `store.rollup_error`의 입력이다.
+          $ref: '#/components/schemas/Count'
+        store_rollup_last_error_view:
+          description: 마지막으로 오류를 낸 롤업 MV 이름(예 `mv_stats_1m_traffic`, 알람 상세용). 오류가 없었거나 모르면 `null`.
+          type: ['string', 'null']
+          maxLength: 128
 
     # --- 지연 ---------------------------------------------------------------
 

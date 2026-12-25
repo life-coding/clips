@@ -6,7 +6,7 @@
 | 파일 | 설치 자리 | 내용 |
 |---|---|---|
 | `clips-install` | 번들 맨 위, `/usr/sbin` | 설치(아래) |
-| `clips-ctl` | `/usr/sbin` | `status`·`version`(깔린 판·마지막 업그레이드)·`journal show`·`journal set-mode` |
+| `clips-ctl` | `/usr/sbin` | `status`·`version`(깔린 판·마지막 업그레이드)·`journal show`·`journal set-mode`·`rollup recompute`(롤업 재계산, H39) |
 | `clips-upgrade` | `/usr/sbin` | 판 올리기·자동 되돌림·`--rollback`(§4 아래, OP2) |
 | `clips-backup` | `/usr/sbin` | 설정 백업 `create`(백업 암호를 터미널에서 두 번)·`list`(OP2) |
 | `lib.sh`, `journal-json.py`, `upgrade-helper.py` | `/usr/share/clips-deploy` | 명령들이 함께 쓰는 상수·함수, 공유 Journal 파일 계산, 업그레이드 도구(ClickHouse 추가형 검사·설정 이관·결과 파일) |
@@ -60,6 +60,22 @@ sudo ./clips-install [--profile S|M|L] [--address <관리망 IP>] [--yes] [--tru
 
 모든 서비스: `NoNewPrivileges`, `ProtectSystem=strict` + 필요한 자리만 `ReadWritePaths`, `PrivateTmp`, `ProtectHome` 등(OP-N3).
 로그는 표준 오류 → 프로세스별 journald 이름 공간(`journalctl --namespace=clips-ingest -u clips-ingest`), 상한 100 MB × 5 — §6.
+
+## 2b. 롤업 재계산 (H39)
+
+원본 저장이 롤업보다 우선이다 — 롤업(MV)이 오류를 내도 저장 소비자는 원본을 넣고(`materialized_views_ignore_errors=1`) 그 블록만
+롤업에서 빠진다. 빠지면 ingest 지표 `io.store_rollup_errors_total`이 늘고 기본 알람 `sys.rollup_error`가 뜬다. 그 무렵 날을 원본에서
+다시 만든다:
+
+```bash
+sudo clips-ctl rollup recompute --from 2026-12-20 --to 2026-12-22          # 계획만 보인다
+sudo clips-ctl rollup recompute --from 2026-12-20 --to 2026-12-22 --yes    # 날마다·롤업 테이블마다 지우고 다시 넣는다
+```
+
+- 기간은 UTC 날짜 `[from, to)`, 한 번에 31일까지. 원본이 남은 날만(보관 기간·디스크 상한이 지운 날은 거절 — 지우면 롤업이 줄어든다).
+- 끝나지 않은 구간(지금 − 5분 이후가 걸친 버킷, 예: 오늘의 1d)은 건너뛴다 — 다음 날 다시 돌린다.
+- 멱등이다: 중간에 실패하면 같은 명령을 다시 돌린다. 저장 지연이 작을 때 돌린다(지우기와 다시 넣기 사이에 늦게 온 그 날 로그는 두 번 셀 수 있다).
+- `--table rollup_stats_1h,rollup_threat_1h`로 테이블을 좁힐 수 있다.
 
 ## 3. 공유 Journal 설정과 모드 바꾸기 (§4.4, T8)
 

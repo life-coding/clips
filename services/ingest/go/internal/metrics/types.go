@@ -256,6 +256,9 @@ type IOMetrics struct {
 	StoreDiskFreeBytes         *uint64 `json:"store_disk_free_bytes,omitempty"`
 	RetentionDeleteActive      *bool   `json:"retention_delete_active,omitempty"`
 	RetentionDeletedBytesTotal *uint64 `json:"retention_deleted_bytes_total,omitempty"`
+	// StoreRollupErrorsTotal은 롤업(MV) 오류로 롤업에 빠진 INSERT 수다(H39 PA-4). 모르면 null로 낸다 — 0이면 "오류 없음"으로 읽힌다.
+	StoreRollupErrorsTotal   *uint64 `json:"store_rollup_errors_total"`
+	StoreRollupLastErrorView *string `json:"store_rollup_last_error_view"`
 }
 
 type latencyMetrics struct {
