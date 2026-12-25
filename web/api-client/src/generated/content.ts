@@ -252,6 +252,22 @@ export interface components {
          * @description spec/content/common.schema.json `BoardId`·`WidgetId`와 같은 규칙.
          */
         ContentId: string;
+        /**
+         * 장비 끊긴 시간 원천(펼친 것) — H39, RP-R10
+         * @description `GET /api/v1/devices/outages`(device-registry.yaml `listDeviceOutages`)의 질의 인자. 화면 기간을 `from`·`to`로 더하고, 장비 유형
+         *     보기의 `global`이 아닌 자리에서는 보기의 유형을 `device_type_code`로 넣는다(`device_status`와 같다). 결과 칸은 `DeviceOutage`의 속성이다.
+         *
+         */
+        DeviceOutagesWidgetSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "device_outages";
+            query: {
+                limit: number;
+            };
+        };
         DeviceStatusWidgetSource: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -718,7 +734,7 @@ export interface components {
             };
         };
         /** 데이터 원천(펼친 것) */
-        WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"] | components["schemas"]["AlertsWidgetSource"];
+        WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"] | components["schemas"]["AlertsWidgetSource"] | components["schemas"]["DeviceOutagesWidgetSource"];
     };
     responses: {
         /** @description 요청이 명세와 맞지 않다 */

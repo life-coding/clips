@@ -205,6 +205,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/outages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 기간 안 장비별 수신 끊긴 시간 (RP-R10, H39)
+         * @description 보고서 머리 "기간 안 n대 수신 끊김(합계 h시간)"과 장비별 끊긴 시간 위젯(콘텐츠 원천 `device_outages`)의 값.
+         *
+         *     **끊김 기록:** server가 장비별 마지막 수신(`/devices/status`와 같은 값)을 보며, 마지막 수신 뒤 `stale_after_seconds`가
+         *     지나면 끊김 하나를 연다(시작 = 마지막 수신 시각). 다시 받으면 닫는다(끝 = 다시 받은 것을 본 시각, 수 초 늦을 수 있다).
+         *     끊김은 PostgreSQL(`device` 스키마)에 남고 400일 지나면 지운다. 기록을 시작하기 전(`recorded_since` 앞)의 끊김은 모른다.
+         *     server가 멈춰 있던 동안 회복한 끊김은 다음 기동 때 그때 시각으로 닫는다(길게 잡힌다).
+         *
+         *     끊긴 시간은 `[from, to)`에 걸친 부분만 센다. 아직 열린 끊김은 지금(또는 `to`)까지다. 한 번도 받지 않은 장비, 삭제된 장비는
+         *     담지 않는다. 정렬은 끊긴 시간 내림차순, 같으면 `device_id` 오름차순.
+         *
+         */
+        get: operations["listDeviceOutages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/status": {
         parameters: {
             query?: never;
@@ -320,6 +349,34 @@ export interface components {
              * @description 이 목록을 읽은 설정 리비전.
              */
             revision: number;
+        };
+        DeviceOutage: {
+            device_id: components["schemas"]["DeviceId"];
+            device_type_code: components["schemas"]["DeviceTypeCode"];
+            name: string;
+            /** @description 지금도 끊겨 있다. */
+            open: boolean;
+            /** @description 기간 안 끊긴 시간(초). */
+            outage_seconds: number;
+            /** @description 기간에 걸친 끊김 수. */
+            outages: number;
+        };
+        DeviceOutageListResponse: {
+            devices: components["schemas"]["DeviceOutage"][];
+            from: components["schemas"]["Timestamp"];
+            /** @description `limit`에 걸려 줄이 잘렸다. */
+            has_more: boolean;
+            /** @description 끊김 기록을 시작한 시각(가장 이른 기록 또는 기록기가 처음 돈 시각). 이보다 앞의 끊김은 모른다. 모르면 `null`. */
+            recorded_since: components["schemas"]["Timestamp"] | null;
+            /** @description 끊김으로 보는 기준(초) — `/devices/status`와 같다. */
+            stale_after_seconds: number;
+            summary: {
+                /** @description 기간 안에 끊김이 있던 장비 수. */
+                devices: number;
+                /** @description 그 장비들의 끊긴 시간 합(초). */
+                total_seconds: number;
+            };
+            to: components["schemas"]["Timestamp"];
         };
         /**
          * @description `receiving` 수신 중 / `stale` 끊김(받은 적은 있다) / `never` 받은 적 없음 / `unknown` ingest 지표를 못 받아 모른다
@@ -1134,6 +1191,42 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listDeviceOutages: {
+        parameters: {
+            query: {
+                /** @description 이 유형 코드 중 하나인 장비만(`/devices/status`와 같다). */
+                device_type_code?: components["schemas"]["DeviceTypeCode"][];
+                from: components["schemas"]["Timestamp"];
+                /** @description 장비 줄 수 상한. 요약(`summary`)은 상한과 무관하게 모든 장비를 센다. */
+                limit?: number;
+                to: components["schemas"]["Timestamp"];
+            };
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 장비별 끊긴 시간 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceOutageListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

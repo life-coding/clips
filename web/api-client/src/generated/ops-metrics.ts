@@ -231,6 +231,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ops/storage/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 일별 저장 사용량 (ST-K6, H39)
+         * @description Monitor › System의 "일별 저장 사용량"(최근 30일 막대 + 하루 평균·최대). 지금 사용량·남은 일수(`IoMetrics`)만으로는
+         *     "하루에 얼마씩 쌓이는가"의 이력을 모른다 — 그 이력이다.
+         *
+         *     값 = 원본 테이블의 **일 파티션 크기 합**(ClickHouse `system.parts` 활성 part의 `bytes_on_disk`, 파티션 = `event_time`의 UTC
+         *     날). 그 날 발생한 로그가 **지금** 차지하는 디스크다(압축·병합 뒤). 롤업·상태 표(연 단위 파티션)는 날로 나눌 수 없어
+         *     `rollup_bytes`로 따로 준다. 보관 기간·디스크 상한으로 지운 날은 0이다.
+         *
+         *     평균·최대는 창 안의 **끝난 날**(오늘 UTC 제외)만으로 낸다 — 오늘은 아직 쌓이는 중이다. 저장소가 ClickHouse가 아니면 503.
+         *
+         */
+        get: operations["getStorageDailyUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/listeners": {
         parameters: {
             query?: never;
@@ -1460,6 +1488,33 @@ export interface components {
              */
             stage: "recv" | "parse" | "journal_append" | "store_insert";
         };
+        /** 일별 저장 사용량 (ST-K6) */
+        StorageDailyUsage: {
+            /** @description 끝난 날(오늘 제외)의 평균. 끝난 날이 없으면 `null`. */
+            average_bytes: number | null;
+            /** @description 창의 날마다 한 줄, 오래된 날부터. 데이터가 없는 날도 0으로 담는다(막대 자리를 비우지 않는다). */
+            days: {
+                /** @description 그 날 원본 일 파티션 크기 합(디스크 바이트). */
+                bytes: number;
+                /**
+                 * Format: date
+                 * @description UTC 날짜(`YYYY-MM-DD`).
+                 */
+                day: string;
+                /** @description 그 날 원본 행 수. */
+                rows: number;
+            }[];
+            /** @description 끝난 날 중 최대. 없으면 `null`. */
+            max_bytes: number | null;
+            /**
+             * Format: date
+             * @description 최대인 날. 없으면 `null`.
+             */
+            max_day: string | null;
+            measured_at: components["schemas"]["Timestamp"];
+            /** @description 롤업·상태 표(날로 나눌 수 없는 연 단위 파티션)의 지금 크기 합. */
+            rollup_bytes: number;
+        };
         /** 테스트 로그 시작 */
         TestLogsAccepted: {
             count: number;
@@ -1950,6 +2005,38 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getStorageDailyUsage: {
+        parameters: {
+            query?: {
+                /** @description 창 길이(일, 오늘 포함). 기본 30. */
+                days?: number;
+            };
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 일별 사용량 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageDailyUsage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
