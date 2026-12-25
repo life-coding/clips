@@ -52,11 +52,14 @@ final class QueryServer implements AutoCloseable {
     private final Optional<ForwardingAssembly> forwarding;
     /** 보고서(H38). 작업 실행기보다 먼저 닫는다 — 예약 깨우기가 작업을 만들지 않게. */
     private final Optional<ReportAssembly> reports;
+    /** 감사 전달(작업 P4). 작업 실행기처럼 설정 저장소보다 먼저 닫는다 — 전달기가 아웃박스(PostgreSQL)를 쓴다. */
+    private final Optional<AuditAssembly> audit;
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace, OpsApi ops,
             Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs, Optional<AlertingAssembly> alerting,
-            Optional<ForwardingAssembly> forwarding, Optional<ReportAssembly> reports) {
+            Optional<ForwardingAssembly> forwarding, Optional<ReportAssembly> reports, Optional<AuditAssembly> audit) {
+        this.audit = audit;
         this.reports = reports;
         this.forwarding = forwarding;
         this.alerting = alerting;
@@ -84,18 +87,19 @@ final class QueryServer implements AutoCloseable {
      * @param access 인증·권한 필터와 계정 API(작업 P3)
      * @param staticDir 콘솔 정적 파일 디렉터리(작업 OP1 T9). 비면 화면을 내주지 않는다
      * @param system 시스템 정보·설정 백업·복원 API(작업 OP2)
+     * @param audit 감사 본체·API(작업 P4). 설정 저장소보다 먼저 닫는다. 비면 감사 API가 503이다
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
      * @throws IOException 바인딩할 수 없다(포트 사용 중 등), 또는 정적 파일 디렉터리에 index.html이 없다
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs,
             Optional<AlertingAssembly> alerting, Optional<ForwardingAssembly> forwarding,
-            Optional<ReportAssembly> reports, AccessAssembly access, Optional<Path> staticDir, SystemApi system)
-            throws IOException {
+            Optional<ReportAssembly> reports, AccessAssembly access, Optional<Path> staticDir, SystemApi system,
+            Optional<AuditAssembly> audit) throws IOException {
         HttpServer server;
         ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
                 alerting.map(AlertingAssembly::api), forwarding.map(assembly -> assembly.forwarding().api()),
-                reports.map(ReportAssembly::api), access, system);
+                reports.map(ReportAssembly::api), access, system, audit.map(AuditAssembly::api));
         HttpHandler root = apiHandler;
         try {
             if (staticDir.isPresent()) {
@@ -104,6 +108,7 @@ final class QueryServer implements AutoCloseable {
             }
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
         } catch (IOException | RuntimeException e) {
+            audit.ifPresent(AuditAssembly::close);
             reports.ifPresent(ReportAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
             ops.close();
@@ -118,7 +123,7 @@ final class QueryServer implements AutoCloseable {
         server.setExecutor(executor);
         server.start();
         return new QueryServer(server, executor, http.shutdownGrace(), ops, afterClose, jobs, alerting, forwarding,
-                reports);
+                reports, audit);
     }
 
     private static void closeQuietly(Optional<ConfigStore> resource) {
@@ -177,6 +182,8 @@ final class QueryServer implements AutoCloseable {
         server.stop(0);
         // 예약 깨우기를 먼저 멈춘다 — 닫히는 작업 실행기에 새 작업을 만들지 않게.
         reports.ifPresent(ReportAssembly::close);
+        // 감사 전달을 멈춘다. 다 못 보낸 것은 아웃박스에 남아 다음 기동이 보낸다.
+        audit.ifPresent(AuditAssembly::close);
         // 요청이 끝난 뒤 작업 실행기를 멈춘다. 돌던 작업은 임대 만료로 다음 기동이 이어받는다.
         jobs.ifPresent(JobAssembly::close);
         alerting.ifPresent(AlertingAssembly::close);

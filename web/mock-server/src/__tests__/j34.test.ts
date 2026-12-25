@@ -126,6 +126,19 @@ describe('감사 CSV·무결성 검사 (audit.yaml)', () => {
     expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
     expect(csvCell('@SUM')).toBe("'@SUM");
   });
+
+  it('대상 종류(resource_type, P4)로 거른다 — 정확히 같은 것만', async () => {
+    const s = stores();
+    const range = 'from=2026-11-28T00:00:00Z&to=2026-12-02T00:00:00Z';
+    const devices = await call(s, 'GET', `/api/v1/audit-events?${range}&resource_type=device`);
+    expect(devices.status).toBe(200);
+    check('audit.yaml', 'AuditEventListResponse', devices.body);
+    const types = (devices.body as { events: { target: { resource_type: string } | null }[] }).events.map((event) => event.target?.resource_type);
+    expect(types.length).toBeGreaterThan(0);
+    expect(new Set(types)).toEqual(new Set(['device']));
+    const none = await call(s, 'GET', `/api/v1/audit-events?${range}&resource_type=dev`);
+    expect((none.body as { events: unknown[] }).events).toHaveLength(0);
+  });
 });
 
 describe('전송 규칙 (forwarding.yaml)', () => {

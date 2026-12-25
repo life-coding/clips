@@ -64,13 +64,16 @@ final class ApiHandler implements HttpHandler {
     private final AccessAssembly access;
     /** 시스템 정보·설정 백업·복원(OP2). 시스템 정보는 늘 있고, 백업 경로는 설정 저장소가 없으면 503이다. */
     private final SystemApi system;
+    /** 감사 조회·CSV·무결성 검사(작업 P4). 설정 저장소가 없으면 비어 있고, 감사 경로는 503이다. */
+    private final Optional<AuditApi> audit;
 
     /**
      * @param access 인증·권한 필터와 계정 API(작업 P3). 모든 요청이 본문을 읽기 전에 이 필터를 지난다
      */
     ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts,
             Optional<AlertingApi> alerting, Optional<ForwardingApi> forwarding, Optional<ReportApi> reports,
-            AccessAssembly access, SystemApi system) {
+            AccessAssembly access, SystemApi system, Optional<AuditApi> audit) {
+        this.audit = audit;
         this.system = system;
         this.reports = reports;
         this.forwarding = forwarding;
@@ -129,6 +132,12 @@ final class ApiHandler implements HttpHandler {
         }
         if (SystemApi.handles(request.path())) {
             sink.send(system.handle(request, principal, sourceIp));
+            return;
+        }
+        if (AuditApi.handles(request.path())) {
+            sink.send(audit.map(bound -> bound.handle(request, principal))
+                    .orElseGet(() -> Problems.of(503, "urn:problem:common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                            "감사 아웃박스(PostgreSQL)가 구성되지 않았다", Problems.requestId(request))));
             return;
         }
         if (AlertingApi.handles(request.path())) {

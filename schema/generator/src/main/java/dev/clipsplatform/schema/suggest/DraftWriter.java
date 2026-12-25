@@ -1,5 +1,12 @@
 package dev.clipsplatform.schema.suggest;
 
+import dev.clipsplatform.data.schema.suggest.BoundedJson;
+import dev.clipsplatform.data.schema.suggest.Confidence;
+import dev.clipsplatform.data.schema.suggest.Disposition;
+import dev.clipsplatform.data.schema.suggest.FieldSuggestion;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.ModuleSuggestion;
+
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -20,7 +27,7 @@ final class DraftWriter {
     }
 
     static String draft(ModuleInput module, ModuleSuggestion suggestion, boolean confirmed) {
-        ObjectNode root = BoundedJson.mapper().createObjectNode();
+        ObjectNode root = BoundedJson.newObject();
         root.put("$comment", "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다."
                 + " 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).");
         root.put("module", module.key());

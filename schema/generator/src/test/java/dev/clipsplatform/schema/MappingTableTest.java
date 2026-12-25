@@ -1,5 +1,7 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.clipsplatform.data.schema.Expands;
 import dev.clipsplatform.data.schema.Mappings;

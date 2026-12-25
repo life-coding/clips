@@ -29,6 +29,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
     ('clips_i'),  -- I. bench
     ('clips_op2'), -- OP2. 설정 백업·복원 왕복(bootstrap BackupRoundTripIT가 platform·data·device·visibility 스키마를 지우고 두 번 띄운다)
     ('clips_p3'), -- P3. 계정·세션(platform-iam·bootstrap AccessHttpIT가 platform·data·device 스키마를 지우고 만든다)
+    ('clips_p4'), -- P4. 감사 본체·조회(bootstrap AuditHttpIT가 platform·data·device·visibility 스키마를 지우고 만든다 — ClickHouse에도 같은 이름)
     ('clips_r1')  -- R1. 실시간 룰 스냅샷(data-alerting RealtimeRuleSnapshotIT)
   ) AS t(d)
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = t.d)
@@ -68,6 +69,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
 \connect clips_op2
 \i /opt/clips/sql/schemas.sql
 \connect clips_p3
+\i /opt/clips/sql/schemas.sql
+\connect clips_p4
 \i /opt/clips/sql/schemas.sql
 \connect clips_r1
 \i /opt/clips/sql/schemas.sql

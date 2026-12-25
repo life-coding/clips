@@ -38,7 +38,7 @@ public final class AuditDeliverer {
     private final DataSource dataSource;
     private final AuditWriter writer;
 
-    /** 감사 본체를 받는 곳. ClickHouse 구현은 F 흐름이 붙인다(data-store-clickhouse). */
+    /** 감사 본체를 받는 곳. ClickHouse 구현은 bootstrap({@code ClickHouseAuditStore}, 작업 P4)이 꽂는다 — {@link AuditStore}. */
     @FunctionalInterface
     public interface AuditWriter {
 
