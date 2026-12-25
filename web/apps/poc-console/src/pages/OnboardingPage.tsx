@@ -40,6 +40,8 @@ export function OnboardingPage() {
       return <Workbench key={`c:${view.candidateId}`} subject={{ kind: 'candidate', candidateId: view.candidateId }} />;
     case 'logType':
       return <Workbench key={`t:${view.logTypeId}`} subject={{ kind: 'logType', logTypeId: view.logTypeId }} />;
+    case 'paste':
+      return <Workbench key="paste" subject={{ kind: 'paste' }} />;
     default: {
       const unreachable: never = view;
       throw new Error(`모르는 화면: ${JSON.stringify(unreachable)}`);

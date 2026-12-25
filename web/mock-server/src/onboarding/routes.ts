@@ -53,6 +53,7 @@ export async function routeOnboarding(
     return { status: 202, body: store.reprocess(decode(match[1])) };
   }
   if (path === `${BASE}/suggestion` && method === 'POST') return { status: 200, body: store.suggest(await readBody()) };
+  if (path === `${BASE}/sample-suggestion` && method === 'POST') return { status: 200, body: store.suggestPasted(await readBody()) };
   if (path === `${BASE}/ocsf/classes` && method === 'GET') return { status: 200, body: OCSF_CATALOG };
   if (path === `${BASE}/mapping-preview` && method === 'POST') return { status: 200, body: store.preview(await readBody()) };
   if (path === `${BASE}/log-types` && method === 'GET') return { status: 200, body: store.listLogTypes(params) };
