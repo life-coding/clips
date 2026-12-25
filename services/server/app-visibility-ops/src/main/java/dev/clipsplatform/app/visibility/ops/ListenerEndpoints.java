@@ -29,10 +29,10 @@ final class ListenerEndpoints {
 
     private final IngestConfig config;
     private final Supplier<Optional<CollectedSnapshot>> latest;
-    private final AuditLog audit;
+    private final ChangeAudit audit;
     private final TestLogSender testLogs;
 
-    ListenerEndpoints(IngestConfig config, Supplier<Optional<CollectedSnapshot>> latest, AuditLog audit,
+    ListenerEndpoints(IngestConfig config, Supplier<Optional<CollectedSnapshot>> latest, ChangeAudit audit,
             TestLogSender testLogs) {
         this.config = config;
         this.latest = latest;
@@ -62,10 +62,11 @@ final class ListenerEndpoints {
             return spec.rejected().get();
         }
         try {
-            StoredListener created = config.listeners().create(spec.value().orElseThrow(), actor);
+            StoredListener created = audit.change(who(actor, requestId), StoredListener.class,
+                    stored -> Optional.of(entry("ingest.listener.create", stored.id(), Optional.empty(),
+                            Optional.of(view(stored).audit()))),
+                    () -> config.listeners().create(spec.value().orElseThrow(), actor));
             JsonViews view = view(created);
-            audit.record("ingest.listener.create", "listener/" + created.id(), actor, requestId, Optional.empty(),
-                    Optional.of(view.audit()));
             Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
             headers.put("Location", OpsApi.LISTENER_PREFIX + created.id());
             return new ApiResponse(201, ApiResponse.JSON, headers, view.response());
@@ -81,10 +82,11 @@ final class ListenerEndpoints {
             return spec.rejected().get();
         }
         try {
-            Listeners.Change change = config.listeners().update(id, spec.value().orElseThrow(), actor);
+            Listeners.Change change = audit.change(who(actor, requestId), Listeners.Change.class,
+                    result -> Optional.of(entry("ingest.listener.update", id, Optional.of(view(result.before()).audit()),
+                            Optional.of(view(result.after()).audit()))),
+                    () -> config.listeners().update(id, spec.value().orElseThrow(), actor));
             JsonViews after = view(change.after());
-            audit.record("ingest.listener.update", "listener/" + id, actor, requestId,
-                    Optional.of(view(change.before()).audit()), Optional.of(after.audit()));
             return OpsProblems.json(200, after.response(), requestId);
         } catch (ConfigRejection e) {
             return ConfigProblems.of(e, requestId);
@@ -96,9 +98,22 @@ final class ListenerEndpoints {
         if (!Listeners.ID.matcher(id).matches()) {
             return OpsProblems.problem(OpsProblems.BAD_REQUEST, "리스너 id 규칙에 맞지 않는다", requestId);
         }
-        config.listeners().delete(id, actor).ifPresent(before -> audit.record("ingest.listener.delete",
-                "listener/" + id, actor, requestId, Optional.of(view(before).audit()), Optional.empty()));
+        audit.change(who(actor, requestId), ChangeAudit.OPTIONAL, removed -> removed
+                .filter(StoredListener.class::isInstance).map(StoredListener.class::cast)
+                .map(before -> entry("ingest.listener.delete", id, Optional.of(view(before).audit()), Optional.empty())),
+                () -> config.listeners().delete(id, actor));
         return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(requestId), "");
+    }
+
+    /** 리스너는 테넌트에 속하지 않는다(어플라이언스 하나의 수신 포트) — 감사 범위는 기본 테넌트 0이다(ADR-0002). */
+    private static ChangeAudit.Who who(String actor, String requestId) {
+        return new ChangeAudit.Who(0, actor, requestId);
+    }
+
+    private static ChangeAudit.Entry entry(String legacy, String id, Optional<Json> before, Optional<Json> after) {
+        Optional<Json> named = after.isPresent() ? after : before;
+        return new ChangeAudit.Entry(ChangeAudit.INGEST_WRITE, "listener", id, ChangeAudit.nameOf(named), before,
+                after, legacy);
     }
 
     /** {@code POST /api/v1/ops/listeners/{id}/test-logs}. */

@@ -210,6 +210,37 @@ class AuditHttpIT {
                 missing.toJson());
     }
 
+    // 수신 설정·장비 변경(작업 P5): 변경과 같은 트랜잭션에 감사가 들어가고, 감사를 못 쓰면 변경도 하지 않는다(AC-N10·AC-D13).
+    @Test
+    void deviceChangesAreAuditedOrRefused() throws Exception {
+        String superadmin = loginFirstTime("admin", Files.readString(dir.resolve("initial-admin-password")).strip());
+        HttpResponse<String> created = call("POST", "/api/v1/devices", superadmin,
+                "{\"name\":\"감사 FW-1\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.77.0.1\"]}}");
+        assertEquals(201, created.statusCode(), created.body());
+        JsonObject event = awaitEvent(superadmin, "actions=devices:device:write&resource_type=device");
+        assertEquals("감사 FW-1", text((JsonObject) event.find("target").orElseThrow(), "name"));
+        assertTrue(((JsonObject) event.find("change").orElseThrow()).find("after").orElseThrow() instanceof JsonObject);
+
+        // 아웃박스를 못 쓰게 만든다 → 변경이 503으로 거절되고 장비가 생기지 않는다.
+        try (Connection connection = dataSource().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE platform.audit_outbox RENAME TO audit_outbox_away");
+        }
+        try {
+            HttpResponse<String> refused = call("POST", "/api/v1/devices", superadmin,
+                    "{\"name\":\"감사 FW-2\",\"device_type_code\":1}");
+            assertEquals(503, refused.statusCode(), refused.body());
+        } finally {
+            try (Connection connection = dataSource().getConnection();
+                    Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE platform.audit_outbox_away RENAME TO audit_outbox");
+            }
+        }
+        HttpResponse<String> devices = call("GET", "/api/v1/devices", superadmin, "");
+        assertEquals(200, devices.statusCode(), devices.body());
+        assertFalse(devices.body().contains("감사 FW-2"), "감사가 없으면 변경도 없다: " + devices.body());
+        assertTrue(devices.body().contains("감사 FW-1"));
+    }
+
     // 전용 계정이 지울 수 있으면 추가만 하는 계정이 아니다 — 그 확인이 실제 ClickHouse 권한에서 맞다.
     @Test
     void wideGrantsAreReported() throws Exception {

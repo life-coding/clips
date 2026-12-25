@@ -178,7 +178,9 @@ final class ServerApplication implements AutoCloseable {
         try {
             ops = OpsApi.start(config.ops(), metrics::json, clock, store.map(opened -> new OpsApi.ConfigWiring(
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
-                    opened.health()::rows)));
+                    opened.health()::rows,
+                    // 수신 설정·장비 변경의 감사를 변경과 같은 트랜잭션에 넣는다(작업 P5). platform 스키마는 작업 조립이 이미 올렸다.
+                    Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())))));
         } catch (RuntimeException e) {
             forwarding.ifPresent(ForwardingAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
@@ -187,10 +189,15 @@ final class ServerApplication implements AutoCloseable {
             throw e;
         }
         // 상태 평가기(H32, alerting.md §5.2 #5): 운영 수집기(프로세스·장비)와 전송 상태를 1초마다 읽어 장애 알람을 판정한다.
+        // 감사 적체(작업 P5, AC-R21)는 감사 조립이 뒤에 서므로 자리를 먼저 만들고 나중에 채운다. 채우기 전 회차는 "모른다"다.
+        java.util.concurrent.atomic.AtomicReference<Optional<AuditAssembly>> auditHolder =
+                new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
         alerting.ifPresent(assembly -> assembly.startHealth(() -> {
             HealthReading reading = ops.healthReading();
             return new HealthReading(reading.processes(), reading.devices(),
-                    forwarding.flatMap(assembled -> assembled.forwarding().healthReading()));
+                    forwarding.flatMap(assembled -> assembled.forwarding().healthReading()),
+                    auditHolder.get().flatMap(AuditAssembly::backlog).map(status ->
+                            new HealthReading.AuditReading(status.pending(), status.oldestPendingAt())));
         }));
         // 주기 룰·7일 미리보기(H33, alerting.md §5.2 #9·§4.7): 작업 실행 위에서 ClickHouse에 묻는다. 구간 끝은 store 소비자 지연만큼 당긴다.
         alerting.ifPresent(assembly -> jobs.ifPresent(assembled -> assembly.startJobs(assembled, executor,
@@ -229,6 +236,7 @@ final class ServerApplication implements AutoCloseable {
         try {
             audit = store.map(opened -> AuditAssembly.start(config, opened.dataSource(), jobs,
                     access::auditRetentionDays, clock));
+            auditHolder.set(audit);
         } catch (RuntimeException e) {
             reports.ifPresent(ReportAssembly::close);
             ops.close();

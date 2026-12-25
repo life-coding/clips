@@ -80,7 +80,15 @@ public final class OpsApi implements AutoCloseable {
      * @param databases server가 쓰는 DB의 상태 행(ops-metrics.yaml DatabaseStatus)
      */
     public record ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
-            Supplier<List<Json>> databases) {
+            Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox) {
+
+        /**
+         * 감사 아웃박스 없이(수신 설정·장비 변경의 감사를 전용 로거에 남긴다). 아웃박스를 꽂는 것은 조립(bootstrap)이다 — 작업 P5.
+         */
+        public ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
+                Supplier<List<Json>> databases) {
+            this(config, executor, deviceStaleAfter, databases, Optional.empty());
+        }
 
         /** spec DeviceStatusListResponse.stale_after_seconds 기본값. */
         public static final Duration DEFAULT_DEVICE_STALE_AFTER = Duration.ofSeconds(300);
@@ -105,8 +113,8 @@ public final class OpsApi implements AutoCloseable {
         }
         AuditLog audit = AuditLog.logger(clock);
         this.configApis = wiring.map(w -> new ConfigApis(w.config(), settings.targets(), collector::latest,
-                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), audit, clock,
-                settings.streamWriteTimeout()));
+                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), audit,
+                new ChangeAudit(w.auditOutbox(), audit, clock), clock, settings.streamWriteTimeout()));
     }
 
     /** PipelineSnapshot에 server가 더하는 묶음(S5): 설정 리비전 요약과 DB 상태. */
@@ -225,6 +233,11 @@ public final class OpsApi implements AutoCloseable {
         ApiResponse response;
         try {
             response = route(request, requestId);
+        } catch (dev.clipsplatform.platform.audit.AuditStorageException e) {
+            // 감사 아웃박스를 못 써 변경을 되돌렸다(AC-D13). 원인에 접속 정보가 섞일 수 있어 종류만 남긴다.
+            LOG.log(System.Logger.Level.WARNING, "감사 기록 실패로 변경을 되돌렸다: request_id={0}, 원인={1}", requestId,
+                    e.getCause() == null ? e.getClass().getName() : e.getCause().getClass().getName());
+            response = ChangeAudit.unavailable(requestId);
         } catch (ConfigStorageException | RegistryStorageException e) {
             // spec: PostgreSQL을 쓸 수 없으면 503. 없는 것(404)으로 답하지 않는다. 원인에 접속 정보가 섞일 수 있어 종류만 남긴다.
             LOG.log(System.Logger.Level.WARNING, "설정 저장소 실패: request_id={0}, 원인={1}", requestId,

@@ -68,11 +68,11 @@ final class DeviceEndpoints {
     private final IngestTables tables;
     private final Optional<DeviceHistory> history;
     private final Duration staleAfter;
-    private final AuditLog audit;
+    private final ChangeAudit audit;
     private final Clock clock;
 
     DeviceEndpoints(IngestConfig config, IngestTables tables, Optional<DeviceHistory> history, Duration staleAfter,
-            AuditLog audit, Clock clock) {
+            ChangeAudit audit, Clock clock) {
         this.config = config;
         this.tables = tables;
         this.history = history;
@@ -166,10 +166,11 @@ final class DeviceEndpoints {
             return parsed.rejected().get();
         }
         try {
-            Device created = config.registry().create(caller.tenantId(), parsed.spec().orElseThrow(), caller.actor());
+            Device created = audit.change(who(caller), Device.class,
+                    device -> Optional.of(entry("device.create", "device", Long.toString(device.id()), Optional.empty(),
+                            Optional.of(ConfigJson.device(device)))),
+                    () -> config.registry().create(caller.tenantId(), parsed.spec().orElseThrow(), caller.actor()));
             JsonObject body = ConfigJson.device(created);
-            audit.record("device.create", "device/" + created.id(), caller.actor(), caller.requestId(),
-                    Optional.empty(), Optional.of(body));
             Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
             headers.put("Location", PREFIX + "/" + created.id());
             return new ApiResponse(201, ApiResponse.JSON, headers, body.toJson());
@@ -184,11 +185,11 @@ final class DeviceEndpoints {
             return parsed.rejected().get();
         }
         try {
-            DeviceChange change = config.registry().update(caller.tenantId(), id, parsed.spec().orElseThrow(),
-                    caller.actor());
+            DeviceChange change = audit.change(who(caller), DeviceChange.class,
+                    result -> Optional.of(entry("device.update", "device", Long.toString(id),
+                            Optional.of(ConfigJson.device(result.before())), Optional.of(ConfigJson.device(result.after())))),
+                    () -> config.registry().update(caller.tenantId(), id, parsed.spec().orElseThrow(), caller.actor()));
             JsonObject after = ConfigJson.device(change.after());
-            audit.record("device.update", "device/" + id, caller.actor(), caller.requestId(),
-                    Optional.of(ConfigJson.device(change.before())), Optional.of(after));
             return OpsProblems.json(200, after.toJson(), caller.requestId());
         } catch (RegistryRejection e) {
             return ConfigProblems.of(e, caller.requestId());
@@ -197,9 +198,11 @@ final class DeviceEndpoints {
 
     private ApiResponse delete(long id, Caller caller) {
         try {
-            config.registry().delete(caller.tenantId(), id, caller.actor()).ifPresent(before -> audit.record(
-                    "device.delete", "device/" + id, caller.actor(), caller.requestId(),
-                    Optional.of(ConfigJson.device(before)), Optional.empty()));
+            audit.change(who(caller), ChangeAudit.OPTIONAL, removed -> removed
+                    .filter(Device.class::isInstance).map(Device.class::cast)
+                    .map(before -> entry("device.delete", "device", Long.toString(id),
+                            Optional.of(ConfigJson.device(before)), Optional.empty())),
+                    () -> config.registry().delete(caller.tenantId(), id, caller.actor()));
             return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
         } catch (RegistryRejection e) {
             return ConfigProblems.of(e, caller.requestId());
@@ -218,11 +221,12 @@ final class DeviceEndpoints {
             return rejected.get();
         }
         try {
-            IssuedDeviceToken issued = config.registry().issueToken(caller.tenantId(), id, label, caller.actor());
             // spec: 감사 이벤트에는 토큰 id만 남긴다(원문은 이 응답에만).
-            audit.record("device.token.issue", "device/" + id + "/tokens/" + issued.id(), caller.actor(),
-                    caller.requestId(), Optional.empty(), Optional.of(JsonObject.builder().put("id", issued.id())
-                            .put("label", ConfigJson.text(issued.label())).build()));
+            IssuedDeviceToken issued = audit.change(who(caller), IssuedDeviceToken.class,
+                    token -> Optional.of(entry("device.token.issue", "device_token", id + "/" + token.id(),
+                            Optional.empty(), Optional.of(JsonObject.builder().put("id", token.id())
+                                    .put("device_id", id).put("label", ConfigJson.text(token.label())).build()))),
+                    () -> config.registry().issueToken(caller.tenantId(), id, label, caller.actor()));
             Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
             // 원문을 중간 캐시·브라우저 기록에 남기지 않는다(spec).
             headers.put("Cache-Control", "no-store");
@@ -235,20 +239,30 @@ final class DeviceEndpoints {
     private ApiResponse revoke(long id, String tokenId, Caller caller) {
         try {
             // 규칙 밖의 토큰 id는 우리가 발급한 것일 수 없다 — 없는 토큰과 같다(멱등 204). 장비가 없으면 그래도 404다.
-            boolean revoked = TOKEN_ID.matcher(tokenId).matches()
-                    && config.registry().revokeToken(caller.tenantId(), id, tokenId, caller.actor());
-            if (!TOKEN_ID.matcher(tokenId).matches()) {
+            if (TOKEN_ID.matcher(tokenId).matches()) {
+                audit.change(who(caller), Boolean.class, revoked -> revoked
+                        ? Optional.of(entry("device.token.revoke", "device_token", id + "/" + tokenId,
+                                Optional.of(JsonObject.builder().put("id", tokenId).put("device_id", id).build()),
+                                Optional.empty()))
+                        : Optional.empty(),
+                        () -> config.registry().revokeToken(caller.tenantId(), id, tokenId, caller.actor()));
+            } else {
                 config.registry().get(caller.tenantId(), id);
-            }
-            if (revoked) {
-                audit.record("device.token.revoke", "device/" + id + "/tokens/" + tokenId, caller.actor(),
-                        caller.requestId(), Optional.of(JsonObject.builder().put("id", tokenId).build()),
-                        Optional.empty());
             }
             return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
         } catch (RegistryRejection e) {
             return ConfigProblems.of(e, caller.requestId());
         }
+    }
+
+    private static ChangeAudit.Who who(Caller caller) {
+        return new ChangeAudit.Who(caller.tenantId(), caller.actor(), caller.requestId());
+    }
+
+    private static ChangeAudit.Entry entry(String legacy, String type, String id, Optional<Json> before,
+            Optional<Json> after) {
+        return new ChangeAudit.Entry(ChangeAudit.DEVICE_WRITE, type, id,
+                ChangeAudit.nameOf(after.isPresent() ? after : before), before, after, legacy);
     }
 
     // --- 미등록 출발지 (IC-R5, IC-D5) --------------------------------------------------------------------

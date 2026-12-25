@@ -30,12 +30,12 @@ sudo ./clips-install [--profile S|M|L] [--address <관리망 IP>] [--yes] [--tru
 | 2 | 번들 안 로컬 저장소에서만 `dnf install`(다른 저장소 끔) → 설치된 `/usr/sbin/clips-install`로 넘긴다 | 이미 깔렸으면 그대로 |
 | 3 | 계정 `clips`(로그인 셸 없음), 디렉터리·권한(§4.2) | 같음 |
 | 4 | 프로파일: CPU·메모리로 추천 → 확인(`--yes`면 생략) → `/etc/clips/profile`, `profile.env` | 있으면 그대로, 바꾸려면 `--profile X --yes` |
-| 5 | **비밀 값 생성**: `DATA_ALERTING_SECRET_KEY`(32 B Base64), PostgreSQL·ClickHouse 서비스 계정 비밀번호(16 B → 32자) → `/etc/clips/secrets/server.env`·`ingest.env`(0600 root). 화면·로그에 내지 않는다 | **덮지 않는다** |
+| 5 | **비밀 값 생성**: `DATA_ALERTING_SECRET_KEY`(32 B Base64), PostgreSQL·ClickHouse 서비스 계정 비밀번호(16 B → 32자), 감사 계정 2개 비밀번호(P5) → `/etc/clips/secrets/server.env`·`ingest.env`(0600 root). 화면·로그에 내지 않는다 | **덮지 않는다**. 감사 계정 값이 없는 옛 `server.env`에는 그 두 줄만 덧붙인다 |
 | 6 | 설정 파일 `/etc/clips/{server.properties,ingest.json,realtime.properties,forwarder.json,journal.json}`(0640 root:clips) | **덮지 않는다** |
 | 7 | systemd drop-in(`*.d/50-clips-profile.conf`): `MemoryMax`·`CPUWeight`(우리 4개 + ClickHouse·PostgreSQL), tmpfs 크기·소유 | 프로파일 값으로 다시 쓴다 |
 | 8 | Journal tmpfs 마운트(`/run/clips/journal`) | 마운트돼 있으면 건드리지 않는다(메모리 Journal을 잃지 않게) |
 | 9 | PostgreSQL 18: `initdb`(UTF-8, 로컬 peer·TCP SCRAM) → `shared_buffers` → 역할 `config_svc`(슈퍼유저 아님) → DB `config`. 스키마는 server가 Flyway로 | 없을 때만 만든다, 비밀번호는 `server.env` 값으로 맞춘다 |
-| 10 | ClickHouse: 자원 상한·INSERT 확정(fsync)·서비스 계정 `logs_svc`(SHA-256만, 루프백만, `default` 사용자 지움) → DB `logs`. 표는 ingest가 `create.sql`로 | 설정이 바뀌었을 때만 재시작 |
+| 10 | ClickHouse: 자원 상한·INSERT 확정(fsync)·서비스 계정 `logs_svc`(SHA-256만, 루프백만, `default` 사용자 지움) → DB `logs`. 표는 ingest가 `create.sql`로. **감사 계정(P5)**: `audit_writer`(`audit.audit_event`의 `INSERT`·`SELECT`만 — 지우기·고치기 없음, AC-N9)·`audit_admin`(감사 DB·표 만들기, 보관 기간 TTL만) → DB `audit`(로그 DB와 따로 — `logs_svc`의 `GRANT ALL ON logs.*`가 닿지 않게). 표는 server가 기동 때 `audit_admin`으로 | 설정이 바뀌었을 때만 재시작. 옛 `server.properties`에 감사 키가 없으면 덧붙인다 |
 | 11 | `/opt/clips/current` → `releases/<판>` | 있으면 옮기지 않는다(판 바꾸기는 OP2) |
 | 12 | firewalld가 돌면 514/udp·514/tcp·8080/tcp | 같음 |
 | 13 | `clips.target` 기동 → **자가 점검**: 프로세스 6개 실행, 지표 포트 4개 응답, UDP/TCP 514 열림, 1회용 비밀번호 파일, 디스크 사용률, 시간 동기 | 같음 |
@@ -46,7 +46,7 @@ sudo ./clips-install [--profile S|M|L] [--address <관리망 IP>] [--yes] [--tru
 
 ### 이름
 
-제품 DB 이름에 제품명을 쓰지 않는다(ADR-0008): PostgreSQL DB `config`·역할 `config_svc`, ClickHouse DB `logs`·사용자 `logs_svc`.
+제품 DB 이름에 제품명을 쓰지 않는다(ADR-0008): PostgreSQL DB `config`·역할 `config_svc`, ClickHouse DB `logs`·사용자 `logs_svc`, 감사 DB `audit`·사용자 `audit_writer`·`audit_admin`.
 개발용 흐름별 DB(`clips_<흐름>`, deploy/compose)와 다르다. 배포물(RPM·명령·디렉터리·계정 `clips`)에는 제품명을 쓴다.
 
 ## 2. 프로세스와 systemd

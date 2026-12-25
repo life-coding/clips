@@ -30,6 +30,11 @@ readonly PG_USER=config_svc
 readonly CH_DATABASE=logs
 readonly CH_USER=logs_svc
 readonly CH_HTTP=http://127.0.0.1:8123
+# 감사 본체(작업 P5, access.md §4.4.4 "권한"): 로그 DB와 **다른 DB**다 — 서비스 계정(logs_svc)의 GRANT ALL ON logs.*가 닿지 않게.
+# 일반 계정(server가 씀)은 audit_event의 INSERT·SELECT만, 관리 계정은 DB·표 만들기와 보관 기간(TTL)만.
+readonly CH_AUDIT_DATABASE=audit
+readonly CH_AUDIT_USER=audit_writer
+readonly CH_AUDIT_ADMIN=audit_admin
 
 # 콘솔 HTTP 포트(server platform.http.port). 514는 ingest 기본 리스너(server DefaultListeners).
 readonly HTTP_PORT=8080

@@ -72,6 +72,8 @@ public final class AlertRules {
             Map.entry("forward.hold", new HealthCheck("process", Set.of(), true)),
             Map.entry("forward.gap", new HealthCheck("process", Set.of(), false)),
             Map.entry("forward.process_stale", new HealthCheck("process", Set.of("stale_for"), false)),
+            // P5(AC-R21): 감사 아웃박스 적체 — 건수 또는 가장 오래된 것의 나이. server 상태 평가기가 판정한다.
+            Map.entry("audit.backlog", new HealthCheck("process", Set.of("max_pending", "max_age"), false)),
             // H38(RP-D10, README §4.33): 보고서 생성·발송 실패. 보고서 모듈이 발동·해소를 직접 낸다 — 인자 없음.
             Map.entry("report.failure", new HealthCheck("report", Set.of(), false)),
             Map.entry("report.delivery_failure", new HealthCheck("report", Set.of(), false)));
