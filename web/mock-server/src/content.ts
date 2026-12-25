@@ -32,6 +32,34 @@ type WidgetDrilldown = ContentComponents['schemas']['WidgetDrilldown'];
 type DeviceTypeRef = ContentComponents['schemas']['DeviceTypeRef'];
 type MenuSection = ContentComponents['schemas']['MenuSection'];
 type DeviceStatusQuery = ContentComponents['schemas']['DeviceStatusWidgetSource']['query'];
+type AlertsWidgetSource = ContentComponents['schemas']['AlertsWidgetSource'];
+
+/** IR이 아닌 원천(장비 상태 §4.13, 알람 §4.35) — 화면 조건·인자·알약을 받지 않는다. */
+function notIr(kind: unknown): boolean {
+  return kind === 'device_status' || kind === 'alerts';
+}
+
+/** 열린 알람(README §4.35 — `handling_state`를 생략하면). server ContentBoards.alertsSource와 같은 규칙. */
+const OPEN_ALERT_STATES: AlertsWidgetSource['queries'][number]['handling_state'] = ['new', 'acknowledged', 'assigned'];
+
+/** 알람 원천을 content.yaml `AlertsWidgetSource`로: 룰마다 요청 하나(없으면 하나), `rule_kind` → API `kind`. */
+function alertsSource(source: Json): AlertsWidgetSource {
+  const states = Array.isArray(source['handling_state']) ? (source['handling_state'] as typeof OPEN_ALERT_STATES) : OPEN_ALERT_STATES;
+  const rules = Array.isArray(source['rule_ids']) ? source['rule_ids'].map(String) : [];
+  const base = {
+    handling_state: states,
+    ...(typeof source['condition_state'] === 'string' ? { condition_state: source['condition_state'] as 'active' | 'cleared' } : {}),
+    ...(Array.isArray(source['severity']) ? { severity: source['severity'] as NonNullable<AlertsWidgetSource['queries'][number]['severity']> } : {}),
+    ...(Array.isArray(source['rule_kind']) ? { kind: source['rule_kind'] as NonNullable<AlertsWidgetSource['queries'][number]['kind']> } : {}),
+  };
+  return {
+    kind: 'alerts',
+    queries: rules.length === 0 ? [base] : rules.map((rule) => ({ ...base, rule_id: rule })),
+    sort: source['sort'] === 'last_at' || source['sort'] === 'first_at' ? source['sort'] : 'severity',
+    range: source['range'] === 'board' ? 'board' : 'none',
+    limit: Number(source['limit']),
+  };
+}
 type AvailabilityReason = ContentComponents['schemas']['WidgetAvailability']['reasons'][number];
 type LayoutItem = ContentComponents['schemas']['LayoutItem'];
 type BoardView = ContentComponents['schemas']['BoardView'];
@@ -347,7 +375,7 @@ export class ContentCatalog {
             );
       return {
         ...item,
-        filter_fields: source['kind'] === 'device_status' ? [] : names.filter((field) => usable.has(field)),
+        filter_fields: notIr(source['kind']) ? [] : names.filter((field) => usable.has(field)),
         ...(inputFields === null ? {} : { input_fields: inputFields }),
       };
     };
@@ -389,7 +417,7 @@ export class ContentCatalog {
   private paramFields(board: Json, widget: Json, item: Json): Record<string, string[]> | null {
     const params = list(board['params']).filter(isRecord);
     const source = isRecord(widget['source']) ? widget['source'] : {};
-    if (params.length === 0 || source['kind'] === 'device_status') return null;
+    if (params.length === 0 || notIr(source['kind'])) return null;
     const ignored = new Set(list(item['ignore_params']).map(String));
     const usable = usableFields(widget);
     const out: Record<string, string[]> = {};
@@ -565,6 +593,8 @@ export class ContentCatalog {
           ...(source['fields'] === undefined ? {} : { fields: source['fields'] }),
         },
       };
+    } else if (kind === 'alerts') {
+      expanded = alertsSource(source);
     } else if (kind === 'device_status') {
       expanded = {
         kind: 'device_status',
@@ -587,7 +617,7 @@ export class ContentCatalog {
       };
     }
     // S11 보조 질의·then·bind·time(README §4.21) — 있을 때만(옛 위젯 응답을 바꾸지 않는다).
-    if (expanded.kind !== 'device_status') {
+    if (expanded.kind !== 'device_status' && expanded.kind !== 'alerts') {
       const extra: Json = {};
       if (Array.isArray(source['then'])) extra['then'] = source['then'];
       if (Array.isArray(source['bind'])) extra['bind'] = source['bind'];
@@ -613,7 +643,7 @@ export class ContentCatalog {
       spec_ref: str(raw['spec_ref']),
       title: String(raw['title']),
       question: String(raw['question'] ?? raw['title']),
-      basis: kind === 'device_status' ? null : raw['basis'] === 'raw' ? 'raw' : raw['basis'] === 'rollup' ? 'rollup' : null,
+      basis: notIr(kind) ? null : raw['basis'] === 'raw' ? 'raw' : raw['basis'] === 'rollup' ? 'rollup' : null,
       availability: this.availability(raw, expanded, context),
       source: expanded,
       viz: this.viz(isRecord(raw['viz']) ? raw['viz'] : {}, context),
@@ -703,7 +733,7 @@ export class ContentCatalog {
     }
     const fields = new Set<string>();
     const ops = new Set<string>();
-    if (source.kind !== 'device_status') collectUses(source.request, fields, ops);
+    if (source.kind !== 'device_status' && source.kind !== 'alerts') collectUses(source.request, fields, ops);
     // S11: 보조 질의도 본다(README §4.21 — 하나라도 못 하면 위젯 전체). 원천 attacks 질의는 sources.json 이름.
     if (source.kind === 'stats') {
       for (const input of source.inputs ?? []) {
@@ -722,7 +752,7 @@ export class ContentCatalog {
     }
     // 레코드 필드만 본다. 집계 정렬 키(`sort[].key`)는 결과 칸 이름이라 모으지 않는다.
     // S12 원천 entities(§4.30): 엔진이 원천을 알리지 않으면 사용 불가 — 목 시나리오 `source.entities`.
-    const mainFrom = source.kind === 'device_status' ? null : source.request['source'];
+    const mainFrom = source.kind === 'device_status' || source.kind === 'alerts' ? null : source.request['source'];
     if (mainFrom === 'entities' && context.unavailable.has('source.entities')) {
       reasons.push({ code: 'capability_missing', detail: '개체 상태 표 없음 (원천 entities, F13)' });
     }

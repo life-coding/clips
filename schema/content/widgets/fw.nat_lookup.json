@@ -1,0 +1,124 @@
+{
+  "$comment": "F22: 외부 기관이 알려 준 공인 IP:포트·시각을 NAT 전 내부 출발지로 거슬러 찾는다. NAT 칸이 있는 허용 로그만(exists nat_src_ip) 최신순으로 보이고, 공인 주소·포트를 누르면 알약으로 좁힌다(README §4.20) — 화면 기간을 알려 받은 시각 앞뒤로 맞춰 쓴다. 원본(traffic 90일).",
+  "version": "v0",
+  "id": "fw.nat_lookup",
+  "spec_ref": "F22",
+  "title": "NAT 거슬러 찾기",
+  "question": "알려 받은 공인 IP:포트·시각은 내부의 누구였나?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "search",
+    "filter": [
+      {
+        "op": "exists",
+        "field": "nat_src_ip"
+      }
+    ],
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 50,
+    "fields": [
+      "event_time",
+      "nat_src_ip",
+      "nat_src_port",
+      "src_ip",
+      "src_port",
+      "src_hostname",
+      "user",
+      "dst_ip",
+      "dst_port",
+      "nat_dst_ip",
+      "nat_dst_port",
+      "nat_type"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "event_time",
+        "label": "시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "nat_src_ip",
+        "label": "공인 출발지"
+      },
+      {
+        "column": "nat_src_port",
+        "label": "공인 포트"
+      },
+      {
+        "column": "src_ip",
+        "label": "내부 출발지"
+      },
+      {
+        "column": "src_port",
+        "label": "내부 포트"
+      },
+      {
+        "column": "src_hostname",
+        "label": "호스트"
+      },
+      {
+        "column": "user",
+        "label": "사용자"
+      },
+      {
+        "column": "dst_ip",
+        "label": "목적지"
+      },
+      {
+        "column": "dst_port",
+        "label": "목적지 포트"
+      },
+      {
+        "column": "nat_type",
+        "label": "NAT"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "nat_src_ip",
+          "nat_src_port",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "nat_src_ip",
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

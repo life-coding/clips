@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다.",
+  "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다. A27: DD9 들어오는 트래픽 기준선.",
   "version": "v0",
   "id": "dashboard.ddos",
   "title": "대시보드 — DDoS",
@@ -78,6 +78,13 @@
         "x": 4,
         "y": 7,
         "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ddos.inbound_baseline",
+        "x": 0,
+        "y": 11,
+        "w": 12,
         "h": 4
       }
     ]

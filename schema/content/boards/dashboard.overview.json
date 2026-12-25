@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): Dashboard 통합 탭 — 장비를 가로지르는 상태 요약(24h)만(T2). 유형 전용 정보는 그 유형 탭에, 통합에서는 탭 머리 숫자가 대신한다.",
+  "$comment": "J39(type-tabs T3): Dashboard 통합 탭 — 장비를 가로지르는 상태 요약(24h)만(T2). 유형 전용 정보는 그 유형 탭에, 통합에서는 탭 머리 숫자가 대신한다. A27: ips.new_signatures(IPS 탭에 있다)를 빼고 그 자리에 알람 요약 alerts.open_by_severity(열린 알람 심각도별 — 목록은 관제 통합 탭)(CC1, type-content §4.5).",
   "version": "v0",
   "id": "dashboard.overview",
   "title": "대시보드 — 통합",
@@ -95,7 +95,7 @@
         "refresh_s": 300
       },
       {
-        "widget": "ips.new_signatures",
+        "widget": "alerts.open_by_severity",
         "x": 6,
         "y": 11,
         "w": 6,

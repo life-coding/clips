@@ -1,6 +1,7 @@
 /**
  * 위젯 하나의 데이터(J14). 위젯 원천(`source.kind`)에 맞는 실행 API를 **직접** 부른다(SC-D6, spec/content/README.md §6):
- * `stats` → `POST /api/v1/stats/query`, `search` → `POST /api/v1/logs/search`, `device_status` → `GET /api/v1/devices/status`.
+ * `stats` → `POST /api/v1/stats/query`, `search` → `POST /api/v1/logs/search`, `device_status` → `GET /api/v1/devices/status`,
+ * `alerts`(CC1) → `GET /api/v1/alerts`(요청마다 하나, 받은 행을 합친다 — README §4.35).
  *
  * - 질의는 화면의 줄(QueryQueue, 동시 8개·같은 질의 한 번)을 지난다(SC-N4).
  * - `auto_interval`: 기간 길이로 간격을 고르고(§4.3), 엔진이 그 간격을 거절하면(`unsupported-capability`) 사다리의 다음 칸으로 다시 보낸다.
@@ -14,8 +15,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ApiError,
   PROBLEM_TYPES,
+  listAlerts,
   listDeviceReceiveStatus,
   queryStats,
+  type Alert,
+  type ContentAlertsSource,
   searchLogs,
   type ContentBoard,
   type ContentWidget,
@@ -229,6 +233,51 @@ async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSig
   }
 }
 
+/** 알람 심각도 순서(alerting.yaml `Severity` — OCSF severity_id 1~6). 합친 행을 API 정렬대로 다시 늘어놓을 때 쓴다. */
+const ALERT_SEVERITY_RANK: Readonly<Record<string, number>> = { informational: 1, low: 2, medium: 3, high: 4, critical: 5, fatal: 6 };
+
+/** API `sort` 순서(listAlerts): `severity` = 심각도 ↓ → `last_at` ↓, 그 밖은 그 시각 ↓. RFC 3339 UTC라 글자 비교가 시각 비교다. */
+export function compareAlerts(sort: ContentAlertsSource['sort']): (a: Alert, b: Alert) => number {
+  const byTime = (key: 'last_at' | 'first_at') => (a: Alert, b: Alert) => (a[key] < b[key] ? 1 : a[key] > b[key] ? -1 : 0);
+  if (sort !== 'severity') return byTime(sort);
+  const last = byTime('last_at');
+  return (a, b) => (ALERT_SEVERITY_RANK[b.severity] ?? 0) - (ALERT_SEVERITY_RANK[a.severity] ?? 0) || last(a, b);
+}
+
+/**
+ * 알람 원천(README §4.35): 요청(룰)마다 `GET /api/v1/alerts`를 부르고 받은 행을 합쳐 `sort` 순서로 다시 늘어놓은 뒤 `limit`까지.
+ * 화면의 장비 고르개·인자·알약은 붙이지 않는다(그 API에 그런 인자가 없다). `range: board`면 화면 기간을 `from`·`to`로.
+ * 응답 하나라도 `has_more`면 합친 결과도 잘린 것이다("N+").
+ */
+async function fetchAlerts(source: ContentAlertsSource, inputs: Inputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+  const window = source.range === 'board' ? { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString() } : {};
+  const pages = await Promise.all(
+    source.queries.map((query) => {
+      const filter = {
+        handlingStates: query.handling_state,
+        ...(query.condition_state === undefined ? {} : { conditionState: query.condition_state }),
+        ...(query.severity === undefined ? {} : { severities: query.severity }),
+        ...(query.kind === undefined ? {} : { kinds: query.kind }),
+        ...(query.rule_id === undefined ? {} : { ruleId: query.rule_id }),
+        ...window,
+        sort: source.sort,
+        limit: source.limit,
+      };
+      return inputs.queue.run(`alerts:${JSON.stringify(filter)}`, (taskSignal) => listAlerts(filter, { signal: taskSignal }), signal);
+    }),
+  );
+  const rows = pages.flatMap((page) => page.alerts).sort(compareAlerts(source.sort)).slice(0, source.limit);
+  return {
+    rows: rows as unknown as ResultRow[],
+    previous: null,
+    interval: null,
+    range,
+    meta: null,
+    fetchedAt: Date.now(),
+    truncated: pages.some((page) => page.page.has_more),
+  };
+}
+
 async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
   const { widget, board, conditions, queue, state, paramFields } = inputs;
   const range = resolveRange(state.range, Date.now());
@@ -257,6 +306,8 @@ async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
       );
       return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: response.page.has_more };
     }
+    case 'alerts':
+      return fetchAlerts(widget.source, inputs, range, signal);
     default: {
       const exhaustive: never = widget.source;
       throw new Error(`모르는 원천: ${String(exhaustive)}`);

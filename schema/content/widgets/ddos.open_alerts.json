@@ -1,0 +1,64 @@
+{
+  "$comment": "유형 탭 알람 띠(CC1): DDoS 공격 시작 룰의 열린 알람(README §4.35 V35). 공격이 끝나면 룰 clear_filter가 조건을 해소한다.",
+  "version": "v0",
+  "id": "ddos.open_alerts",
+  "spec_ref": "CC1",
+  "title": "DDoS 알람",
+  "question": "DDoS 공격 시작 알람이 열려 있나?",
+  "group": "device_type",
+  "source": {
+    "kind": "alerts",
+    "limit": 20,
+    "rule_ids": [
+      "ddos.attack_start"
+    ]
+  },
+  "viz": {
+    "kind": "list",
+    "highlight_new": true,
+    "columns": [
+      {
+        "column": "severity",
+        "label": "심각도"
+      },
+      {
+        "column": "rule_title",
+        "label": "알람"
+      },
+      {
+        "column": "scope_name",
+        "label": "대상"
+      },
+      {
+        "column": "fire_count",
+        "label": "묶인 건수",
+        "unit": "count"
+      },
+      {
+        "column": "handling_state",
+        "label": "처리"
+      },
+      {
+        "column": "last_at",
+        "label": "마지막",
+        "unit": "timestamp"
+      }
+    ]
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "Alerts 화면"
+      }
+    ],
+    "target": {
+      "screen": "alerts"
+    }
+  },
+  "device_types": [
+    "DDOS"
+  ]
+}

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -63,10 +64,16 @@ class AlertRulesTest {
     }
 
     @Test
-    @DisplayName("실제 기본 알람 13개(시스템 6 + 위협 3 + 전송 4)가 통과한다")
+    @DisplayName("실제 기본 알람 15개(시스템 6 + 위협 3 + 전송 4 + 보고서 2)가 통과한다")
     void realContentPasses() {
         AlertRules rules = AlertRules.load(contentDir(), TestSchema.registry(), index());
-        assertEquals(13, rules.size());
+        assertEquals(15, rules.size());
+        // A27(H38 후속): 보고서 생성·발송 실패 — 대상 report, 판정 report.failure·report.delivery_failure(README §4.33).
+        for (String id : List.of("sys.report_failure", "sys.report_delivery_failure")) {
+            assertEquals("report", rules.rules().get(id).path("scope").asText(), id);
+            assertEquals(id.replace("sys.", "").replace("report_", "report."),
+                    rules.rules().get(id).path("health").path("check").asText(), id);
+        }
         long threat = rules.rules().values().stream().filter(r -> !"health".equals(r.path("kind").asText())).count();
         assertEquals(3, threat);
     }

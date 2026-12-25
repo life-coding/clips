@@ -58,7 +58,9 @@ class ContentPackBundleTest {
         assertEquals(new TreeMap<>(Map.ofEntries(
                 Map.entry("analysis.attack_detail", "-"),
                 Map.entry("analysis.ips_block_detect", "-"),
+                Map.entry("analysis.firewall", "analysis#15#firewall"), // A27 트래픽 분석(방화벽 탭 기본 보드)
                 Map.entry("analysis.audit", "analysis#20#firewall"), // A23 VPN·관리자 감사
+                Map.entry("analysis.ips", "analysis#30#ips"), // A27 빈 탭 채우기
                 Map.entry("analysis.ddos_history", "analysis#40#ddos"),
                 Map.entry("analysis.malware", "analysis#50#atp"), // A23 PR 2 악성코드 탐지
                 Map.entry("analysis.target", "-"),
@@ -322,7 +324,9 @@ class ContentPackBundleTest {
         }
 
         ContentPack build() {
-            return ContentPack.build(constants, widgets, boards, TestSchema.registry(),
+            // V35: 알람 위젯의 rule_ids는 실제 기본 알람 룰(alerts/)로 본다(README §4.35).
+            return ContentPack.build(constants, widgets, boards,
+                    ContentPack.alertRuleTypes(readDir(contentDir().resolve(AlertRules.DIR))), TestSchema.registry(),
                     FieldIndex.build(TestSchema.registry()));
         }
 
