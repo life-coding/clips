@@ -224,11 +224,9 @@ class AlertEvidenceE2eIT {
         String ruleId = createRule("{\"title\":\"H35 방화벽 전용 실시간\",\"applies_to\":[\"NGFW\"],"
                 + "\"scope\":\"tenant\",\"severity\":\"high\",\"filter\":" + DROP + ",\"threshold\":{\"window\":\"1m\","
                 + "\"count_gte\":2},\"group_by\":[\"src_ip\"]}", "realtime");
-        HttpResponse<String> snapshot = send("GET", internal("/internal/alerting/rules/snapshot"), null);
-        assertEquals(200, snapshot.statusCode(), snapshot.body());
-        assertEquals(List.of(NGFW), deviceTypeCodes(Fixture.parse(snapshot.body()), ruleId), snapshot.body());
-        assertEquals(List.of(IPS), deviceTypeCodes(Fixture.parse(snapshot.body()), "ips.high_severity_attack"),
-                "기본 IPS 룰도 코드로 실린다");
+        JsonObject snapshot = snapshotWith(ruleId);
+        assertEquals(List.of(NGFW), deviceTypeCodes(snapshot, ruleId), snapshot.toJson());
+        assertEquals(List.of(IPS), deviceTypeCodes(snapshot, "ips.high_severity_attack"), "기본 IPS 룰도 코드로 실린다");
 
         // realtime이 방화벽 2건을 셌다고 발동을 넣는다. 테넌트 대상이라 근거에 장비 유형이 빠지면 IPS 3건까지 5건이 보인다.
         Instant last = Instant.now().truncatedTo(ChronoUnit.SECONDS);
@@ -261,13 +259,12 @@ class AlertEvidenceE2eIT {
 
         long first = createDeviceType("h36-gw");
         String ruleId = createRule(realtimeRule("[\"H36_GW\"]"), "realtime");
-        HttpResponse<String> loaded = send("GET", internal("/internal/alerting/rules/snapshot"), null);
-        assertEquals(200, loaded.statusCode(), loaded.body());
-        assertEquals(List.of(first), deviceTypeCodes(Fixture.parse(loaded.body()), ruleId), "이름은 -와 _를 같은 글자로 본다");
+        JsonObject loaded = snapshotWith(ruleId);
+        assertEquals(List.of(first), deviceTypeCodes(loaded, ruleId), "이름은 -와 _를 같은 글자로 본다");
 
         // 폐기 → 리비전이 오르고 룰이 빠진다(다음 룰 변경을 기다리지 않는다). 스냅샷은 리비전으로 캐시하므로 내용이 바뀐 것 자체가
         // 리비전이 오른 증거다.
-        long revision = Fixture.number(Fixture.parse(loaded.body()), "/revision");
+        long revision = Fixture.number(loaded, "/revision");
         assertEquals(204, send("DELETE", api("/api/v1/device-types/" + first), null).statusCode());
         JsonObject retired = snapshotUntil(revision, body -> ruleCodes(body, ruleId).isEmpty());
         assertTrue(Fixture.number(retired, "/revision") > revision);
@@ -292,6 +289,15 @@ class AlertEvidenceE2eIT {
     }
 
     /**
+     * 룰 {@code ruleId}가 실린 첫 스냅샷. 룰 저장 직후 {@code since} 없이 한 번만 읽으면 안 된다: server는 리비전 신호를 PostgreSQL
+     * 알림(LISTEN/NOTIFY, RuleRevisionWatcher)으로 비동기로 올리고, 신호가 오르기 전에는 캐시한 옛 리비전의 스냅샷(이 룰이 없다)을
+     * 준다 — CI에서 이 차이로 흔들렸다(run 51832683170). 그래서 이 룰이 보일 때까지 long-poll로 기다린다.
+     */
+    private JsonObject snapshotWith(String ruleId) throws Exception {
+        return snapshotUntil(0, body -> ruleCodes(body, ruleId).isPresent());
+    }
+
+    /**
      * {@code since}보다 새 스냅샷 중 {@code expected}를 만족하는 것(long-poll을 되풀이한다). 장비 유형 변경 → 캐시 갱신 → 리비전 올림이
      * 비동기라 기다린다. 앞선 등록의 늦은 리비전 올림이 먼저 올 수 있어 첫 새 스냅샷만 보지 않는다.
      */
@@ -311,7 +317,7 @@ class AlertEvidenceE2eIT {
                 assertEquals(304, next.statusCode(), next.body());
             }
         }
-        throw new AssertionError("장비 유형 변경이 스냅샷에 닿지 않았다(알람 룰 리비전 " + known + ")");
+        throw new AssertionError("기다린 변경(룰 저장·장비 유형 변경)이 스냅샷에 닿지 않았다(알람 룰 리비전 " + known + ")");
     }
 
     /** 스냅샷에서 그 룰의 코드. 룰이 없으면 빈 값. */
