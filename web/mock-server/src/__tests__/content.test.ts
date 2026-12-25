@@ -173,7 +173,7 @@ describe('콘텐츠 화면 목록·화면 하나 (content.yaml)', () => {
     expect(fields['ddos.traffic_inout']).toEqual([]);
     expect(fields['ddos.attack_phase_compare']).toEqual([]);
     const summary = board.widgets['ddos.attack_summary'];
-    expect(summary?.source.kind !== 'device_status' && summary?.source.request['source']).toBe('attacks');
+    expect(summary !== undefined && 'request' in summary.source && summary.source.request['source']).toBe('attacks');
     // 인자 없는 화면은 칸을 뺀다.
     expect(state.content.get('monitor.overview', context).layout.items.every((item) => item.param_fields === undefined)).toBe(true);
   });
@@ -278,8 +278,8 @@ describe('S11-IA 펼치기 (J16 목 — README §4.16~§4.20)', () => {
 
   it('J17 server(H16 WidgetInteractions)와 같은 규칙: 묵시 peek은 칸·종류를 누를 때 정하고, 대상이 검색이면 search 칸 없음, expand는 레코드 검색만, 시각 칸은 알약이 아님, global은 늘 준다', () => {
     const security = state.content.get('monitor.overview', context);
-    // 묵시 동작 위젯(actions 없음 — A17 팩의 ips.high_severity_feed는 레코드 검색, 개체 칸 여럿).
-    const feed = security.widgets['ips.high_severity_feed'];
+    // 레코드 검색 위젯의 peek(칸 없음 — 누를 때 정한다)·expand. A27: 통합 탭은 장비 전체 흐름(security.high_severity_feed), ips.high_severity_feed는 IPS 탭.
+    const feed = state.content.get('monitor.ips', context).widgets['ips.high_severity_feed'];
     const peek = feed?.interaction?.actions.find((action) => action.kind === 'peek');
     expect(peek).toMatchObject({ column: null, entity: null, drawer: null });
     expect(feed?.interaction?.actions.some((action) => action.kind === 'expand')).toBe(true);

@@ -1,0 +1,112 @@
+{
+  "$comment": "T2·type-content §4.5: 통합 Monitor의 장비 전체 고위험 흐름. ips.high_severity_feed(IPS 탭)와 같은 질의지만 갈래가 통합이고 장비 유형 칩이 셋이다 — 범위가 달라 T4에 걸리지 않는다. 그래서 통합 탭에서 ips.high_severity_feed를 뺐다.",
+  "version": "v0",
+  "id": "security.high_severity_feed",
+  "spec_ref": "M-IPS6",
+  "title": "장비 전체 고위험 흐름",
+  "question": "지금 모든 보안 장비에서 들어오는 위험한 탐지는 무엇인가?",
+  "group": "integrated",
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ],
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "search",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ],
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 20,
+    "fields": [
+      "event_time",
+      "device_id",
+      "device_type",
+      "src_ip",
+      "dst_ip",
+      "signature",
+      "severity",
+      "action"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "highlight_new": true,
+    "columns": [
+      {
+        "column": "event_time",
+        "label": "시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "device_type",
+        "label": "장비 유형"
+      },
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "dst_ip",
+        "label": "목적지"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "expand",
+    "actions": [
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "peek"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

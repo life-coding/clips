@@ -191,6 +191,29 @@ function categoryFields(category: string, r: () => number, event: Record<string,
   }
 }
 
+/**
+ * A27 유형 탭 위젯(docs/spec/type-content.md §4.6)이 목에서도 그려지게 하는 칸 — NAT(F22), 위협 정보 일치 종류(F14), 탐지 방향·사용자(I8).
+ * 기존 위젯의 값이 바뀌지 않도록 **따로 씨앗을 쓴 난수**로만 채운다(같은 질의 같은 결과 — 다른 목 테스트의 기대값 유지).
+ * 주소는 문서용 대역(RFC 5737), 이름은 명백한 가짜 값이다(docs/coding-rules.md §3.5).
+ */
+const INTEL_KINDS = ['cnc', 'malicious_site', 'dns', 'web_category', 'blacklist'] as const;
+function typeContentFields(category: string, r: () => number, event: Record<string, FieldValue>): void {
+  if (category === 'traffic') {
+    if (r() < 0.25) {
+      event['nat_src_ip'] = `198.51.100.${1 + Math.floor(r() * 20)}`;
+      event['nat_src_port'] = 30000 + Math.floor(r() * 20000);
+      event['nat_type'] = 'snat';
+      event['src_hostname'] = `host-${Math.floor(r() * 40).toString().padStart(2, '0')}`;
+    }
+    if (event['action'] !== 'allow' && r() < 0.05) event['threat_intel_type'] = 'blacklist';
+  } else if (category === 'threat') {
+    if (r() < 0.12) event['threat_intel_type'] = pick(INTEL_KINDS, r());
+    const roll = r();
+    event['direction'] = roll < 0.25 ? 'outbound' : roll < 0.9 ? 'inbound' : 'unknown';
+    if (event['direction'] === 'outbound' && r() < 0.6) event['src_user_full_name'] = pick(USERS, r());
+  }
+}
+
 /** 적대적 값을 심을 모듈. threat 카테고리여야 `url`·`signature`가 그 범위의 필드다. */
 function hostileModule(): ModuleInfo {
   return MAPPED_MODULES.find((module) => module.category === 'threat') ?? (MAPPED_MODULES[0] as ModuleInfo);
@@ -204,6 +227,7 @@ function hostileModule(): ModuleInfo {
  */
 export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
   const r = makeRandom(options.seed);
+  const typeR = makeRandom(options.seed ^ 0xa27);
   const spanMs = options.spanDays * 86400_000;
   const events: MockEvent[] = [];
   const hostile = hostileModule();
@@ -242,6 +266,7 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
     };
     if (r() < 0.3) event['user'] = pick(USERS, r());
     categoryFields(module.category ?? '', r, event);
+    typeContentFields(module.category ?? '', typeR, event);
     // DDoS 장비의 탐지 로그는 그때 걸린 공격을 가리킨다(A12 `threat_attack_id`, S9 `threat_rate`) — 공격 상세(A-DD1)의 탐지 쪽 위젯과
     // 공격 행의 최고 속도가 목에서도 이어지게. 그 시각에 걸린 공격이 없으면 칸을 두지 않는다.
     if (module.category === 'threat' && deviceType === DDOS_DEVICE_TYPE) {
@@ -531,7 +556,65 @@ export function buildCounterEvents(options: LogStoreOptions): readonly MockEvent
       }
     }
   }
+  events.push(...buildTypeContentCounters(options, attacks));
   return events.sort((a, b) => Date.parse(String(b['event_time'])) - Date.parse(String(a['event_time'])));
+}
+
+/** DDoS 방어 기능 상태 모듈(A18 PR 2 — `filter_status`를 매핑한 11개). 사전에 없는 라벨은 건너뛴다. */
+const DEFENSE_MODULES = [
+  'Threshold-based_Protection_DDoS_Status', 'Threshold-based_Protection_DoS_Status', 'Threshold-based_Protection_DrDoS_Status',
+  'Threshold-based_Protection_Scan_Status', 'Threshold-based_Protection_Anomaly_Status', 'GeoIP_Filter_Status', 'TCP_Session_Limit',
+  'Anti-Spoofing_Protection_DNS_Status', 'Anti-Spoofing_Protection_DNS_NXDomain_Status', 'Anti-Spoofing_Protection_UDP_Status',
+  'Signature-based_Protection_Status',
+] as const;
+/** 방어 기능·포트 상태 행 간격. 1분이면 행이 너무 많다(11 모듈 × 이틀). */
+const TYPE_COUNTER_STEP_MS = 5 * 60_000;
+
+/**
+ * A27(DD7·DD18): 방어 기능별 차단량(`filter_status`·`outcome = drop`)과 포트 링크·Bypass 상태(physicalPort 장비 고유 칸). 최근 이틀, 5분마다.
+ * 진행 중 공격이 있을 때 앞의 세 기능(임계 DDoS·DoS·GeoIP)의 차단이 오른다. 포트 하나는 최근 40분 동안 링크가 내려가고 Bypass로 바뀐다
+ * (DD18 "장비가 스스로 빠진 상태"가 목에서 보이게). 따로 씨앗을 쓴다 — 다른 카운터 값은 그대로다.
+ */
+function buildTypeContentCounters(options: LogStoreOptions, attacks: readonly MockAttack[]): MockEvent[] {
+  const r = makeRandom(options.seed ^ 0xdd7);
+  const defenses = DEFENSE_MODULES.map((label) => metricsModule(label)).filter((m): m is ModuleInfo => m !== undefined);
+  const port = metricsModule('physicalPort');
+  const ddosDevices = SEEDED_DEVICE_IDS[DDOS_DEVICE_TYPE] ?? [];
+  const out: MockEvent[] = [];
+  const end = Math.floor(options.nowMs / TYPE_COUNTER_STEP_MS) * TYPE_COUNTER_STEP_MS;
+  for (let t = end - COUNTER_SPAN_MS; t < end; t += TYPE_COUNTER_STEP_MS) {
+    const active = attacks.filter((attack) => attack.startMs <= t && (attack.endMs ?? options.nowMs) > t).length;
+    const base = (module: ModuleInfo, deviceId: number, extra: Record<string, FieldValue>): MockEvent => ({
+      event_time: new Date(t).toISOString(),
+      recv_time: new Date(t + 500).toISOString(),
+      device_id: deviceId,
+      device_type: DDOS_DEVICE_TYPE,
+      module_id: module.code,
+      category: 'metrics',
+      site_id: 1,
+      ...extra,
+    });
+    for (const deviceId of ddosDevices) {
+      defenses.forEach((module, at) => {
+        const surge = at < 3 ? active * (3 - at) : 0;
+        const bytes = Math.round((0.2 + surge) * 4.0e7 * (0.7 + 0.6 * r()));
+        out.push(base(module, deviceId, { filter_status: surge > 0 ? 'blocking' : 'idle', outcome: 'drop', bytes, pkts: Math.round(bytes / 640) }));
+      });
+      if (port !== undefined) {
+        for (let p = 1; p <= 4; p += 1) {
+          const down = p === 4 && options.nowMs - t <= 40 * 60_000;
+          out.push(base(port, deviceId, {
+            interface_name: `port${p}`,
+            nif_status: down ? 0 : 1,
+            bypass: down ? '1' : '0',
+            rx_error_pkts: down ? 40 + Math.floor(r() * 20) : Math.floor(r() * 2),
+            rx_drop_pkts: Math.floor(r() * (down ? 500 : 5)),
+          }));
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /**

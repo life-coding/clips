@@ -1,0 +1,35 @@
+{
+  "$comment": "통합 탭 알람 요약(T2, CC1 — TC-D4의 링크 자리를 채운다): 아직 닫히지 않은 알람 수. 알람 목록 API를 읽는다(README §4.35). 1000을 넘으면 '1000+'.",
+  "version": "v0",
+  "id": "alerts.open_count",
+  "spec_ref": "CC1",
+  "title": "열린 알람",
+  "question": "아직 닫히지 않은 알람이 몇 건인가?",
+  "group": "integrated",
+  "source": {
+    "kind": "alerts",
+    "limit": 1000
+  },
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "row_count",
+      "label": "건",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "Alerts 화면"
+      }
+    ],
+    "target": {
+      "screen": "alerts"
+    }
+  }
+}
