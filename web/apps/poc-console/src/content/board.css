@@ -355,7 +355,7 @@
   padding-right: calc(var(--cb-drawer-w, 480px) + var(--space-2));
 }
 
-/* --- 탭 (Monitor 보안 관제) --- */
+/* --- 장비 유형 탭 줄 (TypeTabs, type-tabs.md T1 — 네 메뉴 공통) --- */
 .cb-tabs {
   display: flex;
   align-items: flex-end;
@@ -465,7 +465,7 @@
   color: var(--accent);
 }
 
-/* --- 보기 고르개 (Dashboard): 탭과 다른 모양 — 구분 단추 --- */
+/* --- 구분 단추 (개체 종류 고르개 등). 장비 유형 전환은 탭 줄(T1)이라 여기에 두지 않는다 --- */
 .cb-viewsel {
   display: inline-flex;
   align-items: center;
@@ -492,11 +492,6 @@
   color: var(--accent);
   font-weight: 600;
   box-shadow: 0 0 0 1px var(--border-strong);
-}
-
-.cb-viewsel .cb-tabs__more {
-  margin: 0 0 0 2px;
-  height: 26px;
 }
 
 .cb-hidden {

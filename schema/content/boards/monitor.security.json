@@ -41,52 +41,44 @@
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.ddos_open_band",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 1,
-            "global": true
-          },
-          {
             "widget": "dashboard.high_severity_count",
             "x": 0,
-            "y": 1,
+            "y": 0,
             "w": 4,
             "h": 2
           },
           {
             "widget": "ips.high_severity_feed",
             "x": 4,
-            "y": 1,
+            "y": 0,
             "w": 8,
             "h": 6
           },
           {
             "widget": "security.device_health",
             "x": 0,
-            "y": 3,
+            "y": 2,
             "w": 4,
             "h": 4
           },
           {
             "widget": "security.multi_device_sources",
             "x": 0,
-            "y": 7,
+            "y": 6,
             "w": 4,
             "h": 5
           },
           {
             "widget": "security.threat_intel_matches",
             "x": 4,
-            "y": 7,
+            "y": 6,
             "w": 4,
             "h": 5
           },
           {
             "widget": "dashboard.top_attack_sources",
             "x": 8,
-            "y": 7,
+            "y": 6,
             "w": 4,
             "h": 5
           }
