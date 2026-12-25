@@ -284,7 +284,7 @@ class ReportsIT {
         JsonObject run = waitDone(runId);
         assertEquals("succeeded", Js.text(run, "state").orElseThrow(), run.toJson());
         assertTrue(mail.sent.get(0).attachments().isEmpty(), "상한 1 KiB를 넘어 첨부하지 않았다");
-        assertTrue(mail.sent.get(0).text().contains("https://console.example.test/report/history?run=" + runId));
+        assertTrue(mail.sent.get(0).text().contains("https://console.example.test/#/report/history?run=" + runId));
         assertFalse(((dev.clipsplatform.data.query.json.JsonBool) ((JsonObject) Js.array(run, "deliveries").get(0))
                 .find("attached").orElseThrow()).value());
 

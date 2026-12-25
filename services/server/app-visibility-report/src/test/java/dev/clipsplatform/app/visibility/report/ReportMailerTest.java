@@ -86,7 +86,7 @@ class ReportMailerTest {
         FakeMail.Sent sent = mail.sent.get(0);
         assertEquals("[보안 요약] 2026-12-21 ~ 2026-12-27", sent.subject());
         assertTrue(sent.text().contains("차단: 1,200"));
-        assertTrue(sent.text().contains("https://console.example.test/report/history?run="));
+        assertTrue(sent.text().contains("https://console.example.test/#/report/history?run="));
         assertEquals(1, sent.attachments().size());
         assertEquals("application/pdf", sent.attachments().get(0).contentType());
         assertTrue(slept.isEmpty());

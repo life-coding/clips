@@ -149,7 +149,7 @@ final class ReportMailer {
 
     /** 콘솔 링크(로그인해야 열린다). 주소를 모르면 글로 적는다(§4.6 "링크"). */
     private String consoleLink(ReportStore.Run run) {
-        return settings.publicUrl().map(url -> "콘솔에서 보기: " + url + "/report/history?run=" + run.id())
+        return settings.publicUrl().map(url -> "콘솔에서 보기: " + url + "/#/report/history?run=" + run.id())
                 .orElse("콘솔 Report › 이력에서 볼 수 있다.");
     }
 
