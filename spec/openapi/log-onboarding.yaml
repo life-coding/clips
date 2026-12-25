@@ -10,7 +10,7 @@ openapi: 3.1.0
 info:
   title: 데이터 플랫폼 — 로그 유형 등록과 매핑
   version: 0.0.0
-  summary: 미등록 로그 후보(카운터)와 실시간 스트림, 매핑 제안, 매핑 초안·버전, 미리보기, 적용·이력
+  summary: 미등록 로그 후보(카운터)와 실시간 스트림, 매핑 제안(스트림 샘플·붙여넣은 샘플), 매핑 초안·버전, 미리보기, 적용·이력
   description: |
     # 상태: 초안
 
@@ -58,6 +58,7 @@ info:
     | 2 | 원본은 `GET /api/v1/ingest/unmatched/stream`(SSE)으로 **지금 보고 있는 화면에만** 흘려보낸다. 구독자가 없으면 원본은 카운터만 남기고 버려진다. 재연결해도 놓친 원본은 다시 오지 않는다 |
     | 3 | 관리자가 고른 샘플만 매핑 초안(`MappingVersion.samples`)에 함께 저장한다. 미리보기·검증과 이후 재검증에 쓴다. 상한이 있고(아래), 관리자만 본다 |
     | 4 | 제안(`POST /api/v1/ingest/suggestion`)과 미리보기(`POST /api/v1/ingest/mapping-preview`)는 **원본을 요청 본문으로 받는다.** 브라우저가 스트림에서 모은 버퍼와 초안의 샘플을 보낸다. server는 받은 원본을 남기지 않는다 |
+    | 5 | **새 형식은 붙여넣은 샘플에서도 시작한다**(작업 J44, MG IN-K4). `POST /api/v1/ingest/sample-suggestion`이 붙여넣은 글을 **byte 단위로 줄·칸으로 나누고** 제안을 낸다. 응답의 `samples`가 미리보기·초안 저장에 쓰는 샘플이다. 이것도 저장하지 않는다 — 관리자가 저장한 초안의 샘플만 남는다(규칙 3) |
 
     # 권한
 
@@ -79,6 +80,9 @@ info:
     | 초안에 저장하는 샘플 | 20건, 원본 합계 64 KiB | `413 common.payload-too-large` |
     | 제안에 보내는 샘플 | 50건 | `400` |
     | 미리보기에 보내는 샘플 | 200건 | `400` |
+    | 붙여넣은 샘플 글(`sample-suggestion`) | UTF-8 256 KiB | `413 common.payload-too-large` |
+    | 붙여넣은 글에서 샘플로 쓰는 줄 | 빈 줄을 뺀 앞 200줄(넘는 줄은 버리고 `split.lines_dropped`로 센다). 제안에는 그중 앞 50줄 | – |
+    | 붙여넣은 줄 하나 | 8192자(넘으면 자르고 그 샘플의 `raw_truncated: true`) | – |
     | 스트림 송출 | 구독 하나에 초당 200건. 넘는 것은 보내지 않고 `suppressed`로 센다 | – |
     | server가 기억하는 후보 수 | 1000개. 넘으면 가장 오래 안 보인 후보를 지우고 `counters.candidates_evicted`로 센다 | – |
     | 매핑 문서의 필드 매핑 수 | 512 | `400` |
@@ -381,7 +385,9 @@ paths:
         본문의 샘플(브라우저가 스트림에서 모은 원본)로 형식을 감지하고 필드를 나눈 뒤, OCSF class 후보와 필드별 OCSF 속성을 **확신도와 근거**와 함께 제안한다.
         응답의 `mapping`은 가장 그럴듯한 제안을 채운 매핑 문서다. 화면은 이것을 편집기의 시작값으로 쓴다.
 
-        제안 방식(`method`)은 v0에서 규칙 기반(`rules`)이다. AI 보조를 쓸지는 결정 필요 D3(S9)이다.
+        제안 방식(`method`)은 규칙 기반(`rules`)이다. 칸별 제안은 **A7 제안 엔진 하나**(`schema/generator`의
+        `dev.clipsplatform.schema.suggest`, 규칙은 `suggest-rules.json`)가 낸다 — `sample-suggestion`과 같은 엔진이다
+        (log-onboarding-ops.md LO-R7·LO-D18). AI 보조를 쓸지는 결정 필요 D3(S9)이다.
         제안도, 받은 샘플도 **저장하지 않는다.** 같은 요청을 다시 보내도 상태가 바뀌지 않는다.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -412,6 +418,55 @@ paths:
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
+  /api/v1/ingest/sample-suggestion:
+    post:
+      tags: [onboarding]
+      operationId: suggestFromPastedSample
+      x-permission: 'ingest:config:write'
+      summary: 붙여넣은 샘플 글을 줄·칸으로 나누고 매핑 제안
+      description: |
+        새 형식 정의(작업 J44, MG IN-K4·IN-K5): 관리자가 장비 로그 몇 줄을 붙여넣으면 server가
+
+        1. 글을 **byte 단위로** 줄로 나눈다(`LF`, 줄 끝 `CR`은 뗀다, 첫 줄의 UTF-8 BOM은 뗀다, 빈 줄은 건너뛴다).
+           줄마다 샘플(`LogSample`) 하나를 만든다 — `id`는 `paste-1`부터, `candidate_id`는 `null`, `received_at`은 요청을 받은 시각,
+           `sender_ip`는 빈 문자열, `listener`는 요청의 `listener`다.
+        2. 형식을 판별한다(`format`을 주면 그것을 쓴다): syslog 봉투(RFC 3164·5424) 뒤의 본문을 CEF·LEEF·JSON·`key=value`·CSV 순으로 본다.
+           CSV는 구분자 후보(`,` 탭 `|` `;`) 중 **여러 줄에서 칸 수가 같은** 것을 고른다.
+        3. CSV의 첫 줄이 **칸 이름 줄**로 보이면(`csv_header: auto` — 모든 칸이 이름 모양이고 둘째 줄부터와 모양이 다르다) 샘플에서 빼고
+           그 이름을 제안 근거로 쓴다. 매핑의 `from`은 여전히 `col_N`이다(ingest는 칸 번호로 가른다).
+        4. 앞 50줄로 `POST /api/v1/ingest/suggestion`과 **같은 엔진**으로 제안한다. 칸 이름 줄이 있으면 엔진은 그 이름을 칸의 이름 단서로 본다.
+
+        화면은 응답의 `suggestion.mapping`을 편집기의 시작값으로, `samples`를 미리보기(`mapping-preview`)와 초안 저장(`samples`, 20건·64 KiB)에 쓴다.
+        붙여넣은 글은 적대적 입력이다 — 크기·줄 수·줄 길이·칸 수에 상한이 있다(위 "상한" 표). 글도 제안도 **저장하지 않는다.**
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PastedSampleRequest'
+      responses:
+        '200':
+          description: 나눈 결과와 제안
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PastedSuggestion'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
   /api/v1/ingest/ocsf/classes:
     get:
       tags: [onboarding]
@@ -422,6 +477,11 @@ paths:
         편집기의 "대상 OCSF 경로" 선택지다. 플랫폼이 지원하는 class만 담는다(전체 OCSF가 아니다).
         속성은 **기존 공통·카테고리 필드 중 `ocsf_path`가 있는 것**만 담는다(ADR-0011 §9-4: 사용자는 새 공통 필드를 만들 수 없다).
         `flat_name`은 그 필드의 저장 이름이다(평탄화 규칙 ADR-0011 §4). OCSF 버전은 고정값 1.10.0이다(§2).
+
+        **자체 확장 class도 담는다**(작업 J44, lead 결정 2026-12-25): `schema/ocsf/extension`의 확장 class(지금 장비 지표
+        `device_metrics`, 내부 `class_uid` **5999**, Discovery 카테고리)는 장비 상태·통계 로그를 등록할 때 고른다. 확장 class의
+        `class_uid`는 OCSF 레지스트리에 없는 내부 값이다(ADR-0011 §6·미결정 1) — forwarder는 이 class를 OCSF로 내보내지 않거나
+        `unmapped`로 내보낸다. 속성 규칙은 코어 class와 같다(그 class를 쓰는 카테고리의 기존 필드만).
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
@@ -1193,6 +1253,16 @@ components:
         flat_name:
           type: [string, 'null']
           maxLength: 128
+        disposition:
+          description: |
+            제안한 처리(`mapping.fields`의 그 줄과 같다). `promote` 기존 공통·카테고리 필드로, `path_only` 장비 칸으로 두고
+            OCSF 경로만, `unmapped` 뜻을 확인하지 못했다. 생략하면 `target_path`가 있으면 `promote`, 없으면 `unmapped`로 본다(옛 응답).
+          $ref: '#/components/schemas/FieldDisposition'
+        source_label:
+          description: |
+            칸 이름 줄(CSV 머리)에서 읽은 이 칸의 이름. `source`가 `col_N`일 때 사람이 알아볼 이름이고 제안 근거로도 썼다. 없으면 `null`·생략.
+          type: [string, 'null']
+          maxLength: 128
         transform:
           $ref: '#/components/schemas/TransformKind'
         confidence:
@@ -1204,6 +1274,101 @@ components:
           maxItems: 16
           items:
             $ref: '#/components/schemas/SuggestionReason'
+
+    PastedSampleRequest:
+      type: object
+      additionalProperties: false
+      required: [text, listener]
+      properties:
+        text:
+          description: 붙여넣은 글. 한 줄이 로그 한 건이다. server가 UTF-8 256 KiB를 넘으면 `413`으로 거절한다.
+          type: string
+          minLength: 1
+          maxLength: 262144
+        listener:
+          description: 이 로그가 들어올 리스너. 샘플의 `listener`와 제안하는 식별 조건(`listener`)에 쓴다.
+          $ref: '#/components/schemas/ListenerRef'
+        log_name:
+          description: 관리자가 붙인 로그 이름(예 `방화벽 허용 로그`). 카테고리·class 추정의 단서로만 쓴다.
+          type: [string, 'null']
+          maxLength: 128
+        format:
+          description: 형식을 정해 줄 때. `null`·생략이면 자동 판별한다.
+          oneOf:
+            - $ref: '#/components/schemas/LogFormat'
+            - type: 'null'
+        csv_header:
+          description: |
+            CSV 첫 줄을 칸 이름 줄로 볼지. `auto`(기본) 모양으로 판단 / `first_line` 첫 줄은 언제나 이름 줄 / `none` 첫 줄도 샘플이다.
+          type: string
+          enum: [auto, first_line, none]
+          default: auto
+        class_uid:
+          description: 관리자가 class를 먼저 골랐으면 그 class 기준으로 필드를 제안한다.
+          type: integer
+
+    PasteSplit:
+      description: 붙여넣은 글을 나눈 결과. 줄 수는 상한까지만 센다.
+      type: object
+      additionalProperties: false
+      required: [lines_total, lines_used, lines_empty, lines_dropped, lines_truncated, header_line, column_names,
+                 detected_envelope, csv_delimiter]
+      properties:
+        lines_total:
+          description: 글의 줄 수(빈 줄·칸 이름 줄 포함).
+          type: integer
+          minimum: 0
+        lines_used:
+          description: 샘플이 된 줄 수(`samples`의 건수).
+          type: integer
+          minimum: 0
+        lines_empty:
+          description: 비어 있거나 공백뿐이라 건너뛴 줄.
+          type: integer
+          minimum: 0
+        lines_dropped:
+          description: 200줄 상한을 넘어 버린 줄.
+          type: integer
+          minimum: 0
+        lines_truncated:
+          description: 8192자를 넘어 자른 줄.
+          type: integer
+          minimum: 0
+        header_line:
+          description: CSV 칸 이름 줄로 보고 샘플에서 뺀 첫 줄. 없으면 `null`.
+          type: [string, 'null']
+          maxLength: 8192
+        column_names:
+          description: 칸 이름 줄에서 읽은 이름. 순서대로 `col_1`, `col_2` …에 대응한다. 이름 줄이 없으면 빈 배열.
+          type: array
+          maxItems: 512
+          items:
+            type: string
+            maxLength: 128
+        detected_envelope:
+          description: 첫 샘플에서 본 syslog 봉투. 봉투가 없으면 `none`.
+          type: string
+          enum: [none, syslog_rfc3164, syslog_rfc5424]
+        csv_delimiter:
+          description: CSV면 고른 구분자(1바이트), 아니면 `null`.
+          type: [string, 'null']
+          maxLength: 1
+
+    PastedSuggestion:
+      type: object
+      additionalProperties: false
+      required: [split, samples, suggestion]
+      properties:
+        split:
+          $ref: '#/components/schemas/PasteSplit'
+        samples:
+          description: 줄마다 하나인 샘플. 미리보기와 초안 저장에 그대로 보낸다.
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/LogSample'
+        suggestion:
+          $ref: '#/components/schemas/MappingSuggestion'
 
     MappingSuggestion:
       type: object
@@ -1764,6 +1929,10 @@ components:
           additionalProperties:
             type: string
         errors:
+          description: |
+            이 줄의 문제. `failed`·`not_identified`이면 **이유가 한 건 이상** 있다 — `field`가 빈 문자열이면 줄 전체의 이유다
+            (예: `csv 형식으로 나눌 수 없다`, `식별 조건 2(header_equals device_vendor = Example)에 맞지 않는다`).
+            `partial`이면 실패한 변환마다 한 건이다(`field`는 원본 필드 이름).
           type: array
           maxItems: 64
           items:

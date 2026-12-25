@@ -137,9 +137,11 @@ export function runPreview(mapping: MappingDocument, samples: readonly LogSample
       continue;
     }
     const input = Object.fromEntries(parsed);
-    if (!identifies(mapping, parsed, sample)) {
+    const unmatched = firstUnmatched(mapping, parsed, sample);
+    if (unmatched !== null) {
       summary.not_identified += 1;
-      rows.push({ sample_id: sample.id, status: 'not_identified', input, output: {}, unmapped: {}, errors: [] });
+      // 명세 PreviewRow.errors: 미식별 줄도 이유를 한 줄 준다(J44).
+      rows.push({ sample_id: sample.id, status: 'not_identified', input, output: {}, unmapped: {}, errors: [{ field: '', reason: unmatched }] });
       continue;
     }
     const outcome = applyFields(mapping, parsed, stats);
@@ -170,28 +172,39 @@ export function runPreview(mapping: MappingDocument, samples: readonly LogSample
   };
 }
 
-function identifies(mapping: MappingDocument, parsed: ParsedFields, sample: LogSample): boolean {
-  return mapping.identification.conditions.every((condition) => {
-    const value = condition.value ?? '';
-    switch (condition.kind) {
-      case 'listener':
-        return value === listenerKey(sample);
-      case 'sender_cidr':
-        return inCidr(sample.sender_ip, value);
-      case 'header_equals':
-        return headerValue(parsed, condition.field ?? '') === value;
-      case 'field_equals':
-        return parsed.get(condition.field ?? '') === value;
-      case 'field_exists':
-        return parsed.has(condition.field ?? '');
-      case 'raw_prefix':
-        return sample.raw.startsWith(value);
-      default: {
-        const unreachable: never = condition.kind;
-        throw new Error(`모르는 식별 조건: ${String(unreachable)}`);
-      }
+/** 맞지 않는 첫 식별 조건의 설명(server MappingPreview와 같은 문장). 모두 맞으면 `null`. */
+function firstUnmatched(mapping: MappingDocument, parsed: ParsedFields, sample: LogSample): string | null {
+  const conditions = mapping.identification.conditions;
+  for (let index = 0; index < conditions.length; index += 1) {
+    const condition = conditions[index];
+    if (condition === undefined || matches(condition, parsed, sample)) continue;
+    const field = condition.field == null ? '' : ` ${condition.field.slice(0, 32)}`;
+    const value = condition.value == null ? '' : ` = ${condition.value.slice(0, 32)}`;
+    return `식별 조건 ${index + 1}(${condition.kind}${field}${value})에 맞지 않는다`;
+  }
+  return null;
+}
+
+function matches(condition: MappingDocument['identification']['conditions'][number], parsed: ParsedFields, sample: LogSample): boolean {
+  const value = condition.value ?? '';
+  switch (condition.kind) {
+    case 'listener':
+      return value === listenerKey(sample);
+    case 'sender_cidr':
+      return inCidr(sample.sender_ip, value);
+    case 'header_equals':
+      return headerValue(parsed, condition.field ?? '') === value;
+    case 'field_equals':
+      return parsed.get(condition.field ?? '') === value;
+    case 'field_exists':
+      return parsed.has(condition.field ?? '');
+    case 'raw_prefix':
+      return sample.raw.startsWith(value);
+    default: {
+      const unreachable: never = condition.kind;
+      throw new Error(`모르는 식별 조건: ${String(unreachable)}`);
     }
-  });
+  }
 }
 
 function headerValue(parsed: ParsedFields, header: string): string | undefined {

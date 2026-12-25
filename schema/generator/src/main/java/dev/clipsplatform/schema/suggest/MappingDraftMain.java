@@ -1,5 +1,12 @@
 package dev.clipsplatform.schema.suggest;
 
+import dev.clipsplatform.data.schema.suggest.BoundedJson;
+import dev.clipsplatform.data.schema.suggest.InputLimits;
+import dev.clipsplatform.data.schema.suggest.MappingSuggester;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.ModuleSuggestion;
+import dev.clipsplatform.data.schema.suggest.SuggestionKnowledge;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.IOException;

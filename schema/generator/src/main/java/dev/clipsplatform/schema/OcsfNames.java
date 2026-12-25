@@ -1,5 +1,10 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+import dev.clipsplatform.data.schema.suggest.content.Model;
+import dev.clipsplatform.data.schema.suggest.content.ModelField;
+import dev.clipsplatform.data.schema.suggest.content.OcsfSchema;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.nio.file.Path;
