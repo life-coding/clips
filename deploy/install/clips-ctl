@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# clips-ctl — 설치된 장비의 상태 보기와 Journal 모드 바꾸기(docs/spec/operations.md §4.1·§4.4, 작업 OP1).
+#
+#   clips-ctl status                                 프로세스·판·프로파일·Journal 모드
+#   clips-ctl version                                지금 판(current 링크)과 설치된 RPM
+#   clips-ctl journal show                           공유 Journal 설정(/etc/clips/journal.json)
+#   sudo clips-ctl journal set-mode durable|performance [--yes]
+#
+# set-mode는 Journal을 쓰는 쪽과 읽는 쪽이 같은 파일 하나를 보게 한 채(§4.4 1단계) 순서대로 바꾼다:
+#   ① 새 내용 계산(previous_root·previous_spill_root는 지금 값에서 채운다) ② realtime·forwarder 정지 ③ ingest 정지(정상 종료)
+#   ④ 파일 교체(임시 → rename) ⑤ ingest 기동 → MigrateMode가 옛 자리를 새 자리로 옮긴다(C10) ⑥ realtime·forwarder 기동
+#   ⑦ previous_* 키를 지운다(다음 기동부터 필요 없다)
+# ⑤에서 옮기지 못하고 옛 모드로 열었으면(C10 실패 경로) 파일을 옛 내용으로 되돌리고 읽는 쪽을 옛 설정으로 띄운다.
+# ingest가 뜨지 못하면(ErrOldSpillUnknown 등) 멈추고 원인을 보여 준다 — 사람이 보고 고친다.
+set -euo pipefail
+set +x
+export LC_ALL=C.UTF-8
+LOG_TAG=clips-ctl
+# shellcheck source=deploy/install/lib.sh
+. /usr/share/clips-deploy/lib.sh
+
+readonly READERS=(clips-realtime clips-forwarder)
+# ingest가 MigrateMode를 끝내고 지표 포트를 열 때까지 기다리는 시간. 옮길 양(tmpfs 크기)이 S 1 GiB라 넉넉히 둔다.
+readonly MIGRATE_TIMEOUT=300
+# MigrateMode의 커밋 표시: 새 자리 <root>/<stream>/head가 생기고 옛 자리 head가 지워진다(journal/README.md §1).
+readonly STREAM=received
+
+usage() {
+  sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+cmd_version() {
+  printf '판: %s\n' "$(current_release)"
+  rpm -q clips-deploy clips-server clips-ingest clips-realtime clips-forwarder 2>/dev/null || true
+}
+
+cmd_status() {
+  local unit state
+  printf '판:          %s\n' "$(current_release)"
+  printf '프로파일:    %s\n' "$(tr -d '[:space:]' <"$CLIPS_ETC/profile" 2>/dev/null || echo '?')"
+  printf 'Journal:     %s\n' "$(journal_json get "$JOURNAL_FILE" data.journal.mode 2>/dev/null || echo '?')"
+  for unit in "$PG_SERVICE" clickhouse-server clips-ingest clips-server clips-realtime clips-forwarder run-clips-journal.mount; do
+    state="$(systemctl is-active "$unit" 2>/dev/null || true)"
+    printf '  %-26s %s\n' "$unit" "${state:-unknown}"
+  done
+}
+
+cmd_journal_show() {
+  cat "$JOURNAL_FILE"
+}
+
+head_at() {
+  [ -n "$1" ] && [ -f "$1/$STREAM/head" ]
+}
+
+restart_readers() {
+  systemctl start "${READERS[@]}"
+}
+
+cmd_journal_set_mode() {
+  local mode="${1:-}" assume_yes="${2:-}" old_mode old_root new_file new_root answer
+  case "$mode" in durable | performance) ;; *) usage 2 ;; esac
+  require_root
+  [ -f "$JOURNAL_FILE" ] || die "$JOURNAL_FILE이 없다(clips-install을 먼저 실행한다)"
+  old_mode="$(journal_json get "$JOURNAL_FILE" data.journal.mode)"
+  old_root="$(journal_json get "$JOURNAL_FILE" data.journal.root)"
+  [ "$old_mode" != "$mode" ] || { log "이미 $mode 모드다"; return 0; }
+
+  # ① 새 내용 — 같은 디렉터리의 임시 파일에 먼저 만든다.
+  new_file="$(mktemp "$JOURNAL_FILE.new.XXXXXX")"
+  journal_json set-mode "$JOURNAL_FILE" "$mode" "$JOURNAL_TMPFS_ROOT" "$JOURNAL_DISK_ROOT" >"$new_file"
+  new_root="$(journal_json get "$new_file" data.journal.root)"
+  cp -p "$JOURNAL_FILE" "$JOURNAL_FILE.before-set-mode"
+  log "Journal 모드: $old_mode($old_root) → $mode($new_root)"
+  if [ "$assume_yes" != --yes ]; then
+    read -r -p "수신이 잠시 멈춘다(UDP는 그동안 잃고 TCP 장비는 다시 보낸다). 계속할까? [y/N] " answer
+    case "$answer" in y | Y) ;; *) rm -f "$new_file"; die "멈췄다" ;; esac
+  fi
+
+  # ②·③ 읽는 쪽을 먼저 멈춘다 — 옛 설정으로 읽던 쪽이 옮겨진 세그먼트를 찾지 못하게 두지 않는다(C10 남은 문제 3).
+  systemctl stop "${READERS[@]}"
+  systemctl stop clips-ingest
+  # ④ 파일 교체.
+  chown root:"$CLIPS_USER" "$new_file"
+  chmod 0640 "$new_file"
+  mv -f "$new_file" "$JOURNAL_FILE"
+  # ⑤ ingest 기동 → MigrateMode.
+  systemctl start clips-ingest
+  if ! wait_http http://127.0.0.1:9101/internal/metrics "$MIGRATE_TIMEOUT" || ! unit_active clips-ingest; then
+    warn "ingest가 새 모드로 뜨지 않았다. 원인(최근 로그):"
+    journalctl -u clips-ingest -n 30 --no-pager >&2 || true
+    die "멈췄다. 옛 설정은 $JOURNAL_FILE.before-set-mode에 있다 — 원인을 고친 뒤 다시 실행하거나 그 파일로 되돌린다"
+  fi
+  if head_at "$old_root" && ! head_at "$new_root"; then
+    # 옮기기가 커밋 전에 실패해 ingest가 옛 자리를 그대로 열었다. 읽는 쪽도 옛 자리를 보게 되돌린다.
+    warn "ingest가 옮기지 못하고 옛 모드로 열었다. 설정을 되돌린다"
+    systemctl stop clips-ingest
+    install_atomic root:"$CLIPS_USER" 0640 "$JOURNAL_FILE" <"$JOURNAL_FILE.before-set-mode"
+    systemctl start clips-ingest
+    restart_readers
+    journalctl -u clips-ingest -n 30 --no-pager >&2 || true
+    die "모드를 바꾸지 못했다(옛 모드 $old_mode 그대로). 위 로그의 원인을 본다"
+  fi
+  # ⑥ 읽는 쪽 기동.
+  restart_readers
+  # ⑦ 옮기기가 끝났으므로 previous_* 는 다음 기동부터 필요 없다. ingest는 다음 기동에 이 파일을 다시 읽는다.
+  journal_json clear-previous "$JOURNAL_FILE" | install_atomic root:"$CLIPS_USER" 0640 "$JOURNAL_FILE"
+  log "Journal 모드를 $mode로 바꿨다"
+}
+
+main() {
+  case "${1:-}" in
+    status) cmd_status ;;
+    version) cmd_version ;;
+    journal)
+      case "${2:-}" in
+        show) cmd_journal_show ;;
+        set-mode) cmd_journal_set_mode "${3:-}" "${4:-}" ;;
+        *) usage 2 ;;
+      esac
+      ;;
+    -h | --help | '') usage 0 ;;
+    *) usage 2 ;;
+  esac
+}
+
+main "$@"

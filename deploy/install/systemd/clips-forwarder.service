@@ -1,0 +1,32 @@
+# forwarder: Journal을 읽어 전송 규칙대로 외부(SIEM 등)에 보낸다(reader). realtime과 같은 이유로 ingest 뒤, Wants=로 둔다.
+[Unit]
+Description=clips forwarder (로그 전송)
+PartOf=clips.target
+After=clips-ingest.service clips-server.service run-clips-journal.mount
+Wants=clips-ingest.service
+RequiresMountsFor=/run/clips/journal
+
+[Service]
+Type=simple
+User=clips
+Group=clips
+ExecStart=/opt/clips/current/forwarder/bin/forwarder -config /etc/clips/forwarder.json -journal-config /etc/clips/journal.json
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/clips/forwarder /var/lib/clips/journal /run/clips/journal /var/log/clips
+UMask=0027
+
+[Install]
+WantedBy=clips.target

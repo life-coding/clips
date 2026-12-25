@@ -1,0 +1,7 @@
+{
+  "settings": {
+    "data.forwarding.server_url": "http://127.0.0.1:8081",
+    "data.forwarding.metrics_addr": "127.0.0.1:9401",
+    "data.forwarding.config.dir": "/var/lib/clips/forwarder"
+  }
+}

@@ -1,0 +1,5 @@
+# realtime 설정 — clips-install이 처음 한 번 만든다. Journal 위치(data.journal.*)는 여기 두지 않는다 —
+# 공유 파일 /etc/clips/journal.json만 쓴다(operations.md §4.4: 같은 키가 두 파일에 있으면 기동 거절).
+data.realtime.server_url=http://127.0.0.1:8081
+data.realtime.internal_port=9301
+data.realtime.state_dir=/var/lib/clips/realtime
