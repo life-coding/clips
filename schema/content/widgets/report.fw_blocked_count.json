@@ -1,0 +1,72 @@
+{
+  "$comment": "R2 FR1: 방화벽 보고 기간의 차단 건수 + 이전 기간 대비. 막은 조치 정의는 통합 보고서 숫자(report.blocked_count)와 같은 상수 blocked_action — 이 위젯은 트래픽 로그만 센다(통합 숫자는 위협 차단도 포함).",
+  "version": "v0",
+  "id": "report.fw_blocked_count",
+  "spec_ref": "FR1",
+  "title": "차단",
+  "question": "이 기간에 방화벽이 얼마나 막았나? 이전 기간보다 늘었나?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "const_ref": "blocked_action"
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      },
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "traffic"
+        }
+      }
+    ]
+  }
+}

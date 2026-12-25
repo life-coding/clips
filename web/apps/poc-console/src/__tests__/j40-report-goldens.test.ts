@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { readViz, type ContentBoard, type ContentWidget } from '@web/api-client';
 import { ContentCatalog } from '../../../../mock-server/src/content.ts';
 import { rankChangeText, rankChanges } from '../content/compute/week.ts';
-import { MAX_BAR_BUCKETS, MAX_BUCKETS, intervalMs, numeric, type ResultRow } from '../content/model.ts';
+import { MAX_BAR_BUCKETS, MAX_BUCKETS, applyDerive, intervalMs, numeric, type DeriveSpec, type ResultRow } from '../content/model.ts';
 import { QueryQueue } from '../content/queue.ts';
 import { learnSystemTimeZone, resetSystemTimeZone } from '../content/report.ts';
 import { makeLabeler, shapeTimeSeries } from '../content/shape.ts';
@@ -117,8 +117,11 @@ function view(widget: ContentWidget, data: WidgetData): Record<string, unknown> 
   if (viz === null) throw new Error(`모르는 그리는 법: ${widget.id}`);
   switch (viz.kind) {
     case 'stat': {
-      // WidgetView `statModel`의 읽기(보고서 타일은 시계열·기준선·derive가 없다): 첫 행의 값 칸, 행이 없으면 값 없음.
-      const read = (rows: readonly ResultRow[] | null): number | null => (rows === null ? null : numeric(rows[0]?.[viz.value.column]));
+      // WidgetView `statModel`의 읽기(보고서 타일은 시계열·기준선이 없다): 계산 칸(derive — R2 차단율)이 있으면 받은 행에 먼저
+      // 적용하고(`rowsFor`·`previousRows`와 같은 applyDerive), 첫 행의 값 칸, 행이 없으면 값 없음.
+      const derive = viz.derive as DeriveSpec | undefined;
+      const read = (rows: readonly ResultRow[] | null): number | null =>
+        rows === null ? null : numeric((derive === undefined ? rows : applyDerive(rows, derive, false))[0]?.[viz.value.column]);
       return { kind: 'stat', value: read(data.rows), previous: read(data.previous) };
     }
     case 'top_table':

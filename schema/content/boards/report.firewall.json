@@ -1,0 +1,125 @@
+{
+  "$comment": "R2(type-content §4.1 정기 보고 FR1·2·4·5·6, A27 보드 구성안): 보고서 방화벽 탭. 보고서 해석기(server app-visibility-report·web 보고서 받기)가 그리는 형태(stat·top_table·line·stacked_bar, derive 비율)만 둔다 — 기준선이 있는 허용·차단 추이는 보고서용 report.fw_allow_deny, 목록(검색 원천)인 설정 변경 목록은 묶은 표 report.fw_config_changes, 값 칸이 넷인 자원 선은 최고치 표 report.fw_device_peaks로 바꿨다. 정책 적중 상위(FR3 앞쪽)는 fw.top_policies. 적중 0 정책(F5)은 위젯이 없다(P2). 국가(FR2)는 차단 출발지 표의 국가 칸.",
+  "version": "v0",
+  "id": "report.firewall",
+  "spec_ref": "FR1",
+  "title": "방화벽 보고서",
+  "description": "고른 기간의 허용·차단 건수와 차단율을 바로 앞 같은 단위 기간과 비교하고, 상위 차단 출발지·포트·정책, VPN 실패, 설정 변경, 장비 자원 최고치를 보인다.",
+  "menu": {
+    "section": "report",
+    "order": 20,
+    "label": "방화벽",
+    "tab": "firewall",
+    "tab_label": "방화벽"
+  },
+  "device_types": [
+    "NGFW"
+  ],
+  "time": {
+    "default_range": "7d",
+    "ranges": [
+      "24h",
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "max_range": "90d"
+  },
+  "refresh_s": 0,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "report.fw_allowed_count",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "report.fw_blocked_count",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "fw.block_ratio",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "audit.vpn_auth_fail_count",
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 2
+      },
+      {
+        "widget": "audit.config_change_count",
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 2
+      },
+      {
+        "widget": "report.fw_allow_deny",
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "fw.top_blocked_sources",
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.top_blocked_ports",
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.top_policies",
+        "x": 0,
+        "y": 13,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "audit.vpn_fail_users",
+        "x": 6,
+        "y": 13,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "audit.vpn_tunnel_failures",
+        "x": 0,
+        "y": 18,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "report.fw_config_changes",
+        "x": 6,
+        "y": 18,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "report.fw_device_peaks",
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

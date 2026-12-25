@@ -1,0 +1,73 @@
+{
+  "$comment": "R2 IPS 보고(I2): 고위험(상수 high_severity) 탐지 건수 + 이전 기간 대비. 관제 ips.high_severity_count는 비교가 없어 보고서용을 따로 둔다.",
+  "version": "v0",
+  "id": "report.ips_high_severity_count",
+  "spec_ref": "I2",
+  "title": "고위험 탐지",
+  "question": "이 기간에 고위험 공격이 몇 건이었나? 이전 기간보다 늘었나?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "const_ref": "high_severity"
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      },
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      }
+    ]
+  }
+}

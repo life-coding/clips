@@ -1,0 +1,106 @@
+{
+  "$comment": "R2 FR5: 설정 변경(system + class_uid 3004, audit.config_changes와 같은 조건)을 관리자·설정 종류·대상별로 묶은 표. 보고서 해석기는 검색 원천(목록)을 그리지 않아 통계 표로 바꿨다 — 변경 건수와 마지막 시각. 변경 내용 원문은 Analysis › VPN·관리자 감사의 설정 변경 목록.",
+  "version": "v0",
+  "id": "report.fw_config_changes",
+  "spec_ref": "FR5",
+  "title": "설정 변경",
+  "question": "누가 어떤 설정을 몇 번 바꿨나?",
+  "group": "device_type",
+  "scope": {
+    "category": "system"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "class_uid",
+        "value": {
+          "type": "int64",
+          "value": 3004
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "user",
+        "entity_type",
+        "entity_name"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "user",
+        "label": "관리자"
+      },
+      {
+        "column": "entity_type",
+        "label": "설정 종류"
+      },
+      {
+        "column": "entity_name",
+        "label": "대상"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "user",
+          "entity_type",
+          "entity_name"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "user",
+          "entity_type",
+          "entity_name"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "user",
+        "to": "user"
+      }
+    ]
+  }
+}

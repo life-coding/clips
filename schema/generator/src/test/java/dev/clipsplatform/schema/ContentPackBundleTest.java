@@ -79,6 +79,8 @@ class ContentPackBundleTest {
                 Map.entry("monitor.ddos", "monitor#40#ddos"),
                 // A25: 보안 요약 하나(일간·주간·월간은 기간 조건으로). J39 T2: DDoS 구역은 DDoS 탭으로.
                 Map.entry("report.summary", "report#10#overview"),
+                Map.entry("report.firewall", "report#20#firewall"),
+                Map.entry("report.ips", "report#30#ips"),
                 Map.entry("report.ddos", "report#40#ddos"))), menus);
     }
 

@@ -5,8 +5,10 @@ package dev.clipsplatform.app.visibility.report;
 //
 // 규칙(웹과 같다):
 // - stat: 첫 행의 value.column 값(시계열 원천이면 버킷 합), rate가 있으면 값 × 배수 ÷ 기간 초. 비교 값은 같은 규칙으로 비교 행에서.
+//   derive(비율)가 있으면 받은 행에 먼저 적용한다(model.ts applyDerive — 분모 0이면 값 없음).
 // - top_table: 받은 행 순서 그대로, 칸 = viz.columns. rank_change면 첫 칸을 열쇠로 비교 행 순위와 견준다(↑n·↓n·=·신규, compute/week.ts).
 // - line·stacked_bar: 버킷 = [from, to)를 간격으로 자른 시작 시각(UTC 내림), 빈 버킷은 0, 끝나지 않은 마지막 버킷에 행이 없으면 null.
+//   값 칸에 rate가 있으면 버킷마다 값 × 배수 ÷ 버킷 초(shape.ts).
 //   계열 = viz.series 칸 값마다(없으면 하나) — 다른 묶음 칸(예 action)은 합친다. 계열 순서는 합계가 큰 차례(화면은 색 표 차례라
 //   다를 수 있다 — 숫자는 같다). "기타" 접기는 그리기(PDF)가 한다.
 

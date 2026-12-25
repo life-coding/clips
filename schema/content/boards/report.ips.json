@@ -1,0 +1,91 @@
+{
+  "$comment": "R2(type-content §4.2 정기 보고 I2·I3·I4·I5·I7, A27 보드 구성안): 보고서 IPS 탭. 방화벽의 IPS 모듈도 이 탭이다(TC-D1 — device_types IPS·NGFW). 막지 못한 고위험(I5)은 관제 목록(검색 원천) 대신 묶은 표 report.ips_unblocked_high. 신규 공격명(I9 ips.new_signatures)은 기준 시각 질의(source.time)와 행 거르기(row_filter)가 있어 보고서 해석기가 아직 그리지 않는다 — 보류(R2 결과). CVE 상위(I10)는 위젯이 없다(P2).",
+  "version": "v0",
+  "id": "report.ips",
+  "spec_ref": "I2",
+  "title": "IPS 보고서",
+  "description": "고른 기간의 탐지·고위험 건수와 차단율을 바로 앞 같은 단위 기간과 비교하고, 공격 유형·고위험 추이, 상위 공격명(순위 변화)·표적, 막지 못한 고위험 탐지를 보인다.",
+  "menu": {
+    "section": "report",
+    "order": 30,
+    "label": "IPS",
+    "tab": "ips",
+    "tab_label": "IPS"
+  },
+  "device_types": [
+    "IPS",
+    "NGFW"
+  ],
+  "time": {
+    "default_range": "7d",
+    "ranges": [
+      "24h",
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "max_range": "90d"
+  },
+  "refresh_s": 0,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "report.ips_detect_count",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "report.ips_high_severity_count",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ips.block_ratio",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ips.category_trend",
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "report.ips_high_severity_trend",
+        "x": 6,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ips.top_signatures",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.top_targets",
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "report.ips_unblocked_high",
+        "x": 0,
+        "y": 11,
+        "w": 12,
+        "h": 5
+      }
+    ]
+  }
+}

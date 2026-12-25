@@ -1,10 +1,10 @@
 {
-  "$comment": "J39(type-tabs T2·T3): 보고서 DDoS 탭 — 옛 report.summary의 DDoS 구역(공격 목록·시작 추이·존별 통계)을 옮겼다. 통합 보고서에는 장비를 가로지르는 것만 남는다.",
+  "$comment": "J39(type-tabs T2·T3): 보고서 DDoS 탭 — 옛 report.summary의 DDoS 구역(공격 목록·시작 추이·존별 통계)을 옮겼다. 통합 보고서에는 장비를 가로지르는 것만 남는다. R2: 방어 기능별 차단량(DD7 ddos.drop_by_defense — 방어 기능 상태 11개, 원본)을 더했다.",
   "version": "v0",
   "id": "report.ddos",
   "spec_ref": "R-D1",
   "title": "DDoS 보고서",
-  "description": "고른 기간의 DDoS 공격 목록, 시작한 공격 추이, 존별 통계.",
+  "description": "고른 기간의 DDoS 공격 목록, 시작한 공격 추이, 존별 통계, 방어 기능별 차단량.",
   "menu": {
     "section": "report",
     "order": 40,
@@ -49,6 +49,13 @@
         "y": 4,
         "w": 12,
         "h": 5
+      },
+      {
+        "widget": "ddos.drop_by_defense",
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 4
       }
     ]
   }

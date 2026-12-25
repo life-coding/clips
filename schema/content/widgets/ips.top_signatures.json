@@ -59,12 +59,12 @@
     "kind": "top_table",
     "columns": [
       {
-        "column": "severity",
-        "label": "위험도"
-      },
-      {
         "column": "signature",
         "label": "공격명"
+      },
+      {
+        "column": "severity",
+        "label": "위험도"
       },
       {
         "column": "count",
@@ -116,5 +116,5 @@
       }
     ]
   },
-  "$comment": "VA4: 상위 공격명 + 행 추이(보조 질의 trend, 상위 10개만 then) + 지난 기간 대비 순위 변화. 질의 3."
+  "$comment": "VA4: 상위 공격명 + 행 추이(보조 질의 trend, 상위 10개만 then) + 지난 기간 대비 순위 변화. 질의 3. R2: 순위 변화(rank_change)는 첫 칸을 열쇠로 견준다(README §4.26, 화면 S11Views·보고서 ItemShaper) — 첫 칸이 위험도면 위험도끼리 순위를 견줘 뜻이 없어 공격명을 첫 칸으로 옮겼다."
 }
