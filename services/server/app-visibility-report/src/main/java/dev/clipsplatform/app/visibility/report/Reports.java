@@ -110,6 +110,15 @@ public final class Reports {
         jobs.useDataFreshness(storeLag);
     }
 
+    /**
+     * 장비 끊김 기록을 꽂는다(H39, RP-R10). 조립이 설정 저장소(장비 대장)를 연 뒤 부른다.
+     *
+     * @param store 생성 작업 스레드가 부른다 — 스레드 안전하다(DeviceOutages)
+     */
+    public void useDeviceOutages(dev.clipsplatform.device.registry.DeviceOutages store) {
+        jobs.useDeviceOutages(store);
+    }
+
     /** API(/api/v1/reports/*). HTTP 바인딩은 bootstrap이 한다. */
     @edu.umd.cs.findbugs.annotations.SuppressFBWarnings(value = "EI_EXPOSE_REP",
             justification = "API는 이 모듈이 만든 공유 서비스 객체다 — 바인딩이 같은 객체를 불러야 한다(상태 없음, 스레드 안전)")

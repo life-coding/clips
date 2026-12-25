@@ -69,6 +69,11 @@ final class ReportAssembly implements AutoCloseable {
         return reports.api();
     }
 
+    /** 보고서 머리의 수신 끊김·device_outages 항목(H39, RP-R10) — 장비 대장의 끊김 기록. */
+    void useDeviceOutages(dev.clipsplatform.device.registry.DeviceOutages outages) {
+        reports.useDeviceOutages(outages);
+    }
+
     /** 보고서 머리의 자료 기준 시각(H39) — store 소비자 지연. 운영 수집기(OpsApi.storeLag)를 넘긴다. */
     void useDataFreshness(java.util.function.Supplier<java.util.Optional<Duration>> storeLag) {
         reports.useDataFreshness(storeLag);

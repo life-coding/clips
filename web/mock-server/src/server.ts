@@ -40,6 +40,7 @@ import { MockState, type MockScenario } from './state.ts';
 import { SNAPSHOT_WINDOW_SECONDS } from './pipeline.ts';
 import { OnboardingStore } from './onboarding/store.ts';
 import { deviceTypePresence } from './device-types.ts';
+import { deviceOutages, storageDaily } from './storage-outages.ts';
 import { routeOnboarding } from './onboarding/routes.ts';
 import { AlertStore } from './alerts.ts';
 import { AlertSettingsStore } from './alert-settings.ts';
@@ -771,6 +772,19 @@ async function handle(
   }
   if (path === '/api/v1/devices/status' && method === 'GET') {
     sendJson(response, 200, state.registry.status(url.searchParams, nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/devices/outages' && method === 'GET') {
+    const all = state.registry.status(new URLSearchParams({ limit: '1000' }), nowMs).devices;
+    const body = deviceOutages(url.searchParams, all, nowMs);
+    if (body === null) sendProblem(response, badRequest('from·to는 RFC 3339 시각이고 from ≤ to다.'), requestId);
+    else sendJson(response, 200, body, requestId);
+    return;
+  }
+  if (path === '/api/v1/ops/storage/daily' && method === 'GET') {
+    const body = storageDaily(url.searchParams, nowMs);
+    if (body === null) sendProblem(response, badRequest('days는 1~400이다.'), requestId);
+    else sendJson(response, 200, body, requestId);
     return;
   }
   // --- 보안 콘텐츠 (content.yaml, S6) ---

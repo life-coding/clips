@@ -80,16 +80,11 @@ public final class EntitySource {
     }
 
     /**
-     * 기본 종류(S12 결정 5, F13): threat {@code src_ip}·{@code dst_ip}·{@code signature}, traffic {@code src_ip}(막은 조치)·
-     * {@code dst_port}(allow)·{@code app}. storage.properties 기본·columns.json {@code entity_seen.kinds}와 같은 순서·값이다.
+     * 기본 종류(S12 결정 5, F13). schema/ddl/clickhouse/storage.properties {@code entity.kinds}·{@code entity.action.*}에서 읽는다
+     * (AN-K3, H39) — ClickHouse 쪽 MV가 같은 파일에서 생성되므로 기준 구현과 저장소가 같은 목록을 쓴다. 지금 값: threat
+     * {@code src_ip}·{@code dst_ip}·{@code signature}, traffic {@code src_ip}(막은 조치)·{@code dst_port}(allow)·{@code app}.
      */
-    public static final List<Kind> DEFAULT_KINDS = List.of(
-            new Kind("threat", "src_ip", Shape.IP, List.of()),
-            new Kind("threat", "dst_ip", Shape.IP, List.of()),
-            new Kind("threat", "signature", Shape.TEXT, List.of()),
-            new Kind("traffic", "src_ip", Shape.IP, List.of("deny", "reset", "rate_limit", "quarantine")),
-            new Kind("traffic", "dst_port", Shape.PORT, List.of("allow")),
-            new Kind("traffic", "app", Shape.TEXT, List.of()));
+    public static final List<Kind> DEFAULT_KINDS = SourceDefaults.entityKinds();
 
     /** 필드 정의(sources.json 순서). */
     private static final ClosedFieldRegistry FIELDS = new ClosedFieldRegistry.Builder()

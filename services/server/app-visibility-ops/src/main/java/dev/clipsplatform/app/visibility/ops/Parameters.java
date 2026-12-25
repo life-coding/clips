@@ -99,6 +99,25 @@ final class Parameters {
         return value;
     }
 
+    /**
+     * RFC 3339 시각(common.yaml Timestamp). 없거나 읽을 수 없으면 문제에 넣는다 — 꼭 있어야 하는 인자에 쓴다.
+     * 길이를 먼저 본다(긴 입력을 해석기에 넘기지 않는다).
+     */
+    static Optional<java.time.Instant> requiredTime(ApiRequest request, String name, List<String> problems) {
+        Optional<String> value = request.queryParameter(name);
+        if (value.isEmpty() || value.get().length() > 40) {
+            problems.add(name);
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(java.time.OffsetDateTime.parse(value.get()).toInstant());
+        } catch (java.time.format.DateTimeParseException e) {
+            // 잘못된 시각은 인자 오류다 — 400으로 알린다.
+            problems.add(name);
+            return Optional.empty();
+        }
+    }
+
     static int limit(ApiRequest request, List<String> problems) {
         return integer(request, "limit", 1, MAX_LIMIT, problems).orElse((long) DEFAULT_LIMIT).intValue();
     }

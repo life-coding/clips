@@ -44,7 +44,12 @@ class ReportGoldenTest {
         // 사례(예: J39 뒤 대시보드로 간 dashboard.ddos_attack_count)는 남아 있어도 된다 — 같은 규칙을 계속 본다.
         Set<String> widgets = new HashSet<>();
         for (ReportTemplates.Template template : ReportFixture.reportTemplates()) {
-            template.widgets().forEach(widget -> widgets.add(Js.text(widget, "id").orElseThrow()));
+            // 골든은 통계 질의의 해석(기간·간격·차례)을 고정한다 — IR이 아닌 원천(H39 장비 끊긴 시간 device_outages)은 질의를 해석하지
+            // 않아 사례가 없다. 그 값은 끊김 기록 합계 그대로다(DeviceOutagesIT·ReportFreshnessTest가 본다).
+            template.widgets().stream()
+                    .filter(widget -> Js.optionalObject(widget, "source").flatMap(source -> Js.text(source, "kind"))
+                            .filter("stats"::equals).isPresent())
+                    .forEach(widget -> widgets.add(Js.text(widget, "id").orElseThrow()));
         }
         Set<String> missing = new HashSet<>(widgets);
         missing.removeAll(covered);

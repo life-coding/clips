@@ -32,9 +32,27 @@ class ReportFreshnessTest {
                 line(Instant.parse("2026-12-26T04:00:00Z"), Optional.empty()));
     }
 
+    @Test
+    void outageLineCountsDevicesAndHours() {
+        WidgetQuery.Range range = new WidgetQuery.Range(Instant.parse("2026-12-19T00:00:00Z"), GENERATED);
+        var totals = new dev.clipsplatform.device.registry.DeviceOutages.Totals(java.util.List.of(
+                new dev.clipsplatform.device.registry.DeviceOutages.DeviceTotal(1, "FW-A", 1, 3 * 3600, 2, false),
+                new dev.clipsplatform.device.registry.DeviceOutages.DeviceTotal(2, "IPS-B", 5, 1800, 1, true)),
+                Optional.of(Instant.parse("2026-12-01T00:00:00Z")));
+        assertEquals("기간 안 2대 수신 끊김(합계 3.5시간).", ReportBuilder.outages(new ReportBuilder.Header("t", "r", "v0",
+                range, range, GENERATED, Optional.empty(), Optional.of(totals)), ReportFixture.labels()));
+        var none = new dev.clipsplatform.device.registry.DeviceOutages.Totals(java.util.List.of(),
+                Optional.of(Instant.parse("2026-12-20T00:00:00Z")));
+        assertEquals("기간 안 수신 끊김 없음 — 끊김 기록은 2026-12-20 09:00부터다.", ReportBuilder.outages(
+                new ReportBuilder.Header("t", "r", "v0", range, range, GENERATED, Optional.empty(), Optional.of(none)),
+                ReportFixture.labels()));
+        assertEquals("25분", ReportBuilder.duration(1500));
+        assertEquals("2시간", ReportBuilder.duration(7200));
+    }
+
     private static String line(Instant to, Optional<Instant> dataAsOf) {
         WidgetQuery.Range range = new WidgetQuery.Range(to.minus(Duration.ofDays(1)), to);
         return ReportBuilder.freshness(new ReportBuilder.Header("t", "report.summary", "v0", range, range, GENERATED,
-                dataAsOf), ReportFixture.labels());
+                dataAsOf, Optional.empty()), ReportFixture.labels());
     }
 }

@@ -60,6 +60,10 @@ public final class ContentPack {
     static final List<String> DEVICE_STATUS_COLUMNS = List.of(
             "device_id", "name", "device_type_code", "state", "eps", "last_received_at", "last_received_date");
 
+    /** device-registry.yaml {@code DeviceOutage}. 장비 끊긴 시간 원천의 결과 칸이다(H39, README 원천 표). */
+    static final List<String> DEVICE_OUTAGE_COLUMNS = List.of(
+            "device_id", "name", "device_type_code", "outage_seconds", "outages", "open");
+
     /**
      * alerting.yaml {@code Alert}의 홑값 속성. 알람 원천의 결과 칸이다(spec/content/README.md §4.35, CC1). 배열·객체 칸
      * ({@code group_values}·{@code assignee}·{@code resolution})은 그리지 않는다.
@@ -517,6 +521,7 @@ public final class ContentPack {
                 case "stats" -> statsColumns(source, where + " / source", allowed);
                 case "search" -> searchColumns(source, where + " / source", allowed);
                 case "device_status" -> DEVICE_STATUS_COLUMNS;
+                case "device_outages" -> DEVICE_OUTAGE_COLUMNS;
                 default -> throw new IllegalStateException(where + ": 모르는 원천 종류 '" + kind + "'");
             };
             checkRequires(widget.get("requires"), where);
@@ -2572,7 +2577,9 @@ public final class ContentPack {
                     throw new IllegalStateException(iWhere + ": 탭 보드에는 global 자리를 두지 않는다(V34)");
                 }
                 place(grid, item, iWhere);
-                boolean status = "device_status".equals(widget.path("source").path("kind").asText());
+                // 장비 상태·끊긴 시간 원천은 IR이 아니라 필드 전제(allowed)를 보지 않는다.
+                String placedKind = widget.path("source").path("kind").asText();
+                boolean status = "device_status".equals(placedKind) || "device_outages".equals(placedKind);
                 out.add(new Placement(iWhere, item, status || alerts ? null : allowedFor(widget, iWhere)));
             }
             return out;

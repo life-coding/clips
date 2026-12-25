@@ -23,6 +23,8 @@ export type UnregisteredListResponse = Schemas['UnregisteredListResponse'];
 export type DeviceReceiveState = Schemas['DeviceReceiveState'];
 export type DeviceReceiveStatus = Schemas['DeviceReceiveStatus'];
 export type DeviceStatusListResponse = Schemas['DeviceStatusListResponse'];
+export type DeviceOutageListResponse = Schemas['DeviceOutageListResponse'];
+export type DeviceOutage = Schemas['DeviceOutage'];
 export type DeviceType = Schemas['DeviceType'];
 export type DeviceTypeListResponse = Schemas['DeviceTypeListResponse'];
 
@@ -141,6 +143,21 @@ export function listDeviceReceiveStatus(
   for (const code of filter.deviceTypeCodes ?? []) search.append('device_type_code', String(code));
   const qs = search.toString();
   return getJson(`${BASE}/status${qs.length > 0 ? `?${qs}` : ''}`, options);
+}
+
+/**
+ * 기간 `[from, to)` 안 장비별 수신 끊긴 시간(H39, RP-R10). 끊긴 시간이 긴 장비부터. 요약(`summary`)은 `limit`과 무관하게 모든 장비를 센다.
+ */
+export function listDeviceOutages(
+  filter: { readonly from: string; readonly to: string; readonly limit?: number; readonly deviceTypeCodes?: readonly number[] },
+  options?: RequestOptions,
+): Promise<DeviceOutageListResponse> {
+  const search = new URLSearchParams();
+  search.set('from', filter.from);
+  search.set('to', filter.to);
+  if (filter.limit !== undefined) search.set('limit', String(filter.limit));
+  for (const code of filter.deviceTypeCodes ?? []) search.append('device_type_code', String(code));
+  return getJson(`${BASE}/outages?${search.toString()}`, options);
 }
 
 /** 장비 유형(내장 1~999 + 사용자 정의 1000+). 페이징하지 않는다. */
