@@ -135,6 +135,10 @@ class BackupRoundTripIT {
         try (Connection connection = dataSource().getConnection(); Statement statement = connection.createStatement()) {
             revisionBefore = Long.parseLong(single(connection, "SELECT revision FROM data.config_revision_head"));
             String adminB = single(connection, "SELECT user_id FROM platform.user_account WHERE kind = 'superadmin'");
+            // 새 장비에 먼저 있던 저장된 검색은 복원이 통째로 바꾼다(합치기 아님, OP-R15).
+            statement.execute("INSERT INTO data.saved_search (id, tenant_id, owner_user_id, owner_display_name, name, visibility,"
+                    + " dsl, relative_seconds, created_at, updated_at) VALUES ('6ba7b810-9dad-11d1-80b4-00c04fd430c8', 0, '" + adminB
+                    + "', 'b', '새 장비 검색', 'private', '', 3600, now(), now())");
             statement.execute("INSERT INTO platform.session (session_hash, display_id, user_id, created_at, last_seen_at,"
                     + " expires_at) VALUES ('" + "a".repeat(64) + "', 'disp-1', '" + adminB + "', now(), now(),"
                     + " now() + interval '1 hour')");
@@ -191,6 +195,12 @@ class BackupRoundTripIT {
                     "ingest가 새 스냅샷을 받게 설정 리비전을 올린다");
             assertEquals("1", single(connection, "SELECT count(*) FROM platform.audit_outbox"
                     + " WHERE action = 'platform:backup:restore'"), "복원을 감사에 남긴다");
+            assertEquals("2", single(connection, "SELECT count(*) FROM data.saved_search WHERE owner_user_id = 'u-viewer'"),
+                    "저장된 검색(개인·공유)이 백업에서 넘어온다");
+            assertEquals("0", single(connection, "SELECT count(*) FROM data.saved_search WHERE name = '새 장비 검색'"),
+                    "범위를 통째로 바꾼다");
+            assertEquals("203.0.113.45|[\"src_ip\"]|s=v1", single(connection, "SELECT dsl || '|' || columns_json || '|' || view_state"
+                    + " FROM data.saved_search WHERE id = '0f8fad5b-d9cb-469f-a165-70867728950e'"), "칸이 그대로다");
             assertEquals(null, single(connection, "SELECT last_run_id FROM visibility.report_schedule WHERE id = 'rs-op2'"),
                     "없는 이력을 가리키지 않는다");
             try (Statement statement = connection.createStatement()) {
@@ -261,6 +271,13 @@ class BackupRoundTripIT {
         execute(connection, "INSERT INTO visibility.report_schedule (id, tenant_id, name, template_id, disabled_items, cadence,"
                 + " formats, channel_id, recipients, enabled, owner_id, last_run_id, created_at, updated_at) VALUES ('rs-op2', 0,"
                 + " '주간', 'report.summary', '[]', '{}', '[\"pdf\"]', 'ch-op2', '[]', false, 'test', 'run-not-here', now(), now())");
+        // 저장된 검색(J42 후속): 개인 1건 + 공유 1건. 주인은 아래 계정(viewer)이다.
+        execute(connection, "INSERT INTO data.saved_search (id, tenant_id, owner_user_id, owner_display_name, name, visibility,"
+                + " dsl, relative_seconds, columns_json, view_state, created_at, updated_at) VALUES"
+                + " ('0f8fad5b-d9cb-469f-a165-70867728950e', 0, 'u-viewer', '보기 전용', '내 검색', 'private', '203.0.113.45',"
+                + " 3600, '[\"src_ip\"]', 's=v1', now(), now()),"
+                + " ('1b4e28ba-2fa1-11d2-883f-0016d3cca427', 0, 'u-viewer', '보기 전용', '공유 검색', 'shared', 'action = deny',"
+                + " 86400, NULL, NULL, now(), now())");
         execute(connection, "INSERT INTO platform.user_account (user_id, tenant_id, login_id, display_name, kind, permissions,"
                 + " state, password_hash, password_changed_at, must_change_password, created_at, created_by) VALUES ('u-viewer', 0,"
                 + " 'viewer', '보기 전용', 'readonly', '{view}', 'active', 'not-a-real-hash', now(), false, now(), 'test')");

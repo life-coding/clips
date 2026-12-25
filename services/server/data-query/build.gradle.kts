@@ -11,6 +11,9 @@ dependencies {
     // 내보내기를 작업으로 돌린다 (SS-D17, ADR-0007). 데이터 계층 → 플랫폼 공통은 허용 방향이다(ADR-0001).
     "implementation"(project(":services:server:platform-job"))
 
+    // 설정 백업 범위 등록(J42 후속, operations.md §4.6.1): 저장된 검색 표를 BackupSection으로 내놓는다. 데이터 계층 → 플랫폼 공통은 허용 방향이다(ADR-0001).
+    "api"(project(":services:server:platform-backup"))
+
     // 저장된 검색(J42): data 스키마에 표 하나. Flyway (Apache License 2.0)는 data-alerting·data-ingest-config와 같은 버전이다 —
     // 새 외부 의존성이 아니다. JDBC 드라이버는 조립(bootstrap)이 이미 싣는다.
     "implementation"("org.flywaydb:flyway-core:11.20.0")
