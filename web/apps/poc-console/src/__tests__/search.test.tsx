@@ -461,12 +461,12 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     const severityField = screen.getAllByRole('button', { name: 'severity' })[0] as HTMLElement;
     expect(severityField.title).toContain('위험도');
 
-    // ③ 값 팝오버: top_n → 사전 라벨과 비율. 값 없음(null)은 "—"다.
+    // ③ 값 팝오버: top_n → 사전 라벨과 비율. 값 없음(null)은 "—"다. 위험도는 사전의 영문 라벨 대신 한국어 표(api-client severity.ts, J41).
     await act(async () => {
       severityField.click();
     });
     const popover = await screen.findByRole('dialog', { name: 'severity 값 분포' });
-    await waitFor(() => expect(within(popover).getByText('high')).toBeTruthy());
+    await waitFor(() => expect(within(popover).getByText('높음')).toBeTruthy());
     expect(within(popover).getByText('50.0%')).toBeTruthy(); // 617 / 1234
     expect(statsOf('top_n').at(-1)?.body?.['dsl']).toBe('module_id = "2201"');
 
@@ -476,10 +476,10 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     });
     await waitFor(() => expect(lastDsl()).toBe('module_id = "2201" AND severity = "4"'));
     const chips = screen.getByLabelText('조건 칩');
-    expect(within(chips).getByText('severity: high')).toBeTruthy();
-    await pillAction(chips, 'severity: high', '제외로 뒤집기');
+    expect(within(chips).getByText('severity: 높음')).toBeTruthy();
+    await pillAction(chips, 'severity: 높음', '제외로 뒤집기');
     await waitFor(() => expect(lastDsl()).toBe('module_id = "2201" AND NOT severity = "4"'));
-    await pillAction(chips, 'NOT severity: high', '끄기');
+    await pillAction(chips, 'NOT severity: 높음', '끄기');
     await waitFor(() => expect(lastDsl()).toBe('module_id = "2201"'));
 
     // ⑤ 히스토그램: 프리셋 분할(severity), 빈 버킷은 0으로 채워 막대가 기간 전체에 있다.

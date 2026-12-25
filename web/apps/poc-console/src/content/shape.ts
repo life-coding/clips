@@ -8,7 +8,7 @@
  * - 장비가 보낸 문자열은 글자로만 쓴다. 표 칸은 RankTable이 한 번 더 `sanitizeCell`을 거친다.
  */
 import type { BarViz, Dictionary, GanttViz, LineViz, MatrixViz, MirrorAreaViz, StackedBarViz, VizTableColumn, VizUnit } from '@web/api-client';
-import { formatDateTime } from '@web/api-client';
+import { formatDateTime, severityId, severityLabel } from '@web/api-client';
 import {
   OTHER_COLOR,
   OTHER_KEY,
@@ -26,6 +26,7 @@ import {
   type TimeSeries,
 } from '@web/design-system';
 import { palette, type SeriesPaint } from './colors.ts';
+import { CONDITION_LABEL, HANDLING_LABEL } from '../alerts/model.ts';
 import { bucketStarts, numeric, toRate, type ResolvedRange, type ResultRow } from './model.ts';
 
 /** 칸 이름 → (값 → 표시 이름, 사전 순서). */
@@ -56,6 +57,7 @@ export function plainText(value: unknown): string {
 // docs/ui/security-boards-design.md §7.2: 0~3 회색(점 없음), 4 high = 주의, 5 critical·6 fatal = 위험, 99 other = 회색.
 const SEVERITY_TONES: Readonly<Record<number, CellTone>> = { 4: 'warning', 5: 'critical', 6: 'critical' };
 const TONED_DICTIONARIES = new Set(['severity']);
+const ALERT_STATE_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = { handling_state: HANDLING_LABEL, condition_state: CONDITION_LABEL };
 
 /** 필드 설명의 첫 마디(괄호·마침표 앞, 24자 상한). "출발지 Zone"처럼 짧은 이름만 쓴다. */
 export function shortTitle(description: string | null | undefined): string | null {
@@ -77,16 +79,26 @@ export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>, field
     label: (column, value) => {
       // 범주·범례에서 값이 없는 묶음(그 필드가 없는 레코드)은 "값 없음"으로 적는다 — "–"는 0이나 모름처럼 읽힌다.
       if (value === null || value === undefined) return NO_VALUE;
+      // 위험도는 사전 라벨(OCSF 영문 이름)이 아니라 한국어 표로(J41) — 로그의 번호(4)와 알람 원천의 이름(`high`)이 같은 글자가 된다.
+      if (TONED_DICTIONARIES.has(column)) {
+        const korean = severityLabel(value);
+        if (korean !== null) return korean;
+      }
+      // 알람 원천(A27 CC1)의 처리·조건 상태는 API 열거 값(영문)이다 — 알람 화면과 같은 한국어로(J41). 장비 지식이 아니라 알람 API의 값이다.
+      const state = typeof value === 'string' ? ALERT_STATE_LABELS[column]?.[value] : undefined;
+      if (state !== undefined) return state;
       const entry = find(column, value);
       return entry === null ? plainText(value) : (entry.display_name ?? entry.label);
     },
     order: (column, value) => {
       const entry = find(column, value);
+      if (entry === null && TONED_DICTIONARIES.has(column)) return severityId(value);
       return entry === null ? null : (entry.sort_order ?? Number(entry.code));
     },
     tone: (column, value) => {
-      if (!TONED_DICTIONARIES.has(column) || typeof value !== 'number') return undefined;
-      return SEVERITY_TONES[value] ?? 'neutral';
+      if (!TONED_DICTIONARIES.has(column)) return undefined;
+      const id = severityId(value);
+      return id === null ? undefined : (SEVERITY_TONES[id] ?? 'neutral');
     },
     title: (column) => fieldTitles.get(column) ?? column,
   };

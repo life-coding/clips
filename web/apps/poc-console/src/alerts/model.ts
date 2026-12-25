@@ -6,17 +6,18 @@
  * 값 누르기 규칙(core-flow §4, CF-D3): **개체 값 = 옆 패널, 범주 값 = 거르기.** 개체인지는 개체 사전(`GET /api/v1/content/entities`)이 정한다 —
  * 여기에 필드 이름 목록을 두지 않는다. 다만 장비 이름은 사전에 개체로 있어도 **범주**로 둔다(core-flow §4 마지막 줄, 결정 D3).
  */
-import type { Alert, AlertSeverity, ConditionState, ContentEntity, HandlingState, ResolutionReason } from '@web/api-client';
+import { SEVERITY_KO, type Alert, type AlertSeverity, type ConditionState, type ContentEntity, type HandlingState, type ResolutionReason } from '@web/api-client';
 
 // ---------------------------------------------------------------- 라벨
 
+/** 심각도 이름(한국어). 표는 한 곳(api-client `severity.ts`, OCSF 눈금)에 있고 여기는 알람 열거 값으로 편 것이다. */
 export const SEVERITY_LABEL: Readonly<Record<AlertSeverity, string>> = {
-  fatal: '치명',
-  critical: '심각',
-  high: '높음',
-  medium: '중간',
-  low: '낮음',
-  informational: '정보',
+  fatal: SEVERITY_KO[6] ?? 'fatal',
+  critical: SEVERITY_KO[5] ?? 'critical',
+  high: SEVERITY_KO[4] ?? 'high',
+  medium: SEVERITY_KO[3] ?? 'medium',
+  low: SEVERITY_KO[2] ?? 'low',
+  informational: SEVERITY_KO[1] ?? 'informational',
 };
 
 export const SEVERITY_RANK: Readonly<Record<AlertSeverity, number>> = {

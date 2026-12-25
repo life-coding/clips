@@ -154,8 +154,8 @@ const RULES: readonly AlertRule[] = [
     group_by: ['dst_ip'],
   }),
   rule({ id: 'sys.device_log_gap', kind: 'health', title: '장비 로그 끊김', scope: 'device', severity: 'high', auto_resolve: true, health: { check: 'device_log_gap' } as AlertRule['health'] }),
-  rule({ id: 'sys.disk_usage', kind: 'health', title: '디스크 부족', scope: 'process', severity: 'medium', auto_resolve: true, health: { check: 'disk_usage' } as AlertRule['health'] }),
-  rule({ id: 'sys.ingest_queue', kind: 'health', title: '수신 지연 — ingest 큐', scope: 'process', severity: 'medium', auto_resolve: true, health: { check: 'ingest_queue' } as AlertRule['health'] }),
+  rule({ id: 'sys.disk_low', kind: 'health', title: '디스크 부족', scope: 'process', severity: 'medium', auto_resolve: true, health: { check: 'disk_usage' } as AlertRule['health'] }),
+  rule({ id: 'sys.ingest_backlog', kind: 'health', title: '수신 지연 — ingest 큐', scope: 'process', severity: 'medium', auto_resolve: true, health: { check: 'ingest_queue' } as AlertRule['health'] }),
 ];
 
 // ---------------------------------------------------------------- 알람 씨앗
@@ -203,15 +203,18 @@ export class AlertStore {
   mode: AlertSessionMode;
   /** 지금 세션의 계정(J34 — 계정 목이 로그인·로그아웃을 안다). 주면 `mode`보다 앞선다. `null`이면 세션 없음. */
   private readonly who: (() => MockUser | null) | undefined;
+  /** 룰 설정 목(J41). 있으면 룰 하나를 그 저장소에서 본다(덮어쓰기가 적용된 값·사용자 룰). */
+  private readonly ruleLookup: ((id: string) => AlertRule | null) | undefined;
 
   /**
    * @param startMs 목이 뜬 시각. 고정 알람의 시각은 여기서 잰다.
    * @param events 지금 목 로그(진행 중 사건 알람의 건수를 센다).
    */
-  constructor(startMs: number, events: () => readonly MockEvent[], mode: AlertSessionMode = 'admin', who?: () => MockUser | null) {
+  constructor(startMs: number, events: () => readonly MockEvent[], mode: AlertSessionMode = 'admin', who?: () => MockUser | null, ruleLookup?: (id: string) => AlertRule | null) {
     this.events = events;
     this.mode = mode;
     this.who = who;
+    this.ruleLookup = ruleLookup;
     const min = 60_000;
     const kim = user('u-101');
     const lee = user('u-102');
@@ -230,7 +233,7 @@ export class AlertStore {
     const fwStart = INCIDENT_START_MS + 300;
     const seeds: SeedSpec[] = [
       {
-        id: 'A-1044', ruleId: 'sys.ingest_queue', severity: 'medium',
+        id: 'A-1044', ruleId: 'sys.ingest_backlog', severity: 'medium',
         scope: { type: 'process', id: 'ingest', name: 'ingest', siteId: null }, groups: [],
         firstMs: startMs + 20_000, lastMs: startMs + 20_000, count: 1, fireCount: 1, handling: 'new', condition: 'active', assignee: null, filter: null,
         visibleFromMs: startMs + 20_000,
@@ -276,7 +279,7 @@ export class AlertStore {
         history: [act(startMs - 50 * min, actorOf(kim), 'state', 'new', 'acknowledged'), act(startMs - 26 * min, SYSTEM, 'condition', 'active', 'cleared')],
       },
       {
-        id: 'A-1038', ruleId: 'sys.disk_usage', severity: 'medium', scope: { type: 'process', id: 'server', name: 'server · /data', siteId: null }, groups: [],
+        id: 'A-1038', ruleId: 'sys.disk_low', severity: 'medium', scope: { type: 'process', id: 'server', name: 'server · /data', siteId: null }, groups: [],
         firstMs: startMs - 73 * min, lastMs: startMs - 60_000, count: 1, fireCount: 1, handling: 'acknowledged', condition: 'active', assignee: null, filter: null,
         history: [act(startMs - 70 * min, actorOf(root), 'state', 'new', 'acknowledged', '/data 87% — 다음 정기 점검 때 정리 예정')],
       },
@@ -512,7 +515,7 @@ export class AlertStore {
 
   rule(id: string): AlertRule {
     this.requireSession();
-    const found = RULES.find((candidate) => candidate.id === id);
+    const found = this.ruleLookup?.(id) ?? RULES.find((candidate) => candidate.id === id);
     if (found === undefined) throw notFound(`룰 "${id.slice(0, 128)}"이 없다.`);
     return structuredClone(found);
   }

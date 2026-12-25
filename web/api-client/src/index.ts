@@ -38,3 +38,4 @@ export type { components as AccessComponents } from './generated/access.js';
 export type { components as AuditComponents } from './generated/audit.js';
 export type { components as ForwardingComponents } from './generated/forwarding.js';
 export type { components as ReportsComponents } from './generated/reports.js';
+export * from './severity.js';

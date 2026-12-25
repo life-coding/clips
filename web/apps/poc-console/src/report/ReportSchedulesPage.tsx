@@ -28,12 +28,12 @@ import {
 import { Button, Card, DataTable, EmptyState, Flyout, Page, ProblemView, SegmentedControl, StatusBadge, useTableColumns, type TableColumn, type TableRow } from '@web/design-system';
 import { useAuth } from '../access/AuthGate.tsx';
 import { useRequest } from '../hooks/useRequest.ts';
+import { NoMailChannel } from '../alerting/NoMailChannel.tsx';
 import { DetailList, FieldError, ListPanelHost, confirmDiscard } from '../pages/ListPanel.tsx';
 import { learnSystemTimeZone, systemTimeZone } from '../content/report.ts';
 import {
   FORMAT_LABELS,
   MAX_RECIPIENTS,
-  NO_MAIL_CHANNEL,
   WEEKDAY_LABELS,
   cadencePeriodText,
   cadenceText,
@@ -157,9 +157,7 @@ export function ReportSchedulesPage() {
           </p>
         )}
         {channels.data !== null && mailChannels.length === 0 && (
-          <p className="acc-banner acc-banner--warn" role="status">
-            {NO_MAIL_CHANNEL}
-          </p>
+          <NoMailChannel role="status" />
         )}
         <div className="ds-g12">
           <Card
@@ -478,7 +476,7 @@ function ScheduleEditor({ initial, schedule, templates, channels, channelNames, 
         </div>
         <FieldError messages={errorsOf('formats')} />
         {channels.length === 0 ? (
-          <p className="acc-banner acc-banner--warn">{NO_MAIL_CHANNEL}</p>
+          <NoMailChannel />
         ) : (
           <label className="ds-field" htmlFor={`${ids}-channel`}>
             <span>메일 서버(알림 통지 채널)</span>

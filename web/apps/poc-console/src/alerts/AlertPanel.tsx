@@ -18,6 +18,7 @@ import {
   type NotificationRecord,
 } from '@web/api-client';
 import { sanitizeCell } from '@web/design-system';
+import { PATHS } from '@web/shell';
 import { search, stats, useAsync } from './data.ts';
 import {
   HANDLING_LABEL,
@@ -83,7 +84,11 @@ export function AlertPanelHead({ detail, rule }: { readonly detail: AlertDetail;
       <div className="al-small al-sec" style={{ marginTop: 2 }}>
         <Condition value={detail.condition_state} /> · <Handling alert={detail} /> · 담당{' '}
         {detail.assignee === null || detail.assignee === undefined ? '없음' : sanitizeCell(detail.assignee.display_name ?? detail.assignee.id)} · 룰{' '}
-        <span className="al-mono">{sanitizeCell(detail.rule_id)}</span> <KindTag kind={detail.kind} />{' '}
+        {/* 룰 설정으로(J41) — 새 탭이 아니라 같은 콘솔의 룰 옆 패널. 임계·억제를 바로 고친다. */}
+        <a className="al-mono" href={`#${PATHS.alertRules}?rule=${encodeURIComponent(detail.rule_id)}`} title="이 룰의 설정 — System › 알람 룰">
+          {sanitizeCell(detail.rule_id)}
+        </a>{' '}
+        <KindTag kind={detail.kind} />{' '}
         {rule !== null && <span className="al-tag">억제 {durationText(rule.suppress)}</span>}
         {detail.in_maintenance && <span className="al-tag">유지보수 창 — 통지 안 함</span>}
         {detail.late_evaluated && <span className="al-tag al-tag--warn">늦게 판정됨</span>}

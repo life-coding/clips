@@ -4,12 +4,13 @@
  * 장비별 지식은 여기 없다. 장비 유형·모듈·카테고리·라벨은 전부 서버가 내준 사전
  * (`/api/v1/dictionaries`)과 필드 목록에서 온다 (ADR-0009).
  */
-import type {
-  Dictionary,
-  DictionaryEntry,
-  FieldDescriptor,
-  FieldType,
-  SearchPreset,
+import {
+  severityLabel,
+  type Dictionary,
+  type DictionaryEntry,
+  type FieldDescriptor,
+  type FieldType,
+  type SearchPreset,
 } from '@web/api-client';
 import type { StatusTone } from '@web/design-system';
 import type { SearchScope } from './query.ts';
@@ -20,6 +21,7 @@ export type DictionaryMap = ReadonlyMap<string, Dictionary>;
 /** 범위 트리가 쓰는 사전 이름. 필드 이름과 같다 (data-query.yaml `DictionaryName`). */
 export const DEVICE_TYPE_DICTIONARY = 'device_type';
 export const MODULE_DICTIONARY = 'module_id';
+export const SEVERITY_DICTIONARY = 'severity';
 
 /** 화면용 이름. 사전에 `display_name`이 없으면 `label`을 쓴다 (DictionaryEntry.display_name). */
 export function entryName(entry: DictionaryEntry): string {
@@ -33,7 +35,9 @@ export function entryName(entry: DictionaryEntry): string {
 export function labelOf(dictionary: Dictionary | undefined, code: unknown): string | null {
   if (dictionary === undefined || code === null || code === undefined) return null;
   const entry = dictionary.entries.find((candidate) => sameCode(candidate.code, code));
-  return entry === undefined ? null : entryName(entry);
+  if (entry === undefined) return null;
+  // 위험도 사전의 라벨은 OCSF 기계 이름(영문)이다 — 화면 글자는 한 곳의 한국어 표(api-client severity.ts)로(J41).
+  return dictionary.name === SEVERITY_DICTIONARY ? (severityLabel(entry.code) ?? entryName(entry)) : entryName(entry);
 }
 
 /** 사전의 `key_type`이 int64여도 응답 값이 문자열로 올 수 있어(int64 정밀도) 글자로 비교한다. */

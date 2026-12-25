@@ -22,7 +22,7 @@ const EMAIL = /^[^\s@<>()",;:\\[\]\u0000-\u001f\u007f]{1,64}@[A-Za-z0-9](?:[A-Za
 
 export const FORMAT_LABELS: Readonly<Record<ReportFormat, string>> = { pdf: 'PDF', xlsx: 'Excel' };
 
-/** 메일 채널이 없을 때(RP-R5 S1 ②). 채널은 알람 통지 채널(메일)을 같이 쓴다(RP-D11) — 콘솔에 채널 화면이 아직 없어 글로 안내한다. */
+/** 메일 채널이 없을 때(RP-R5 S1 ②). 채널은 알람 통지 채널(메일)을 같이 쓴다(RP-D11) — 안내 옆 링크가 채널 화면으로 간다(J41 `NoMailChannel`). */
 export const NO_MAIL_CHANNEL = '메일 서버가 없다 — 알람 통지 채널(메일)에 사내 SMTP 릴레이를 먼저 등록한다. 보고서는 그 채널의 메일 서버로 보낸다.';
 
 export const WEEKDAY_LABELS: readonly string[] = ['월', '화', '수', '목', '금', '토', '일'];
