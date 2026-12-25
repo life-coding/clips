@@ -22,6 +22,7 @@
 대메뉴 6개(Dashboard·Search·Analysis·Monitor·Report·System)이고 해시 라우팅이다. 전체 메뉴 트리와 경로는
 [docs/ui/navigation.md](../docs/ui/navigation.md)에 있다. 기본은 `#/dashboard`. 옛 경로(`#/monitor`·`#/stats`·`#/ingest`·`#/ingest/onboarding`)는 새 경로로 돌린다.
 옛 보고서 주소 `#/board/report.daily|weekly|monthly`는 보고서 하나(`report.summary`)의 어제·지난주·지난달로 돌린다(J38).
+Dashboard·Monitor › 보안 관제·Analysis › 조사·Report는 같은 장비 유형 탭 줄(`?tab=<유형>`)로 화면을 바꾼다(J39, docs/ui/type-tabs.md) — 탭은 콘텐츠의 탭 보드(`menu.tab`)에서 오고, 탭 보드의 옛 주소(`#/board/<id>`)와 옛 `?view=`는 그 탭으로 돌린다.
 
 ## 2. 준비
 
@@ -90,7 +91,9 @@ System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만
 | `MOCK_HOST` | `127.0.0.1` | 바인드 주소 |
 | `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[/<instance>][:<상태>]`를 쉼표로 이은 것 |
 | `MOCK_INGEST_INSTANCES` | – | ingest를 여럿 띄운 구성 재현(S4 언어 스파이크). 예: `go,java`. 비우면 ingest 하나(`instance` 생략) |
-| `MOCK_SESSION` | `admin` | 로그인 세션 상황(J31). `admin` 일반 관리자(개발 우회처럼 늘 로그인), `readonly` 읽기 관리자(알람 처리 요청 `403`, 화면은 처리 단추를 숨긴다), `none` 세션 없음(세션·알람 경로 `401`) |
+| `MOCK_SESSION` | `superadmin` | 로그인 세션 상황(J31 → J34). `superadmin` 최상위 관리자(기본 — 개발 우회처럼 늘 로그인, 콘솔이 로그인 화면 없이 모든 화면으로 열린다, lead 결정 2026-12-25), `admin` 일반 관리자(Users·보안 정책 메뉴 없음), `readonly` 읽기 관리자(바꾸는 요청 `403`, 화면은 단추를 숨긴다), `first` 최상위 관리자 첫 로그인(비밀번호 변경 화면만), `none` 세션 없음(로그인 화면 — 목은 비밀번호를 검사하지 않는다, 빈 값만 거절) |
+| `MOCK_FORWARDING` | `normal` | 전송 상황(J34). `normal` 씨앗 규칙 4개(전송 중·따라잡는 중·다시 연결 중+잃은 구간·꺼 둠), `empty` 규칙 없음, `down` forwarder 응답 없음(미리 보기·테스트 `503`, 상태 지표 `null`) |
+| `MOCK_AUDIT_BROKEN` | – | `1`이면 감사 무결성 검사가 끊김을 알린다(J34 화면 상태) |
 | `MOCK_CONTENT_UNAVAILABLE` | – | 지금 못 하는 콘텐츠 기능(spec/content/README.md §4.5). 예: `store.category.metrics`(카운터 저장 전 = F11 전 실제 상태), `ir.metric.min,ir.metric.max`. 그 기능을 쓰는 위젯은 `availability: unavailable`로 나가고 화면은 "데이터 없음 — <이유>"를 그린다 |
 
 ```bash
@@ -137,7 +140,9 @@ cd web && pnpm generate
 | `api-client/src/generated/ir-examples.ts` | `spec/ir/examples/*` (예제 질의 Q1~Q12) |
 | `api-client/src/generated/content.ts` | `spec/openapi/content.yaml` (보안 콘텐츠 화면 API) |
 | `api-client/src/generated/alerting.ts` | `spec/openapi/alerting.yaml` (알람 목록·처리, J31) |
-| `api-client/src/generated/access.ts` | `spec/openapi/access.yaml` (내 세션·권한 집합, J31) |
+| `api-client/src/generated/access.ts` | `spec/openapi/access.yaml` (내 세션·권한 집합 J31, 로그인·계정·보안 정책 J34) |
+| `api-client/src/generated/audit.ts` | `spec/openapi/audit.yaml` (감사 조회·CSV·무결성 검사, J34) |
+| `api-client/src/generated/forwarding.ts` | `spec/openapi/forwarding.yaml` (전송 규칙·미리 보기·테스트·상태, J34) |
 | `api-client/src/generated/content-viz.ts` | `spec/content/widget.schema.json#/$defs/Viz`(+ common) — content.yaml이 `viz`를 `x-json-schema`로 맡겨 OpenAPI 생성물에서는 열린 객체라, 같은 JSON Schema에서 부품 타입을 만든다 |
 
 - 생성물은 **커밋한다.** 그래야 `spec/` 변경이 web 쪽 diff로 드러난다.
@@ -157,6 +162,7 @@ cd web && pnpm generate
 | `VITE_API_BASE_URL` | 브라우저가 직접 부를 기준 주소. 비우면 같은 오리진으로 보내고 위 프록시를 탄다 |
 | `VITE_API_CREDENTIALS` | 교차 오리진에 세션 쿠키를 보내야 할 때만 `include` |
 | `VITE_LOGGEN_URL` | System › Tools › Log generator가 열 loggen 화면 주소(`http(s)`). 제품 빌드에서 비우면 메뉴가 없다. 개발 빌드 기본은 `http://127.0.0.1:8090/` |
+| `VITE_AUTH_BYPASS` | 개발 우회(J34). 세션 API가 없거나 답하지 않으면 로그인 화면 없이 들어간다. `1`·`0`, 비우면 개발 빌드에서만 켠다. server가 `401`이면 상관없이 로그인 화면 |
 
 ```bash
 # 개발 중 실제 서버 보기
@@ -237,6 +243,21 @@ Dashboard·Monitor·Analysis의 장비별 화면은 **코드가 아니라 콘텐
 - 읽기 관리자(권한 집합에 `change` 없음)는 처리 단추·메모·일괄 처리를 **숨긴다**(access.md AC-R11). 막는 것은 server다.
 - 주의 상자(CF-D13)는 계약(S30) 전이라 자리만 두고 숨겼다(`data-slot="cf-d13-callout"`).
 
+## 6c. 로그인·계정·감사·로그 전송 (J34)
+
+docs/ui/access-forwarding.md 확정 v1(AF-D1~D10), 시안 `docs/ui/mockups/access-forwarding/`.
+
+| 무엇 | 어디 |
+|---|---|
+| 로그인 문(세션 확인 → 메인·비밀번호 변경·로그인, 개발 우회, 세션 만료 창 AF-D7, 내 권한) | `apps/poc-console/src/access/AuthGate.tsx`, 규칙 `access/model.ts`. 401 알림은 `api-client/src/auth-events.ts` 한 곳 |
+| 내 계정 메뉴(AF-D10) | `shell/src/AccountMenu.tsx` — 앱이 이름·종류·동작을 넘긴다 |
+| System › Access › Users·보안 정책·Audit | `access/UsersPage.tsx`·`SecurityPolicyPage.tsx`·`AuditPage.tsx`. Users·보안 정책은 최상위 관리자(`account`)에게만 메뉴가 있다(`buildNavSections({ accountAdmin })`) |
+| System › Forwarding | `forwarding/ForwardingPage.tsx`(목록·상세), `RuleEditor.tsx`(넓은 옆 패널 720px — 새 전송·고치기), 규칙 `forwarding/model.ts`. `?new=1`·`?peek=rule:<id>` |
+| 목 | `mock-server/src/access.ts`·`audit.ts`·`forwarding.ts`, 경로 `access-routes.ts` |
+
+**개발 중에는 로그인 입력 없이 바로 들어간다**(사용자 요청 2026-12-23): 목 기본 세션(`superadmin`)·server 개발 우회는 세션을 돌려주므로 바로 메인이고,
+세션 API가 없으면 개발 우회(`VITE_AUTH_BYPASS`, 개발 빌드 기본 켬)로 들어간다. 로그인 화면을 보려면 `MOCK_SESSION=none`(또는 `first`)으로 목을 띄운다.
+
 ## 7. 로그 값은 적대적 입력이다
 
 보안 장비 로그의 URL·사용자명·공격명·파일명은 공격자가 넣은 문자열일 수 있다
@@ -266,5 +287,5 @@ PoC에 필요한 최소만 둔다. 새로 더하면 PR에 이유와 라이선스
 
 ## 9. 범위 밖 (PoC에서 하지 않는 것)
 
-인증·로그인 화면, 사용자가 고르는 대시보드 위젯(콘텐츠 화면은 J14에 있다), 저장 검색, 보고서, 알람 룰 편집·통지 채널 설정(알람 목록·처리는 J31), 장비별 분석 팩, Live Tail,
+사용자가 고르는 대시보드 위젯(콘텐츠 화면은 J14에 있다), 저장 검색, 보고서, 알람 룰 편집·통지 채널 설정(알람 목록·처리는 J31), 장비별 분석 팩, Live Tail,
 자동완성·필드 설명 툴팁, 기존 web 프로젝트 이관. 디자인 완성도는 **읽기 쉬운 수준**까지다 (J1 범위 밖).

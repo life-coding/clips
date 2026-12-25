@@ -226,6 +226,10 @@
   width: min(var(--flyout-width-sm), calc(100vw - var(--space-6)));
 }
 
+.ds-flyout--l {
+  width: min(var(--flyout-width-lg), calc(100vw - var(--space-6)));
+}
+
 .ds-flyout:focus {
   outline: none;
 }

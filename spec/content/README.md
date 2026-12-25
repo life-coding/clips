@@ -65,7 +65,7 @@
 | 칸 | 필수 | 뜻 |
 |---|---|---|
 | `version`, `id`, `title`, `description`, `spec_ref` | id·title·version | |
-| `menu` | | `section`(dashboard·monitor·analysis·report) + `order` + `label`. **없으면 드릴다운 전용**(SC-D7) |
+| `menu` | | `section`(dashboard·monitor·analysis·report) + `order` + `label`. **없으면 드릴다운 전용**(SC-D7). `tab`(+ `tab_label`)이 있으면 **탭 보드** — 구역의 탭 줄 [통합] [유형…]의 한 탭(§4.34, J39) |
 | `device_types` | | 장비 유형 이름 목록. 질의 조건 + 장비 고르개 목록 + **흐리게 보이기**(SC-D4) |
 | `device_selector` | | 장비 고르개(전체 / 한 대, SC-R4). `device_types`가 있어야 한다 |
 | `time` | 예 | `default_range`(`24h`), `ranges`, `max_range`. 모든 위젯이 같은 기간(SC-R10) |
@@ -73,6 +73,7 @@
 | `params` | | 드릴다운 인자: `name`, `type`(IR 리터럴 타입), `fields`(위젯마다 범위에 있는 것만, 여럿이면 `or` — §4.10), `required` |
 | `filter` | | 모든 위젯에 더하는 조건 |
 | `layout` | 예 | 12칸 격자: `items[]` = `widget`, `x`, `y`, `w`, `h`, (`refresh_s`), (`ignore_params` — 이 자리에 붙이지 않을 인자, §4.10) |
+| `badge` | | 탭 보드의 탭 머리 숫자(보기 `badge`와 같은 모양, §4.34) |
 
 ### 3.3 상수 (`constants.json`)
 
@@ -119,6 +120,7 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 - `time_range` = 화면 기간, `field: event_time`. 상대 기간은 화면이 지금 시각에서 풀어 절대 시각으로 보낸다(IR I2).
 - 테넌트·site는 넣지 않는다 — 실행 API가 주입한다(SC-N6). 콘텐츠에 `tenant_id`·`site_id`가 있으면 생성기가 거절한다(V3).
 - `device_status` 원천에는 1~6·8과 기간을 적용하지 않는다(그 API에 인자가 없다). **7번(보기의 장비 유형)만** 붙는다 — IR 노드가 아니라 `GET /api/v1/devices/status`의 질의 인자 `device_type_code`를 보기 코드마다 한 번씩 넣는다(H37). `global` 자리·통합 보기는 넣지 않는다(7번과 같다).
+- **장비 유형 탭 보드(§4.34, J39)**: 1번(화면 `device_types`)은 IR이라 `device_status` 원천에 닿지 않는다. 그래서 `menu.tab`이 `overview`가 아닌 탭 보드에서는 화면이 보드 `device_types`의 코드를 `device_type_code`로 넣는다(보기의 7번과 같은 뜻 — 방화벽 탭의 "수신 끊긴 장비"에는 방화벽 장비만). 탭 보드에는 `global` 자리를 두지 않는다(V34 — 1번은 정적이라 풀 수 없다). 통합 탭·탭이 아닌 `page` 화면은 전과 같다(넣지 않는다).
 
 ### 4.3 시계열 간격과 비교
 
@@ -147,7 +149,8 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 
 | 칸 | 값 | 규칙 |
 |---|---|---|
-| `tab` | 보기 ID (`tabs` 화면) | 없거나 모르는 ID·숨은 보기면 기본 보기(통합). 숨은 보기를 가리켰으면 "＋ 다른 장비 유형" 목록을 연다 |
+| `tab` | 보기 ID (`tabs` 화면) 또는 탭 키(탭 보드 `menu.tab`, §4.34) | 없거나 모르는 ID·숨은 보기(탭)면 기본 보기(통합). 숨은 보기(탭)를 가리켰으면 "＋ 다른 장비 유형" 목록을 연다 |
+| `board` | 탭 안의 보드 ID (§4.34) | 한 탭에 보드가 여럿일 때만. 없거나 그 탭의 보드가 아니면 탭의 첫 보드 |
 | `view` | 보기 ID (`selector` 화면) | 같음. 마지막에 고른 보기를 기억하지 않는다(SC2-D17) |
 | `device` | 지금 보기의 장비 한 대 | 보기마다 따로 기억하고 주소에는 지금 보기의 것만(§4.16) |
 | `f` | 알약 하나(여러 번 나온다) | `<필드>:<eq 또는 ne>:<값>[,<값>…][:<p, d 또는 pd>]` 또는 상수 `@<상수>:<eq 또는 ne>[:<플래그>]`. 값은 퍼센트 인코딩(RFC 3986 — `,` `:` `%`도 인코딩). `p` = 📌 모든 보기에 고정, `d` = 잠시 끔. 고정하지 않은 알약은 **그 보기의 것**이라 `tab`·`view`가 바뀌면 주소에서 빠지고 보기마다 기억된다 |
@@ -190,6 +193,8 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 **S11-IA (SC2-D15~D18).** Monitor의 장비 유형별 화면(Firewall·IPS·DDoS)은 `tabs` 화면 하나("보안 관제", 보기 = 통합·방화벽·IPS·DDoS)로 모이고,
 Dashboard는 `selector` 화면 하나, Analysis는 개체 중심(조사 = 내장 화면 + 개체 사전의 `page` 화면, §4.19)이다. 흐린 메뉴(SC-D4)는 보기 단위의 숨김(SC2-D16, §4.16)으로 바뀐다.
 `drawer`·개체 `page` 화면은 메뉴를 두지 않는다. 옛 주소(`#/board/monitor.firewall` 등)의 바꿔 보내기는 navigation.md가 정한다.
+
+**J39 (type-tabs T3).** 네 구역 모두 "한 화면의 보기" 대신 **메뉴 × 유형마다 보드 파일 하나**(탭 보드, `menu.tab`)로 탭을 만든다 — 규칙은 §4.34. 탭 보드가 있는 구역은 메뉴에 **탭 화면 한 줄**(자리 = 그 구역 탭 보드의 가장 작은 `order`)로 나오고, 탭 보드 하나하나는 메뉴 줄이 되지 않는다. 내장 화면은 전처럼 메뉴 줄이다(탭 화면 글자·경로, 내장 도구를 통합 탭에서 여는 것(T5)은 navigation.md).
 
 ### 4.7 새로고침과 동시 질의
 
@@ -849,6 +854,39 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | `report.failure` | `report`(예약 ID, 예약 없는 실행이면 실행 ID) | – (보고서 생성이 다시 시도까지 실패하면 발동, 같은 예약의 다음 성공으로 해소 — RP-R9·RP-D10, reports.yaml §3). **화면 알림으로만** — 소유자 메일은 보고서 모듈이 따로 보낸다 | – |
 | `report.delivery_failure` | `report` | – (보고서 메일이 재시도까지 실패하면 발동, 같은 예약의 다음 발송 성공으로 해소). **화면 알림으로만** | – |
 
+### 4.34 탭 보드 — 메뉴 × 장비 유형 보드 (`menu.tab`, J39, docs/ui/type-tabs.md T1~T7)
+
+> 쉬운 요약: Dashboard·Monitor·Analysis·Report 모두 같은 탭 줄 **[통합] [방화벽] [IPS] [DDoS] …** 이다. 탭 하나 = 보드 파일 하나(`dashboard.firewall` 등).
+> 새 장비 유형의 탭은 보드 파일을 더하면 생긴다(코드 변경 없음, AN-K3). 장비가 없는 유형의 탭은 숨는다.
+
+| 규칙 | 내용 |
+|---|---|
+| 탭 보드 | `menu.tab`이 있는 보드. `presentation`은 `page`(또는 없음) — 보기(`views`)를 두지 않는다(스키마). 이름은 `<구역>.overview`(통합)·`<구역>.<유형 키>`를 권한다(작성 규칙 — 엔진·화면은 이름을 해석하지 않는다) |
+| 탭 줄 | 한 구역의 탭 보드를 `menu.tab`으로 묶는다. 첫 탭 = `overview`(통합, 글자는 화면이 "통합" — 구역에 통합 탭 보드가 없으면 화면이 그 구역의 내장 통합 화면을 통합 탭으로 쓴다: Analysis = 조사, T5·navigation.md), 그다음 장비 유형 탭을 각 탭 첫 보드의 `menu.order` 순으로, 끝에 "＋ 다른 장비 유형"(SC2-D16). 장비 유형 탭 글자 = `menu.tab_label` |
+| 한 탭에 보드 여럿 | 같은 `section`·`tab`의 보드는 `order` 순이고 첫 보드가 기본. 화면은 탭 안에서 `menu.label`(없으면 `title`)로 고르게 하고 주소 `board=`에 남긴다(§4.4). 같은 탭의 보드는 `tab_label`·`device_types`가 같다(V34) |
+| 장비 유형 탭 | `tab` ≠ `overview`. 보드 `device_types`(필수, 스키마)가 §4.2 1번으로 모든 위젯에 붙고, 장비 상태 위젯에는 `device_type_code`로 붙는다(§4.2). `global` 자리 없음(V34). `group: integrated` 위젯을 두지 않는다(§4.17 — 유형으로 거르면 뜻이 없다) |
+| 통합 탭 | `tab` = `overview`. 장비를 가로지르는 공통 질문만(T2) — `group: device_type` 위젯을 두지 않는다(V34). 유형 전용 정보는 그 유형 탭의 머리 숫자(`badge`)가 "숫자 + 링크" 몫을 한다 |
+| 숨김 (T7, SC2-D16) | 장비 유형 탭 보드의 `enabled`는 전처럼 "테넌트에 `device_types`의 등록 장비가 있나"(content.yaml `Board.enabled`)다. **탭 보드에서는 흐리게(SC-D4)가 아니라 숨김**: 화면은 `enabled: false`인 장비 유형 탭을 탭 줄에 그리지 않고 "＋ 다른 장비 유형" 목록에 둔다. 질의·머리 숫자도 보내지 않는다. 통합 탭은 숨지 않는다(`enabled: false`면 전처럼 안내). 등록돼 있지만 로그가 없으면 탭은 보이고 화면이 "로그 없음 — 수신 설정" 안내를 둘 수 있다(화면 몫) |
+| 머리 숫자 `badge` | 보드의 `badge`(보기 `badge`와 같은 모양·뜻 — `stat` 위젯, `tone`, `range`, `when`, `refresh_s`). 질의 = 그 위젯을 이 보드에서 펼친 것(§4.2 1~4) + 이 보드의 장비 고르개, 기간 = `badge.range`(없으면 화면 기간). 한 탭에 하나(V34). 화면은 탭 줄을 그릴 때 구역의 탭 보드 응답(`GET /api/v1/content/boards/{id}`)에서 `badge`·`widgets`를 읽는다. 화면 동시 질의 8개(SC-N4)에 함께 센다 |
+| 기간·필터·장비 | 기간·필터 알약은 탭 사이에 이어진다(T6, SC2-D15) — 알약의 필드가 새 탭 보드의 `filter_fields`에 없으면 그 탭에서는 붙지 않는다(§4.20). 장비 고르개는 탭마다 따로(§4.16과 같다). 기간이 새 탭 보드의 `time.ranges`·`max_range` 밖이면 그 보드의 `default_range` |
+| 불러오기 | 보이는 탭의 보드만 질의한다(§4.16과 같다). 머리 숫자는 숨지 않은 탭마다 |
+| 드릴다운 | 대상은 보드 ID 그대로(`target.board`). 대상이 탭 보드면 화면이 그 탭으로 연다. 대상 `view`는 보기 화면(§4.16)에만 쓴다 |
+
+**옛 보기 화면에서 옮기기(이행 규칙).**
+
+| 옛 것 (S11-IA) | 탭 보드 |
+|---|---|
+| `tabs`·`selector` 화면 하나 + `views[]` | 구역의 탭 보드 여럿. 보기 하나 = 보드 하나(배치·`refresh_s`·`badge`를 옮긴다) |
+| 통합 보기(`group: integrated`, ID 아무거나) | `menu.tab: overview` |
+| 장비 유형 보기 `id`·`label`·`device_types` | `menu.tab` = 보기 `id`, `menu.tab_label` = 보기 `label`, 보드 `device_types` = 보기 `device_types` |
+| 보기 `order` | 보드 `menu.order`(구역 안 유일, V8) |
+| 자리 `global: true` | 통합 탭에서는 뜻이 없어 뺀다. 장비 유형 탭에는 둘 수 없다 — 그 정보는 통합 탭에 둔다(T4 한 정보는 한 곳에) |
+| 주소 `?tab=<보기 id>`·`?view=<보기 id>` | `?tab=<menu.tab>`. 통합 보기 ID는 `overview`로 읽는다. 옛 링크가 열리도록 보기 ID = 탭 키로 옮긴다 |
+
+- 한 구역에 보기 화면(`tabs`·`selector`, `menu` 있음)과 탭 보드를 **함께 두지 않는다**(V34). 탭 보드가 하나라도 있는 구역은 `menu`가 있는 콘텐츠 보드가 모두 탭 보드다.
+- 보기 화면(§4.16)은 v0에서 그대로 유효하다(옛 팩·예제). 새 콘텐츠는 탭 보드를 쓴다.
+- 탭 보드를 모르는 화면(J39 이전)은 탭 보드를 v1 메뉴 줄처럼 그린다(`menu.label` 순, `enabled: false`는 흐리게) — 틀리지 않고 모양만 옛것이다.
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -891,6 +929,8 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 
 | V33 | 알람 룰(§4.33): 파일 이름 = `<id>.json`, `id`가 `user.`로 시작하지 않는다(사용자 룰 자리), 종류별 칸 조합·`auto_resolve`·위협 룰 `scope`·realtime `group_by` ≤ 2(스키마). `realtime`이면 `threshold.window` ≤ 15분이고 `filter`·`clear_filter`가 alerting.md §4.3.2 범위(정규식 없음 — AL-D21, `wildcard`는 앞 고정 + `*` 하나, 집계 없음). `applies_to`가 사전에 있다. 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법). `health.check`가 server가 아는 판정이다. `caution`(S30): 로그 룰에만(스키마), `filter` 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법, realtime 범위 제한은 받지 않는다 — server가 실행한다), `text`의 자리표시가 `{count}`뿐이다. 골든: 룰마다 걸리는·안 걸리는 표본 로그(`log-schema.json` `example`) | Go(스키마·예제 — `s24_contract_test.go`) + 생성기(**A 후속**, alerting.md §5.2 #3) |
 
+| V34 | 탭 보드(§4.34): 모양(`page`만·장비 유형 탭은 `device_types`·`tab_label` 필수·통합 탭은 `tab_label` 없음·`badge`는 탭 보드에만)은 스키마. 같은 `section`·`tab`의 보드끼리 `tab_label`·`device_types`가 같다, 한 탭에 `badge` 하나, `badge.widget`이 있고 `stat`(V16과 같다), 장비 유형 탭에 `global` 자리·`group: integrated` 위젯 없음, 통합 탭에 `group: device_type` 위젯 없음, 구역에 탭 보드가 있으면 `menu`가 있는 콘텐츠 보드는 모두 탭 보드이고 보기 화면(`tabs`·`selector`)이 없다 | Go(스키마 — `tabboards_contract_test.go`) + 생성기(J39 3단계) |
+
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
 
@@ -926,6 +966,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 ## 8. 버전과 변경 규칙
 
 - 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
+- **J39 탭 보드 (2026-12-25)** — 선택 칸 추가라 **v0 그대로**: 화면 `menu.tab`·`menu.tab_label`·`badge`(§4.34), content.yaml `Menu.tab`·`tab_label`·`Board.badge`. §4.2 조립 순서는 그대로이고, 장비 유형 탭 보드의 `device_status` 원천에 `device_type_code`를 넣는 것만 더했다(H37 인자를 그대로 쓴다). 탭 보드를 모르는 server는 `menu.tab`을 버려 화면이 v1 메뉴 줄로 그린다 — 그래서 탭 보드 콘텐츠(A)는 `menu.tab`·`badge`를 옮기는 server(H)와 함께 나간다(H → A 순서, J39 3단계가 한 PR로 한다).
 - **H37 (2026-12-23)** — 콘텐츠 형식은 바뀌지 않는다(**v0 그대로**). `device_status` 원천이 §4.2 7번(보기의 장비 유형)을 API 인자 `device_type_code`(device-registry.yaml, 선택·여러 번)로 받는다. 옛 server는 모르는 인자를 무시해 전처럼 모든 유형을 돌려준다 — 그래서 유형 보기에 `device_status` 위젯을 두는 콘텐츠(A)는 인자를 읽는 server(H)와 함께 나간다(H → A 순서, 콘텐츠 팩이 server 안에 함께 배포된다).
 - **S30 (2026-12-22)** — 칸 추가라 **v0 그대로**: 알람 룰에 선택 칸 `caution`(§4.33, core-flow CF-D13). 없으면 전과 같다.
 - **S24 (2026-12-21)** — 새 파일 종류 추가라 **v0 그대로**: `alert-rule.schema.json`(`alerts/<id>.json`, §4.33). 위젯·화면·상수 형식은 바뀌지 않는다. 묶음 생성물(§7)에 알람 룰을 넣을지는 A(alerting.md §5.2 #3)가 server(H) 적재 방식과 함께 정한다.

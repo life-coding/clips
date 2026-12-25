@@ -54,6 +54,9 @@ for (const [spec, out] of [
   // J31: 알람 목록·처리(S24)와 내 세션·권한 집합(S28). 알람 화면이 처리 단추를 숨기는 근거가 세션의 `permissions`다.
   ['alerting.yaml', 'alerting.ts'],
   ['access.yaml', 'access.ts'],
+  // J34: 감사 조회·CSV·무결성 검사(S28)와 로그 전송 규칙·미리 보기·테스트·상태(S27). System › Access·Forwarding 화면.
+  ['audit.yaml', 'audit.ts'],
+  ['forwarding.yaml', 'forwarding.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {

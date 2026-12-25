@@ -7,7 +7,9 @@
   "description": "지난 기간의 DDoS 공격 목록과 존별·유형별 합계.",
   "menu": {
     "section": "analysis",
-    "order": 20
+    "order": 40,
+    "tab": "ddos",
+    "tab_label": "DDoS"
   },
   "device_types": [
     "DDOS"

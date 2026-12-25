@@ -333,8 +333,8 @@ describe('J17: 표 ↑ ↓ = 옆 패널 다음 개체, 옛 이동은 interaction
   });
 });
 
-describe('Dashboard 보기 고르개 (SC2-D17)', () => {
-  it('고르개는 탭이 아니라 구분 단추(aria-pressed), ?view=로 보기를 바꾼다', async () => {
+describe('Dashboard 보기 (SC2-D17 → J39 T1)', () => {
+  it('Dashboard도 보안 관제와 같은 탭 줄 — 오른쪽 위 구분 단추가 없고, ?view=로 보기를 바꾼다', async () => {
     const selector: ContentBoard = { ...TABS, id: 'dashboard.overview', presentation: 'selector', title: 'Overview', menu: { section: 'dashboard', order: 10, label: 'Overview' } };
     globalThis.location.hash = '#/dashboard?view=ips';
     serve([selector]);
@@ -343,10 +343,11 @@ describe('Dashboard 보기 고르개 (SC2-D17)', () => {
         <BoardPage boardId="dashboard.overview" route={{ base: '/dashboard' }} />
       </ContentEnvContext.Provider>,
     );
-    const group = await screen.findByRole('group', { name: '장비 유형 보기' });
-    expect(screen.queryByRole('tablist')).toBeNull();
-    expect(within(group).getByRole('button', { name: 'IPS' }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(within(group).getByRole('button', { name: '방화벽' }));
+    const list = await screen.findByRole('tablist', { name: 'Overview 탭' });
+    expect(screen.queryByRole('group', { name: '장비 유형 보기' })).toBeNull();
+    expect(within(list).getByRole('tab', { name: /IPS/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tabpanel')).toBeTruthy();
+    fireEvent.click(within(list).getByRole('tab', { name: /방화벽/ }));
     await waitFor(() => expect(hashQuery().get('view')).toBe('firewall'));
   });
 });

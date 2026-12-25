@@ -1,13 +1,14 @@
 {
-  "$comment": "Dashboard › Overview — 화면 하나 + 장비 유형 고르개(SC2-D17 (c), 짝 문서 §1.3, A17). 대시보드는 '상태 요약'(기간 24h의 건수·비율·주 추이·처음 본 것·공통 틀)이고 실시간 숫자(EPS)·상위 목록·흐름·자원은 보안 관제(monitor.security)에 한 번만 둔다(A25 중복 정리). 0층 상태 띠는 전체 보기에만 있다 — 진행 중 DDoS 띠는 전체(DDoS 장비가 없으면 공격 행이 없어 hide_when_empty로 숨는다)와 DDoS 보기에, '진행 중 N' 숫자는 띠와 같은 정보라 타일로 두지 않고 DDoS 보기 머리 숫자(badge)로만 쓴다(A25). 수신이 끊긴 장비는 모든 보기에서 숫자 타일 줄 오른쪽 끝에 있다 — 전체 보기는 global(모든 장비), 유형 보기는 global이 아니라 그 보기 유형의 장비만(장비 상태 API device_type_code, H37 — A25에서 뺐던 것을 되돌림). 빈칸을 두지 않는다: 전체 보기의 DDoS 띠는 혼자 한 줄(w12)이라 숨으면 줄이 접히고, 타일 줄은 타일 + 끊긴 장비로 12칸을 채운다(H37). 공통 틀 카드(출발 국가 x0·y7)는 모든 보기의 같은 자리에서 보기의 유형으로 걸린다. 기본 보기 = 전체, 주소 ?view=. 첫 보기(전체)의 배치가 옛 화면(J14)이 그리는 layout이다(H16).",
+  "$comment": "J39(type-tabs T3): Dashboard 통합 탭 — 장비를 가로지르는 상태 요약(24h)만(T2). 유형 전용 정보는 그 유형 탭에, 통합에서는 탭 머리 숫자가 대신한다.",
   "version": "v0",
   "id": "dashboard.overview",
-  "title": "Overview",
-  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 유형을 고르면 그 장비의 숫자·추이·주요 카드로 바뀌고, 출발 국가·위험도는 같은 자리에서 그 유형으로 걸린다.",
-  "presentation": "selector",
+  "title": "대시보드 — 통합",
+  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다.",
   "menu": {
     "section": "dashboard",
-    "order": 10
+    "order": 10,
+    "label": "통합",
+    "tab": "overview"
   },
   "time": {
     "default_range": "24h",
@@ -19,349 +20,101 @@
     "max_range": "30d"
   },
   "refresh_s": 60,
-  "views": [
-    {
-      "id": "all",
-      "label": "전체",
-      "group": "integrated",
-      "order": 10,
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "dashboard.ddos_open_band",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 1,
-            "global": true
-          },
-          {
-            "widget": "dashboard.blocked_count",
-            "x": 0,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.threat_count",
-            "x": 3,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.high_severity_count",
-            "x": 6,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.disconnected_devices",
-            "x": 9,
-            "y": 1,
-            "w": 3,
-            "h": 2,
-            "global": true
-          },
-          {
-            "widget": "dashboard.event_trend",
-            "x": 0,
-            "y": 3,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.top_attacks",
-            "x": 8,
-            "y": 3,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.top_src_countries",
-            "x": 0,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.severity_dist",
-            "x": 4,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.device_type_activity",
-            "x": 8,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "analysis.source_risk",
-            "x": 0,
-            "y": 11,
-            "w": 6,
-            "h": 5,
-            "refresh_s": 300
-          },
-          {
-            "widget": "ips.new_signatures",
-            "x": 6,
-            "y": 11,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "security.new_threat_sources",
-            "x": 0,
-            "y": 16,
-            "w": 12,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.week_heatmap",
-            "x": 0,
-            "y": 20,
-            "w": 12,
-            "h": 4
-          }
-        ]
-      }
-    },
-    {
-      "id": "firewall",
-      "label": "방화벽",
-      "group": "device_type",
-      "device_types": [
-        "NGFW"
-      ],
-      "order": 20,
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "dashboard.blocked_count",
-            "x": 0,
-            "y": 0,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "fw.distinct_sources",
-            "x": 4,
-            "y": 0,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.disconnected_devices",
-            "x": 8,
-            "y": 0,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "fw.allow_deny_trend",
-            "x": 0,
-            "y": 2,
-            "w": 8,
-            "h": 5
-          },
-          {
-            "widget": "fw.new_allowed_ports",
-            "x": 8,
-            "y": 2,
-            "w": 4,
-            "h": 5
-          },
-          {
-            "widget": "dashboard.top_src_countries",
-            "x": 0,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "fw.new_apps",
-            "x": 4,
-            "y": 7,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "fw.app_bytes_p95",
-            "x": 0,
-            "y": 11,
-            "w": 12,
-            "h": 4,
-            "refresh_s": 300
-          }
-        ]
-      }
-    },
-    {
-      "id": "ips",
-      "label": "IPS",
-      "group": "device_type",
-      "device_types": [
-        "IPS",
-        "NGFW"
-      ],
-      "order": 30,
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "dashboard.threat_count",
-            "x": 0,
-            "y": 0,
-            "w": 2,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.high_severity_count",
-            "x": 2,
-            "y": 0,
-            "w": 2,
-            "h": 2
-          },
-          {
-            "widget": "ips.block_ratio",
-            "x": 4,
-            "y": 0,
-            "w": 2,
-            "h": 2
-          },
-          {
-            "widget": "ips.distinct_attackers",
-            "x": 6,
-            "y": 0,
-            "w": 2,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.disconnected_devices",
-            "x": 8,
-            "y": 0,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "ips.detect_trend_baseline",
-            "x": 0,
-            "y": 2,
-            "w": 8,
-            "h": 5
-          },
-          {
-            "widget": "ips.new_signatures",
-            "x": 8,
-            "y": 2,
-            "w": 4,
-            "h": 5
-          },
-          {
-            "widget": "dashboard.top_src_countries",
-            "x": 0,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.severity_dist",
-            "x": 4,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "security.new_threat_sources",
-            "x": 8,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.week_heatmap",
-            "x": 0,
-            "y": 11,
-            "w": 12,
-            "h": 4
-          }
-        ]
-      }
-    },
-    {
-      "id": "ddos",
-      "label": "DDoS",
-      "group": "device_type",
-      "device_types": [
-        "DDOS"
-      ],
-      "order": 40,
-      "badge": {
-        "widget": "dashboard.ddos_open_count",
-        "tone": "critical"
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "dashboard.blocked_count",
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
       },
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "dashboard.ddos_open_band",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 1,
-            "global": true
-          },
-          {
-            "widget": "dashboard.ddos_attack_count",
-            "x": 0,
-            "y": 1,
-            "w": 8,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.disconnected_devices",
-            "x": 8,
-            "y": 1,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "ddos.attack_starts_trend",
-            "x": 0,
-            "y": 3,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "ddos.attack_top_ports",
-            "x": 8,
-            "y": 3,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.top_src_countries",
-            "x": 0,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.week_heatmap",
-            "x": 4,
-            "y": 7,
-            "w": 8,
-            "h": 4
-          }
-        ]
+      {
+        "widget": "dashboard.threat_count",
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.high_severity_count",
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.disconnected_devices",
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.event_trend",
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 5
+      },
+      {
+        "widget": "dashboard.top_attacks",
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 5
+      },
+      {
+        "widget": "dashboard.top_src_countries",
+        "x": 0,
+        "y": 7,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.severity_dist",
+        "x": 4,
+        "y": 7,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.device_type_activity",
+        "x": 8,
+        "y": 7,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "analysis.source_risk",
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 5,
+        "refresh_s": 300
+      },
+      {
+        "widget": "ips.new_signatures",
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "security.new_threat_sources",
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.week_heatmap",
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 4
       }
-    }
-  ]
+    ]
+  }
 }

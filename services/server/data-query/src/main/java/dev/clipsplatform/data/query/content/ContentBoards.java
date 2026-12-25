@@ -104,6 +104,8 @@ public final class ContentBoards {
 
     /** board.schema.json {@code ViewBadge.refresh_s} 기본값(SC2-N5 — 머리 숫자는 30초마다). */
     private static final long BADGE_REFRESH_DEFAULT = 30;
+    /** 통합 탭의 탭 키(README §4.34). */
+    private static final String TAB_OVERVIEW = "overview";
 
     /** board.schema.json {@code ViewBadge.when}(S11, README §4.22). 없으면 {@code nonzero}. */
     private static final String BADGE_NONZERO = "nonzero";
@@ -221,6 +223,7 @@ public final class ContentBoards {
             }
             out.put("views", JsonArray.of(views));
         }
+        out.put("badge", board.badge());
         out.put("filter_fields", board.filterFields());
         JsonObject.Builder widgets = JsonObject.builder();
         for (Widget widget : board.widgets()) {
@@ -248,7 +251,10 @@ public final class ContentBoards {
         out.put("presentation", board.presentation());
         out.put("title", board.title()).put("description", nullable(board.description()));
         out.put("menu", board.menu().map(menu -> (Json) JsonObject.builder().put("section", menu.section())
-                .put("order", menu.order()).put("label", menu.label()).build()).orElse(JsonNull.INSTANCE));
+                .put("order", menu.order()).put("label", menu.label())
+                .put("tab", menu.tab().map(Json::of).orElse(JsonNull.INSTANCE))
+                .put("tab_label", menu.tabLabel().map(Json::of).orElse(JsonNull.INSTANCE)).build())
+                .orElse(JsonNull.INSTANCE));
         out.put("device_types", deviceTypes(board.deviceTypes()));
         boolean enabled = enabled(board, codes);
         out.put("enabled", enabled).put("disabled_reason", enabled ? JsonNull.INSTANCE : Json.of(NO_REGISTERED_DEVICE));
@@ -401,7 +407,10 @@ public final class ContentBoards {
 
     // ------------------------------------------------------------------ 만들 때 한 번
 
-    private record Menu(String section, long order, String label) {
+    /**
+     * 메뉴 자리. {@code tab}·{@code tabLabel}은 탭 보드(J39, README §4.34)일 때만 — 통합 탭은 {@code tab = overview}이고 글자가 없다.
+     */
+    private record Menu(String section, long order, String label, Optional<String> tab, Optional<String> tabLabel) {
     }
 
     private record DeviceTypeRef(long code, String name, String displayName) {
@@ -414,11 +423,12 @@ public final class ContentBoards {
      *     하위 호환 — 보기를 모르는 화면이 통합 보기를 그린다)
      * @param views {@code tabs}·{@code selector}의 보기({@code order} 순). 그 밖은 비었다
      * @param filterFields content.yaml {@code Board.filter_fields}
+     * @param badge 탭 보드의 머리 숫자(content.yaml {@code Board.badge}, README §4.34). 없으면 {@code null} 값
      */
     private record Board(String id, Optional<String> specRef, String title, Optional<String> description,
             String presentation, Optional<Menu> menu, List<DeviceTypeRef> deviceTypes, boolean deviceSelector,
             JsonObject time, long refreshSeconds, JsonArray params, JsonObject layout, List<View> views,
-            JsonArray filterFields, List<Widget> widgets) {
+            JsonArray filterFields, List<Widget> widgets, Json badge) {
     }
 
     /**
@@ -586,8 +596,18 @@ public final class ContentBoards {
                 if (!MENU_SECTIONS.contains(section)) {
                     throw new IllegalStateException(where + ": 모르는 메뉴 구역 " + section);
                 }
+                Optional<String> tab = optionalText(m, "tab");
+                Optional<String> tabLabel = optionalText(m, "tab_label");
+                if (tab.isPresent() && !presentation(source, where).equals(PAGE)) {
+                    // board.schema.json: 탭 보드는 page 모양만(README §4.34). 보기 화면과 섞이면 탭 줄을 두 방식으로 만들게 된다.
+                    throw new IllegalStateException(where + ": 탭 보드(menu.tab)는 page 화면이어야 한다");
+                }
+                if (tab.isPresent() && !tab.get().equals(TAB_OVERVIEW) && tabLabel.isEmpty()) {
+                    throw new IllegalStateException(where + ": 장비 유형 탭 보드에 menu.tab_label이 없다");
+                }
                 return new Menu(section, number(m, "order", where + ".menu"),
-                        optionalText(m, "label").orElseGet(() -> text(source, "title", where)));
+                        optionalText(m, "label").orElseGet(() -> text(source, "title", where)), tab,
+                        tab.isPresent() && !tab.get().equals(TAB_OVERVIEW) ? tabLabel : Optional.empty());
             });
             List<DeviceTypeRef> types = new ArrayList<>();
             for (String name : texts(source, "device_types", where)) {
@@ -611,10 +631,7 @@ public final class ContentBoards {
             boardConditions.addAll(conditions(source, "filter", where));
             long boardRefresh = optionalNumber(source, "refresh_s").orElse(0L);
 
-            String presentation = optionalText(source, "presentation").orElse(PAGE);
-            if (!PRESENTATIONS.contains(presentation)) {
-                throw new IllegalStateException(where + ": 모르는 presentation " + presentation);
-            }
+            String presentation = presentation(source, where);
             List<ViewSource> sources = viewSources(source, presentation, where);
             // §4.28: 기준선 점 상한은 놓인 화면의 최대 기간으로 센다.
             Optional<String> maxRange = source.find("time").filter(JsonObject.class::isInstance)
@@ -628,21 +645,18 @@ public final class ContentBoards {
                     widgets.computeIfAbsent(widgetId,
                             ignored -> widget(rawWidget(widgetId, where), boardConditions, maxRange));
                 }
-                view.view().flatMap(v -> v.find("badge")).filter(JsonObject.class::isInstance).ifPresent(badge -> {
-                    String widgetId = text((JsonObject) badge, "widget", where + ".views.badge");
-                    Widget expanded = widgets.computeIfAbsent(widgetId,
-                            ignored -> widget(rawWidget(widgetId, where), boardConditions, maxRange));
-                    if (!expanded.vizKind().equals("stat")) {
-                        // V16: 머리 숫자는 값 하나다. 표·추이를 숫자 하나로 줄이는 규칙이 없다.
-                        throw new IllegalStateException(where + ": badge 위젯 " + widgetId + "가 stat이 아니다");
-                    }
-                    if (badgeWhen((JsonObject) badge, where).equals(BADGE_OUTSIDE_BASELINE) && !expanded.baseline()) {
-                        // V22: "!"는 기준선 띠를 벗어났다는 뜻이다. 띠가 없는 타일이면 화면이 판단할 수 없다.
-                        throw new IllegalStateException(where + ": badge when outside_baseline 위젯 " + widgetId
-                                + "에 viz.baseline이 없다");
-                    }
-                });
+                view.view().flatMap(v -> v.find("badge")).filter(JsonObject.class::isInstance).ifPresent(badge ->
+                        checkBadge((JsonObject) badge, widgets, boardConditions, maxRange, where + ".views.badge"));
             }
+            // J39 탭 보드의 머리 숫자(README §4.34): 보기 badge와 같은 검사, 위젯은 이 화면 조건으로 펼친다.
+            Json boardBadge = source.find("badge").filter(JsonObject.class::isInstance).map(json -> {
+                if (menu.flatMap(Menu::tab).isEmpty()) {
+                    throw new IllegalStateException(where + ": badge는 탭 보드(menu.tab)에만 둔다");
+                }
+                JsonObject badge = (JsonObject) json;
+                checkBadge(badge, widgets, boardConditions, maxRange, where + ".badge");
+                return badgeJson(badge, where + ".badge");
+            }).orElse(JsonNull.INSTANCE);
             requireAtMost(widgets.size(), MAX_WIDGETS, where + "의 위젯");
             List<FilterField> filterFields = filterFields(widgets.values(), where);
 
@@ -668,7 +682,41 @@ public final class ContentBoards {
                     source.find("device_selector").filter(JsonBool.class::isInstance)
                             .map(v -> ((JsonBool) v).value()).orElse(false),
                     time(source, where), boardRefresh, params(source, where), firstLayout, List.copyOf(views),
-                    JsonArray.of(filterFieldJson), List.copyOf(widgets.values()));
+                    JsonArray.of(filterFieldJson), List.copyOf(widgets.values()), boardBadge);
+        }
+
+        private static String presentation(JsonObject source, String where) {
+            String presentation = optionalText(source, "presentation").orElse(PAGE);
+            if (!PRESENTATIONS.contains(presentation)) {
+                throw new IllegalStateException(where + ": 모르는 presentation " + presentation);
+            }
+            return presentation;
+        }
+
+        /** 머리 숫자 위젯을 펼쳐 {@code widgets}에 넣고 V16·V22를 본다(보기 badge·보드 badge 공통). */
+        private void checkBadge(JsonObject badge, Map<String, Widget> widgets, List<Json> boardConditions,
+                Optional<String> maxRange, String where) {
+            String widgetId = text(badge, "widget", where);
+            Widget expanded = widgets.computeIfAbsent(widgetId,
+                    ignored -> widget(rawWidget(widgetId, where), boardConditions, maxRange));
+            if (!expanded.vizKind().equals("stat")) {
+                // V16: 머리 숫자는 값 하나다. 표·추이를 숫자 하나로 줄이는 규칙이 없다.
+                throw new IllegalStateException(where + ": badge 위젯 " + widgetId + "가 stat이 아니다");
+            }
+            if (badgeWhen(badge, where).equals(BADGE_OUTSIDE_BASELINE) && !expanded.baseline()) {
+                // V22: "!"는 기준선 띠를 벗어났다는 뜻이다. 띠가 없는 타일이면 화면이 판단할 수 없다.
+                throw new IllegalStateException(where + ": badge when outside_baseline 위젯 " + widgetId
+                        + "에 viz.baseline이 없다");
+            }
+        }
+
+        /** content.yaml {@code ViewBadge}(기본값을 채운 것). */
+        private static Json badgeJson(JsonObject b, String where) {
+            return JsonObject.builder().put("widget", text(b, "widget", where))
+                    .put("tone", text(b, "tone", where))
+                    .put("range", optionalText(b, "range").map(Json::of).orElse(JsonNull.INSTANCE))
+                    .put("refresh_s", optionalNumber(b, "refresh_s").orElse(BADGE_REFRESH_DEFAULT))
+                    .put("when", badgeWhen(b, where)).build();
         }
 
         /**
@@ -721,14 +769,8 @@ public final class ContentBoards {
                 // board.schema.json View: 장비 유형 보기는 device_types가 있고 통합 보기는 없다. 숨김 판단(SC2-D16)이 기대는 모양이다.
                 throw new IllegalStateException(viewWhere + ": group " + group + "와 device_types가 맞지 않다");
             }
-            Json badge = view.find("badge").filter(JsonObject.class::isInstance).map(json -> {
-                JsonObject b = (JsonObject) json;
-                return (Json) JsonObject.builder().put("widget", text(b, "widget", viewWhere + ".badge"))
-                        .put("tone", text(b, "tone", viewWhere + ".badge"))
-                        .put("range", optionalText(b, "range").map(Json::of).orElse(JsonNull.INSTANCE))
-                        .put("refresh_s", optionalNumber(b, "refresh_s").orElse(BADGE_REFRESH_DEFAULT))
-                        .put("when", badgeWhen(b, viewWhere)).build();
-            }).orElse(JsonNull.INSTANCE);
+            Json badge = view.find("badge").filter(JsonObject.class::isInstance)
+                    .map(json -> badgeJson((JsonObject) json, viewWhere + ".badge")).orElse(JsonNull.INSTANCE);
             return new View(text(view, "id", viewWhere), text(view, "label", viewWhere), group, List.copyOf(types),
                     number(view, "order", viewWhere), refresh, badge, layout);
         }

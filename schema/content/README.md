@@ -15,6 +15,21 @@
   원천을 고치면 `./gradlew :schema:generator:generate`로 묶음을 다시 만들어 함께 커밋한다(최신성 검사).
   `pack_version` = 원천 전체(`{"boards", "constants", "widgets"}` 객체)의 RFC 8785 정규화 바이트의 SHA-256.
 
+## 지금 화면 구조 — 탭 보드 (J39, type-tabs T1~T7)
+
+네 메뉴 모두 같은 탭 줄 **[통합] [방화벽] [IPS] [DDoS] …**이고 탭 하나 = 보드 파일 하나다(`menu.tab`, spec/content/README.md §4.34).
+통합 탭에는 장비를 가로지르는 공통 질문만 둔다(T2). 장비가 등록되지 않은 유형의 탭은 숨는다(T7). 아래 "1차 콘텐츠" 표는 처음 만든 때의 기록이다.
+
+| 메뉴 | 통합 (`overview`) | 방화벽 (`firewall`, NGFW) | IPS (`ips`, IPS·NGFW) | DDoS (`ddos`, DDOS) | 그 밖 |
+|---|---|---|---|---|---|
+| Dashboard (24h) | `dashboard.overview` | `dashboard.firewall` | `dashboard.ips` | `dashboard.ddos` (머리 숫자: 진행 중 공격) | – |
+| Monitor › 보안 관제 (1h) | `monitor.overview` (머리 숫자: 끊긴 장비) | `monitor.firewall` ("!" 기준선) | `monitor.ips` (15분 고위험) | `monitor.ddos` (진행 중 공격) | – |
+| Analysis | 내장 조사 화면(T5 — 통합 탭 보드 없음) | `analysis.audit` (VPN·관리자 감사) | – | `analysis.ddos_history` | `atp`: `analysis.malware` |
+| Report | `report.summary` | – | – | `report.ddos` | – |
+
+옛 보드에서 옮긴 것: `dashboard.overview`의 보기 4개 → 보드 4개, `monitor.security`의 보기 4개 → `monitor.*` 4개(파일 삭제), `report.summary`의
+DDoS 구역(공격 목록·시작 추이·존별 통계) → `report.ddos`. 통합 보기 맨 위의 진행 중 DDoS 띠(`dashboard.ddos_open_band`)는 DDoS 탭에만 남는다.
+
 ## 1차 콘텐츠 (A13)
 
 | 화면 (메뉴) | 위젯 (명세 번호) |

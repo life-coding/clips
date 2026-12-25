@@ -1,0 +1,110 @@
+{
+  "$comment": "J39(type-tabs T3): 보안 관제 IPS 탭 — 옛 monitor.security 보기 'ips'를 옮겼다.",
+  "version": "v0",
+  "id": "monitor.ips",
+  "title": "보안 관제 — IPS",
+  "description": "IPS 장비의 실시간 흐름(기본 1시간).",
+  "menu": {
+    "section": "monitor",
+    "order": 30,
+    "label": "IPS",
+    "tab": "ips",
+    "tab_label": "IPS"
+  },
+  "device_types": [
+    "IPS",
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 10,
+  "badge": {
+    "widget": "ips.high_severity_count",
+    "tone": "warning",
+    "range": "15m"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ips.detect_eps",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 2
+      },
+      {
+        "widget": "ips.high_severity_count",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 2
+      },
+      {
+        "widget": "ips.detect_trend_baseline",
+        "x": 0,
+        "y": 2,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ips.top_signatures",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.high_severity_feed",
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.top_attackers",
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.top_targets",
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.direction_split",
+        "x": 0,
+        "y": 16,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ips.inspect_vs_detect",
+        "x": 4,
+        "y": 16,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ips.device_resources",
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

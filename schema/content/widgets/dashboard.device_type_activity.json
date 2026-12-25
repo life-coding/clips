@@ -76,22 +76,19 @@
         {
           "equals": "NGFW",
           "target": {
-            "board": "monitor.security",
-            "view": "firewall"
+            "board": "monitor.firewall"
           }
         },
         {
           "equals": "IPS",
           "target": {
-            "board": "monitor.security",
-            "view": "ips"
+            "board": "monitor.ips"
           }
         },
         {
           "equals": "DDOS",
           "target": {
-            "board": "monitor.security",
-            "view": "ddos"
+            "board": "monitor.ddos"
           }
         }
       ]

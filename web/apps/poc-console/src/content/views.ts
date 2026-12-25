@@ -1,6 +1,6 @@
 /**
  * 화면 보기(J16, spec/content/README.md §4.16, SC2-D15~D17) — Monitor 탭(`presentation: tabs`, `?tab=`)과
- * Dashboard 고르개(`selector`, `?view=`), 그리고 옆 패널 주소(`peek`). 순수 규칙.
+ * Dashboard 보기(`selector`, `?view=` — 그리는 모양은 J39 T1부터 같은 탭 줄), 그리고 옆 패널 주소(`peek`). 순수 규칙.
  *
  * - 보기 순서 = server가 준 `views`(order 순). 첫 보기가 통합(기본).
  * - 숨은 보기(`enabled: false`)는 탭·고르개에 그리지 않고 "＋ 다른 장비 유형"에 모은다(SC2-D16).
@@ -71,6 +71,32 @@ export function viewTypeNode(view: ContentBoardView | null, item: Pick<ContentLa
 export function viewTypeCodes(view: ContentBoardView | null, item: Pick<ContentLayoutItem, 'global'>): readonly number[] | null {
   if (view === null || view.group !== 'device_type' || item.global === true || view.device_types.length === 0) return null;
   return view.device_types.map((type) => type.code);
+}
+
+// --- 탭 보드(J39, README §4.34) ----------------------------------------------------------------------------------
+
+/** 통합 탭의 탭 키. */
+export const OVERVIEW_TAB = 'overview';
+
+/** 탭 보드의 탭 키. 탭 보드가 아니면 `null`(J39 이전 server는 `menu.tab`을 주지 않는다 — v1 메뉴 줄). */
+export function tabOf(board: { readonly menu: { readonly tab?: string | null } | null }): string | null {
+  const tab = board.menu?.tab;
+  return typeof tab === 'string' && VIEW_ID.test(tab) ? tab : null;
+}
+
+/**
+ * 장비 유형 탭 보드의 유형 코드 — §4.2: 보드 `device_types`(1번)는 IR이라 장비 상태 원천에 닿지 않아 `device_type_code`로 넣는다.
+ * 통합 탭·탭이 아닌 화면은 `null`(넣지 않는다).
+ */
+export function tabTypeCodes(board: Pick<ContentBoard, 'menu' | 'device_types'>): readonly number[] | null {
+  const tab = tabOf(board);
+  if (tab === null || tab === OVERVIEW_TAB || board.device_types.length === 0) return null;
+  return board.device_types.map((type) => type.code);
+}
+
+/** 장비 유형 탭 보드의 글자(`menu.tab_label`). 그 밖은 `null`. */
+export function tabTypeLabel(board: Pick<ContentBoard, 'menu' | 'device_types'>): string | null {
+  return tabTypeCodes(board) === null ? null : (board.menu?.tab_label ?? null);
 }
 
 /** 보기 머리 숫자의 질의 기간(`badge.range`, 없으면 화면 기간). */

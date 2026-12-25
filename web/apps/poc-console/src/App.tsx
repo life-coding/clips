@@ -4,7 +4,7 @@
  * 경로별로 **다른 컴포넌트가 마운트**된다. 실시간 지표 화면(Ingestion Status·Monitor Devices·Monitor System·Listeners)이 각자 SSE를 열고, 떠날 때
  * 정리 함수에서 닫는다 (usePipelineStream 계약). 전역 바의 알림 벨은 앱 수준 구독 하나를 쓴다(useAlerts).
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppShell, PATHS, buildNavSections, contentBoardId, useHashRoute, type NavSection } from '@web/shell';
 import { BoardPage } from './content/BoardPage.tsx';
 import { ContentEnvContext, useContentEnvLoader } from './content/environment.tsx';
@@ -13,6 +13,12 @@ import { entityOfPage, rewriteBoardHref } from './content/routes.ts';
 import { DashboardScreen, InvestigateScreen, ReportScreen, SecurityMonitorScreen } from './content/screens.tsx';
 import { describeContext, readContext, subscribeContext } from './context/console-context.ts';
 import { AlertsPage } from './alerts/AlertsPage.tsx';
+import { AuditPage } from './access/AuditPage.tsx';
+import { AuthGate, type Auth } from './access/AuthGate.tsx';
+import { KIND_LABELS, has } from './access/model.ts';
+import { SecurityPolicyPage } from './access/SecurityPolicyPage.tsx';
+import { UsersPage } from './access/UsersPage.tsx';
+import { ForwardingPage } from './forwarding/ForwardingPage.tsx';
 import { useBellAlerts } from './monitor/useBellAlerts.ts';
 import { DevicesPage } from './pages/DevicesPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
@@ -25,11 +31,20 @@ import { StatsPage } from './pages/StatsPage.tsx';
 import { interceptSearchLink } from './search/tab-links.ts';
 import { bundleToolsEnv, resolveLoggenUrl } from './tools.ts';
 
-/** 메뉴 트리(J10). Log generator 바로가기는 빌드 설정이 정한다 — 번들 안에서 바뀌지 않으므로 한 번만 만든다. */
-const SECTIONS = buildNavSections({ loggenUrl: resolveLoggenUrl(bundleToolsEnv()) });
+/** Log generator 바로가기는 빌드 설정이 정한다 — 번들 안에서 바뀌지 않으므로 한 번만 읽는다. */
+const LOGGEN_URL = resolveLoggenUrl(bundleToolsEnv());
 
-/** 콘텐츠를 그리는 내장 화면(J16). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
-const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate]);
+/**
+ * 메뉴에서 숨긴 화면(최상위 관리자가 아닐 때의 Users·보안 정책, J34)의 제목. 주소로 열면 메뉴에서 찾지 못하므로 머리말 제목을 여기서 준다 —
+ * 화면은 "권한 없음"을 그린다(access-forwarding.md §1.2).
+ */
+const HIDDEN_TITLES: Readonly<Record<string, string>> = {
+  [PATHS.accessUsers]: 'Users',
+  [PATHS.accessSecurity]: '보안 정책',
+};
+
+/** 콘텐츠를 그리는 내장 화면(J16, J39 탭 화면 — Report 포함). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
+const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate, PATHS.report]);
 
 /** 메뉴의 Monitor › 알람 항목에 열린 알람 수를 단다. 모르면(`null`) 그대로. */
 function withAlertBadge(sections: readonly NavSection[], openCount: number | null): readonly NavSection[] {
@@ -73,21 +88,44 @@ function Route({ path }: { readonly path: string }) {
       return <IngestionStatusPage />;
     case PATHS.devices:
       return <DevicesPage />;
+    case PATHS.forwarding:
+      return <ForwardingPage />;
+    case PATHS.accessUsers:
+      return <UsersPage />;
+    case PATHS.accessSecurity:
+      return <SecurityPolicyPage />;
+    case PATHS.accessAudit:
+      return <AuditPage />;
     default:
       // useHashRoute가 모르는 경로를 기본 경로로 바꾸므로 여기 오지 않는다. 그래도 조용히 빈 화면을 보여주지 않는다.
       return <DashboardScreen />;
   }
 }
 
-export function App() {
+/**
+ * 앱 진입. 로그인 문(AuthGate, J34)을 지나야 셸이 그려진다. 개발 중에는 목 기본 세션·server 개발 우회·세션 API 없음(개발 우회 켬)이면
+ * 입력 없이 바로 들어간다(사용자 요청 2026-12-23).
+ */
+export function App({ authBypass }: { readonly authBypass?: boolean } = {}) {
+  return (
+    <AuthGate {...(authBypass === undefined ? {} : { devEntry: authBypass })}>
+      {(auth, overlay) => <Console auth={auth} overlay={overlay} />}
+    </AuthGate>
+  );
+}
+
+function Console({ auth, overlay }: { readonly auth: Auth; readonly overlay: ReactNode }) {
   const { path, navigate } = useHashRoute();
+  // 메뉴 트리(J10). Users·보안 정책은 최상위 관리자(`account`)에게만 보인다(J34, AF-D1).
+  const accountAdmin = has(auth.session, 'account');
+  const baseSections = useMemo(() => buildNavSections({ loggenUrl: LOGGEN_URL, accountAdmin }), [accountAdmin]);
   const env = useContentEnvLoader(path);
   const { boards, entities, boardTitles, pageParams } = env;
   const alerts = useBellAlerts();
   // Monitor › 알람 메뉴 옆에 열린 알람 수(시안 core-flow ①).
   const sections = useMemo(
-    () => withAlertBadge(mergeContentMenu(SECTIONS, boards, entities), alerts.openCount),
-    [boards, entities, alerts.openCount],
+    () => withAlertBadge(mergeContentMenu(baseSections, boards, entities), alerts.openCount),
+    [baseSections, boards, entities, alerts.openCount],
   );
 
   useEffect(() => {
@@ -126,7 +164,19 @@ export function App() {
       sections={sections}
       current={path}
       onNavigate={navigate}
-      {...(contentBoardId(path) === null ? {} : { fallbackTitle: boardTitles.get(contentBoardId(path) ?? '') ?? '' })}
+      {...(contentBoardId(path) === null
+        ? Object.hasOwn(HIDDEN_TITLES, path)
+          ? { fallbackTitle: HIDDEN_TITLES[path] ?? '' }
+          : {}
+        : { fallbackTitle: boardTitles.get(contentBoardId(path) ?? '') ?? '' })}
+      account={{
+        name: auth.session.user.display_name.length > 0 ? auth.session.user.display_name : auth.session.user.login_id,
+        kindLabel: auth.bypass ? '개발 우회' : KIND_LABELS[auth.session.user.kind],
+        detail: `${auth.session.user.login_id} · ${auth.bypass ? '개발 우회(세션 API 없음)' : KIND_LABELS[auth.session.user.kind]}`,
+        ...(auth.bypass ? {} : { onChangePassword: auth.changePassword, onLogout: auth.logout }),
+        onShowPermissions: auth.showPermissions,
+      }}
+      overlay={overlay}
       // 콘텐츠 화면은 자기 기간을 화면 도구에 둔다(SC-R10). 검색·통계의 공유 조건 알약은 그 화면과 무관해 숨긴다.
       {...(contentBoardId(path) !== null || CONTENT_SCREENS.has(path)
         ? {}

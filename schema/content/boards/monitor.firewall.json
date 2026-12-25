@@ -1,0 +1,118 @@
+{
+  "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다.",
+  "version": "v0",
+  "id": "monitor.firewall",
+  "title": "보안 관제 — 방화벽",
+  "description": "방화벽 장비의 실시간 흐름(기본 1시간).",
+  "menu": {
+    "section": "monitor",
+    "order": 20,
+    "label": "방화벽",
+    "tab": "firewall",
+    "tab_label": "방화벽"
+  },
+  "device_types": [
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 10,
+  "badge": {
+    "widget": "fw.block_eps",
+    "tone": "warning",
+    "when": "outside_baseline"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "fw.allow_eps",
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "fw.block_eps",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "fw.block_ratio",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "fw.allow_deny_trend",
+        "x": 0,
+        "y": 2,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "fw.top_blocked_sources",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.zone_flows",
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.top_blocked_ports",
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.top_policies",
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.device_resources",
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "fw.scan_sources",
+        "x": 0,
+        "y": 20,
+        "w": 6,
+        "h": 5,
+        "refresh_s": 60
+      },
+      {
+        "widget": "fw.sweep_sources",
+        "x": 6,
+        "y": 20,
+        "w": 6,
+        "h": 5,
+        "refresh_s": 60
+      }
+    ]
+  }
+}
