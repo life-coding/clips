@@ -9,7 +9,7 @@ openapi: 3.1.0
 info:
   title: 데이터 플랫폼 — 로그 검색과 통계
   version: 0.0.0
-  summary: 로그 검색, 통계 집계, 저장소 비교, 필드 목록, 검색 프리셋, 코드값 사전
+  summary: 로그 검색, 통계 집계, 저장소 비교, DSL 해석, 필드 목록, 검색 프리셋, 코드값 사전
   description: |
     # 버전과 변경 규칙
 
@@ -43,7 +43,7 @@ info:
 
     # 요청 본문 상한 (S4)
 
-    `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`의 본문은
+    `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `POST /api/v1/query/parse`(FC1)의 본문은
     **1 MiB(1,048,576바이트)** 를 넘으면 `413 urn:problem:common.payload-too-large`로 거절한다
     (common.yaml §7). 상한은 서버 설정으로 낮추거나 올릴 수 있지만, 기본값보다 작게 잡으면 아래의
     정상 요청이 거절될 수 있으므로 **1 MiB 미만으로 내리지 않는다.**
@@ -242,6 +242,56 @@ paths:
           $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '422':
           $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/query/parse:
+    post:
+      tags: [logs]
+      operationId: parseQueryDsl
+      x-permission: 'logs:event:read'
+      summary: 필터 DSL을 IR 필터 노드로 바꾼다 (FC1)
+      description: |
+        검색창의 DSL(spec/dsl/README.md v1)을 **실행하지 않고** IR 필터 노드(spec/ir filter.schema.json)로 바꿔 돌려준다.
+        알람 룰 조건(`AlertRuleSpec.filter`, AL-R11 "검색 IR을 그대로")처럼 IR을 저장하는 화면이 쓴다 — 같은 문법을 화면이
+        따로 읽지 않게 한다(J41 남은 문제).
+
+        규칙:
+
+        - 해석은 검색(`POST /api/v1/logs/search`의 `SearchRequestDsl`)과 **같은 파서·같은 필드 목록·같은 상한**이다.
+          여기서 통과한 DSL은 검색에서도 통과하고, 같은 IR이 된다.
+        - 빈 문자열(공백만 포함)은 "조건 없음"이라 `filter: null`이다. 오류가 아니다.
+        - 실패는 검색과 같은 문제 유형이다: 문법 `urn:problem:data.query.dsl-parse-error`(무늬 `invalid-pattern`, 상한
+          `query-too-complex`, 모르는 필드 `unknown-field`, 타입 `field-type-mismatch`). 위치는 `errors[].line`·`errors[].column`
+          (UTF-16 코드 단위, 1부터 — `SearchRequestDsl`과 같다).
+        - 로그를 읽지 않으므로 시간 범위·엔진을 받지 않는다. 테넌트도 받지 않는다(IR에 테넌트가 없다 — ADR-0002).
+        - 본문 상한은 검색과 같은 1 MiB다(`413`, 위 "요청 본문 상한").
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryParseRequest'
+      responses:
+        '200':
+          description: 바꾼 IR 필터 노드
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryParseResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
@@ -1322,6 +1372,30 @@ components:
           default: false
 
     # --- 비교 (PoC 전용) -----------------------------------------------------
+
+    QueryParseRequest:
+      title: DSL 해석 요청
+      type: object
+      additionalProperties: false
+      required: [dsl]
+      properties:
+        dsl:
+          description: 필터 DSL. 빈 문자열은 "조건 없음"이다. 상한은 검색과 같다.
+          type: string
+          maxLength: 8192
+
+    QueryParseResponse:
+      title: DSL 해석 결과
+      type: object
+      additionalProperties: false
+      required: [filter]
+      properties:
+        filter:
+          description: |
+            IR 필터 노드(spec/ir filter.schema.json). 조건이 없으면 `null`. 서버의 정규형이다 — 스키마 기본값과 같은 칸은
+            쓰지 않는다(검색 IR 골든과 같은 모양).
+          type: ['object', 'null']
+          x-json-schema: ../ir/filter.schema.json
 
     CompareRequest:
       title: 비교 요청 (PoC 전용)
