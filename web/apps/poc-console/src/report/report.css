@@ -1,0 +1,85 @@
+/*
+ * Report › 받기·예약·이력(J40). 목록 + 오른쪽 상세 틀은 pages/list-panel.css(J36), 배너·읽기 전용 표시는 access.css를 그대로 쓴다.
+ * 색·간격은 tokens.css 값만 쓴다(새 색 없음). 이름은 `rp-`로 시작한다.
+ */
+
+/* 머리 단추 옆 진행·결과 한 줄. 인쇄에는 나오지 않는다(셸 도구와 같이 숨는다). */
+.rp-get {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.rp-job {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  max-width: 420px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-job--bad {
+  color: var(--status-critical);
+}
+.rp-readonly {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+@media print {
+  .rp-get,
+  .rp-job,
+  .rp-readonly {
+    display: none;
+  }
+}
+
+/* 패널 안 목록(항목별 실패·파일). 촘촘하게. */
+.rp-list {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-size-sm);
+  display: grid;
+  gap: 4px;
+}
+.rp-hash {
+  margin-left: var(--space-2);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+/* 패널 안 작은 폼 상자(다시 보내기). */
+.rp-box {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+/* 예약 폼. fieldset 기본 테두리·여백을 걷는다(읽기 관리자는 disabled로 통째 잠근다). */
+.rp-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.rp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.rp-row > .ds-field {
+  flex: 1 1 140px;
+}
+.rp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}

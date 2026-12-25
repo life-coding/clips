@@ -12,6 +12,8 @@ import { AccessStore } from './access.ts';
 import { routeJ34, type J34Stores } from './access-routes.ts';
 import { AuditStore } from './audit.ts';
 import { ForwardingStore } from './forwarding.ts';
+import { ReportStore } from './reports.ts';
+import { routeReports } from './reports-routes.ts';
 import { randomUUID } from 'node:crypto';
 import type { DataQueryComponents } from '@web/api-client';
 import {
@@ -439,6 +441,8 @@ export function createMockServer(options: MockServerOptions): Server {
   const access = new AccessStore(startMs, options.scenario?.session ?? 'superadmin', (entry) => audit.record(entry));
   const forwarding = new ForwardingStore(startMs, options.scenario?.forwarding ?? 'normal', () => ready.events);
   const j34: J34Stores = { access, audit, forwarding };
+  // J40: 보고서 만들기·이력·예약. 예약 쓰기·다시 보내기는 감사 목에 남는다(RP-D8).
+  const reports = new ReportStore(startMs, { currentUser: () => access.currentUser(), audit: (entry) => audit.record(entry) });
   // J31: 알람 목록·처리. 처리한 사람은 계정 목의 지금 세션이다. 진행 중 사건 알람의 건수는 지금 목 로그에서 센다.
   const alerts = new AlertStore(startMs, () => ready.events, 'admin', () => access.currentUser());
 
@@ -460,7 +464,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, alerts, j34, id).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, j34, reports, id).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -483,6 +487,7 @@ async function handle(
   onboarding: OnboardingStore,
   alerts: AlertStore,
   j34: J34Stores,
+  reports: ReportStore,
   requestId: string,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
@@ -506,6 +511,27 @@ async function handle(
       sendEmpty(response, requestId);
     } else {
       sendJson(response, j34Result.status, j34Result.body, requestId);
+    }
+    return;
+  }
+
+  // --- 보고서 (reports.yaml, H38) · 보고서 작업 상태 · 통지 채널 목록 — J40 ---
+  const reportResult = await routeReports(reports, j34.access, method, url, () => readBody(request), nowMs);
+  if (reportResult !== null) {
+    if (reportResult.file !== undefined) {
+      const file = reportResult.file;
+      response.writeHead(200, {
+        'Content-Type': file.contentType,
+        'Content-Length': file.value.byteLength,
+        'X-Request-Id': requestId,
+        // RP-N5: 보일 이름은 filename*(UTF-8)로 따로. 저장 이름은 ID뿐이다.
+        'Content-Disposition': `attachment; filename="${file.filename}"; filename*=UTF-8''${encodeURIComponent(file.utf8Name)}`,
+      });
+      response.end(Buffer.from(file.value));
+    } else if (reportResult.body === undefined) {
+      sendEmpty(response, requestId);
+    } else {
+      sendJson(response, reportResult.status, reportResult.body, requestId);
     }
     return;
   }

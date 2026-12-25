@@ -19,6 +19,8 @@ import { KIND_LABELS, has } from './access/model.ts';
 import { SecurityPolicyPage } from './access/SecurityPolicyPage.tsx';
 import { UsersPage } from './access/UsersPage.tsx';
 import { ForwardingPage } from './forwarding/ForwardingPage.tsx';
+import { ReportHistoryPage } from './report/ReportHistoryPage.tsx';
+import { ReportSchedulesPage } from './report/ReportSchedulesPage.tsx';
 import { useBellAlerts } from './monitor/useBellAlerts.ts';
 import { DevicesPage } from './pages/DevicesPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
@@ -45,6 +47,8 @@ const HIDDEN_TITLES: Readonly<Record<string, string>> = {
 
 /** 콘텐츠를 그리는 내장 화면(J16, J39 탭 화면 — Report 포함). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
 const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate, PATHS.report]);
+/** 공유 조건 알약과 무관한 화면(J40 Report › 예약·이력 — 기간이 실행마다 따로 있다). */
+const NO_SHARED_CONTEXT: ReadonlySet<string> = new Set([PATHS.reportSchedules, PATHS.reportHistory]);
 
 /** 메뉴의 Monitor › 알람 항목에 열린 알람 수를 단다. 모르면(`null`) 그대로. */
 function withAlertBadge(sections: readonly NavSection[], openCount: number | null): readonly NavSection[] {
@@ -80,6 +84,10 @@ function Route({ path }: { readonly path: string }) {
       return <MonitorSystemPage />;
     case PATHS.report:
       return <ReportScreen />;
+    case PATHS.reportSchedules:
+      return <ReportSchedulesPage />;
+    case PATHS.reportHistory:
+      return <ReportHistoryPage />;
     case PATHS.listeners:
       return <ListenersPage />;
     case PATHS.logTypes:
@@ -178,7 +186,7 @@ function Console({ auth, overlay }: { readonly auth: Auth; readonly overlay: Rea
       }}
       overlay={overlay}
       // 콘텐츠 화면은 자기 기간을 화면 도구에 둔다(SC-R10). 검색·통계의 공유 조건 알약은 그 화면과 무관해 숨긴다.
-      {...(contentBoardId(path) !== null || CONTENT_SCREENS.has(path)
+      {...(contentBoardId(path) !== null || CONTENT_SCREENS.has(path) || NO_SHARED_CONTEXT.has(path)
         ? {}
         : { context: <span title="검색·통계 화면이 함께 쓰는 기간과 범위">공유 조건: {describeContext(context)}</span> })}
       alerts={

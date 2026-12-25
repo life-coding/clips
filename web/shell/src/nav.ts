@@ -62,6 +62,10 @@ export const PATHS = {
   monitorDevices: '/monitor/devices',
   monitorSystem: '/monitor/system',
   report: '/report',
+  /** Report › 예약(J40) — `?schedule=<id>` 그 예약의 옆 패널, `?new=1&template=<보드>&preset=<프리셋>` 새 예약. */
+  reportSchedules: '/report/schedules',
+  /** Report › 이력(J40) — `?run=<id>`면 그 실행의 옆 패널. 보고서 메일의 콘솔 링크가 이 주소다(RP-R5). */
+  reportHistory: '/report/history',
   listeners: '/system/ingestion/listeners',
   logTypes: '/system/ingestion/log-types',
   ingestionStatus: '/system/ingestion/status',
@@ -155,7 +159,12 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
       id: 'report',
       label: 'Report',
       icon: 'file-text',
-      screens: [{ path: PATHS.report, label: 'Reports', icon: 'file-text' }],
+      // 보고서 보기 + 받기(머리), 예약, 이력(J40, report.md §4.9).
+      screens: [
+        { path: PATHS.report, label: 'Reports', icon: 'file-text' },
+        { path: PATHS.reportSchedules, label: '예약', icon: 'calendar' },
+        { path: PATHS.reportHistory, label: '이력', icon: 'clock' },
+      ],
     },
     {
       id: 'system',
