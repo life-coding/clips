@@ -5,6 +5,7 @@
  */
 export * from './config.js';
 export * from './engines.js';
+export * from './freshness.js';
 export * from './problem.js';
 export * from './http.js';
 export * from './connection.js';

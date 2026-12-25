@@ -200,6 +200,28 @@ class HealthEvaluatorTest {
     }
 
     @Test
+    void rollupErrorFiresOnIncreaseOnly() {
+        round(rollupErrors(OptionalLong.empty()));
+        assertEquals(List.of(), evaluator.tick(), "모르면 판정하지 않는다");
+        round(rollupErrors(OptionalLong.of(2)));
+        assertEquals(List.of(), evaluator.tick(), "첫 관측은 기준만 잡는다(server가 뜨기 전 오류는 알렸는지 모른다)");
+        round(rollupErrors(OptionalLong.of(5)));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.rollup_error", fire.ruleId());
+        assertEquals("ingest", fire.scopeId());
+        assertEquals(3, fire.count());
+        round(rollupErrors(OptionalLong.of(0)));
+        assertEquals(List.of(), evaluator.tick(), "되감김(ingest 재기동)은 기준만 다시 잡는다");
+        round(rollupErrors(OptionalLong.of(1)));
+        assertEquals(Firing.Kind.FIRE, single(evaluator.tick()).kind());
+    }
+
+    private static HealthReading.ProcessReading rollupErrors(OptionalLong total) {
+        return new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of(), OptionalDouble.empty(),
+                Optional.empty(), OptionalDouble.empty(), total);
+    }
+
+    @Test
     void forwarderStaleOnlyWhenRulesExpectIt() {
         forwarder(false, Optional.empty(), List.of());
         clock.advance(Duration.ofSeconds(31));

@@ -66,6 +66,7 @@ DDoS 구역(공격 목록·시작 추이·존별 통계) → `report.ddos`. 통�
 | `ddos.attack_start` | realtime | DDOS `attack_phase = start`, 1건, zone별. 종료(`end`)는 `clear_filter` | #9. Attack_Start·Attack_End 매핑 |
 | `sys.forward_disconnected`·`sys.forward_hold_high`·`sys.forward_gap`·`sys.forwarder_down` | health | 전송 기본 알람 4 | forwarding.md §4.12·FW-D11 |
 | `sys.audit_backlog` | health | 감사 기록 적체(아웃박스 10,000건 또는 10분, `audit.backlog`) | access.md §4.4.3·AC-R21 (P5) |
+| `sys.rollup_error` | health | 롤업(MV) 오류로 통계 숫자에 빠진 블록이 생김(`store.rollup_error`, 자동 해결 안 함 — `clips-ctl rollup recompute`로 고친다) | mvp-gap PA-4 (H39) |
 
 **새 장비 유형을 더할 때 코드 변경이 필요 없다(AN-K3, ADR-0009).** 장비 지식은 `applies_to`(장비 유형 이름)와 IR의 필드·값에만 있다.
 엔진은 `applies_to`를 `device_type in [코드…]`로만 쓴다. 새 유형의 대표 위협 알람은 `alerts/<묶음>.<이름>.json`과 `alert-samples/` 표본을 더하고

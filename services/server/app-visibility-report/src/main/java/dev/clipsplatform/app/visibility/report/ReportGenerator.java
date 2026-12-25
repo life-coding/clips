@@ -45,10 +45,19 @@ final class ReportGenerator {
     private final int parallel;
     private final Clock clock;
 
+    /** store 소비자 지연. 머리의 자료 기준 시각(= 생성 시각 − 지연)을 만든다(H39, RP-R10). */
+    private final java.util.function.Supplier<Optional<java.time.Duration>> storeLag;
+
     ReportGenerator(Labels labels, int parallel, Clock clock) {
+        this(labels, parallel, clock, Optional::empty);
+    }
+
+    ReportGenerator(Labels labels, int parallel, Clock clock,
+            java.util.function.Supplier<Optional<java.time.Duration>> storeLag) {
         this.labels = labels;
         this.parallel = parallel;
         this.clock = clock;
+        this.storeLag = storeLag;
     }
 
     /**
@@ -60,6 +69,8 @@ final class ReportGenerator {
             WidgetRunner.Stats stats, java.util.function.BooleanSupplier cancelled) throws InterruptedException {
         WidgetQuery.Range compare = ReportPeriods.compare(range, labels.zone());
         Instant generatedAt = clock.instant();
+        // 질의 전에 잰다 — 항목들이 읽는 자료는 적어도 이 시각까지 저장된 것이다(질의 중에 더 들어올 수 있어 보수적이다).
+        Optional<Instant> dataAsOf = storeLag.get().map(generatedAt::minus);
         List<JsonObject> widgets = template.widgets().stream()
                 .filter(widget -> !disabled.contains(Js.text(widget, "id").orElse(""))).toList();
         List<Future<ReportBuilder.ItemResult>> futures = new ArrayList<>();
@@ -87,7 +98,7 @@ final class ReportGenerator {
             int failed = (int) items.stream().filter(item -> item.view().isEmpty()
                     && !item.error().filter(UNAVAILABLE::equals).isPresent()).count();
             ReportBuilder.Header header = new ReportBuilder.Header(template.title(), template.id(), template.version(),
-                    range, compare, generatedAt);
+                    range, compare, generatedAt, dataAsOf);
             return new Generated(ReportBuilder.build(header, items, labels), items, attempted, failed);
         } finally {
             pool.shutdownNow();

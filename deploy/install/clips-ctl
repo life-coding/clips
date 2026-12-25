@@ -5,6 +5,10 @@
 #   clips-ctl version                                지금 판(current 링크)과 설치된 RPM
 #   clips-ctl journal show                           공유 Journal 설정(/etc/clips/journal.json)
 #   sudo clips-ctl journal set-mode durable|performance [--yes]
+#   sudo clips-ctl rollup recompute --from YYYY-MM-DD --to YYYY-MM-DD [--table rollup_stats_1m,...] [--yes]
+#
+# rollup recompute는 기간 [from, to)(UTC 날짜)의 롤업을 원본에서 다시 만든다(작업 H39). 롤업(MV) 오류 알람(sys.rollup_error)이
+# 났을 때 그 무렵 날을 고친다. 한 번에 31일까지, 원본이 남은 날만. --yes가 없으면 계획만 보인다. 수신은 멈추지 않는다.
 #
 # set-mode는 Journal을 쓰는 쪽과 읽는 쪽이 같은 파일 하나를 보게 한 채(§4.4 1단계) 순서대로 바꾼다:
 #   ① 새 내용 계산(previous_root·previous_spill_root는 지금 값에서 채운다) ② realtime·forwarder 정지 ③ ingest 정지(정상 종료)
@@ -26,7 +30,7 @@ readonly MIGRATE_TIMEOUT=300
 readonly STREAM=received
 
 usage() {
-  sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -119,6 +123,25 @@ cmd_journal_set_mode() {
   log "Journal 모드를 $mode로 바꿨다"
 }
 
+# cmd_rollup_recompute는 ingest와 같은 계정·설정·비밀 값으로 ingest-go rollup-recompute를 한 번 돌린다(H39). systemd-run으로 띄워
+# 비밀 값 파일을 셸이 읽지 않게 한다(값에 셸 특수문자가 있어도 안전하다 — EnvironmentFile 형식 그대로).
+cmd_rollup_recompute() {
+  local args=() yes=''
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --from | --to | --table)
+        [ $# -ge 2 ] || usage 2
+        args+=("-${1#--}" "$2")
+        shift 2
+        ;;
+      --yes) yes=-yes; shift ;;
+      *) usage 2 ;;
+    esac
+  done
+  require_root
+  systemd-run --quiet --pipe --wait --collect --uid="$CLIPS_USER" --gid="$CLIPS_USER"     -p EnvironmentFile=/etc/clips/secrets/ingest.env     /opt/clips/current/ingest/bin/ingest-go rollup-recompute -config /etc/clips/ingest.json "${args[@]}" ${yes:+"$yes"}
+}
+
 main() {
   case "${1:-}" in
     status) cmd_status ;;
@@ -127,6 +150,12 @@ main() {
       case "${2:-}" in
         show) cmd_journal_show ;;
         set-mode) cmd_journal_set_mode "${3:-}" "${4:-}" ;;
+        *) usage 2 ;;
+      esac
+      ;;
+    rollup)
+      case "${2:-}" in
+        recompute) shift 2; cmd_rollup_recompute "$@" ;;
         *) usage 2 ;;
       esac
       ;;

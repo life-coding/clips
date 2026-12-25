@@ -36,7 +36,7 @@ import {
   type PickIntent,
   type RankRow,
 } from '@web/design-system';
-import { formatDateTime } from '@web/api-client';
+import { formatDateTime, freshnessDelaySeconds, freshnessText, type FreshnessMeta } from '@web/api-client';
 import { APPROX_TITLE, hasApproximate, relabelViz, widgetQueryFacts } from './approx.ts';
 import { drillAction, drillLabel, irToDsl, searchHref, type DrillAction, type DrillContext } from './drilldown.ts';
 import { EmptyReason } from './EmptyReason.tsx';
@@ -360,10 +360,14 @@ export function WidgetView(props: WidgetViewProps) {
               {' '}
               ({load.data.meta.took_ms}ms
               {'from_rollup' in load.data.meta && load.data.meta.from_rollup === true ? ' · 롤업' : ''}
+              {'from_rollup' in load.data.meta ? freshnessSuffix(load.data.meta) : ''}
               {load.data.interval !== null ? ` · 간격 ${load.data.interval}` : ''})
             </span>
           )}
         </HelpTip>
+        {load.data?.meta !== null && load.data?.meta !== undefined && 'from_rollup' in load.data.meta && (
+          <LagChip meta={load.data.meta} />
+        )}
         {notApplied.map((param) => (
           <span key={param.name} className="cb-scope" title="이 위젯은 화면 인자로 거르지 않는다(콘텐츠 ignore_params, README §4.10)">
             {param.label}로 거르지 않음
@@ -1022,5 +1026,28 @@ function ScrollTable(props: {
     <div className="cb-scroll">
       <RankTable {...props} />
     </div>
+  );
+}
+
+/** 위젯 도움말 끝에 붙는 신선도(H39, "롤업 기준 hh:mm(최대 n분 지연)"). 서버가 모르면 붙이지 않는다. */
+function freshnessSuffix(meta: FreshnessMeta): string {
+  const text = freshnessText(meta, Date.now());
+  return text === null ? '' : ` · ${text}`;
+}
+
+/**
+ * 눈에 띄게 늦은 숫자만 카드 머리에 칩으로 보인다(H39). 평소(저장 지연 수 초)에는 도움말에만 두어 화면을 어지럽히지 않는다 — 저장
+ * 지연 알람(sys.ingest_backlog 60초)보다 넉넉한 5분부터다.
+ */
+const LAG_CHIP_SECONDS = 300;
+
+function LagChip({ meta }: { readonly meta: FreshnessMeta }) {
+  const delay = freshnessDelaySeconds(meta, Date.now());
+  const text = freshnessText(meta, Date.now());
+  if (delay === null || text === null || delay < LAG_CHIP_SECONDS) return null;
+  return (
+    <span className="cb-scope" title="이 시각 뒤에 발생한 로그는 아직 저장되지 않아 숫자에 없다">
+      {text}
+    </span>
   );
 }
