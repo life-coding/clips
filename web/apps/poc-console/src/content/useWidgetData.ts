@@ -318,6 +318,9 @@ async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<Widg
     }
     case 'alerts':
       return fetchAlerts(widget.source, inputs, range, signal);
+    case 'device_outages':
+      // TODO(H39): 장비 끊긴 시간 원천(device-registry.yaml listDeviceOutages)은 구현 PR이 그린다. 이 판의 콘텐츠에는 이 원천이 없다.
+      throw new Error('장비 끊긴 시간 원천은 아직 그리지 않는다');
     default: {
       const exhaustive: never = widget.source;
       throw new Error(`모르는 원천: ${String(exhaustive)}`);

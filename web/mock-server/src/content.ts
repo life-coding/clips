@@ -733,7 +733,7 @@ export class ContentCatalog {
     }
     const fields = new Set<string>();
     const ops = new Set<string>();
-    if (source.kind !== 'device_status' && source.kind !== 'alerts') collectUses(source.request, fields, ops);
+    if (source.kind !== 'device_status' && source.kind !== 'alerts' && source.kind !== 'device_outages') collectUses(source.request, fields, ops);
     // S11: 보조 질의도 본다(README §4.21 — 하나라도 못 하면 위젯 전체). 원천 attacks 질의는 sources.json 이름.
     if (source.kind === 'stats') {
       for (const input of source.inputs ?? []) {
@@ -752,7 +752,7 @@ export class ContentCatalog {
     }
     // 레코드 필드만 본다. 집계 정렬 키(`sort[].key`)는 결과 칸 이름이라 모으지 않는다.
     // S12 원천 entities(§4.30): 엔진이 원천을 알리지 않으면 사용 불가 — 목 시나리오 `source.entities`.
-    const mainFrom = source.kind === 'device_status' || source.kind === 'alerts' ? null : source.request['source'];
+    const mainFrom = source.kind === 'device_status' || source.kind === 'alerts' || source.kind === 'device_outages' ? null : source.request['source'];
     if (mainFrom === 'entities' && context.unavailable.has('source.entities')) {
       reasons.push({ code: 'capability_missing', detail: '개체 상태 표 없음 (원천 entities, F13)' });
     }

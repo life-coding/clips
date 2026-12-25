@@ -344,6 +344,53 @@ paths:
         '503':
           $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 
+  /api/v1/ops/storage/daily:
+    get:
+      tags: [ops]
+      operationId: getStorageDailyUsage
+      x-permission: 'ops:pipeline:read'
+      summary: 일별 저장 사용량 (ST-K6, H39)
+      description: |
+        Monitor › System의 "일별 저장 사용량"(최근 30일 막대 + 하루 평균·최대). 지금 사용량·남은 일수(`IoMetrics`)만으로는
+        "하루에 얼마씩 쌓이는가"의 이력을 모른다 — 그 이력이다.
+
+        값 = 원본 테이블의 **일 파티션 크기 합**(ClickHouse `system.parts` 활성 part의 `bytes_on_disk`, 파티션 = `event_time`의 UTC
+        날). 그 날 발생한 로그가 **지금** 차지하는 디스크다(압축·병합 뒤). 롤업·상태 표(연 단위 파티션)는 날로 나눌 수 없어
+        `rollup_bytes`로 따로 준다. 보관 기간·디스크 상한으로 지운 날은 0이다.
+
+        평균·최대는 창 안의 **끝난 날**(오늘 UTC 제외)만으로 낸다 — 오늘은 아직 쌓이는 중이다. 저장소가 ClickHouse가 아니면 503.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: days
+          in: query
+          required: false
+          description: 창 길이(일, 오늘 포함). 기본 30.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 400
+            default: 30
+      responses:
+        '200':
+          description: 일별 사용량
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageDailyUsage'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
   /api/v1/ops/pipeline/stream:
     get:
       tags: [ops]
@@ -1747,6 +1794,52 @@ components:
           enum: [hold_max_age, hold_max_bytes, forced]
         total:
           $ref: '#/components/schemas/Count'
+
+    StorageDailyUsage:
+      title: 일별 저장 사용량 (ST-K6)
+      type: object
+      additionalProperties: false
+      required: [measured_at, days, rollup_bytes, average_bytes, max_bytes, max_day]
+      properties:
+        measured_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        days:
+          description: 창의 날마다 한 줄, 오래된 날부터. 데이터가 없는 날도 0으로 담는다(막대 자리를 비우지 않는다).
+          type: array
+          maxItems: 400
+          items:
+            type: object
+            additionalProperties: false
+            required: [day, bytes, rows]
+            properties:
+              day:
+                description: UTC 날짜(`YYYY-MM-DD`).
+                type: string
+                format: date
+              bytes:
+                description: 그 날 원본 일 파티션 크기 합(디스크 바이트).
+                type: integer
+                minimum: 0
+              rows:
+                description: 그 날 원본 행 수.
+                type: integer
+                minimum: 0
+        rollup_bytes:
+          description: 롤업·상태 표(날로 나눌 수 없는 연 단위 파티션)의 지금 크기 합.
+          type: integer
+          minimum: 0
+        average_bytes:
+          description: 끝난 날(오늘 제외)의 평균. 끝난 날이 없으면 `null`.
+          type: ['number', 'null']
+          minimum: 0
+        max_bytes:
+          description: 끝난 날 중 최대. 없으면 `null`.
+          type: ['integer', 'null']
+          minimum: 0
+        max_day:
+          description: 최대인 날. 없으면 `null`.
+          type: ['string', 'null']
+          format: date
 
     ConsumerLag:
       title: 소비자 적체

@@ -44,7 +44,7 @@
 | `spec_ref` | | 명세 번호(추적용) | `M-FW1` |
 | `title`, `question` | 예 | 제목, 답하는 질문(ⓘ). 번역은 화면 몫 | |
 | `scope` | | `category`·`device_type`(이름)·`module`(키). **질의 조건**이자 **쓸 수 있는 필드의 범위**(§4.2, V3) | `{ "category": "traffic" }` |
-| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태) · `alerts`(알람 목록, CC1 §4.35). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
+| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태) · `alerts`(알람 목록, CC1 §4.35) · `device_outages`(기간 안 장비별 끊긴 시간, H39). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
 | `basis` | | `rollup` / `raw`. 작성자의 기대(SC-N1 "원본" 표시). 실제는 응답 `meta.from_rollup` | `rollup` |
 | `requires` | | 질의 모양으로 알 수 없는 전제 기능(§4.5) | `["store.category.metrics"]` |
 | `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` · S11 `heatmap_week`·`chain`·`phase_compare`·`layers` + 칸 묶기. 화면 계산 `derive`(§4.12), 기준선 `ref_lines`(§4.14), S11 기준선 띠 `baseline`·`delta_polarity`(§4.22), 점수 `score`(§4.23), 행 추이 `row_trend`·`rank_change`(§4.26) | `line`, `series: action` |
@@ -60,6 +60,7 @@
 | `search` | `from`, `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
 | `device_status` | `state`, `limit` 1~1000(목록은 100 이하 권장) | device-registry.yaml `DeviceReceiveStatus` 속성. 숫자 타일이면 + `row_count`(§4.13) |
 | `alerts` (CC1) | `handling_state`(기본 열린 알람), `condition_state`, `severity`, `rule_kind`, `rule_ids` ≤ 3, `sort`, `range`, `limit` 1~1000 | alerting.yaml `Alert`의 홑값 속성(§4.35). 숫자 타일·막대면 + `row_count` |
+| `device_outages` (H39) | `limit` 1~1000 | device-registry.yaml `DeviceOutage`(`device_id`·`name`·`device_type_code`·`outage_seconds`·`outages`·`open`), 끊긴 시간 긴 장비부터. 화면 기간을 `from`·`to`로, 보기의 장비 유형(7번)을 `device_type_code`로 넘긴다. 1~6·8은 적용하지 않는다 |
 
 ### 3.2 화면 (`boards/<id>.json`)
 
