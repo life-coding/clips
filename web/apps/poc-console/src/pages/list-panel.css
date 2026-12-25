@@ -13,6 +13,9 @@
   .lp-host--open {
     padding-right: var(--flyout-width);
   }
+  .lp-host--wide {
+    padding-right: var(--flyout-width-lg);
+  }
 }
 
 /* 패널 안 쌓기 줄(CF-D5). */

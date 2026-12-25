@@ -7,7 +7,8 @@
  * MOCK_DOWN=store-clickhouse,journal pnpm ... start   # 수집 실패 상황 재현
  * MOCK_INGEST_INSTANCES=go,java MOCK_DOWN=ingest/java pnpm ... start   # ingest 둘(S4)
  * MOCK_CONTENT_UNAVAILABLE=store.category.metrics pnpm ... start   # 카운터 저장 전(F11 전) 콘텐츠 화면
- * MOCK_SESSION=readonly pnpm ... start   # 읽기 관리자 세션(J31). none = 로그인 세션 없음(401)
+ * MOCK_SESSION=readonly pnpm ... start   # 읽기 관리자 세션(J31). superadmin·first(첫 로그인)·none(로그인 화면) — J34
+ * MOCK_FORWARDING=down pnpm ... start   # forwarder 응답 없음(J34). empty = 전송 규칙 없음
  * ```
  *
  * 실행 방법과 시나리오는 web/README.md에도 적혀 있다.
@@ -15,7 +16,8 @@
 import type { OpsMetricsComponents } from '@web/api-client';
 import { startMockServer } from './server.ts';
 import type { MockScenario } from './state.ts';
-import { SESSION_MODES } from './alerts.ts';
+import { SESSION_MODES } from './access.ts';
+import { FORWARDING_MODES } from './forwarding.ts';
 
 type CollectStatus = OpsMetricsComponents['schemas']['CollectStatus'];
 
@@ -94,7 +96,8 @@ function readContentUnavailable(raw: string | undefined): readonly string[] {
 }
 
 /**
- * `MOCK_SESSION`(J31): 로그인 세션 상황. `admin`(기본), `readonly`(읽기 관리자 — 처리 단추가 숨는다), `none`(세션 없음 → 알람 화면 401).
+ * `MOCK_SESSION`(J31 → J34): 로그인 세션 상황. `admin`(기본 — 일반 관리자, 로그인 화면 없이 바로 들어간다), `superadmin`(최상위 관리자 —
+ * Users·보안 정책), `readonly`(읽기 관리자 — 바꾸는 단추가 숨는다), `first`(최상위 관리자 첫 로그인 — 비밀번호 변경 화면만), `none`(세션 없음 → 로그인 화면).
  */
 function readSession(raw: string | undefined): (typeof SESSION_MODES)[number] {
   if (raw === undefined || raw.length === 0) return 'admin';
@@ -103,11 +106,21 @@ function readSession(raw: string | undefined): (typeof SESSION_MODES)[number] {
   return found;
 }
 
+/** `MOCK_FORWARDING`(J34): 전송 상황. `normal`(기본), `empty`(규칙 없음), `down`(forwarder 응답 없음). */
+function readForwarding(raw: string | undefined): (typeof FORWARDING_MODES)[number] {
+  if (raw === undefined || raw.length === 0) return 'normal';
+  const found = FORWARDING_MODES.find((mode) => mode === raw);
+  if (found === undefined) throw new Error(`MOCK_FORWARDING은 ${FORWARDING_MODES.join('·')} 중 하나다: ${raw.slice(0, 32)}`);
+  return found;
+}
+
 const scenario = {
   ...readScenario(process.env['MOCK_DOWN']),
   ingestInstances: readIngestInstances(process.env['MOCK_INGEST_INSTANCES']),
   contentUnavailable: readContentUnavailable(process.env['MOCK_CONTENT_UNAVAILABLE']),
   session: readSession(process.env['MOCK_SESSION']),
+  forwarding: readForwarding(process.env['MOCK_FORWARDING']),
+  auditBroken: process.env['MOCK_AUDIT_BROKEN'] === '1',
 };
 const running = await startMockServer({
   port: readPort(process.env['MOCK_PORT']),
@@ -117,8 +130,8 @@ const running = await startMockServer({
 
 const overridden = Object.entries(scenario.processStatusOverrides);
 console.log(`[mock] http://${process.env['MOCK_HOST'] ?? DEFAULT_HOST}:${running.port}`);
-console.log('[mock] 구현: spec/openapi/data-query.yaml, ops-metrics.yaml, log-onboarding.yaml, device-registry.yaml, ingest-config.yaml, alerting.yaml·access.yaml 일부 (콘솔이 쓰는 경로)');
-console.log(`[mock] 세션: ${scenario.session} (MOCK_SESSION)`);
+console.log('[mock] 구현: spec/openapi/data-query.yaml, ops-metrics.yaml, log-onboarding.yaml, device-registry.yaml, ingest-config.yaml, alerting.yaml·access.yaml·audit.yaml·forwarding.yaml 일부 (콘솔이 쓰는 경로)');
+console.log(`[mock] 세션: ${scenario.session} (MOCK_SESSION) · 전송: ${scenario.forwarding} (MOCK_FORWARDING)`);
 if (overridden.length > 0) {
   console.log(
     `[mock] 수집 상태 덮어쓰기: ${overridden.map(([k, v]) => `${k}=${v}`).join(', ')}`,

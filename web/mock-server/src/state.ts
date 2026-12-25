@@ -17,6 +17,8 @@ import { ContentCatalog, type ContentContext } from './content.ts';
 import { PipelineSimulator, SNAPSHOT_WINDOW_SECONDS, type PipelineInput } from './pipeline.ts';
 import { HttpProblem, badRequest, conflict, loadgenUnavailable, notFound } from './problems.ts';
 import { ConfigRevision, DEVICE_TYPES, DeviceRegistry } from './registry.ts';
+import type { SessionMode } from './access.ts';
+import type { ForwardingMode } from './forwarding.ts';
 
 type Listener = OpsMetricsComponents['schemas']['Listener'];
 type ListenerSpec = OpsMetricsComponents['schemas']['ListenerSpec'];
@@ -58,9 +60,14 @@ export interface MockScenario {
    */
   readonly contentUnavailable?: readonly string[];
   /**
-   * 로그인 세션 상황(J31, alerts.ts): `admin`(기본 — 개발 우회처럼 늘 로그인), `readonly`(읽기 관리자), `none`(세션 없음 → 세션·알람 경로 `401`).
+   * 로그인 세션 상황(J31 → J34, access.ts): `admin`(기본 — 개발 우회처럼 늘 로그인), `superadmin`(최상위 관리자), `readonly`(읽기 관리자),
+   * `first`(최상위 관리자 첫 로그인 — 비밀번호 변경 강제), `none`(세션 없음 → 로그인 화면).
    */
-  readonly session?: 'admin' | 'readonly' | 'none';
+  readonly session?: SessionMode;
+  /** 전송 상황(J34, `MOCK_FORWARDING`): `normal` 씨앗 규칙 4개, `empty` 규칙 없음, `down` forwarder 응답 없음. */
+  readonly forwarding?: ForwardingMode;
+  /** 감사 무결성 검사가 끊김을 알린다(J34, `MOCK_AUDIT_BROKEN=1`). */
+  readonly auditBroken?: boolean;
 }
 
 export const DEFAULT_SCENARIO: MockScenario = { processStatusOverrides: {} };

@@ -27,8 +27,8 @@ export interface FlyoutProps {
   readonly tabs?: ReactNode;
   /** 아래 고정 줄(저장·취소 버튼). */
   readonly footer?: ReactNode;
-  /** 폭. `m`(기본) 560px, `s` 420px. */
-  readonly size?: 's' | 'm';
+  /** 폭. `m`(기본) 560px, `s` 420px, `l` 720px(만들기 폼에 미리 보기까지 넣는 넓은 패널 — J34 새 전송). */
+  readonly size?: 's' | 'm' | 'l';
   readonly className?: string;
 }
 

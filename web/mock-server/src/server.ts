@@ -8,6 +8,10 @@
  * `/internal/metrics`는 **구현하지 않는다.** web이 부르지 않는 경로다 (ADR-0008).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { AccessStore } from './access.ts';
+import { routeJ34, type J34Stores } from './access-routes.ts';
+import { AuditStore } from './audit.ts';
+import { ForwardingStore } from './forwarding.ts';
 import { randomUUID } from 'node:crypto';
 import type { DataQueryComponents } from '@web/api-client';
 import {
@@ -429,8 +433,14 @@ export function createMockServer(options: MockServerOptions): Server {
   const onboarding = new OnboardingStore(Date.now, () => state?.revision.bump(Date.now()));
   state = new MockState(options.scenario, Date.now(), (id) => onboarding.hasLogType(id));
   const ready = state;
-  // J31: 알람 목록·처리와 내 세션. 진행 중 사건 알람의 건수는 지금 목 로그에서 센다.
-  const alerts = new AlertStore(Date.now(), () => ready.events, options.scenario?.session ?? 'admin');
+  // J34: 계정·세션·보안 정책, 감사, 전송 규칙. 계정 목의 바꾸는 요청은 감사 목에 남는다.
+  const startMs = Date.now();
+  const audit = new AuditStore(Date.now, startMs, options.scenario?.auditBroken === true);
+  const access = new AccessStore(startMs, options.scenario?.session ?? 'admin', (entry) => audit.record(entry));
+  const forwarding = new ForwardingStore(startMs, options.scenario?.forwarding ?? 'normal', () => ready.events);
+  const j34: J34Stores = { access, audit, forwarding };
+  // J31: 알람 목록·처리. 처리한 사람은 계정 목의 지금 세션이다. 진행 중 사건 알람의 건수는 지금 목 로그에서 센다.
+  const alerts = new AlertStore(startMs, () => ready.events, 'admin', () => access.currentUser());
 
   return createServer((request, response) => {
     const requestId = request.headers['x-request-id'];
@@ -441,7 +451,7 @@ export function createMockServer(options: MockServerOptions): Server {
       response.setHeader('Access-Control-Allow-Origin', origin ?? '*');
       response.setHeader('Access-Control-Allow-Credentials', 'true');
       response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id, If-None-Match, X-Background');
-      response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
       response.setHeader('Access-Control-Expose-Headers', 'X-Request-Id, ETag');
     }
     if (request.method === 'OPTIONS') {
@@ -450,7 +460,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, alerts, id).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, j34, id).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -472,6 +482,7 @@ async function handle(
   state: MockState,
   onboarding: OnboardingStore,
   alerts: AlertStore,
+  j34: J34Stores,
   requestId: string,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
@@ -479,11 +490,27 @@ async function handle(
   const method = request.method ?? 'GET';
   const nowMs = Date.now();
 
-  // --- 내 세션 (access.yaml, S28) · 알람 (alerting.yaml, S24) — J31 ---
-  if (path === '/api/v1/session' && method === 'GET') {
-    sendJson(response, 200, alerts.session(nowMs), requestId);
+  // --- 세션·계정·보안 정책 (access.yaml) · 감사 (audit.yaml) · 전송 (forwarding.yaml) — J34 ---
+  const j34Result = await routeJ34(j34, method, url, () => readBody(request), nowMs);
+  if (j34Result !== null) {
+    for (const [name, value] of Object.entries(j34Result.headers ?? {})) response.setHeader(name, value);
+    if (j34Result.text !== undefined) {
+      response.writeHead(j34Result.status, {
+        'Content-Type': j34Result.text.contentType,
+        'Content-Length': Buffer.byteLength(j34Result.text.value),
+        'X-Request-Id': requestId,
+        ...(j34Result.text.filename === undefined ? {} : { 'Content-Disposition': `attachment; filename="${j34Result.text.filename}"` }),
+      });
+      response.end(j34Result.text.value);
+    } else if (j34Result.body === undefined) {
+      sendEmpty(response, requestId);
+    } else {
+      sendJson(response, j34Result.status, j34Result.body, requestId);
+    }
     return;
   }
+
+  // --- 알람 (alerting.yaml, S24) — J31 ---
   if (path === '/api/v1/alerts' && method === 'GET') {
     sendJson(response, 200, alerts.list(url.searchParams, nowMs), requestId);
     return;

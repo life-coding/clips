@@ -66,6 +66,12 @@ export const PATHS = {
   logTypes: '/system/ingestion/log-types',
   ingestionStatus: '/system/ingestion/status',
   devices: '/system/devices',
+  /** System › Forwarding(J34) — 전송 규칙 목록. `?new=1`이면 새 전송 패널, `?peek=rule:<id>`면 그 규칙의 옆 패널. */
+  forwarding: '/system/forwarding',
+  /** System › Access(J34, AF-D1). Users·보안 정책은 최상위 관리자만 메뉴에 있다. */
+  accessUsers: '/system/access/users',
+  accessSecurity: '/system/access/security',
+  accessAudit: '/system/access/audit',
 } as const;
 
 /**
@@ -95,10 +101,15 @@ export interface NavOptions {
    * 보일지·주소는 앱이 정한다(개발 빌드 또는 설정에 주소가 있을 때, J10 결정 2b).
    */
   readonly loggenUrl: string | null;
+  /**
+   * 계정 관리(Users·보안 정책)를 메뉴에 둘까(J34). 최상위 관리자(권한 `account`)만 `true`다 — 다른 계정은 메뉴에 처음부터 없고,
+   * 주소로 열면 화면이 "권한 없음"을 그린다(access-forwarding.md §1.2). 숨김은 편의이고 막는 것은 server다. 기본 `true`.
+   */
+  readonly accountAdmin?: boolean;
 }
 
 /** 대메뉴 트리. 순서가 곧 메뉴 순서다(docs/ui/navigation.md §1). */
-export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection[] {
+export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions): readonly NavSection[] {
   const tools: readonly NavScreen[] =
     loggenUrl === null
       ? []
@@ -155,6 +166,11 @@ export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection
         { path: PATHS.logTypes, label: 'Log types', icon: 'list-plus', group: 'Ingestion' },
         { path: PATHS.ingestionStatus, label: 'Status', icon: 'gauge', group: 'Ingestion' },
         { path: PATHS.devices, label: 'Devices', icon: 'hard-drive' },
+        // 로그 전송·계정·감사(J34, access-forwarding.md §4). Access는 Ingestion처럼 묶음 제목이다(AF-D1).
+        { path: PATHS.forwarding, label: 'Forwarding', icon: 'send' },
+        { path: PATHS.accessUsers, label: 'Users', icon: 'user', group: 'Access', enabled: accountAdmin },
+        { path: PATHS.accessSecurity, label: '보안 정책', icon: 'shield', group: 'Access', enabled: accountAdmin },
+        { path: PATHS.accessAudit, label: 'Audit', icon: 'file-text', group: 'Access' },
         ...tools,
       ],
     },
