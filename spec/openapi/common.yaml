@@ -61,6 +61,7 @@ info:
     | `urn:problem:data.query.limit-exceeded` | 422 | 실행 계층의 행 수·메모리 상한 초과 |
     | `urn:problem:data.query.unsupported-capability` | 422 | 엔진이 지원하지 않는 기능 (spec/interfaces/query-engine.md §5) |
     | `urn:problem:data.query.engine-unavailable` | 503 | 요청한 엔진이 등록되지 않았거나 응답하지 않는다 |
+    | `urn:problem:data.query.saved-search-limit` | 422 | 저장된 검색 상한 초과 — 사람마다 100개, 테넌트 공유 500개 (J42, data-query.yaml `createSavedSearch`) |
     | `urn:problem:data.ops.listener-port-in-use` | 409 | 그 포트에 이미 리스너가 있다 |
     | `urn:problem:data.ops.loadgen-unavailable` | 503 | 부하 생성기(loggen)에 닿을 수 없다 |
     | `urn:problem:data.ingest.listener-rejected` | 422 | 리스너를 저장·열 수 없다 — 리스너 수 상한(32), `tls`인데 `tls_profile` 없음 (S5, ops-metrics.yaml `/api/v1/ops/listeners`). S4의 "장비 종류(`device_type`) 없음·모름" 사유는 S5에서 없어졌다(리스너가 장비 유형을 갖지 않는다) |
