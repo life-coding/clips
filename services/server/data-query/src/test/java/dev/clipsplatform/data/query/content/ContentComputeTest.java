@@ -347,6 +347,33 @@ class ContentComputeTest {
                 "방화벽 탭 머리 \"!\"(J39: 탭 보드 badge)");
     }
 
+    @Test
+    @DisplayName("CC1 알람 원천(README §4.35): 룰마다 요청 하나, 생략한 처리 상태는 열린 알람 셋, rule_kind → kind, 화면 조건은 붙지 않는다")
+    void realPackAlertsWidgetsExpand() {
+        ContentBoards boards = new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
+                Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
+        JsonObject overview = boards.board("monitor.overview", TENANT).orElseThrow();
+        JsonObject open = (JsonObject) at(widget(overview, "alerts.open_count"), "source");
+        assertEquals("{\"kind\":\"alerts\",\"queries\":[{\"handling_state\":[\"new\",\"acknowledged\",\"assigned\"]}],"
+                + "\"sort\":\"severity\",\"range\":\"none\",\"limit\":1000}", write(open));
+        assertTrue(widget(overview, "alerts.open_count").find("basis").map(b -> b instanceof JsonNull).orElse(true),
+                "알람 원천에는 basis가 없다");
+        // 장비 유형 탭: 보드 device_types(§4.2 1번)는 IR이라 닿지 않는다 — 룰로만 고른다.
+        JsonObject ddos = (JsonObject) at(widget(boards.board("monitor.ddos", TENANT).orElseThrow(), "ddos.open_alerts"),
+                "source");
+        assertEquals("ddos.attack_start", text(((JsonArray) at(ddos, "queries")).get(0), "rule_id"));
+        assertFalse(write(ddos).contains("device_type"), "알람 원천에 장비 유형 조건이 붙지 않는다");
+    }
+
+    @Test
+    @DisplayName("CC1: 알람 원천은 룰마다 요청 하나 — 룰 4개는 질의 예산(3)을 넘는다")
+    void alertsBudgetFailsFast() {
+        JsonObject three = (JsonObject) json("{\"source\":{\"kind\":\"alerts\",\"limit\":10,\"rule_ids\":[\"fw.a\",\"fw.b\",\"fw.c\"]}}");
+        QueryBudget.check(three, Optional.empty(), "위젯 alerts.three");
+        JsonObject four = (JsonObject) json("{\"source\":{\"kind\":\"alerts\",\"limit\":10,\"rule_ids\":[\"fw.a\",\"fw.b\",\"fw.c\",\"fw.d\"]}}");
+        assertThrows(IllegalStateException.class, () -> QueryBudget.check(four, Optional.empty(), "위젯 alerts.four"));
+    }
+
     /** 실제 팩에서 보조 질의가 있는 위젯과 그 자리, scores를 뺀 옛 모양 팩. */
     private static String legacyPackJson() {
         ContentPack real = ContentPack.load();

@@ -1,0 +1,122 @@
+{
+  "$comment": "I5: 고위험(high_severity)인데 막지 않은 탐지(action allow·detect) — 탐지만 하는 센서·예외 정책의 빈틈. 최신순 원본 목록.",
+  "version": "v0",
+  "id": "ips.high_sev_allowed",
+  "spec_ref": "I5",
+  "title": "막지 못한 고위험 탐지",
+  "question": "고위험인데 허용되거나 탐지만 된 것은 무엇인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "search",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      },
+      {
+        "op": "in",
+        "field": "action",
+        "values": [
+          {
+            "type": "string",
+            "value": "allow"
+          },
+          {
+            "type": "string",
+            "value": "detect"
+          }
+        ]
+      }
+    ],
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 20,
+    "fields": [
+      "event_time",
+      "device_id",
+      "severity",
+      "signature",
+      "src_ip",
+      "dst_ip",
+      "dst_port",
+      "action"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "tone": "alert",
+    "highlight_new": true,
+    "columns": [
+      {
+        "column": "event_time",
+        "label": "시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "dst_ip",
+        "label": "목적지"
+      },
+      {
+        "column": "dst_port",
+        "label": "포트"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "expand",
+    "actions": [
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "peek"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:58c13e1735b23f93e64a03f87eb9f255aa98abd9e7dd4de2ce0dbdc6f8917201",
+  "pack_version": "sha256:12c5d89b77aaa908dc7202681deff8feb4dd53558bbf6eea39bce4385c05a516",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -176,6 +176,135 @@
     }
   },
   "widgets": {
+    "alerts.open_by_severity": {
+      "$comment": "통합 탭 알람 요약(CC1): 열린 알람의 심각도별 수. 받은 행을 심각도마다 센다(README §4.35). 같은 인자라 alerts.open_count와 요청 하나를 함께 쓴다(§4.7).",
+      "version": "v0",
+      "id": "alerts.open_by_severity",
+      "spec_ref": "CC1",
+      "title": "열린 알람 심각도",
+      "question": "열린 알람이 심각도마다 몇 건인가?",
+      "group": "integrated",
+      "source": {
+        "kind": "alerts",
+        "limit": 1000
+      },
+      "viz": {
+        "kind": "bar",
+        "category": "severity",
+        "value": {
+          "column": "row_count",
+          "label": "건",
+          "unit": "count"
+        },
+        "order": "dictionary"
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "Alerts 화면"
+          }
+        ],
+        "target": {
+          "screen": "alerts"
+        }
+      }
+    },
+    "alerts.open_count": {
+      "$comment": "통합 탭 알람 요약(T2, CC1 — TC-D4의 링크 자리를 채운다): 아직 닫히지 않은 알람 수. 알람 목록 API를 읽는다(README §4.35). 1000을 넘으면 '1000+'.",
+      "version": "v0",
+      "id": "alerts.open_count",
+      "spec_ref": "CC1",
+      "title": "열린 알람",
+      "question": "아직 닫히지 않은 알람이 몇 건인가?",
+      "group": "integrated",
+      "source": {
+        "kind": "alerts",
+        "limit": 1000
+      },
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "row_count",
+          "label": "건",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "Alerts 화면"
+          }
+        ],
+        "target": {
+          "screen": "alerts"
+        }
+      }
+    },
+    "alerts.open_list": {
+      "$comment": "통합 탭 알람 요약(CC1): 열린 알람 목록, 심각도 → 마지막 발생 순(AL-R6). 모든 룰·장비(사용자 룰 포함).",
+      "version": "v0",
+      "id": "alerts.open_list",
+      "spec_ref": "CC1",
+      "title": "열린 알람",
+      "question": "지금 처리해야 할 알람은 무엇인가? (심각도 높은 순)",
+      "group": "integrated",
+      "source": {
+        "kind": "alerts",
+        "limit": 20
+      },
+      "viz": {
+        "kind": "list",
+        "highlight_new": true,
+        "columns": [
+          {
+            "column": "severity",
+            "label": "심각도"
+          },
+          {
+            "column": "rule_title",
+            "label": "알람"
+          },
+          {
+            "column": "scope_name",
+            "label": "대상"
+          },
+          {
+            "column": "fire_count",
+            "label": "묶인 건수",
+            "unit": "count"
+          },
+          {
+            "column": "handling_state",
+            "label": "처리"
+          },
+          {
+            "column": "last_at",
+            "label": "마지막",
+            "unit": "timestamp"
+          }
+        ]
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "Alerts 화면"
+          }
+        ],
+        "target": {
+          "screen": "alerts"
+        }
+      }
+    },
     "analysis.block_vs_detect": {
       "version": "v0",
       "$comment": "A-IPS1. 공격명 × 조치 × 위험도. 탐지만(detect) 행이 크고 위험도가 높은 공격명이 차단으로 바꿀 후보다. 한 공격명이 조치마다 행을 가진다. threat 롤업 차원(signature·action·severity)에서 답한다.",
@@ -4163,6 +4292,114 @@
         }
       }
     },
+    "ddos.drop_by_defense": {
+      "$comment": "DD7: 방어 기능(임계·GeoIP·연결 제한·Anti-Spoofing·시그니처 — 방어 기능 상태 11개 모듈)마다 막은 양. 그 모듈만 filter_status를 매핑하므로 exists filter_status로 고르고(bridgePort의 drop은 빠진다) module_id로 나눈다. filter_status는 롤업 차원이 아니라 원본(metrics 30일). v2 DL5 '없음'은 A18 PR 2 이후 사실과 다르다(type-content §4.3).",
+      "version": "v0",
+      "id": "ddos.drop_by_defense",
+      "spec_ref": "DD7",
+      "title": "방어 기능별 차단량",
+      "question": "어느 방어 기능이 얼마나 막았나?",
+      "group": "device_type",
+      "scope": {
+        "category": "metrics",
+        "device_type": "DDOS"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "exists",
+            "field": "filter_status"
+          },
+          {
+            "op": "eq",
+            "field": "outcome",
+            "value": {
+              "type": "string",
+              "value": "drop"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1m",
+          "metrics": [
+            {
+              "op": "sum",
+              "field": "bytes"
+            },
+            {
+              "op": "sum",
+              "field": "pkts"
+            }
+          ],
+          "group_by": [
+            "module_id"
+          ],
+          "limit": 12
+        },
+        "auto_interval": true
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stacked_bar",
+        "measures": [
+          {
+            "column": "sum_bytes",
+            "label": "bps",
+            "unit": "bps",
+            "rate": {
+              "multiplier": 8
+            }
+          },
+          {
+            "column": "sum_pkts",
+            "label": "pps",
+            "unit": "pps",
+            "rate": {
+              "multiplier": 1
+            }
+          }
+        ],
+        "series": "module_id"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "module_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "module_id"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "module_id",
+            "to": "module_id"
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
     "ddos.drop_ratio": {
       "version": "v0",
       "$comment": "M-DD7 '차단 비율' 선(S10 §4.12). ddos.pass_vs_drop(통과 vs 차단)과 같은 질의 — bridgePort 합계 행(summary = true AND stat_ip_version = all, M-DD5와 같은 규칙), outcome in (tx, drop), group_by(stat_direction, outcome). 화면이 버킷·방향마다(per bucket_start, stat_direction) 'drop 합 ÷ (tx + drop) 합 × 100'을 계산한다. 바이트·패킷 비율을 전환으로 둔다. 원천 칸과 계산한 칸을 한 그림에 섞지 않으므로 누적 영역과 위젯을 나눴다(README §4.12). tx = 통과는 A15와 같은 추정(X-Q3). requires store.category.metrics.",
@@ -4528,6 +4765,167 @@
         "time": "clicked_bucket"
       }
     },
+    "ddos.inbound_baseline": {
+      "$comment": "DD9(v2 BL2): 들어오는 트래픽이 평소(같은 요일·시각) 띠를 벗어났나 — 공격 알람 전 조짐. bridgePort 합계 행(summary, 모든 IP 버전)의 rx·inbound만. 카운터 롤업 차원 안이다.",
+      "version": "v0",
+      "id": "ddos.inbound_baseline",
+      "spec_ref": "DD9",
+      "title": "들어오는 트래픽 기준선",
+      "question": "들어오는 트래픽이 평소보다 큰가? (공격 알람 전 조짐)",
+      "group": "device_type",
+      "scope": {
+        "category": "metrics",
+        "module": "bridgePort",
+        "device_type": "DDOS"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "summary",
+            "value": {
+              "type": "bool",
+              "value": true
+            }
+          },
+          {
+            "op": "eq",
+            "field": "stat_ip_version",
+            "value": {
+              "type": "string",
+              "value": "all"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "outcome",
+            "value": {
+              "type": "string",
+              "value": "rx"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "stat_direction",
+            "value": {
+              "type": "string",
+              "value": "inbound"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "5m",
+          "metrics": [
+            {
+              "op": "sum",
+              "field": "bytes"
+            }
+          ],
+          "limit": 1
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "measures": [
+          {
+            "column": "sum_bytes",
+            "label": "bps",
+            "unit": "bps",
+            "rate": {
+              "multiplier": 8
+            }
+          }
+        ],
+        "delta_polarity": "up_bad",
+        "baseline": { }
+      },
+      "drilldown": {
+        "default": "time_zoom",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "time": "clicked_bucket"
+      }
+    },
+    "ddos.open_alerts": {
+      "$comment": "유형 탭 알람 띠(CC1): DDoS 공격 시작 룰의 열린 알람(README §4.35 V35). 공격이 끝나면 룰 clear_filter가 조건을 해소한다.",
+      "version": "v0",
+      "id": "ddos.open_alerts",
+      "spec_ref": "CC1",
+      "title": "DDoS 알람",
+      "question": "DDoS 공격 시작 알람이 열려 있나?",
+      "group": "device_type",
+      "source": {
+        "kind": "alerts",
+        "limit": 20,
+        "rule_ids": [
+          "ddos.attack_start"
+        ]
+      },
+      "viz": {
+        "kind": "list",
+        "highlight_new": true,
+        "columns": [
+          {
+            "column": "severity",
+            "label": "심각도"
+          },
+          {
+            "column": "rule_title",
+            "label": "알람"
+          },
+          {
+            "column": "scope_name",
+            "label": "대상"
+          },
+          {
+            "column": "fire_count",
+            "label": "묶인 건수",
+            "unit": "count"
+          },
+          {
+            "column": "handling_state",
+            "label": "처리"
+          },
+          {
+            "column": "last_at",
+            "label": "마지막",
+            "unit": "timestamp"
+          }
+        ]
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "Alerts 화면"
+          }
+        ],
+        "target": {
+          "screen": "alerts"
+        }
+      },
+      "device_types": [
+        "DDOS"
+      ]
+    },
     "ddos.pass_vs_drop": {
       "version": "v0",
       "$comment": "M-DD7 통과 vs 차단. bridgePort 펼친 카운터(outcome rx·tx·drop)에서 tx(장비가 내보낸 양 = 통과로 읽는다 — X-Q3 추정, 어플라이언스 확인)와 drop(막은 양). 장비 전체 그래프라 M-DD5와 같은 합계 행 규칙: 모듈 bridgePort AND summary = true AND stat_ip_version = all(SC-Q10 lead 잠정 (a), S8 q14). 위 = 인바운드, 아래 = 아웃바운드, 색 = 결과. 명세의 '차단 비율' 선은 같은 질의로 계산하는 별도 위젯 ddos.drop_ratio(S10 — 원천 칸과 계산한 칸을 한 그림에 섞지 않는다). Threshold-based_*_Status(어느 방어 기능이 막았나)는 매핑 전이다. requires store.category.metrics.",
@@ -4666,6 +5064,240 @@
           }
         ],
         "time": "clicked_bucket"
+      }
+    },
+    "ddos.port_status": {
+      "$comment": "DD18(TC-D3): 포트 링크가 내려갔나, Bypass로 바뀌었나 — DDoS 장비가 스스로 빠진 상태. nif_status·bypass·rx_error_pkts·rx_drop_pkts는 physicalPort의 장비 고유 필드라 원본만(TC-D3이 Monitor 원본 조회를 허용 — 포트 수가 적다). 포트 × 상태마다 마지막 본 시각이라 상태가 바뀐 포트는 두 줄이다. MP1(카테고리 필드·롤업)은 뒤따른다.",
+      "version": "v0",
+      "id": "ddos.port_status",
+      "spec_ref": "DD18",
+      "title": "포트 링크·Bypass 상태",
+      "question": "포트 링크가 내려갔나, Bypass로 바뀌었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "metrics",
+        "module": "physicalPort",
+        "device_type": "DDOS"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "device_id",
+            "interface_name",
+            "nif_status",
+            "bypass"
+          ],
+          "metrics": [
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            },
+            {
+              "op": "sum",
+              "field": "rx_error_pkts",
+              "alias": "rx_errors"
+            },
+            {
+              "op": "sum",
+              "field": "rx_drop_pkts",
+              "alias": "rx_drops"
+            }
+          ],
+          "sort": [
+            {
+              "key": "last_seen",
+              "order": "desc"
+            }
+          ],
+          "limit": 64
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "device_id",
+            "label": "장비"
+          },
+          {
+            "column": "interface_name",
+            "label": "포트"
+          },
+          {
+            "column": "nif_status",
+            "label": "링크(1 = on)"
+          },
+          {
+            "column": "bypass",
+            "label": "Bypass(1 = 켜짐)"
+          },
+          {
+            "column": "rx_errors",
+            "label": "RX 오류",
+            "unit": "count"
+          },
+          {
+            "column": "rx_drops",
+            "label": "RX 버림",
+            "unit": "count"
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          }
+        ]
+      },
+      "refresh_s": 30,
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "device_id",
+              "interface_name"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "interface_name"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
+        "target": {
+          "screen": "monitor.devices"
+        }
+      }
+    },
+    "ddos.top_targets": {
+      "$comment": "DD4: 존 안의 어느 서버가 표적인가. 공격 로그(Attack_Start·End)에는 표적 칸이 없어 탐지 로그 dpxIps의 dst_ip로 센다(type-content §4.3 주의). 공격 수는 threat_attack_id 고유 수 — 시그니처형 탐지는 attack_id가 빌 수 있다(추정).",
+      "version": "v0",
+      "id": "ddos.top_targets",
+      "spec_ref": "DD4",
+      "title": "공격 표적 서버",
+      "question": "존 안의 어느 서버(IP)가 표적인가?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat",
+        "module": "dpxIps",
+        "device_type": "DDOS"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "dst_ip",
+            "threat_zone"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "distinct_count",
+              "field": "threat_attack_id",
+              "alias": "attacks"
+            },
+            {
+              "op": "max",
+              "field": "threat_rate",
+              "alias": "max_rate"
+            }
+          ],
+          "sort": [
+            {
+              "key": "count",
+              "order": "desc"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "raw",
+      "requires": [
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "dst_ip",
+            "label": "표적"
+          },
+          {
+            "column": "threat_zone",
+            "label": "존"
+          },
+          {
+            "column": "attacks",
+            "label": "공격 수",
+            "unit": "count"
+          },
+          {
+            "column": "max_rate",
+            "label": "최고 속도"
+          },
+          {
+            "column": "count",
+            "label": "탐지 건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_ip",
+              "threat_zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_ip",
+              "threat_zone"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "dst_ip"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
+        "target": {
+          "board": "analysis.target"
+        },
+        "pass": [
+          {
+            "column": "dst_ip",
+            "to": "ip"
+          }
+        ]
       }
     },
     "ddos.traffic_inout": {
@@ -6772,6 +7404,270 @@
         ]
       }
     },
+    "fw.cnc_hosts": {
+      "$comment": "F15: C&C 서버에 붙으려 한 내부 단말(security_cnc) — 감염 확정에 가장 가까운 신호. 출발지마다 건수·고유 C&C 수·마지막 시각. 원본(IP 차원).",
+      "version": "v0",
+      "id": "fw.cnc_hosts",
+      "spec_ref": "F15",
+      "title": "C&C 접속 시도 단말",
+      "question": "C&C 서버에 붙으려 한 내부 단말은 누구인가?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat",
+        "module": "security_cnc"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "distinct_count",
+              "field": "dst_ip",
+              "alias": "servers"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "sort": [
+            {
+              "key": "count",
+              "order": "desc"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "raw",
+      "requires": [
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "내부 단말"
+          },
+          {
+            "column": "servers",
+            "label": "C&C 수",
+            "unit": "count"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
+        "target": {
+          "board": "analysis.target"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "ip"
+          }
+        ]
+      }
+    },
+    "fw.denied_then_allowed": {
+      "$comment": "F12(type-content.md §4.1, v2 CO1·BH5): 차단을 거듭한 출발지가 같은 기간에 허용 연결을 얻었나. 원천 = 출발지별 차단(3건 이상, having), 보조 질의 = 그 출발지들의 허용(then src_ip ← main). 단계 잇기(chain, README §4.24)가 출발지마다 차단 → 허용 순서를 맞춘 행만 보인다. IP 차원이 롤업에 없어 원본(TC-N1 — Analysis라 기간을 사용자가 고른다).",
+      "version": "v0",
+      "id": "fw.denied_then_allowed",
+      "spec_ref": "F12",
+      "title": "차단 뒤 허용된 출발지",
+      "question": "차단을 거듭하던 출발지가 결국 허용된 적이 있나? (뚫림 후보)",
+      "group": "device_type",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "min",
+              "field": "event_time",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "having": [
+            {
+              "key": "count",
+              "op": "gte",
+              "value": {
+                "type": "int64",
+                "value": 3
+              }
+            }
+          ],
+          "sort": [
+            {
+              "key": "count",
+              "order": "desc"
+            }
+          ],
+          "limit": 500
+        },
+        "inputs": [
+          {
+            "id": "allowed",
+            "kind": "stats",
+            "scope": {
+              "category": "traffic"
+            },
+            "filter": [
+              {
+                "op": "eq",
+                "field": "action",
+                "value": {
+                  "type": "string",
+                  "value": "allow"
+                }
+              }
+            ],
+            "aggregation": {
+              "kind": "group_by",
+              "fields": [
+                "src_ip"
+              ],
+              "metrics": [
+                {
+                  "op": "count"
+                },
+                {
+                  "op": "min",
+                  "field": "event_time",
+                  "alias": "first_seen"
+                },
+                {
+                  "op": "max",
+                  "field": "event_time",
+                  "alias": "last_seen"
+                }
+              ],
+              "limit": 500
+            },
+            "then": [
+              {
+                "input": "main",
+                "column": "src_ip",
+                "field": "src_ip",
+                "type": "ip"
+              }
+            ]
+          }
+        ]
+      },
+      "basis": "raw",
+      "requires": [
+        "ir.metric.min",
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "chain",
+        "key": "src_ip",
+        "stages": [
+          {
+            "id": "denied",
+            "label": "차단",
+            "first": "first_seen",
+            "last": "last_seen",
+            "count": "count"
+          },
+          {
+            "id": "allowed",
+            "label": "허용",
+            "input": "allowed",
+            "first": "first_seen",
+            "last": "last_seen",
+            "count": "count"
+          }
+        ],
+        "tolerance_s": 60,
+        "rows": 10
+      },
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
+        "target": {
+          "board": "analysis.target"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "ip"
+          }
+        ]
+      }
+    },
     "fw.device_resources": {
       "version": "v0",
       "$comment": "M-FW8 장비 자원. 방화벽 자원은 stat_system(2501)만 매핑돼 있다(A11) — stat_monitor는 매핑 전이다. 카운터 롤업(counter)의 avg·max 상태에서 답한다(F11, IR 3.29 — 평균은 sum ÷ 값 있는 수). 장비마다 선 하나(device_id). 단위 %. 첫 값(CPU 평균)이 기본이고 나머지는 전환. requires store.category.metrics: 카운터 원본·롤업이 없는 저장소에서는 '데이터 없음'.",
@@ -6915,6 +7811,203 @@
         ],
         "target": {
           "screen": "search"
+        }
+      }
+    },
+    "fw.intel_hits_by_kind": {
+      "$comment": "F14: 방화벽이 이미 하는 위협 정보 일치(C&C·유해 사이트·DNS·웹 필터·차단 목록)의 종류별 건수와 조치. 통합 security.threat_intel_matches는 장비 전체 목록이라 묶음 기준이 다르다(type-content §4.1 F14). threat_intel_type은 공통 필드라 traffic_blacklist(traffic)와 security_*(threat)를 함께 센다. 롤업 차원이 아니라 원본.",
+      "version": "v0",
+      "id": "fw.intel_hits_by_kind",
+      "spec_ref": "F14",
+      "title": "필터 일치 종류",
+      "question": "C&C·유해 사이트·DNS·웹 필터·차단 목록 중 무엇이 얼마나 걸렸나?",
+      "group": "device_type",
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "exists",
+            "field": "threat_intel_type"
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "threat_intel_type",
+            "action"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 64
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "bar",
+        "category": "threat_intel_type",
+        "value": {
+          "column": "count",
+          "label": "건수",
+          "unit": "count"
+        },
+        "series": "action"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "threat_intel_type",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "threat_intel_type",
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "threat_intel_type",
+            "to": "threat_intel_type"
+          }
+        ]
+      }
+    },
+    "fw.nat_lookup": {
+      "$comment": "F22: 외부 기관이 알려 준 공인 IP:포트·시각을 NAT 전 내부 출발지로 거슬러 찾는다. NAT 칸이 있는 허용 로그만(exists nat_src_ip) 최신순으로 보이고, 공인 주소·포트를 누르면 알약으로 좁힌다(README §4.20) — 화면 기간을 알려 받은 시각 앞뒤로 맞춰 쓴다. 원본(traffic 90일).",
+      "version": "v0",
+      "id": "fw.nat_lookup",
+      "spec_ref": "F22",
+      "title": "NAT 거슬러 찾기",
+      "question": "알려 받은 공인 IP:포트·시각은 내부의 누구였나?",
+      "group": "device_type",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "search",
+        "filter": [
+          {
+            "op": "exists",
+            "field": "nat_src_ip"
+          }
+        ],
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 50,
+        "fields": [
+          "event_time",
+          "nat_src_ip",
+          "nat_src_port",
+          "src_ip",
+          "src_port",
+          "src_hostname",
+          "user",
+          "dst_ip",
+          "dst_port",
+          "nat_dst_ip",
+          "nat_dst_port",
+          "nat_type"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "columns": [
+          {
+            "column": "event_time",
+            "label": "시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "nat_src_ip",
+            "label": "공인 출발지"
+          },
+          {
+            "column": "nat_src_port",
+            "label": "공인 포트"
+          },
+          {
+            "column": "src_ip",
+            "label": "내부 출발지"
+          },
+          {
+            "column": "src_port",
+            "label": "내부 포트"
+          },
+          {
+            "column": "src_hostname",
+            "label": "호스트"
+          },
+          {
+            "column": "user",
+            "label": "사용자"
+          },
+          {
+            "column": "dst_ip",
+            "label": "목적지"
+          },
+          {
+            "column": "dst_port",
+            "label": "목적지 포트"
+          },
+          {
+            "column": "nat_type",
+            "label": "NAT"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "nat_src_ip",
+              "nat_src_port",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "nat_src_ip",
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
         }
       }
     },
@@ -7306,6 +8399,70 @@
           }
         ]
       }
+    },
+    "fw.open_alerts": {
+      "$comment": "유형 탭 알람 띠(CC1): 방화벽 기본 알람 룰의 열린 알람. 알람에는 장비 유형 칸이 없어 룰로 고른다(README §4.35 V35).",
+      "version": "v0",
+      "id": "fw.open_alerts",
+      "spec_ref": "CC1",
+      "title": "방화벽 알람",
+      "question": "방화벽 대표 위협 알람이 열려 있나?",
+      "group": "device_type",
+      "source": {
+        "kind": "alerts",
+        "limit": 20,
+        "rule_ids": [
+          "fw.mass_block_same_src"
+        ]
+      },
+      "viz": {
+        "kind": "list",
+        "highlight_new": true,
+        "columns": [
+          {
+            "column": "severity",
+            "label": "심각도"
+          },
+          {
+            "column": "rule_title",
+            "label": "알람"
+          },
+          {
+            "column": "scope_name",
+            "label": "대상"
+          },
+          {
+            "column": "fire_count",
+            "label": "묶인 건수",
+            "unit": "count"
+          },
+          {
+            "column": "handling_state",
+            "label": "처리"
+          },
+          {
+            "column": "last_at",
+            "label": "마지막",
+            "unit": "timestamp"
+          }
+        ]
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "Alerts 화면"
+          }
+        ],
+        "target": {
+          "screen": "alerts"
+        }
+      },
+      "device_types": [
+        "NGFW"
+      ]
     },
     "fw.scan_sources": {
       "$comment": "BH1 포트 스캔(A21): 출발지별 고유 목적지 포트 ≥ 20인 출발지를 엔진이 limit 전에 고른다(having, IR §3.6) — 건수 순위 밖의 느린 스캔도 후보다(A19 결정 4 해결). 꼬리표: 고유 목적지 ≤ 3 = 포트 스캔, 그 밖 = 넓게 두드림. 호스트 훑기는 fw.sweep_sources(having은 and만이라 '포트 ≥ 20 또는 목적지 ≥ 20'을 질의 하나로 못 쓴다). 고유 수는 근사(HLL) — 경계 20 근처는 엔진마다 들고 날 수 있다(IR 3.39).",
@@ -8049,6 +9206,79 @@
         ]
       }
     },
+    "ips.category_trend": {
+      "$comment": "I3: 공격 유형(카테고리)이 기간 동안 어떻게 변했나. threat_category는 threat 롤업 차원이다.",
+      "version": "v0",
+      "id": "ips.category_trend",
+      "spec_ref": "I3",
+      "title": "공격 유형 추이",
+      "question": "공격 유형(카테고리)이 어떻게 변해 왔나?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "threat_category"
+          ],
+          "limit": 8
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stacked_bar",
+        "measures": [
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count"
+          }
+        ],
+        "series": "threat_category"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "threat_category"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "threat_category"
+            ]
+          },
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "threat_category",
+            "to": "threat_category"
+          }
+        ]
+      }
+    },
     "ips.detect_eps": {
       "version": "v0",
       "$comment": "BL1: 탐지 EPS + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3).",
@@ -8534,6 +9764,270 @@
         ]
       }
     },
+    "ips.fp_candidates": {
+      "$comment": "I6: 오탐 의심 — 한 공격명이 많은데 출발지가 몇 개뿐(꼬리표 '출발지 적음')이거나 같은 목적지에만 몰린다. distinct는 원본이다. 꼬리표는 판정이 아니라 살펴볼 후보 표시다.",
+      "version": "v0",
+      "id": "ips.fp_candidates",
+      "spec_ref": "I6",
+      "title": "오탐 의심 공격명",
+      "question": "한 공격명이 대량인데 출발지는 몇 개뿐인가? (오탐 후보)",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "signature"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "distinct_count",
+              "field": "src_ip",
+              "alias": "sources"
+            },
+            {
+              "op": "distinct_count",
+              "field": "dst_ip",
+              "alias": "targets"
+            }
+          ],
+          "sort": [
+            {
+              "key": "count",
+              "order": "desc"
+            }
+          ],
+          "limit": 30
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "signature",
+            "label": "공격명"
+          },
+          {
+            "column": "fp_hint",
+            "label": "후보"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          },
+          {
+            "column": "sources",
+            "label": "고유 출발지",
+            "unit": "count"
+          },
+          {
+            "column": "targets",
+            "label": "고유 목적지",
+            "unit": "count"
+          }
+        ],
+        "tags": {
+          "name": "fp_hint",
+          "label": "후보",
+          "rules": [
+            {
+              "value": "few_sources",
+              "label": "출발지 적음",
+              "tone": "warning",
+              "when": [
+                {
+                  "column": "sources",
+                  "lte": 2
+                },
+                {
+                  "column": "count",
+                  "gte": 100
+                }
+              ]
+            },
+            {
+              "value": "one_target",
+              "label": "목적지 하나",
+              "tone": "info",
+              "when": [
+                {
+                  "column": "targets",
+                  "lte": 1
+                },
+                {
+                  "column": "count",
+                  "gte": 100
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "signature",
+            "to": "signature"
+          }
+        ]
+      }
+    },
+    "ips.high_sev_allowed": {
+      "$comment": "I5: 고위험(high_severity)인데 막지 않은 탐지(action allow·detect) — 탐지만 하는 센서·예외 정책의 빈틈. 최신순 원본 목록.",
+      "version": "v0",
+      "id": "ips.high_sev_allowed",
+      "spec_ref": "I5",
+      "title": "막지 못한 고위험 탐지",
+      "question": "고위험인데 허용되거나 탐지만 된 것은 무엇인가?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "search",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          },
+          {
+            "op": "in",
+            "field": "action",
+            "values": [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "string",
+                "value": "detect"
+              }
+            ]
+          }
+        ],
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 20,
+        "fields": [
+          "event_time",
+          "device_id",
+          "severity",
+          "signature",
+          "src_ip",
+          "dst_ip",
+          "dst_port",
+          "action"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "tone": "alert",
+        "highlight_new": true,
+        "columns": [
+          {
+            "column": "event_time",
+            "label": "시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "severity",
+            "label": "위험도"
+          },
+          {
+            "column": "signature",
+            "label": "공격명"
+          },
+          {
+            "column": "src_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "dst_ip",
+            "label": "목적지"
+          },
+          {
+            "column": "dst_port",
+            "label": "포트"
+          },
+          {
+            "column": "action",
+            "label": "조치"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
+        }
+      }
+    },
     "ips.high_severity_count": {
       "version": "v0",
       "id": "ips.high_severity_count",
@@ -8930,6 +10424,178 @@
           {
             "column": "signature",
             "to": "signature"
+          }
+        ]
+      }
+    },
+    "ips.open_alerts": {
+      "$comment": "유형 탭 알람 띠(CC1): IPS 기본 알람 룰의 열린 알람(README §4.35 V35).",
+      "version": "v0",
+      "id": "ips.open_alerts",
+      "spec_ref": "CC1",
+      "title": "IPS 알람",
+      "question": "IPS 대표 위협 알람이 열려 있나?",
+      "group": "device_type",
+      "source": {
+        "kind": "alerts",
+        "limit": 20,
+        "rule_ids": [
+          "ips.high_severity_attack"
+        ]
+      },
+      "viz": {
+        "kind": "list",
+        "highlight_new": true,
+        "columns": [
+          {
+            "column": "severity",
+            "label": "심각도"
+          },
+          {
+            "column": "rule_title",
+            "label": "알람"
+          },
+          {
+            "column": "scope_name",
+            "label": "대상"
+          },
+          {
+            "column": "fire_count",
+            "label": "묶인 건수",
+            "unit": "count"
+          },
+          {
+            "column": "handling_state",
+            "label": "처리"
+          },
+          {
+            "column": "last_at",
+            "label": "마지막",
+            "unit": "timestamp"
+          }
+        ]
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "Alerts 화면"
+          }
+        ],
+        "target": {
+          "screen": "alerts"
+        }
+      },
+      "device_types": [
+        "IPS"
+      ]
+    },
+    "ips.outbound_sources": {
+      "$comment": "I8: 내부에서 밖으로 나가는 탐지(direction = outbound)의 출발지 — 감염 의심 단말. 방향 값은 장비 코드에서 바꾼 것으로 Aips_Event는 추정이다(dictionaries/direction.json aips_pkt_dir, type-content I6·I8). 사용자 이름은 Aips_Event·Aips_Blacklist만 준다.",
+      "version": "v0",
+      "id": "ips.outbound_sources",
+      "spec_ref": "I8",
+      "title": "밖으로 나가는 탐지 출발지",
+      "question": "내부에서 밖으로 나가다 탐지된 단말은 누구인가? (감염 의심)",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "direction",
+            "value": {
+              "type": "string",
+              "value": "outbound"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip",
+            "src_user_full_name"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "distinct_count",
+              "field": "signature",
+              "alias": "signatures"
+            }
+          ],
+          "sort": [
+            {
+              "key": "count",
+              "order": "desc"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "내부 출발지"
+          },
+          {
+            "column": "src_user_full_name",
+            "label": "사용자"
+          },
+          {
+            "column": "signatures",
+            "label": "공격명 수",
+            "unit": "count"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
+        "target": {
+          "board": "analysis.target"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "ip"
           }
         ]
       }
@@ -10417,6 +12083,118 @@
         "DDOS"
       ]
     },
+    "security.high_severity_feed": {
+      "$comment": "T2·type-content §4.5: 통합 Monitor의 장비 전체 고위험 흐름. ips.high_severity_feed(IPS 탭)와 같은 질의지만 갈래가 통합이고 장비 유형 칩이 셋이다 — 범위가 달라 T4에 걸리지 않는다. 그래서 통합 탭에서 ips.high_severity_feed를 뺐다.",
+      "version": "v0",
+      "id": "security.high_severity_feed",
+      "spec_ref": "M-IPS6",
+      "title": "장비 전체 고위험 흐름",
+      "question": "지금 모든 보안 장비에서 들어오는 위험한 탐지는 무엇인가?",
+      "group": "integrated",
+      "device_types": [
+        "NGFW",
+        "IPS",
+        "DDOS"
+      ],
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "search",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          }
+        ],
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 20,
+        "fields": [
+          "event_time",
+          "device_id",
+          "device_type",
+          "src_ip",
+          "dst_ip",
+          "signature",
+          "severity",
+          "action"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "highlight_new": true,
+        "columns": [
+          {
+            "column": "event_time",
+            "label": "시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "device_type",
+            "label": "장비 유형"
+          },
+          {
+            "column": "severity",
+            "label": "위험도"
+          },
+          {
+            "column": "signature",
+            "label": "공격명"
+          },
+          {
+            "column": "src_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "dst_ip",
+            "label": "목적지"
+          },
+          {
+            "column": "action",
+            "label": "조치"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
+        }
+      }
+    },
     "security.multi_device_sources": {
       "version": "v0",
       "$comment": "통합 탭(SC2-D15) 연계 위젯 — 같은 출발지가 방화벽 차단·IPS 탐지·DDoS 탐지 중 몇 종류의 장비에서 보였나(v2 §4.13 '여러 장비에서 보인 출발지', RK1 위험 점수의 '장비 여러 종' 항목의 재료). 위협 로그(category threat)는 IPS·방화벽 IPS 기능·DDoS 탐지가 모두 내고, 방화벽 차단은 traffic의 막은 조치(blocked_action과 같은 값)다. 상수 참조는 조건 목록의 맨 위에서만 쓸 수 있어 or 안에 값을 그대로 적었다 — blocked_action을 바꾸면 여기도 바꾼다. 장비 유형 수 내림차순.",
@@ -11044,6 +12822,115 @@
         ]
       }
     },
+    "analysis.firewall": {
+      "$comment": "A27(type-content §4.4 A 칸 방화벽): F12 차단 뒤 허용·F22 NAT 거슬러 찾기·F10 새 존 흐름. 같은 탭의 analysis.audit(VPN·관리자 감사)보다 order가 작아 탭의 기본 보드다(README §4.34).",
+      "version": "v0",
+      "id": "analysis.firewall",
+      "title": "방화벽 트래픽 분석",
+      "description": "차단 뒤 허용된 출발지, NAT 거슬러 찾기, 처음 생긴 존 흐름을 깊이 본다.",
+      "menu": {
+        "section": "analysis",
+        "order": 15,
+        "label": "트래픽 분석",
+        "tab": "firewall",
+        "tab_label": "방화벽"
+      },
+      "device_types": [
+        "NGFW"
+      ],
+      "device_selector": true,
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d",
+          "30d"
+        ],
+        "max_range": "90d"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "fw.denied_then_allowed",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 5
+          },
+          {
+            "widget": "fw.nat_lookup",
+            "x": 0,
+            "y": 5,
+            "w": 12,
+            "h": 6
+          },
+          {
+            "widget": "fw.new_zone_flows",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "analysis.ips": {
+      "$comment": "A27(type-content §4.4 A 칸 IPS, 빈 탭 채우기): I6 오탐 의심, I5 차단 vs 탐지만(옛 analysis.ips_block_detect의 위젯), 조치별 탐지 추이. TC-D1: 방화벽 IPS 기능 로그도 이 탭(보드 device_types = IPS·NGFW).",
+      "version": "v0",
+      "id": "analysis.ips",
+      "title": "IPS 탐지 분석",
+      "description": "오탐 의심 공격명, 막은 것과 탐지만 한 것, 조치별 탐지 추이를 깊이 본다.",
+      "menu": {
+        "section": "analysis",
+        "order": 30,
+        "label": "탐지 분석",
+        "tab": "ips",
+        "tab_label": "IPS"
+      },
+      "device_types": [
+        "IPS",
+        "NGFW"
+      ],
+      "device_selector": true,
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d",
+          "30d"
+        ],
+        "max_range": "90d"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "ips.fp_candidates",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 6
+          },
+          {
+            "widget": "analysis.block_vs_detect",
+            "x": 0,
+            "y": 6,
+            "w": 12,
+            "h": 6
+          },
+          {
+            "widget": "ips.detect_trend",
+            "x": 0,
+            "y": 12,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
     "analysis.ips_block_detect": {
       "$comment": "A-IPS1 차단 vs 탐지만 (A15, security-content.md §4.4). 메뉴가 없는 드릴다운 전용 화면(SC-D7) — Dashboard D2(위협 탐지 건수)에서 연다. 장비 유형을 가리지 않는다(D2가 모든 장비의 threat를 센다). 원본을 훑지 않는다 — 두 위젯 모두 threat 롤업.",
       "version": "v0",
@@ -11256,7 +13143,7 @@
       }
     },
     "dashboard.ddos": {
-      "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다. A27: DD9 들어오는 트래픽 기준선.",
       "version": "v0",
       "id": "dashboard.ddos",
       "title": "대시보드 — DDoS",
@@ -11336,12 +13223,19 @@
             "y": 7,
             "w": 8,
             "h": 4
+          },
+          {
+            "widget": "ddos.inbound_baseline",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 4
           }
         ]
       }
     },
     "dashboard.firewall": {
-      "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다. A27: F17 VPN 로그인 실패 수를 타일 줄에(type-content §4.4 D 칸). F21 터널 실패 목록은 관제 방화벽 탭(대시보드·관제 중복 없음).",
       "version": "v0",
       "id": "dashboard.firewall",
       "title": "대시보드 — 방화벽",
@@ -11373,21 +13267,28 @@
             "widget": "dashboard.blocked_count",
             "x": 0,
             "y": 0,
-            "w": 4,
+            "w": 3,
             "h": 2
           },
           {
             "widget": "fw.distinct_sources",
-            "x": 4,
+            "x": 3,
             "y": 0,
-            "w": 4,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "audit.vpn_auth_fail_count",
+            "x": 6,
+            "y": 0,
+            "w": 3,
             "h": 2
           },
           {
             "widget": "dashboard.disconnected_devices",
-            "x": 8,
+            "x": 9,
             "y": 0,
-            "w": 4,
+            "w": 3,
             "h": 2
           },
           {
@@ -11430,7 +13331,7 @@
       }
     },
     "dashboard.ips": {
-      "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다. A27: I3 공격 유형 추이.",
       "version": "v0",
       "id": "dashboard.ips",
       "title": "대시보드 — IPS",
@@ -11535,12 +13436,19 @@
             "y": 11,
             "w": 12,
             "h": 4
+          },
+          {
+            "widget": "ips.category_trend",
+            "x": 0,
+            "y": 15,
+            "w": 12,
+            "h": 4
           }
         ]
       }
     },
     "dashboard.overview": {
-      "$comment": "J39(type-tabs T3): Dashboard 통합 탭 — 장비를 가로지르는 상태 요약(24h)만(T2). 유형 전용 정보는 그 유형 탭에, 통합에서는 탭 머리 숫자가 대신한다.",
+      "$comment": "J39(type-tabs T3): Dashboard 통합 탭 — 장비를 가로지르는 상태 요약(24h)만(T2). 유형 전용 정보는 그 유형 탭에, 통합에서는 탭 머리 숫자가 대신한다. A27: ips.new_signatures(IPS 탭에 있다)를 빼고 그 자리에 알람 요약 alerts.open_by_severity(열린 알람 심각도별 — 목록은 관제 통합 탭)(CC1, type-content §4.5).",
       "version": "v0",
       "id": "dashboard.overview",
       "title": "대시보드 — 통합",
@@ -11636,7 +13544,7 @@
             "refresh_s": 300
           },
           {
-            "widget": "ips.new_signatures",
+            "widget": "alerts.open_by_severity",
             "x": 6,
             "y": 11,
             "w": 6,
@@ -12054,7 +13962,7 @@
       }
     },
     "monitor.ddos": {
-      "$comment": "J39(type-tabs T3): 보안 관제 DDoS 탭 — 옛 monitor.security 보기 'ddos'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): 보안 관제 DDoS 탭 — 옛 monitor.security 보기 'ddos'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
       "version": "v0",
       "id": "monitor.ddos",
       "title": "보안 관제 — DDoS",
@@ -12089,94 +13997,122 @@
         "columns": 12,
         "items": [
           {
-            "widget": "ddos.attack_timeline",
+            "widget": "ddos.open_alerts",
             "x": 0,
             "y": 0,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "ddos.attack_timeline",
+            "x": 0,
+            "y": 3,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ddos.attack_table",
             "x": 0,
-            "y": 4,
+            "y": 7,
             "w": 7,
             "h": 5
           },
           {
             "widget": "ddos.attack_types",
             "x": 7,
-            "y": 4,
+            "y": 7,
             "w": 5,
             "h": 5
           },
           {
             "widget": "ddos.attacks_by_zone",
             "x": 0,
-            "y": 9,
+            "y": 12,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.zone_detections",
             "x": 6,
-            "y": 9,
+            "y": 12,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.traffic_inout",
             "x": 0,
-            "y": 13,
+            "y": 16,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ddos.zone_traffic",
             "x": 0,
-            "y": 17,
+            "y": 20,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ddos.pass_vs_drop",
             "x": 0,
-            "y": 21,
+            "y": 24,
             "w": 8,
             "h": 4
           },
           {
             "widget": "ddos.drop_ratio",
             "x": 8,
-            "y": 21,
+            "y": 24,
             "w": 4,
             "h": 4
           },
           {
             "widget": "ddos.attack_rate_by_zone",
             "x": 0,
-            "y": 25,
+            "y": 28,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.device_resources",
             "x": 6,
-            "y": 25,
+            "y": 28,
             "w": 6,
             "h": 4
           },
           {
             "widget": "ddos.health_layers",
             "x": 0,
-            "y": 29,
+            "y": 32,
             "w": 12,
             "h": 5
+          },
+          {
+            "widget": "ddos.top_targets",
+            "x": 0,
+            "y": 37,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ddos.port_status",
+            "x": 6,
+            "y": 37,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ddos.drop_by_defense",
+            "x": 0,
+            "y": 42,
+            "w": 12,
+            "h": 4
           }
         ]
       }
     },
     "monitor.firewall": {
-      "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
       "version": "v0",
       "id": "monitor.firewall",
       "title": "보안 관제 — 방화벽",
@@ -12212,72 +14148,79 @@
         "columns": 12,
         "items": [
           {
-            "widget": "fw.allow_eps",
+            "widget": "fw.open_alerts",
             "x": 0,
             "y": 0,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "fw.allow_eps",
+            "x": 0,
+            "y": 3,
             "w": 4,
             "h": 2
           },
           {
             "widget": "fw.block_eps",
             "x": 4,
-            "y": 0,
+            "y": 3,
             "w": 4,
             "h": 2
           },
           {
             "widget": "fw.block_ratio",
             "x": 8,
-            "y": 0,
+            "y": 3,
             "w": 4,
             "h": 2
           },
           {
             "widget": "fw.allow_deny_trend",
             "x": 0,
-            "y": 2,
+            "y": 5,
             "w": 12,
             "h": 4
           },
           {
             "widget": "fw.top_blocked_sources",
             "x": 0,
-            "y": 6,
+            "y": 9,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.zone_flows",
             "x": 6,
-            "y": 6,
+            "y": 9,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.top_blocked_ports",
             "x": 0,
-            "y": 11,
+            "y": 14,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.top_policies",
             "x": 6,
-            "y": 11,
+            "y": 14,
             "w": 6,
             "h": 5
           },
           {
             "widget": "fw.device_resources",
             "x": 0,
-            "y": 16,
+            "y": 19,
             "w": 12,
             "h": 4
           },
           {
             "widget": "fw.scan_sources",
             "x": 0,
-            "y": 20,
+            "y": 23,
             "w": 6,
             "h": 5,
             "refresh_s": 60
@@ -12285,16 +14228,44 @@
           {
             "widget": "fw.sweep_sources",
             "x": 6,
-            "y": 20,
+            "y": 23,
             "w": 6,
             "h": 5,
             "refresh_s": 60
+          },
+          {
+            "widget": "fw.intel_hits_by_kind",
+            "x": 0,
+            "y": 28,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.cnc_hosts",
+            "x": 6,
+            "y": 28,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.vpn_fail_users",
+            "x": 0,
+            "y": 33,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.vpn_tunnel_failures",
+            "x": 6,
+            "y": 33,
+            "w": 6,
+            "h": 5
           }
         ]
       }
     },
     "monitor.ips": {
-      "$comment": "J39(type-tabs T3): 보안 관제 IPS 탭 — 옛 monitor.security 보기 'ips'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): 보안 관제 IPS 탭 — 옛 monitor.security 보기 'ips'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
       "version": "v0",
       "id": "monitor.ips",
       "title": "보안 관제 — IPS",
@@ -12331,80 +14302,101 @@
         "columns": 12,
         "items": [
           {
-            "widget": "ips.detect_eps",
+            "widget": "ips.open_alerts",
             "x": 0,
             "y": 0,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "ips.detect_eps",
+            "x": 0,
+            "y": 3,
             "w": 6,
             "h": 2
           },
           {
             "widget": "ips.high_severity_count",
             "x": 6,
-            "y": 0,
+            "y": 3,
             "w": 6,
             "h": 2
           },
           {
             "widget": "ips.detect_trend_baseline",
             "x": 0,
-            "y": 2,
+            "y": 5,
             "w": 12,
             "h": 4
           },
           {
             "widget": "ips.top_signatures",
             "x": 0,
-            "y": 6,
+            "y": 9,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.high_severity_feed",
             "x": 6,
-            "y": 6,
+            "y": 9,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.top_attackers",
             "x": 0,
-            "y": 11,
+            "y": 14,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.top_targets",
             "x": 6,
-            "y": 11,
+            "y": 14,
             "w": 6,
             "h": 5
           },
           {
             "widget": "ips.direction_split",
             "x": 0,
-            "y": 16,
+            "y": 19,
             "w": 4,
             "h": 4
           },
           {
             "widget": "ips.inspect_vs_detect",
             "x": 4,
-            "y": 16,
+            "y": 19,
             "w": 8,
             "h": 4
           },
           {
             "widget": "ips.device_resources",
             "x": 0,
-            "y": 20,
+            "y": 23,
             "w": 12,
             "h": 4
+          },
+          {
+            "widget": "ips.high_sev_allowed",
+            "x": 0,
+            "y": 27,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ips.outbound_sources",
+            "x": 6,
+            "y": 27,
+            "w": 6,
+            "h": 5
           }
         ]
       }
     },
     "monitor.overview": {
-      "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다.",
+      "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다. A27: ips.high_severity_feed(IPS 탭) 대신 장비 전체 security.high_severity_feed, 열린 알람 수·목록(CC1 — 심각도별은 Dashboard 통합 탭, type-content §4.5).",
       "version": "v0",
       "id": "monitor.overview",
       "title": "보안 관제 — 통합",
@@ -12447,7 +14439,7 @@
             "h": 2
           },
           {
-            "widget": "ips.high_severity_feed",
+            "widget": "security.high_severity_feed",
             "x": 4,
             "y": 0,
             "w": 8,
@@ -12479,6 +14471,20 @@
             "x": 8,
             "y": 6,
             "w": 4,
+            "h": 5
+          },
+          {
+            "widget": "alerts.open_count",
+            "x": 0,
+            "y": 11,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "alerts.open_list",
+            "x": 4,
+            "y": 11,
+            "w": 8,
             "h": 5
           }
         ]

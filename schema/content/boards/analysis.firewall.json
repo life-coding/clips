@@ -1,0 +1,54 @@
+{
+  "$comment": "A27(type-content §4.4 A 칸 방화벽): F12 차단 뒤 허용·F22 NAT 거슬러 찾기·F10 새 존 흐름. 같은 탭의 analysis.audit(VPN·관리자 감사)보다 order가 작아 탭의 기본 보드다(README §4.34).",
+  "version": "v0",
+  "id": "analysis.firewall",
+  "title": "방화벽 트래픽 분석",
+  "description": "차단 뒤 허용된 출발지, NAT 거슬러 찾기, 처음 생긴 존 흐름을 깊이 본다.",
+  "menu": {
+    "section": "analysis",
+    "order": 15,
+    "label": "트래픽 분석",
+    "tab": "firewall",
+    "tab_label": "방화벽"
+  },
+  "device_types": [
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d",
+      "30d"
+    ],
+    "max_range": "90d"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "fw.denied_then_allowed",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      },
+      {
+        "widget": "fw.nat_lookup",
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 6
+      },
+      {
+        "widget": "fw.new_zone_flows",
+        "x": 0,
+        "y": 11,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

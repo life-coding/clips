@@ -1,0 +1,108 @@
+{
+  "$comment": "DD7: 방어 기능(임계·GeoIP·연결 제한·Anti-Spoofing·시그니처 — 방어 기능 상태 11개 모듈)마다 막은 양. 그 모듈만 filter_status를 매핑하므로 exists filter_status로 고르고(bridgePort의 drop은 빠진다) module_id로 나눈다. filter_status는 롤업 차원이 아니라 원본(metrics 30일). v2 DL5 '없음'은 A18 PR 2 이후 사실과 다르다(type-content §4.3).",
+  "version": "v0",
+  "id": "ddos.drop_by_defense",
+  "spec_ref": "DD7",
+  "title": "방어 기능별 차단량",
+  "question": "어느 방어 기능이 얼마나 막았나?",
+  "group": "device_type",
+  "scope": {
+    "category": "metrics",
+    "device_type": "DDOS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "exists",
+        "field": "filter_status"
+      },
+      {
+        "op": "eq",
+        "field": "outcome",
+        "value": {
+          "type": "string",
+          "value": "drop"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        },
+        {
+          "op": "sum",
+          "field": "pkts"
+        }
+      ],
+      "group_by": [
+        "module_id"
+      ],
+      "limit": 12
+    },
+    "auto_interval": true
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "sum_bytes",
+        "label": "bps",
+        "unit": "bps",
+        "rate": {
+          "multiplier": 8
+        }
+      },
+      {
+        "column": "sum_pkts",
+        "label": "pps",
+        "unit": "pps",
+        "rate": {
+          "multiplier": 1
+        }
+      }
+    ],
+    "series": "module_id"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "module_id"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "module_id"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "module_id",
+        "to": "module_id"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

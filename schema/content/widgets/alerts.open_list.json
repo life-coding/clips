@@ -1,0 +1,58 @@
+{
+  "$comment": "통합 탭 알람 요약(CC1): 열린 알람 목록, 심각도 → 마지막 발생 순(AL-R6). 모든 룰·장비(사용자 룰 포함).",
+  "version": "v0",
+  "id": "alerts.open_list",
+  "spec_ref": "CC1",
+  "title": "열린 알람",
+  "question": "지금 처리해야 할 알람은 무엇인가? (심각도 높은 순)",
+  "group": "integrated",
+  "source": {
+    "kind": "alerts",
+    "limit": 20
+  },
+  "viz": {
+    "kind": "list",
+    "highlight_new": true,
+    "columns": [
+      {
+        "column": "severity",
+        "label": "심각도"
+      },
+      {
+        "column": "rule_title",
+        "label": "알람"
+      },
+      {
+        "column": "scope_name",
+        "label": "대상"
+      },
+      {
+        "column": "fire_count",
+        "label": "묶인 건수",
+        "unit": "count"
+      },
+      {
+        "column": "handling_state",
+        "label": "처리"
+      },
+      {
+        "column": "last_at",
+        "label": "마지막",
+        "unit": "timestamp"
+      }
+    ]
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "Alerts 화면"
+      }
+    ],
+    "target": {
+      "screen": "alerts"
+    }
+  }
+}

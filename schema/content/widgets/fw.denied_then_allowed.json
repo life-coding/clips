@@ -1,0 +1,157 @@
+{
+  "$comment": "F12(type-content.md §4.1, v2 CO1·BH5): 차단을 거듭한 출발지가 같은 기간에 허용 연결을 얻었나. 원천 = 출발지별 차단(3건 이상, having), 보조 질의 = 그 출발지들의 허용(then src_ip ← main). 단계 잇기(chain, README §4.24)가 출발지마다 차단 → 허용 순서를 맞춘 행만 보인다. IP 차원이 롤업에 없어 원본(TC-N1 — Analysis라 기간을 사용자가 고른다).",
+  "version": "v0",
+  "id": "fw.denied_then_allowed",
+  "spec_ref": "F12",
+  "title": "차단 뒤 허용된 출발지",
+  "question": "차단을 거듭하던 출발지가 결국 허용된 적이 있나? (뚫림 후보)",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "min",
+          "field": "event_time",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        }
+      ],
+      "having": [
+        {
+          "key": "count",
+          "op": "gte",
+          "value": {
+            "type": "int64",
+            "value": 3
+          }
+        }
+      ],
+      "sort": [
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 500
+    },
+    "inputs": [
+      {
+        "id": "allowed",
+        "kind": "stats",
+        "scope": {
+          "category": "traffic"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "min",
+              "field": "event_time",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 500
+        },
+        "then": [
+          {
+            "input": "main",
+            "column": "src_ip",
+            "field": "src_ip",
+            "type": "ip"
+          }
+        ]
+      }
+    ]
+  },
+  "basis": "raw",
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "chain",
+    "key": "src_ip",
+    "stages": [
+      {
+        "id": "denied",
+        "label": "차단",
+        "first": "first_seen",
+        "last": "last_seen",
+        "count": "count"
+      },
+      {
+        "id": "allowed",
+        "label": "허용",
+        "input": "allowed",
+        "first": "first_seen",
+        "last": "last_seen",
+        "count": "count"
+      }
+    ],
+    "tolerance_s": 60,
+    "rows": 10
+  },
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

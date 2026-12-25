@@ -14,6 +14,7 @@ import static dev.clipsplatform.data.query.content.ContentJson.optionalText;
 import static dev.clipsplatform.data.query.content.ContentJson.text;
 
 import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonBool;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.util.ArrayList;
@@ -68,6 +69,16 @@ final class QueryBudget {
      */
     static void check(JsonObject widget, Optional<String> maxRange, String where) {
         JsonObject source = object(widget.find("source").orElse(null), where + ".source");
+        if (optionalText(source, "kind").filter("alerts"::equals).isPresent()) {
+            // §4.35: 알람 원천은 룰마다 요청 하나다. 보조 질의·비교·기준선이 없다(V10).
+            int rules = source.find("rule_ids").filter(JsonArray.class::isInstance)
+                    .map(a -> ((JsonArray) a).items().size()).orElse(0);
+            if (Math.max(1, rules) > MAX_QUERIES) {
+                throw new IllegalStateException(where + ": 알람 요청이 " + rules + "개다 — 위젯 하나에 " + MAX_QUERIES
+                        + "개까지(룰마다 하나, README §4.28·§4.35)");
+            }
+            return;
+        }
         Map<String, JsonObject> queries = queries(source, where);
         requireAcyclic(queries, where);
 

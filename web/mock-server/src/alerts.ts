@@ -143,7 +143,7 @@ const RULES: readonly AlertRule[] = [
     group_by: ['src_ip', 'dst_ip'],
   }),
   rule({
-    id: 'ddos.attack_started',
+    id: 'ddos.attack_start',
     kind: 'realtime',
     title: 'DDoS: 공격 시작',
     applies_to: ['DDOS'],
@@ -261,7 +261,7 @@ export class AlertStore {
         ],
       },
       {
-        id: 'A-1041', ruleId: 'ddos.attack_started', severity: 'critical',
+        id: 'A-1041', ruleId: 'ddos.attack_start', severity: 'critical',
         scope: { type: 'device', id: '3', name: 'dc-ddos-01', siteId: 1 }, groups: [['dst_ip', '10.10.0.20']],
         firstMs: startMs - 17 * min, lastMs: startMs - 17 * min, count: 1, fireCount: 1, handling: 'assigned', condition: 'active', assignee: lee.id,
         filter: { op: 'and', nodes: [intEq('device_id', 3), strEq('attack_phase', 'start'), ipEq('dst_ip', '10.10.0.20')] },
@@ -423,6 +423,10 @@ export class AlertStore {
     for (const state of states) if (!HANDLING_STATES.includes(state as HandlingState)) throw badRequest(`handling_state 값이 아니다: ${state.slice(0, 32)}`);
     const severities = params.getAll('severity');
     for (const severity of severities) if (!(severity in SEVERITY_RANK)) throw badRequest(`severity 값이 아니다: ${severity.slice(0, 32)}`);
+    // 룰 종류(`kind`)·룰(`rule_id`) — 위젯 알람 원천(spec/content README §4.35)이 유형 탭에서 룰로 고른다.
+    const kinds = params.getAll('kind');
+    for (const kind of kinds) if (!['realtime', 'periodic', 'health'].includes(kind)) throw badRequest(`kind 값이 아니다: ${kind.slice(0, 32)}`);
+    const ruleId = params.get('rule_id');
     const condition = params.get('condition_state');
     if (condition !== null && condition !== 'active' && condition !== 'cleared') throw badRequest('condition_state는 active·cleared 중 하나다.');
     const sort = params.get('sort') ?? 'severity';
@@ -444,6 +448,8 @@ export class AlertStore {
       .filter((alert) => states.length === 0 || states.includes(alert.handling_state))
       .filter((alert) => severities.length === 0 || severities.includes(alert.severity))
       .filter((alert) => condition === null || alert.condition_state === condition)
+      .filter((alert) => kinds.length === 0 || kinds.includes(alert.kind))
+      .filter((alert) => ruleId === null || alert.rule_id === ruleId)
       .filter((alert) => assignee === null || alert.assignee?.id === assignee)
       .filter((alert) => from === null || alert.last_at >= from)
       .filter((alert) => to === null || alert.last_at < to)

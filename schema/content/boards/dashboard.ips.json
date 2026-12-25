@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다.",
+  "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다. A27: I3 공격 유형 추이.",
   "version": "v0",
   "id": "dashboard.ips",
   "title": "대시보드 — IPS",
@@ -102,6 +102,13 @@
         "widget": "dashboard.week_heatmap",
         "x": 0,
         "y": 11,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ips.category_trend",
+        "x": 0,
+        "y": 15,
         "w": 12,
         "h": 4
       }

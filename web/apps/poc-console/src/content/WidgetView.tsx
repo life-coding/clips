@@ -225,9 +225,11 @@ export function WidgetView(props: WidgetViewProps) {
     const later = (viz.kind === 'top_table' || viz.kind === 'list') && filtersAfterExtras(viz);
     const filtered =
       (viz.kind === 'top_table' || viz.kind === 'list' || viz.kind === 'stat') && !later ? applyRowFilter(load.data.rows, viz.row_filter, screen) : load.data.rows;
+    // 알람 원천의 막대(README §4.35): 받은 행을 범주(·계열) 값마다 센 표로 바꾼다 — 그 값이 `row_count`다.
+    if (viz.kind === 'bar' && widget.source.kind === 'alerts' && viz.value.column === 'row_count') return countByCategory(filtered, viz.category, viz.series);
     const derive = deriveOf(viz);
     return derive === undefined ? filtered : applyDerive(filtered, derive, viz.kind === 'line');
-  }, [load.data, viz]);
+  }, [load.data, viz, widget.source.kind]);
 
   // list `hide_when_empty`(D12 띠): 거른 뒤 행이 없으면 자리를 비운다(README §4.9).
   if (viz?.kind === 'list' && viz.hide_when_empty === true && load.data !== null && visibleRows.length === 0) return null;
@@ -279,7 +281,7 @@ export function WidgetView(props: WidgetViewProps) {
       ? null
       : `지난 ${lookback.replace(/d$/, '일')}${viz !== null && 'row_filter' in viz && viz.row_filter?.within_range === true ? ' 중 처음' : ''}`;
   // S12 원천 entities(§4.30): 날 단위로 넓혀 읽는다 — ⓘ에 적는다.
-  const daily = widget.source.kind !== 'device_status' && widget.source.request['source'] === 'entities';
+  const daily = widget.source.kind !== 'device_status' && widget.source.kind !== 'alerts' && widget.source.request['source'] === 'entities';
   const anchorNote = anchorSpec === undefined ? null : `기준 구간 ±${anchorSpec.pad ?? '30m'}`.replace(/m$/, '분').replace(/h$/, '시간');
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
   // 숫자 타일의 자세한 값(단위·기간·증감·평소 범위)은 카드 머리 ⓘ 하나에 합친다(J38 — 타일에 ⓘ를 따로 두지 않는다).
@@ -462,6 +464,21 @@ type StatViz = Extract<Viz, { readonly kind: 'stat' }>;
  * 숫자 타일 하나의 값·비교·기준선(카드 머리 ⓘ와 타일 몸이 같은 값을 쓴다 — 따로 셈하면 둘이 어긋날 수 있다).
  * 행·이전 기간 행은 화면이 이미 거른 것이다.
  */
+/** 받은 행을 `category`(+ `series`) 값마다 센 표(`row_count` 칸). 값이 없는 행은 세지 않는다. 알람 원천의 막대가 쓴다(README §4.35). */
+export function countByCategory(rows: readonly ResultRow[], category: string, series: string | undefined): ResultRow[] {
+  const counts = new Map<string, { row: Record<string, unknown>; n: number }>();
+  for (const row of rows) {
+    const value = row[category];
+    if (value === null || value === undefined) continue;
+    const part = series === undefined ? undefined : row[series];
+    const key = JSON.stringify([value, part ?? null]);
+    const hit = counts.get(key);
+    if (hit !== undefined) hit.n += 1;
+    else counts.set(key, { row: series === undefined ? { [category]: value } : { [category]: value, [series]: part ?? null }, n: 1 });
+  }
+  return [...counts.values()].map(({ row, n }) => ({ ...row, row_count: n }) as ResultRow);
+}
+
 function statModel(
   viz: StatViz,
   widget: ContentWidget,
@@ -472,8 +489,8 @@ function statModel(
   const measure = viz.value;
   const spanMs = data.range.toMs - data.range.fromMs;
   const derive = viz.derive as DeriveSpec | undefined;
-  // 장비 상태 원천의 `row_count` = (row_filter로 거른 뒤) 받은 행 수(README §4.13).
-  const countRows = widget.source.kind === 'device_status' && measure.column === 'row_count';
+  // 장비 상태·알람 원천의 `row_count` = (row_filter로 거른 뒤) 받은 행 수(README §4.13·§4.35).
+  const countRows = (widget.source.kind === 'device_status' || widget.source.kind === 'alerts') && measure.column === 'row_count';
   const read = (source: readonly ResultRow[] | null): number | null => {
     if (source === null) return null;
     if (countRows) return source.length;
