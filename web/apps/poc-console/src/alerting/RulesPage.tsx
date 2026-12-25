@@ -41,14 +41,19 @@ import {
   emptyRuleDraft,
   kindReasonsText,
   kindText,
+  defaultsDraftOf,
+  differsFromDefaults,
+  isEmptyOverride,
   overrideDraftErrors,
   overrideDraftOf,
   overrideFields,
   overrideSpecOf,
+  resetOverrideField,
   ruleDraftOf,
   specFromRule,
   thresholdText,
   type OverrideDraft,
+  type OverrideField,
 } from './model.ts';
 import './alerting.css';
 
@@ -458,10 +463,18 @@ function OverrideEditor({
   const first = Object.values(errors)[0]?.[0] ?? null;
   const set = (patch: Partial<OverrideDraft>): void => setDraft((current) => ({ ...current, ...patch }));
   const known = new Set((channels ?? []).map((channel) => channel.id));
+  // 칸 단위 되돌리기(FC1): 응답 `defaults`가 있을 때만. 기본값과 다른 칸 옆에 "기본값: … · 기본값으로"를 둔다.
+  const base = defaultsDraftOf(rule);
+  const differs = differsFromDefaults(draft, rule);
+  const channelName = (id: string): string => (channels ?? []).find((channel) => channel.id === id)?.name ?? id;
+  const revert = (field: OverrideField, shown: string) =>
+    base !== null && differs[field] ? <DefaultHint value={shown} onReset={() => setDraft((current) => resetOverrideField(current, rule, field))} /> : null;
   const save = (): void => {
     if (first !== null || saving) return;
     setSaving(true);
-    putAlertRuleOverride(rule.id, overrideSpecOf(draft, rule)).then(onSaved, (cause: unknown) => {
+    const body = overrideSpecOf(draft, rule);
+    // 모든 칸이 기본값이면 덮어쓰기가 남을 것이 없다 — 빈 본문 PUT 대신 지운다(alerting.yaml AlertRuleDefaults).
+    (base !== null && isEmptyOverride(body) ? deleteAlertRuleOverride(rule.id) : putAlertRuleOverride(rule.id, body)).then(onSaved, (cause: unknown) => {
       setSaving(false);
       setError(cause);
     });
@@ -490,6 +503,7 @@ function OverrideEditor({
         <label className="fw-field als-check">
           <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
           <span>켜기</span>
+          {revert('enabled', base?.enabled === true ? '켜짐' : '꺼짐')}
         </label>
         {rule.kind !== 'health' && rule.threshold != null && (
           <div className="fw-field">
@@ -506,6 +520,7 @@ function OverrideEditor({
               <input className="ds-input als-count" aria-label="건수 임계" inputMode="numeric" maxLength={9} value={draft.countGte} onChange={(event) => set({ countGte: event.target.value.replace(/[^0-9]/g, '') })} />
               <span>건 이상</span>
             </div>
+            {revert('threshold', base === null ? '' : `${durationText(base.window) ?? base.window} 동안 ${Number(base.countGte).toLocaleString('ko-KR')}건 이상`)}
             <FieldError messages={errors['threshold']} />
           </div>
         )}
@@ -519,10 +534,24 @@ function OverrideEditor({
               </option>
             ))}
           </select>
+          {revert('suppress', base === null ? '' : (durationText(base.suppress) ?? base.suppress))}
         </label>
         <ChannelPicker channels={channels} selected={draft.channels} missing={draft.channels.filter((id) => channels !== null && !known.has(id))} onChange={(next) => set({ channels: next })} />
+        {revert('channels', base === null ? '' : base.channels.length === 0 ? '화면 알림만' : base.channels.map(channelName).join(', '))}
         {(channels ?? []).some((channel) => draft.channels.includes(channel.id) && !channel.enabled) && <p className="fw-hint">꺼 둔 채널은 골라도 보내지 않는다 — 채널 화면에서 켠다.</p>}
       </div>
     </Flyout>
+  );
+}
+
+/** 기본값과 다른 칸의 한 줄: "기본값: 15분 · 기본값으로". 누르면 그 칸만 기본값으로(저장 전까지는 초안만 바뀐다). */
+function DefaultHint({ value, onReset }: { readonly value: string; readonly onReset: () => void }) {
+  return (
+    <span className="fw-hint als-default">
+      기본값: {value}{' '}
+      <button type="button" className="als-default__reset" onClick={onReset}>
+        기본값으로
+      </button>
+    </span>
   );
 }

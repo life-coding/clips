@@ -80,31 +80,35 @@ class ContentPackAlertsTest {
     }
 
     @Test
-    @DisplayName("실제 콘텐츠의 알람 위젯이 통과한다 — 통합 탭은 룰 없이, 유형 탭은 그 유형의 룰로")
+    @DisplayName("실제 콘텐츠의 알람 위젯이 통과한다 — 통합 탭·유형 탭 모두 룰 없이(유형 탭은 화면이 device_type_code로 고른다, FC1)")
     void realPackPasses() {
         Pack p = Pack.read();
         assertDoesNotThrow(p::build);
         assertEquals(List.of("NGFW"), p.rules().get("fw.mass_block_same_src"));
         assertEquals(List.of(ContentPack.APPLIES_TO_ANY), p.rules().get("sys.device_log_gap"));
         assertTrue(p.widget("alerts.open_count").path("source").path("rule_ids").isMissingNode());
-        assertEquals("ddos.attack_start", p.widget("ddos.open_alerts").path("source").path("rule_ids").get(0).asText());
+        // 유형 탭 위젯이 룰을 고르면 사용자 룰(user.*) 알람이 빠진다(A27 남은 문제 ②) — 실제 콘텐츠는 두지 않는다.
+        for (String id : List.of("fw.open_alerts", "ips.open_alerts", "ddos.open_alerts")) {
+            assertTrue(p.widget(id).path("source").path("rule_ids").isMissingNode(), id);
+        }
     }
 
     @Test
-    @DisplayName("V35 자리: 유형 탭의 알람 위젯은 rule_ids가 있고 룰의 applies_to가 탭 유형과 겹친다")
-    void typeTabNeedsMatchingRules() {
-        assertTrue(rejected(p -> o(p.widget("fw.open_alerts"), "source").remove("rule_ids"))
-                .contains("source.rule_ids가 있어야 한다"));
-        assertTrue(rejected(p -> (a(o(p.widget("fw.open_alerts"), "source"), "rule_ids")).set(0,
-                "ips.high_severity_attack")).contains("겹치지 않는다"));
-        // "*" 룰(시스템 알람)은 유형 탭에 두지 않는다 — 모든 유형이라 유형 탭의 뜻이 없다.
-        assertTrue(rejected(p -> (a(o(p.widget("fw.open_alerts"), "source"), "rule_ids")).set(0,
-                "sys.device_log_gap")).contains("겹치지 않는다"));
-        // 통합 탭의 룰 없는 알람 위젯을 유형 탭에 두면 거절(group integrated도 V34가 막지만 V35가 먼저 본다).
+    @DisplayName("V35 자리: 유형 탭의 알람 위젯은 rule_ids가 선택이고(FC1), 있으면 룰의 applies_to가 탭 유형과 겹친다")
+    void typeTabRulesOptionalButMatching() {
+        Pack narrowed = Pack.read();
+        a(o(narrowed.widget("fw.open_alerts"), "source"), "rule_ids").add("fw.mass_block_same_src");
+        assertDoesNotThrow(narrowed::build);
+        assertTrue(rejected(p -> a(o(p.widget("fw.open_alerts"), "source"), "rule_ids").add("ips.high_severity_attack"))
+                .contains("겹치지 않는다"));
+        // "*" 룰(시스템 알람)로 좁히면 늘 빈 결과다 — server가 "*" 룰을 유형에 넣지 않는다.
+        assertTrue(rejected(p -> a(o(p.widget("fw.open_alerts"), "source"), "rule_ids").add("sys.device_log_gap"))
+                .contains("겹치지 않는다"));
+        // 통합 갈래 알람 위젯은 유형 탭에 두지 않는다(V17 — 갈래가 막는다).
         assertTrue(rejected(p -> {
             ObjectNode item = (a(o(p.board("monitor.firewall"), "layout"), "items")).addObject();
             item.put("widget", "alerts.open_list").put("x", 0).put("y", 200).put("w", 12).put("h", 3);
-        }).contains("V35"));
+        }).contains("V17"));
     }
 
     @Test

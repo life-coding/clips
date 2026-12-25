@@ -47,6 +47,8 @@ export interface AlertListFilter {
   readonly kinds?: readonly AlertRuleKind[];
   /** 룰 하나로 거른다(API `rule_id`). */
   readonly ruleId?: string;
+  /** 이 장비 유형 코드에 룰(`applies_to`)이 걸린 알람만(API `device_type_code`, FC1). 유형 탭의 알람 위젯이 쓴다. */
+  readonly deviceTypeCodes?: readonly number[];
   /** 담당자 ID. `me`는 요청한 사용자. */
   readonly assignee?: string;
   readonly from?: string;
@@ -63,6 +65,7 @@ export function alertListQuery(filter: AlertListFilter): string {
   for (const severity of filter.severities ?? []) search.append('severity', severity);
   for (const kind of filter.kinds ?? []) search.append('kind', kind);
   if (filter.ruleId !== undefined) search.set('rule_id', filter.ruleId);
+  for (const code of filter.deviceTypeCodes ?? []) search.append('device_type_code', String(code));
   if (filter.conditionState !== undefined) search.set('condition_state', filter.conditionState);
   if (filter.assignee !== undefined) search.set('assignee', filter.assignee);
   if (filter.from !== undefined) search.set('from', filter.from);
@@ -130,6 +133,7 @@ export function getAlertRule(ruleId: string, options?: RequestOptions): Promise<
 
 export type AlertRuleSpec = Schemas['AlertRuleSpec'];
 export type AlertRuleOverride = Schemas['AlertRuleOverride'];
+export type AlertRuleDefaults = Schemas['AlertRuleDefaults'];
 export type AlertRuleOrigin = Schemas['AlertRuleOrigin'];
 export type AlertRuleListResponse = Schemas['AlertRuleListResponse'];
 export type AlertRuleStatus = Schemas['AlertRuleStatus'];

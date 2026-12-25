@@ -111,15 +111,32 @@ public final class BuiltinRules {
             throw invalid("suppress", id);
         }
         Optional<RuleDefinition.Threshold> threshold = Fields.object(object, "threshold").map(value -> threshold(value, id));
+        boolean enabled = Fields.bool(object, "default_enabled").orElse(true);
+        Optional<JsonObject> health = Fields.object(object, "health");
         return new RuleDefinition(id, true, kind, List.of(), version, title, Fields.text(object, "help"),
                 Optional.empty(), appliesTo, scope, Fields.object(object, "filter"), threshold,
                 Fields.texts(object, "group_by").orElse(List.of()), Fields.object(object, "clear_filter"),
                 Fields.object(object, "aggregation"), Fields.object(object, "condition"),
-                Fields.text(object, "evaluate_every"), Fields.object(object, "health"), caution(object, id), suppress,
+                Fields.text(object, "evaluate_every"), health, caution(object, id), suppress,
                 severity,
-                Fields.bool(object, "auto_resolve").orElse(false), List.of(),
-                Fields.bool(object, "default_enabled").orElse(true), Optional.empty(),
-                RuleDefinition.AuditStamp.NONE);
+                Fields.bool(object, "auto_resolve").orElse(false), List.of(), enabled, Optional.empty(),
+                Optional.of(defaults(enabled, threshold, suppress, health)), RuleDefinition.AuditStamp.NONE);
+    }
+
+    /**
+     * 콘텐츠 값(alerting.yaml AlertRuleDefaults — 덮어쓸 수 있는 칸마다, FC1). 콘텐츠에는 채널 칸이 없어 늘 빈 배열(화면 알림만)이다.
+     * 덮어쓰기를 적용한 뒤에도 이 값을 그대로 넘긴다({@link #applyOverride}) — 화면이 칸 하나만 기본값으로 되돌릴 수 있게.
+     */
+    private static JsonObject defaults(boolean enabled, Optional<RuleDefinition.Threshold> threshold, String suppress,
+            Optional<JsonObject> health) {
+        return JsonObject.builder()
+                .put("enabled", enabled)
+                .put("threshold", Fields.nullable(threshold.map(RuleDefinition.Threshold::toJson)))
+                .put("suppress", suppress)
+                .put("channels", Fields.textArray(List.of()))
+                .put("health_params", Fields.nullable(health.flatMap(value -> Fields.object(value, "params"))))
+                .put("health_levels", Fields.nullable(health.flatMap(value -> Fields.array(value, "levels"))))
+                .build();
     }
 
     /** 주의 질문(S30). 칸이 있는데 server가 쓰는 칸이 틀리면 기동을 멈춘다 — 조용히 빼면 주의 상자가 이유 없이 비어 보인다. */
@@ -173,6 +190,6 @@ public final class BuiltinRules {
                 base.groupBy(), base.clearFilter(), base.aggregation(), base.condition(), base.evaluateEvery(),
                 health, base.caution(), Fields.text(override, "suppress").orElse(base.suppress()), base.severity(),
                 base.autoResolve(), channels, Fields.bool(override, "enabled").orElse(base.enabled()),
-                Optional.of(override), stamp);
+                Optional.of(override), base.defaults(), stamp);
     }
 }

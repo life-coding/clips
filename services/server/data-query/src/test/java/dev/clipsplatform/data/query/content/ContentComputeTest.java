@@ -358,11 +358,12 @@ class ContentComputeTest {
                 + "\"sort\":\"severity\",\"range\":\"none\",\"limit\":1000}", write(open));
         assertTrue(widget(overview, "alerts.open_count").find("basis").map(b -> b instanceof JsonNull).orElse(true),
                 "알람 원천에는 basis가 없다");
-        // 장비 유형 탭: 보드 device_types(§4.2 1번)는 IR이라 닿지 않는다 — 룰로만 고른다.
+        // 장비 유형 탭: 보드 device_types(§4.2 1번)는 IR이라 닿지 않는다. 유형은 화면이 API device_type_code로 넣는다(FC1) —
+        // 펼친 원천에는 룰도 유형 조건도 없다(사용자 룰 알람이 빠지지 않게).
         JsonObject ddos = (JsonObject) at(widget(boards.board("monitor.ddos", TENANT).orElseThrow(), "ddos.open_alerts"),
                 "source");
-        assertEquals("ddos.attack_start", text(((JsonArray) at(ddos, "queries")).get(0), "rule_id"));
-        assertFalse(write(ddos).contains("device_type"), "알람 원천에 장비 유형 조건이 붙지 않는다");
+        assertEquals("{\"kind\":\"alerts\",\"queries\":[{\"handling_state\":[\"new\",\"acknowledged\",\"assigned\"]}],"
+                + "\"sort\":\"severity\",\"range\":\"none\",\"limit\":20}", write(ddos));
     }
 
     @Test

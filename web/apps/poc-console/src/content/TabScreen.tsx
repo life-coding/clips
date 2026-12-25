@@ -4,6 +4,7 @@
  *
  * - 탭 줄 순서·글자는 콘텐츠(`menu.tab`·`tab_label`·`order`)가 정한다 — 장비 유형 이름을 코드에 두지 않는다(ADR-0009, AN-K3).
  * - T7: 장비가 등록되지 않은 유형 탭(보드 `enabled: false`)은 숨겨 "＋ 다른 장비 유형"에 모은다. 통합 탭은 숨지 않는다.
+ *   등록됐지만 로그를 받은 적 없는 유형 탭은 보이고 "로그 없음 — 수신 설정으로"를 단다(NoLogsNotice, FC1).
  * - T6: 탭을 바꿔도 기간(`range`·`from`·`to`)과 필터 알약(`f`)은 주소에 남아 이어진다. 장비 고르개·옆 패널·인자는 그 탭 보드의 것이라 뺀다.
  *   옛 주소의 `?view=<보기 id>`(Dashboard 고르개)도 탭 키로 읽는다 — 보기 ID = 탭 키로 옮겼다(README §4.34 이행 규칙).
  * - 머리 숫자: 숨지 않은 탭마다 그 탭 보드의 `badge`를 읽는다(보드 정의를 받아야 위젯을 안다).
@@ -19,6 +20,7 @@ import { QueryQueue } from './queue.ts';
 import { tabGroups, type TabGroup } from './routes.ts';
 import { TypeTabs } from './TypeTabs.tsx';
 import { BadgeCount } from './ViewBar.tsx';
+import { NoLogsNotice } from './NoLogsNotice.tsx';
 import { OVERVIEW_TAB, tabTypeCodes } from './views.ts';
 
 /** 탭을 바꿀 때 주소에 남기는 칸(T6). */
@@ -77,6 +79,7 @@ export function TabScreen({ section, base, label, rotate = false, builtinOvervie
     else globalThis.location.replace(`#${hash}`);
   };
   const panelId = boardPanelId(board?.id ?? `${section}.${current.tab}`);
+  const typeCodes = board === undefined ? null : tabTypeCodes(board);
   const tabs: ScreenTabs = {
     key: `tabs:${section}`,
     ids: shown.map((group) => group.tab),
@@ -98,6 +101,7 @@ export function TabScreen({ section, base, label, rotate = false, builtinOvervie
         onSelect={(tab) => tabs.select(tab, 'push')}
         panelId={panelId}
       />
+      {typeCodes !== null && <NoLogsNotice codes={typeCodes} label={current.label} />}
       {current.boards.length > 1 && board !== undefined && (
         // 한 탭에 보드가 여럿(README §4.34): 탭 안에서 `menu.label`로 고른다. 탭과 다른 모양 — 같은 탭 안의 화면 고르기다.
         <div className="cb-viewsel cb-tabboards" role="group" aria-label={`${current.label} 화면`}>

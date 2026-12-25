@@ -290,6 +290,12 @@ export class AlertSettingsStore {
       if (override.channels !== undefined) out.channels = [...override.channels];
       out.override = structuredClone(override);
     }
+    // FC1: 기본 룰의 콘텐츠 값(덮어쓰기 전) — 화면이 칸 하나만 되돌릴 수 있게. 사용자 룰은 null.
+    const health = (rule.health ?? null) as { params?: Record<string, unknown>; levels?: unknown[] } | null;
+    out.defaults =
+      rule.origin === 'builtin'
+        ? { enabled: rule.enabled, threshold: rule.threshold ?? null, suppress: rule.suppress, channels: [...rule.channels], health_params: health?.params ?? null, health_levels: health?.levels ?? null }
+        : null;
     // 사용자 룰은 만든 뒤 잠깐 "싣는 중"이다가 평가 엔진이 실으면 "도는 중"이 된다(목: 3초).
     if (out.status.state === 'not_loaded' && out.updated_at != null && Date.now() - Date.parse(out.updated_at) > 3_000) out.status = { ...out.status, state: 'ok', keys_tracked: 0 };
     if (!out.enabled) out.status = { state: 'disabled', keys_tracked: null, key_limit: null, message: null, last_fired_at: out.status.last_fired_at ?? null };

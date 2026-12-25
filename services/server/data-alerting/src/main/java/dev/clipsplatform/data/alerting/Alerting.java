@@ -112,7 +112,7 @@ public final class Alerting implements AutoCloseable {
                 .literalType()));
         this.intake = new FiringIntake(dataSource, rules, clock, conditions, deviceTypes);
         this.handling = new AlertHandling(dataSource, settings.operators(), clock);
-        this.queries = new AlertQueries(dataSource, settings.operators(), conditions);
+        this.queries = new AlertQueries(dataSource, settings.operators(), conditions, rules::idsAppliedTo);
         this.maintenance = new MaintenanceWindows(dataSource, audit, settings.operators(), clock);
         this.smtp = new SmtpSender();
         this.notifier = new Notifier(dataSource, channels, new WebhookSender(addresses, clock), smtp,

@@ -38,6 +38,8 @@ import java.util.Optional;
  * @param channels 화면 알림에 더해 보낼 채널
  * @param enabled 켜짐
  * @param override 기본 룰에 덮어쓴 칸(alerting.yaml AlertRuleOverride). 사용자 룰은 빈 값
+ * @param defaults 기본 룰의 콘텐츠 값(alerting.yaml AlertRuleDefaults, FC1 — 덮어쓰기 전). 화면이 칸 하나만 되돌릴 때 쓴다.
+ *     사용자 룰은 빈 값(되돌릴 기본값이 없다)
  * @param audit 만든·고친 사람과 시각(사용자 룰·덮어쓴 기본 룰)
  */
 record RuleDefinition(
@@ -66,6 +68,7 @@ record RuleDefinition(
         List<String> channels,
         boolean enabled,
         Optional<JsonObject> override,
+        Optional<JsonObject> defaults,
         AuditStamp audit) {
 
     RuleDefinition {
@@ -149,6 +152,7 @@ record RuleDefinition(
                 .put("channels", Fields.textArray(channels))
                 .put("enabled", enabled)
                 .put("override", Fields.nullable(override))
+                .put("defaults", Fields.nullable(defaults))
                 .put("status", status)
                 .put("created_at", Fields.nullableText(audit.createdAt().map(Instant::toString)))
                 .put("created_by", Fields.nullableText(audit.createdBy()))

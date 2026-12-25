@@ -121,8 +121,8 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 - `time_range` = 화면 기간, `field: event_time`. 상대 기간은 화면이 지금 시각에서 풀어 절대 시각으로 보낸다(IR I2).
 - 테넌트·site는 넣지 않는다 — 실행 API가 주입한다(SC-N6). 콘텐츠에 `tenant_id`·`site_id`가 있으면 생성기가 거절한다(V3).
 - `device_status` 원천에는 1~6·8과 기간을 적용하지 않는다(그 API에 인자가 없다). **7번(보기의 장비 유형)만** 붙는다 — IR 노드가 아니라 `GET /api/v1/devices/status`의 질의 인자 `device_type_code`를 보기 코드마다 한 번씩 넣는다(H37). `global` 자리·통합 보기는 넣지 않는다(7번과 같다).
-- `alerts` 원천(CC1, §4.35)에는 1~8을 모두 적용하지 않는다(알람 목록 API에 그런 인자가 없다). 장비 유형은 콘텐츠의 `rule_ids`로만 거른다 — 장비 유형 탭 보드에서는 필수다(V35). 기간은 `range: board`일 때만 `from`·`to`로 넘긴다.
-- **장비 유형 탭 보드(§4.34, J39)**: 1번(화면 `device_types`)은 IR이라 `device_status` 원천에 닿지 않는다. 그래서 `menu.tab`이 `overview`가 아닌 탭 보드에서는 화면이 보드 `device_types`의 코드를 `device_type_code`로 넣는다(보기의 7번과 같은 뜻 — 방화벽 탭의 "수신 끊긴 장비"에는 방화벽 장비만). 탭 보드에는 `global` 자리를 두지 않는다(V34 — 1번은 정적이라 풀 수 없다). 통합 탭·탭이 아닌 `page` 화면은 전과 같다(넣지 않는다).
+- `alerts` 원천(CC1, §4.35)에는 1~6·8을 적용하지 않는다(알람 목록 API에 그런 인자가 없다). **7번(보기의 장비 유형)과 아래 탭 보드의 유형만** `device_status`와 같이 `GET /api/v1/alerts`의 질의 인자 `device_type_code`로 넣는다(FC1 — server가 룰 `applies_to`로 고른다). 콘텐츠의 `rule_ids`는 더 좁힐 때만 쓴다(선택). 기간은 `range: board`일 때만 `from`·`to`로 넘긴다.
+- **장비 유형 탭 보드(§4.34, J39)**: 1번(화면 `device_types`)은 IR이라 `device_status` 원천에 닿지 않는다. 그래서 `menu.tab`이 `overview`가 아닌 탭 보드에서는 화면이 보드 `device_types`의 코드를 `device_type_code`로 넣는다(보기의 7번과 같은 뜻 — 방화벽 탭의 "수신 끊긴 장비"에는 방화벽 장비만). `alerts` 원천도 같다(FC1 — 방화벽 탭의 알람에는 방화벽에 걸린 룰의 알람만). 탭 보드에는 `global` 자리를 두지 않는다(V34 — 1번은 정적이라 풀 수 없다). 통합 탭·탭이 아닌 `page` 화면은 전과 같다(넣지 않는다).
 
 ### 4.3 시계열 간격과 비교
 
@@ -898,7 +898,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | 부르는 API | alerting.yaml `listAlerts`. 권한도 그 API의 것(`alerts:alert:read`) — 없으면 그 위젯만 "권한 없음"(§6과 같다) |
 | 인자 | `handling_state`(생략하면 **열린 알람** = `new`·`acknowledged`·`assigned` — server가 펼칠 때 채운다), `condition_state`, `severity`, `rule_kind`(→ API `kind`), `sort`(기본 `severity`), `limit`. 펼친 모양은 content.yaml `AlertsWidgetSource`(`queries[]`·`sort`·`range`·`limit`) |
 | 룰로 거르기 | `rule_ids`(1~3). API `rule_id`가 하나뿐이라 **룰마다 요청 하나**다. 화면은 받은 행을 합쳐 `sort` 순서(`severity`면 심각도 내림차순 → `last_at` 내림차순, `last_at`·`first_at`이면 그 시각 내림차순)로 다시 늘어놓고 `limit`까지 쓴다. 응답 하나라도 `page.has_more`면 합친 결과도 잘린 것이다 |
-| 장비 유형 | 알람에는 장비 유형 칸이 없다. 그래서 §4.2의 1~8(화면 `device_types` 포함)을 **적용하지 않고**, 유형은 룰(`applies_to`)로 고른다. 장비 유형 탭 보드(§4.34)의 알람 위젯은 `rule_ids`가 **필수**이고 룰마다 `applies_to`가 보드 `device_types`와 겹친다(V35 — `"*"` 룰은 유형 탭에 두지 않는다). 통합 탭은 `rule_ids` 없이 모든 알람을 볼 수 있다 |
+| 장비 유형 | 알람에는 장비 유형 칸이 없다. 그래서 §4.2의 IR 조건(1~6·8, 화면 `device_types` 포함)을 **적용하지 않고**, 유형은 룰(`applies_to`)로 고른다. 장비 유형 보기(7번)·장비 유형 탭 보드(§4.34)에서는 화면이 그 유형 코드를 API `device_type_code`로 넣고, server가 `applies_to`가 겹치는 룰(기본·사용자 `user.*` 모두)의 알람만 준다(FC1 — `"*"` 룰의 알람은 들지 않는다). `rule_ids`는 **선택**이다 — 주면 그 룰들로 더 좁히고(요청마다 `device_type_code`도 함께), 룰마다 `applies_to`가 보드 `device_types`와 겹쳐야 한다(V35 — 안 겹치면 늘 빈 결과). 통합 탭은 인자 없이 모든 알람을 볼 수 있다. (A27~FC1 전: 유형 탭은 `rule_ids` 필수였다 — 사용자 룰이 유형 탭에 나오지 않았다) |
 | 기간 | `range: none`(기본) — 기간 없음(열린 알람은 오래돼도 열려 있다). `range: board` — 화면 기간을 `from`·`to`로(API가 `last_at`에 건다, 최근 알람 목록) |
 | 결과 칸 | alerting.yaml `Alert`의 홑값 속성: `id`, `rule_id`, `rule_title`, `kind`, `severity`, `scope_type`, `scope_id`, `scope_name`, `handling_state`, `condition_state`, `count`, `fire_count`, `reopen_count`, `first_at`, `last_at`, `in_maintenance`, `late_evaluated`, `updated_at`. 배열·객체 칸(`group_values`·`assignee`·`resolution`)은 그리지 않는다 |
 | 그리는 법 | `list`, `stat`(`value.column = row_count`, 선택 `row_filter` — §4.13과 같다), `bar`(`value.column = row_count` — 받은 행을 `category` 값마다 센다. `order: dictionary`면 `severity`는 `informational`→`fatal` 순). 그 밖의 부품·`derive`·`compare`·`baseline`은 쓰지 않는다(V10). 잘린 결과(`has_more`)의 숫자는 "N+" |
@@ -951,7 +951,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 
 | V34 | 탭 보드(§4.34): 모양(`page`만·장비 유형 탭은 `device_types`·`tab_label` 필수·통합 탭은 `tab_label` 없음·`badge`는 탭 보드에만)은 스키마. 같은 `section`·`tab`의 보드끼리 `tab_label`·`device_types`가 같다, 한 탭에 `badge` 하나, `badge.widget`이 있고 `stat`(V16과 같다), 장비 유형 탭에 `global` 자리·`group: integrated` 위젯 없음, 통합 탭에 `group: device_type` 위젯 없음, 구역에 탭 보드가 있으면 `menu`가 있는 콘텐츠 보드는 모두 탭 보드이고 보기 화면(`tabs`·`selector`)이 없다 | Go(스키마 — `tabboards_contract_test.go`) + 생성기(J39 3단계) |
 
-| V35 | 알람 원천(§4.35): 결과 칸이 §4.35 표에 있다(V5), 그리는 법은 V10, `rule_ids`가 `alerts/<id>.json`의 기본 룰이다, 장비 유형 탭 보드에 놓이면 `rule_ids`가 있고 룰마다 `applies_to`가 보드 `device_types`와 겹친다, `scope`·`requires` 없음, 드릴다운은 `open` → `screen: alerts`만(`pass` 없음), 요청 수 ≤ 3(V28) | Go(스키마·예제 — `cc1_contract_test.go`) + 생성기(A27) |
+| V35 | 알람 원천(§4.35): 결과 칸이 §4.35 표에 있다(V5), 그리는 법은 V10, `rule_ids`가 `alerts/<id>.json`의 기본 룰이다, 장비 유형 탭 보드에 놓인 위젯에 `rule_ids`가 있으면 룰마다 `applies_to`가 보드 `device_types`와 겹친다(`"*"` 룰 거절 — FC1부터 `rule_ids`는 선택), `scope`·`requires` 없음, 드릴다운은 `open` → `screen: alerts`만(`pass` 없음), 요청 수 ≤ 3(V28) | Go(스키마·예제 — `cc1_contract_test.go`) + 생성기(A27) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.

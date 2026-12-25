@@ -382,6 +382,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/query/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 필터 DSL을 IR 필터 노드로 바꾼다 (FC1)
+         * @description 검색창의 DSL(spec/dsl/README.md v1)을 **실행하지 않고** IR 필터 노드(spec/ir filter.schema.json)로 바꿔 돌려준다.
+         *     알람 룰 조건(`AlertRuleSpec.filter`, AL-R11 "검색 IR을 그대로")처럼 IR을 저장하는 화면이 쓴다 — 같은 문법을 화면이
+         *     따로 읽지 않게 한다(J41 남은 문제).
+         *
+         *     규칙:
+         *
+         *     - 해석은 검색(`POST /api/v1/logs/search`의 `SearchRequestDsl`)과 **같은 파서·같은 필드 목록·같은 상한**이다.
+         *       여기서 통과한 DSL은 검색에서도 통과하고, 같은 IR이 된다.
+         *     - 빈 문자열(공백만 포함)은 "조건 없음"이라 `filter: null`이다. 오류가 아니다.
+         *     - 실패는 검색과 같은 문제 유형이다: 문법 `urn:problem:data.query.dsl-parse-error`(무늬 `invalid-pattern`, 상한
+         *       `query-too-complex`, 모르는 필드 `unknown-field`, 타입 `field-type-mismatch`). 위치는 `errors[].line`·`errors[].column`
+         *       (UTF-16 코드 단위, 1부터 — `SearchRequestDsl`과 같다).
+         *     - 로그를 읽지 않으므로 시간 범위·엔진을 받지 않는다. 테넌트도 받지 않는다(IR에 테넌트가 없다 — ADR-0002).
+         *     - 본문 상한은 검색과 같은 1 MiB다(`413`, 위 "요청 본문 상한").
+         *
+         */
+        post: operations["parseQueryDsl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stats/query": {
         parameters: {
             query?: never;
@@ -979,6 +1013,18 @@ export interface components {
          *
          */
         QueryIr: Record<string, unknown>;
+        /** DSL 해석 요청 */
+        QueryParseRequest: {
+            /** @description 필터 DSL. 빈 문자열은 "조건 없음"이다. 상한은 검색과 같다. */
+            dsl: string;
+        };
+        /** DSL 해석 결과 */
+        QueryParseResponse: {
+            /** @description IR 필터 노드(spec/ir filter.schema.json). 조건이 없으면 `null`. 서버의 정규형이다 — 스키마 기본값과 같은 칸은
+             *     쓰지 않는다(검색 IR 골든과 같은 모양).
+             *      */
+            filter: Record<string, unknown> | null;
+        };
         /**
          * 검색 실행 정보
          * @description `ExecutionMetaBase`를 그대로 쓴다. 더하는 속성은 없고, 여기서 닫는다.
@@ -1646,6 +1692,39 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    parseQueryDsl: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueryParseRequest"];
+            };
+        };
+        responses: {
+            /** @description 바꾼 IR 필터 노드 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueryParseResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
         };
     };

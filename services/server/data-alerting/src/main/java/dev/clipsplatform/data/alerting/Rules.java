@@ -81,6 +81,27 @@ final class Rules {
         return Tx.plain(dataSource, "알람 룰 목록", tx -> list(tx, tenantId));
     }
 
+    /**
+     * 장비 유형 코드에 걸린 룰의 ID(alerting.yaml listAlerts {@code device_type_code}, FC1). 기본 룰(덮어쓰기 적용)·사용자 룰 모두 본다.
+     *
+     * <p>{@code applies_to}를 실시간 스냅샷·주기 평가와 같은 {@link AppliesTo#resolve}로 푼다 — 평가하는 범위와 화면이 거르는 범위가
+     * 어긋나지 않게. {@code "*"} 룰은 어느 유형인지 룰로 알 수 없어 들지 않고, 풀 수 없는 룰(평가하지 않는 룰)도 들지 않는다.
+     *
+     * @param codes 요청 코드(비지 않았다)
+     * @throws AlertingStorageException 룰·코드표를 읽을 수 없다
+     */
+    Set<String> idsAppliedTo(long tenantId, Set<Long> codes) {
+        Set<String> ids = new HashSet<>();
+        for (RuleDefinition rule : list(tenantId)) {
+            boolean overlaps = AppliesTo.resolve(rule, deviceTypes).flatMap(AppliesTo::codes)
+                    .filter(resolved -> resolved.stream().anyMatch(codes::contains)).isPresent();
+            if (overlaps) {
+                ids.add(rule.id());
+            }
+        }
+        return ids;
+    }
+
     /** 같은 트랜잭션에서 읽는다(실시간 룰 스냅샷이 리비전과 룰을 한 시점으로 묶는다 — RealtimeRuleSnapshots). */
     List<RuleDefinition> list(Connection tx, long tenantId) throws SQLException {
         List<RuleDefinition> rules = new ArrayList<>();
@@ -677,7 +698,7 @@ final class Rules {
                 Optional.empty(), Fields.text(spec, "suppress").orElse(Durations.DEFAULT_SUPPRESS),
                 Fields.text(spec, "severity").flatMap(Wire.Severity::of).orElseThrow(),
                 // 사용자 룰은 자동 해결이 없다(AL-D20, alerting.yaml AlertRuleSpec).
-                false, Fields.texts(spec, "channels").orElse(List.of()), enabled, Optional.empty(), stamp);
+                false, Fields.texts(spec, "channels").orElse(List.of()), enabled, Optional.empty(), Optional.empty(), stamp);
     }
 
     /** DB가 준 jsonb. 이 모듈이 쓴 값이라 깨졌으면 저장소가 망가진 것이다. */
