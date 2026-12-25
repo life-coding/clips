@@ -101,6 +101,16 @@ final class AlertingAssembly implements AutoCloseable {
         }
     }
 
+    /** 알림 채널 메일 — 보고서가 쓴다(H38, RP-D11). */
+    dev.clipsplatform.data.alerting.ChannelMail mail() {
+        return alerting.mail();
+    }
+
+    /** 보고서 시스템 알람(H38, RP-D10). */
+    void reportAlarm(long tenantId, String ruleId, String scopeId, boolean firing, String memo) {
+        alerting.reportAlarm(tenantId, ruleId, scopeId, firing, memo);
+    }
+
     AlertingApi api() {
         return alerting.api();
     }

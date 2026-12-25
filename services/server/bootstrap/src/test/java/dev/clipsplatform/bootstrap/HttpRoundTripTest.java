@@ -138,6 +138,14 @@ class HttpRoundTripTest {
     }
 
     @Test
+    @DisplayName("보고서 API(H38)는 설정 저장소·작업 실행이 없으면 503이다 — 모르는 경로(404)로 보이지 않는다")
+    void reportsWithoutDatabase() throws Exception {
+        start(memoryEngines(1));
+        assertProblem(get("/api/v1/reports/runs"), 503, ProblemTypes.SERVICE_UNAVAILABLE);
+        assertProblem(get("/api/v1/reports/schedules"), 503, ProblemTypes.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
     @DisplayName("요청 본문 상한을 넘으면 413(detail에 상한), UTF-8이 아니면 400이다")
     void requestBodyLimits() throws Exception {
         server = ServerApplication.serve(Fixture.config(Map.of()).withMaxRequestBytesForTesting(1024),

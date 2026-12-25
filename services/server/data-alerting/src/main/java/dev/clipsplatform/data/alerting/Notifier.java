@@ -39,8 +39,7 @@ final class Notifier implements AutoCloseable {
     static final String EVENT_TEST = "channel.test";
 
     /** 재시도 간격(§4.6 "3회 재시도(1·5·30초)"). 첫 시도 + 3회 = 최대 4번. */
-    static final List<Duration> RETRY_DELAYS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(5),
-            Duration.ofSeconds(30));
+    static final List<Duration> RETRY_DELAYS = ChannelMail.RETRY_DELAYS;
 
     /** 통지 기록 보관(§4.8 "보관 30일(추정)"). */
     static final Duration LOG_RETENTION = Duration.ofDays(30);

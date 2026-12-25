@@ -194,8 +194,22 @@ final class ServerApplication implements AutoCloseable {
         // 주기 룰·7일 미리보기(H33, alerting.md §5.2 #9·§4.7): 작업 실행 위에서 ClickHouse에 묻는다. 구간 끝은 store 소비자 지연만큼 당긴다.
         alerting.ifPresent(assembly -> jobs.ifPresent(assembled -> assembly.startJobs(assembled, executor,
                 () -> storeLag(ops.healthReading()))));
+        // 보고서(H38): 예약·이력·생성 작업·메일. 작업 실행·알람(메일 채널·시스템 알람)·설정 저장소가 다 있어야 연다 — 없으면 보고서 API가 503이다.
+        Optional<ReportAssembly> reports;
+        try {
+            reports = store.flatMap(opened -> alerting.flatMap(assembly -> jobs.map(assembled -> ReportAssembly.start(
+                    opened.dataSource(), config, contentBoards, executor, fields, dictionaries, assembly, assembled,
+                    clock))));
+        } catch (RuntimeException e) {
+            ops.close();
+            forwarding.ifPresent(ForwardingAssembly::close);
+            alerting.ifPresent(AlertingAssembly::close);
+            jobs.ifPresent(JobAssembly::close);
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
-                forwarding, access);
+                forwarding, reports, access);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

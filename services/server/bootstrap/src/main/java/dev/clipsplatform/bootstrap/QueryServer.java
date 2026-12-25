@@ -48,11 +48,14 @@ final class QueryServer implements AutoCloseable {
     private final Optional<AlertingAssembly> alerting;
     /** 전송 모듈(H32). 알람처럼 설정 저장소보다 먼저 닫는다 — 이름 표 반영·지표 수집 스레드가 DB·forwarder를 부른다. */
     private final Optional<ForwardingAssembly> forwarding;
+    /** 보고서(H38). 작업 실행기보다 먼저 닫는다 — 예약 깨우기가 작업을 만들지 않게. */
+    private final Optional<ReportAssembly> reports;
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace, OpsApi ops,
             Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs, Optional<AlertingAssembly> alerting,
-            Optional<ForwardingAssembly> forwarding) {
+            Optional<ForwardingAssembly> forwarding, Optional<ReportAssembly> reports) {
+        this.reports = reports;
         this.forwarding = forwarding;
         this.alerting = alerting;
         this.jobs = jobs;
@@ -75,18 +78,20 @@ final class QueryServer implements AutoCloseable {
      * @param jobs 작업 실행기. 설정 저장소보다 먼저 닫는다
      * @param alerting 알람 모듈. 설정 저장소보다 먼저 닫는다
      * @param forwarding 전송 모듈. 설정 저장소보다 먼저 닫는다
+     * @param reports 보고서 모듈. 작업 실행기보다 먼저 닫는다
      * @param access 인증·권한 필터와 계정 API(작업 P3)
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
      * @throws IOException 바인딩할 수 없다(포트 사용 중 등)
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs,
-            Optional<AlertingAssembly> alerting, Optional<ForwardingAssembly> forwarding, AccessAssembly access)
-            throws IOException {
+            Optional<AlertingAssembly> alerting, Optional<ForwardingAssembly> forwarding,
+            Optional<ReportAssembly> reports, AccessAssembly access) throws IOException {
         HttpServer server;
         try {
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
         } catch (IOException | RuntimeException e) {
+            reports.ifPresent(ReportAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
             ops.close();
             jobs.ifPresent(JobAssembly::close);
@@ -95,13 +100,15 @@ final class QueryServer implements AutoCloseable {
             throw e;
         }
         ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
-                alerting.map(AlertingAssembly::api), forwarding.map(assembly -> assembly.forwarding().api()), access);
+                alerting.map(AlertingAssembly::api), forwarding.map(assembly -> assembly.forwarding().api()),
+                reports.map(ReportAssembly::api), access);
         server.createContext("/", apiHandler);
         server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, metrics));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
         server.start();
-        return new QueryServer(server, executor, http.shutdownGrace(), ops, afterClose, jobs, alerting, forwarding);
+        return new QueryServer(server, executor, http.shutdownGrace(), ops, afterClose, jobs, alerting, forwarding,
+                reports);
     }
 
     private static void closeQuietly(Optional<ConfigStore> resource) {
@@ -158,6 +165,8 @@ final class QueryServer implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         server.stop(0);
+        // 예약 깨우기를 먼저 멈춘다 — 닫히는 작업 실행기에 새 작업을 만들지 않게.
+        reports.ifPresent(ReportAssembly::close);
         // 요청이 끝난 뒤 작업 실행기를 멈춘다. 돌던 작업은 임대 만료로 다음 기동이 이어받는다.
         jobs.ifPresent(JobAssembly::close);
         alerting.ifPresent(AlertingAssembly::close);
