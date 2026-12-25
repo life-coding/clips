@@ -48,7 +48,7 @@
     "rank_change": true
   },
   "drilldown": {
-    "default": "filter",
+    "default": "peek",
     "actions": [
       {
         "kind": "filter",

@@ -58,6 +58,10 @@
         ]
       },
       {
+        "kind": "peek",
+        "column": "zone"
+      },
+      {
         "kind": "search"
       }
     ],
