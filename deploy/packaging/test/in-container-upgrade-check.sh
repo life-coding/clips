@@ -109,6 +109,32 @@ clips-backup list >/root/backup-list.txt || fail "clips-backup list 실행"
 grep -q "$backup_id" /root/backup-list.txt || fail "clips-backup list에 $backup_id가 없다"
 ok "설정 백업: API $backup_id, 받기·명령 백업·목록"
 
+# ---- 2b. 감사 계정이 없던 이전 판 장비로 만든다(작업 P5): B1도 이 소스로 만들었으므로 감사 계정 파일·비밀번호·설정 키를 걷어 낸다.
+#      그러면 B1 server는 저장소 계정(logs_svc)으로 감사를 쓰고 경고한다 — P5 이전 판과 같은 상태다. 업그레이드만으로 감사 계정을 갖는지 본다.
+#      (빈 감사 DB는 남는다 — 지울 계정이 없다. 업그레이드는 IF NOT EXISTS라 같은 결과다.)
+ch_as() { # <계정> <비밀 값 키> <문> — 자격 증명은 헤더 파일로만
+  local headers value
+  value="$(grep "^$2=" /etc/clips/secrets/server.env | cut -d= -f2-)"
+  headers="$(mktemp /run/check.XXXXXX)"
+  printf 'X-ClickHouse-User: %s
+X-ClickHouse-Key: %s
+' "$1" "$value" >"$headers"
+  curl -sS --max-time 30 -H @"$headers" --data-binary "$3" http://127.0.0.1:8123/ || true
+  rm -f "$headers"
+}
+rm -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml
+sed -i '/^PLATFORM_AUDIT_CLICKHOUSE_/d' /etc/clips/secrets/server.env
+sed -i '/^platform\.audit\./d' /etc/clips/server.properties
+systemctl restart clickhouse-server
+until curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:8123/ping 2>/dev/null; do sleep 1; done
+systemctl restart clips-server
+wait_ready
+grep -q '^PLATFORM_AUDIT_' /etc/clips/secrets/server.env && fail "이전 판 흉내: 감사 비밀 값이 남았다"
+journalctl -u clips-server --namespace='*' --no-pager -o cat | tail -n 400 | grep -q '감사 본체를 저장소 계정으로 쓴다'   || fail "이전 판 흉내: B1 server가 저장소 계정 경고를 내지 않았다"
+login
+ok "이전 판 흉내: 감사 계정 없음(B1 server는 저장소 계정 + 경고)"
+upgrade_since="$(date '+%Y-%m-%d %H:%M:%S')"
+
 # ---- 3. B2로 업그레이드(서명된 번들) → 성공
 add_device dev-before-b2
 clips-upgrade /root/bundles/b2.tar --trusted-key /root/bundle-key.gpg --yes --health-timeout 300
@@ -124,9 +150,29 @@ login
 [ "$(field /root/api.out last_backup id)" != null ] || fail "최근 백업"
 [ "$(device_count dev-before-b2)" = 1 ] || fail "업그레이드가 설정을 잃었다"
 grep -q '^platform.backup.dir=/var/lib/clips/backup$' /etc/clips/server.properties || fail "설정 이관(새 키)"
-[ "$("${PSQL[@]}" -c "SELECT count(*) FROM platform.audit_outbox WHERE action = 'platform:system:upgrade' AND outcome = 'success'")" -ge 1 ] \
-  || fail "업그레이드 감사"
+# 업그레이드 감사: 전달기(P4)가 아웃박스에서 본체(ClickHouse)로 옮기고 지우므로 둘 중 한 곳에 있다. 전달은 1초 주기라 잠시 기다린다.
+upgrade_audited=0
+for _ in $(seq 1 30); do
+  outbox="$("${PSQL[@]}" -c "SELECT count(*) FROM platform.audit_outbox WHERE action = 'platform:system:upgrade' AND outcome = 'success'")"
+  stored="$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD     "SELECT count() FROM audit.audit_event WHERE action = 'platform:system:upgrade' AND outcome = 'success'")"
+  if [ "${outbox:-0}" -ge 1 ] || { [[ "$stored" =~ ^[0-9]+$ ]] && [ "$stored" -ge 1 ]; }; then upgrade_audited=1; break; fi
+  sleep 1
+done
+[ "$upgrade_audited" = 1 ] || fail "업그레이드 감사"
 ok "업그레이드 $B1 → $B2 성공(서명 확인, 옛 판 나란히, 설정 유지, 결과·감사)"
+
+# 업그레이드만으로 감사 계정이 붙었다(작업 P5): 비밀 값(0600)·설정 키·계정 파일, B2 server는 전용 계정으로 떴고 그 계정은 지우지 못한다.
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_PASSWORD=' /etc/clips/secrets/server.env || fail "업그레이드가 감사 비밀번호를 만들지 않았다"
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/server.env || fail "업그레이드가 감사 관리 비밀번호를 만들지 않았다"
+[ "$(stat -c '%a %U' /etc/clips/secrets/server.env)" = "600 root" ] || fail "업그레이드 뒤 server.env 권한"
+grep -q '^platform\.audit\.clickhouse\.user=audit_writer$' /etc/clips/server.properties || fail "업그레이드가 감사 설정 키를 더하지 않았다"
+[ -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml ] || fail "업그레이드가 감사 계정 파일을 쓰지 않았다"
+journalctl -u clips-server --namespace='*' --since "$upgrade_since" --no-pager -o cat | grep -q '계정 전용(추가만)'   || fail "B2 server가 감사 전용 계정으로 뜨지 않았다"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event")" = 1 ] || fail "감사 표가 없다"
+for statement in "ALTER TABLE audit.audit_event DELETE WHERE 1" "TRUNCATE TABLE audit.audit_event" "DROP TABLE audit.audit_event"; do
+  ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "$statement" | grep -q 'ACCESS_DENIED' || fail "감사 계정이 거부되지 않았다: $statement"
+done
+ok "업그레이드만으로 감사 계정: 비밀 값 0600·설정 키·계정 파일, B2 server는 audit_writer, 지우기 거부(ACCESS_DENIED)"
 
 # 서명 없는 번들을 서명 키 없이: 출시 빌드가 아니면 --allow-unsigned로만. 서명된 번들은 --trusted-key 없이 멈춘다.
 if clips-upgrade /root/bundles/b2.tar --yes >/root/nokey.log 2>&1; then fail "서명된 번들을 키 없이 받았다"; fi
