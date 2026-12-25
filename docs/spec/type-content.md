@@ -1,7 +1,7 @@
 # 장비 유형별 콘텐츠 목록 — 방화벽·IPS·DDoS × Dashboard·Monitor·Analysis·Report (type-content)
 
-- 상태: **초안** (2026-12-25, A26 작업자) — 사용자 위임으로 lead가 검토·확정
-- 판: v0
+- 상태: **확정 v1** (2026-12-25, lead — 사용자 위임). 모든 절 확정, TC-D1~Q4 → TC-D1~D4 추천안대로
+- 판: 초안 v0 (2026-12-25, A26 작업자) → **v1 (2026-12-25)**: TC-D1~D4, 계약 변경 CC1 = MVP 필수(A27 spec PR), CC2 = A27에서 가능하면
 - 관련: [ui/type-tabs.md](../ui/type-tabs.md) **확정 v1** T1~T7, [security-content.md](security-content.md) v1.2, [security-content-v2.md](security-content-v2.md) v2(제안 ID BL·NW·EN·RK·CO·BH·DL·DH·PE·VA), [mvp-goals.md](mvp-goals.md) MG-D5·AN-G1·AN-K3, [alerting.md](alerting.md) 기본 알람(A24), [report.md](report.md) RP-R1, 작업 [A26](../plan/tasks/A26.md) → 후행 [J39](../plan/tasks/J39.md)(탭 구조)·A27(콘텐츠 구현)
 - 근거: `schema/model/mappings/*.json`(47개 모듈, `registry.json` `poc_modules`), `schema/model/field-index.json`(장비 고유 필드), `schema/log-schema.json` 원천 칸·example, `schema/ddl/clickhouse/create.sql`(롤업 차원·보관 기간), `schema/content/widgets|boards|alerts`
 
@@ -87,7 +87,7 @@
 | F10 | 일상 | 존 간 흐름, 평소 없던 존 흐름이 생겼나? (v2 NW2) | M `matrix` / A `list` | `src_zone`·`dst_zone`·`action` (traffic 원본) | ✅ | `fw.zone_flows`, `fw.new_zone_flows` | P1 |
 | F11 | 침해 | 포트 스캔·호스트 훑기 출발지는? (v2 BH1) | M `top_table` | `src_ip`, `distinct_count(dst_port)`·`distinct_count(dst_ip)` (traffic_deny 원본) | ✅ | `fw.scan_sources`, `fw.sweep_sources` | P1 |
 | F12 | 침해 | 차단을 거듭하다 **결국 허용된** 출발지는? (뚫림 후보, v2 CO1·BH5) | A `chain` | `src_ip`·`dst_ip`·`action`·`event_time` (traffic) | ✅ | `entity.ip_chain`(IP 한 장 보기) + 새 `fw.denied_then_allowed` 목록 | P1 |
-| F13 | 침해 | 내부 단말이 **밖으로 나가다 막힌** 것은? (감염 뒤 외부 연결 시도) | M `top_table` | `action = deny`, `src_zone`(존 이름 — 고객마다 다름) | ◐ 방화벽 로그에 방향 칸이 없다. "내부 존"을 사용자가 지정해야 한다(TC-Q2) | 새 `fw.outbound_blocked_hosts` | P2 |
+| F13 | 침해 | 내부 단말이 **밖으로 나가다 막힌** 것은? (감염 뒤 외부 연결 시도) | M `top_table` | `action = deny`, `src_zone`(존 이름 — 고객마다 다름) | ◐ 방화벽 로그에 방향 칸이 없다. "내부 존"을 사용자가 지정해야 한다(TC-D2) | 새 `fw.outbound_blocked_hosts` | P2 |
 | F22 | 침해 | **NAT 거슬러 찾기** — 외부 기관이 알려 준 공인 IP:포트·시각은 내부 누구였나? | A `list`(검색 원천) | `nat_src_ip`·`nat_src_port`·`nat_dst_ip`·`nat_dst_port`·`nat_type`·`src_ip`·`src_hostname`·`user` (traffic 원본 90일) | ✅ | 새 `fw.nat_lookup` | P1 |
 | F23 | 일상 | 대역폭을 가장 많이 쓰는 호스트·앱은? (v2 BH2) | A `top_table` | `bytes`·`tx_bytes`·`rx_bytes`·`app`·`src_ip` (traffic 원본) | ✅ | `fw.app_bytes_p95` + 새 `fw.top_talkers` | P2 |
 | F24 | 침해 | 받는 것보다 보내는 것이 많은 내부 호스트(유출 후보)는? (v2 BH3) | A `top_table` | `tx_bytes`·`rx_bytes` | ◐ 어느 쪽이 tx인지 매핑 기준 — **추정** | 새 | P3 |
@@ -100,7 +100,7 @@
 |---|---|---|---|---|---|---|---|
 | F14 | 침해 | C&C·유해 사이트·DNS·웹 필터·차단 목록 중 무엇이 얼마나 걸렸나? | M `bar` | `threat_intel_type`, `signature`, `url`, `query_hostname` (security_cnc·siteguard·dns·webfilter, traffic_blacklist) | ✅ | 새 `fw.intel_hits_by_kind` (통합 `security.threat_intel_matches`는 장비 전체 목록 — 둘은 묶음 기준이 달라 T4에 걸리지 않는다) | P1 |
 | F15 | 침해 | **C&C에 붙으려 한 내부 단말**은? (감염 확정에 가장 가까운 신호) | M `top_table` | `src_ip`·`dst_ip`·`signature`·`action` (security_cnc) | ✅ | 새 `fw.cnc_hosts` | P1 |
-| F16 | 침해 | 방화벽의 IPS 기능 탐지(security_ips)는 어디서 보나? | – | `signature`·`signature_id`·`threat_category`·`profile` (security_ips) | ✅ | IPS 탭에 포함(계약 예시 "IPS 보기 = [IPS, NGFW]") — **TC-Q1** | – |
+| F16 | 침해 | 방화벽의 IPS 기능 탐지(security_ips)는 어디서 보나? | – | `signature`·`signature_id`·`threat_category`·`profile` (security_ips) | ✅ | IPS 탭에 포함(계약 예시 "IPS 보기 = [IPS, NGFW]") — **TC-D1** | – |
 
 #### VPN
 
@@ -135,7 +135,7 @@
 
 ### 4.2 IPS
 
-받는 모듈: `Aips_Event`·`Aips_Blacklist`(threat), `Aips_Interface`·`Aips_Securityzone`·`Aips_System_Resource`·`Aips_System_Monitor`(metrics). TC-Q1에 따라 방화벽 `security_ips`도 이 탭에 들어온다. **받지 않는 모듈**(`mappings-draft`만 있음): `Aips_System_Event`(관리자·정책 변경), `Aips_Signature_Load`(시그니처 부하), `Aips_Awareness_Asset`(자산), `Aips_Service`·`Aips_Qos`·`Aips_Framesize`.
+받는 모듈: `Aips_Event`·`Aips_Blacklist`(threat), `Aips_Interface`·`Aips_Securityzone`·`Aips_System_Resource`·`Aips_System_Monitor`(metrics). TC-D1에 따라 방화벽 `security_ips`도 이 탭에 들어온다. **받지 않는 모듈**(`mappings-draft`만 있음): `Aips_System_Event`(관리자·정책 변경), `Aips_Signature_Load`(시그니처 부하), `Aips_Awareness_Asset`(자산), `Aips_Service`·`Aips_Qos`·`Aips_Framesize`.
 
 | ID | 상황 | 질문 | 메뉴·형태 | 근거 필드 | 확인 | 위젯 | 순위 |
 |---|---|---|---|---|---|---|---|
@@ -282,15 +282,22 @@
 | 2026-12-24 | 네 메뉴 모두 유형별 특화 콘텐츠를 찾는다 | 사용자 원문 (A26 입력) |
 | 2026-12-25 | 탭 구조 T1~T7 | [type-tabs.md](../ui/type-tabs.md) 확정 v1 |
 | 2026-12-21 | 3종(방화벽·IPS·DDoS)을 최대한 잘 | MG-D5 |
+| 2026-12-25 | **TC-D1** 방화벽의 IPS 기능 로그(`security_ips`)는 IPS 탭에 둔다(보기 `device_types = ["IPS","NGFW"]`, 장비 유형 칩으로 구분) | lead — 사용자 위임 (TC-Q1 추천안) |
+| 2026-12-25 | **TC-D2** 방화벽의 내부/외부 방향(F13·F24)은 사설 IP 대역(RFC 1918, IR `cidr` 리터럴)으로 근사하고 근사라고 표시한다. 존마다 내부/외부 지정은 나중 | lead — 사용자 위임 (TC-Q2 추천안) |
+| 2026-12-25 | **TC-D3** 포트 링크·Bypass 상태(DD18)는 Monitor에서 장비 고유 필드 원본 조회를 허용한다(TC-N1 예외). MP1 매핑·롤업은 뒤따라 | lead — 사용자 위임 (TC-Q3 추천안) |
+| 2026-12-25 | **TC-D4** 알람 위젯(CC1) 전까지 통합 탭의 알람 자리는 Alerts 화면 링크만 둔다 | lead — 사용자 위임 (TC-Q4 추천안) |
+| 2026-12-25 | 계약 변경 **CC1**(위젯 원천에 알람 종류)은 MVP 필수 — A27에서 spec PR로 먼저. **CC2**(행 단위 파생 값)는 A27에서 가능하면. CC3은 J39 판단, CC4·CC5는 나중 | lead — 사용자 위임 |
 | 2026-12-25 | 이 문서의 판정 기준: 매핑된 필드 = 있음, 장비 고유 필드 = 일부(원본만), 받지 않는 모듈·없는 칸 = 필드 없음 | A26 (이 초안) |
 
 ---
 
 ## 7. 미결정
 
+> 남은 미결정 없음 — TC-Q1~Q4는 2026-12-25에 추천안대로 결정됐다(§6 TC-D1~D4). 아래는 결정 전 선택지 기록이다.
+
 | ID | 질문 | 선택지 | 추천안 |
 |---|---|---|---|
-| **TC-Q1** | 방화벽의 IPS 기능 로그(`security_ips`)를 어느 탭에 두나? | (a) IPS 탭(계약 예시 `["IPS","NGFW"]`, v1 monitor.ips와 같음) (b) 방화벽 탭 (c) 둘 다 | **(a)** — 운영자는 "공격"을 IPS 탭에서 찾는다. 방화벽 탭은 정책·트래픽·VPN에 집중. IPS 탭에 장비 유형 칩으로 구분 |
-| **TC-Q2** | 방화벽에는 방향 칸이 없다. "내부 → 외부"(F13·F24)를 어떻게 가르나? | (a) 사용자가 수신 설정에서 존마다 내부/외부를 표시 (b) 사설 IP 대역(RFC 1918)으로 근사 (c) 만들지 않음 | **(b) 먼저, 나중에 (a)** — 설정 없이 첫날부터 보인다(P1 설정 없이). IR에 대역 리터럴 `cidr`가 이미 있어(spec/ir §3.8, S28) 콘텐츠만으로 된다. 근사라는 표시를 단다 |
-| **TC-Q3** | 장비 고유 필드만 근거인 P1(DD18 포트·Bypass)을 원본 질의로 Monitor에 둬도 되나? (TC-N1) | (a) 원본으로 먼저(포트 수가 적다) (b) MP1 매핑·롤업 뒤에 | **(a)** — 장애 판단에 꼭 필요하고 행 수가 작다. MP1은 뒤따라 |
-| **TC-Q4** | 알람 요약(CC1) 전까지 통합 탭의 알람 자리는? | (a) 비워 둔다 (b) Alerts 화면 링크만 | **(b)** |
+| **TC-D1** (결정 2026-12-25, 추천안) | 방화벽의 IPS 기능 로그(`security_ips`)를 어느 탭에 두나? | (a) IPS 탭(계약 예시 `["IPS","NGFW"]`, v1 monitor.ips와 같음) (b) 방화벽 탭 (c) 둘 다 | **(a)** — 운영자는 "공격"을 IPS 탭에서 찾는다. 방화벽 탭은 정책·트래픽·VPN에 집중. IPS 탭에 장비 유형 칩으로 구분 |
+| **TC-D2** (결정 2026-12-25, 추천안) | 방화벽에는 방향 칸이 없다. "내부 → 외부"(F13·F24)를 어떻게 가르나? | (a) 사용자가 수신 설정에서 존마다 내부/외부를 표시 (b) 사설 IP 대역(RFC 1918)으로 근사 (c) 만들지 않음 | **(b) 먼저, 나중에 (a)** — 설정 없이 첫날부터 보인다(P1 설정 없이). IR에 대역 리터럴 `cidr`가 이미 있어(spec/ir §3.8, S28) 콘텐츠만으로 된다. 근사라는 표시를 단다 |
+| **TC-D3** (결정 2026-12-25, 추천안) | 장비 고유 필드만 근거인 P1(DD18 포트·Bypass)을 원본 질의로 Monitor에 둬도 되나? (TC-N1) | (a) 원본으로 먼저(포트 수가 적다) (b) MP1 매핑·롤업 뒤에 | **(a)** — 장애 판단에 꼭 필요하고 행 수가 작다. MP1은 뒤따라 |
+| **TC-D4** (결정 2026-12-25, 추천안) | 알람 요약(CC1) 전까지 통합 탭의 알람 자리는? | (a) 비워 둔다 (b) Alerts 화면 링크만 | **(b)** |

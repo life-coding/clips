@@ -241,7 +241,7 @@
 | DL2 | 최고치가 임계값·회선 용량의 몇 배였나? | `attack_peak_rate`(S9) ÷ 임계값. 임계값은 `threshold_pkts`·`threshold_bytes` — 단위 미정(A14b). 회선 용량은 `physicalPort.speed`(Mbps)를 매핑하면 장비 칸으로 있음 | `attack_peak_rate`, `threshold_*`, 포트 `speed` | ○ `ref_lines` 값을 질의 결과에서(S11) + 단위 확정(A14b) | 일부 — `Attack_Start` 매핑에 속도·임계값 칸이 없고 탐지 로그(`threat_rate`)에만 있다 | 2 |
 | DL3 | 공격 시작부터 차단이 효과를 내기까지 얼마나 걸렸나? (방어까지 시간) | 공격 구간의 1분 차단 비율 시계열에서 "차단 비율 ≥ 기준(예 50%)이 처음 된 시각 − 시작 시각". 화면 계산 | `metrics.outcome`, 원천 `attacks` | ○ `derive` 종류 `first_crossing`(S11) | 있음 | 2 |
 | DL4 | 공격 중 정상 트래픽은 살아남았나? | 통과(tx) bps의 공격 중 평균 ÷ 공격 전 평균(= "정상 유지율"). 100%에 가까울수록 좋다. 공격 트래픽 자체가 통과에 섞였는지는 구분할 수 없다(추정치임을 표시) | `metrics.outcome`=tx | ○ DL1과 같은 칸 | 있음 | 2 |
-| DL5 | 어느 방어 기능이 얼마나 막았나? | `Threshold-based_*_Status`·`GeoIP_Filter_Status` 매핑(v1 §5.3, 아직 매핑 안 됨) → 기능(모듈)별 차단 바이트 | `module_id`, `metrics.outcome` | × 매핑(A) | 없음(매핑 필요) | 2 |
+| DL5 | 어느 방어 기능이 얼마나 막았나? | 방어 기능 상태 모듈 11개(`Threshold-based_Protection_*_Status` 5종·`GeoIP_Filter_Status`·`TCP_Session_Limit`·`Anti-Spoofing_*_Status` 3종·`Signature-based_Protection_Status`)의 기능(모듈)별 차단 바이트·패킷 | `module_id`, `metrics.outcome`, `filter_status` | ◎ 지금 계약 | 있음 — A18 PR 2가 11개 모듈을 매핑했고 카운터 롤업에 `module_id` 차원이 있다(2026-12-25 고침, [type-content.md](type-content.md) DD7) | 2 |
 | DL6 | 표적 존이 반복되나, 공격이 커지는 추세인가? | 원천 `attacks` 90일 `group_by(zone)` + `count`·`max(attack_peak_rate)`·지속 합(지속 = 끝 − 시작은 행 단위 계산). 월별 추세는 `attacks`에 `time_series`가 없어 화면이 `attack_started_at`로 묶는다 | 원천 `attacks` | ○ 행 단위 `derive`(지속) / △ `attacks` `time_series`(S12) | 있음 | 3 |
 
 ### 4.8 DH — 장비 건강과 트래픽
