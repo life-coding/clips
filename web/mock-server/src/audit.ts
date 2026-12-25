@@ -83,6 +83,7 @@ export class AuditStore {
       from: params.get('from'),
       to: params.get('to'),
       actor_id: params.get('actor_id'),
+      resource_type: params.get('resource_type'),
       action: params.get('action'),
       actions: params.get('actions')?.split(',').filter((value) => value.length > 0) ?? null,
       outcome: params.get('outcome'),
@@ -105,6 +106,7 @@ export class AuditStore {
       from: record['from'],
       to: record['to'],
       actor_id: record['actor_id'],
+      resource_type: record['resource_type'],
       action: null,
       actions: record['actions'],
       outcome: record['outcome'],
@@ -201,6 +203,7 @@ interface Filter {
   readonly fromMs: number;
   readonly toMs: number;
   readonly actorId: string | null;
+  readonly resourceType: string | null;
   readonly action: string | null;
   readonly actions: readonly string[] | null;
   readonly outcome: string | null;
@@ -213,7 +216,7 @@ function readTime(value: unknown, pointer: string): number {
   return ms;
 }
 
-function readFilter(raw: { from: unknown; to: unknown; actor_id: unknown; action: unknown; actions: unknown; outcome: unknown }): Filter {
+function readFilter(raw: { from: unknown; to: unknown; actor_id: unknown; resource_type: unknown; action: unknown; actions: unknown; outcome: unknown }): Filter {
   const fromMs = readTime(raw.from, '/from');
   const toMs = readTime(raw.to, '/to');
   if (fromMs >= toMs) throw badRequest('from은 to보다 앞이다.');
@@ -225,6 +228,7 @@ function readFilter(raw: { from: unknown; to: unknown; actor_id: unknown; action
     fromMs,
     toMs,
     actorId: typeof raw.actor_id === 'string' && raw.actor_id.length > 0 ? raw.actor_id : null,
+    resourceType: typeof raw.resource_type === 'string' && raw.resource_type.length > 0 ? raw.resource_type : null,
     action: typeof raw.action === 'string' && raw.action.length > 0 ? raw.action : null,
     actions: actions === null || actions.length === 0 ? null : actions,
     outcome,
@@ -240,6 +244,8 @@ function matches(event: AuditEvent, filter: Filter): boolean {
   const at = Date.parse(event.occurred_at);
   if (at < filter.fromMs || at >= filter.toMs) return false;
   if (filter.actorId !== null && event.actor.id !== filter.actorId) return false;
+  // 대상 종류(P4): 정확히 같은 것만, 대상이 없는 이벤트는 빠진다(audit.yaml).
+  if (filter.resourceType !== null && event.target?.resource_type !== filter.resourceType) return false;
   if (filter.action !== null && !actionMatches(event.action, filter.action)) return false;
   if (filter.actions !== null && !filter.actions.some((pattern) => actionMatches(event.action, pattern))) return false;
   if (filter.outcome !== null && event.outcome !== filter.outcome) return false;

@@ -93,6 +93,12 @@ final class AccessAssembly {
         };
     }
 
+    /** 감사 보관 일수(보안 정책, AC-R20). 계정 저장소가 없으면 빈 값. 감사 조립(AuditAssembly)이 본체 TTL을 맞춘다. */
+    java.util.OptionalInt auditRetentionDays() {
+        return iam.map(service -> java.util.OptionalInt.of(service.securitySettings().auditRetentionDays()))
+                .orElse(java.util.OptionalInt.empty());
+    }
+
     /** 계정 API(access.yaml). 계정 저장소가 없으면 빈 값. */
     Optional<AccessApi> api() {
         return api;

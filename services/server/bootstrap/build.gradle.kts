@@ -62,10 +62,19 @@ tasks.named<JavaExec>("run") {
 
 val sourceSets = the<SourceSetContainer>()
 
+// 감사 본체 DDL(작업 P4)을 클래스패스 리소스로 넣는다. **원본 경로에서 가져온다** — 복사본을 두면 두 벌이 되어 어긋난다
+// (data-store-clickhouse의 storage.properties와 같은 방식). 클래스패스 경로는 ClickHouseAuditStore.DDL_RESOURCE와 같다.
+val auditDdlDir = rootProject.layout.projectDirectory.dir("schema/ddl/clickhouse/audit")
+tasks.named<ProcessResources>("processResources") {
+    into("schema/ddl/clickhouse/audit") {
+        from(auditDdlDir) { include("audit_event.sql") }
+    }
+}
+
 // 공유 ClickHouse가 필요한 통합 테스트는 @Tag("clickhouse")로 가른다. 기본 `test`(그리고 `./gradlew build`, CI)는
 // 이 태그를 빼므로 ClickHouse 없이 돈다.
 tasks.named<Test>("test") {
-    useJUnitPlatform { excludeTags("clickhouse", "postgres", "alerting-e2e") }
+    useJUnitPlatform { excludeTags("clickhouse", "postgres", "alerting-e2e", "audit") }
 }
 
 // 공유 PostgreSQL(DB clips_h9)에 붙는 조립 확인(H9). 접속 정보는 환경 변수(POSTGRES_USER·POSTGRES_PASSWORD)로만 받는다.
@@ -97,6 +106,20 @@ tasks.register<Test>("alertingE2eTest") {
     // 같은 DB를 쓰는 태스크는 없지만, 공유 ClickHouse에 표를 지우고 만드는 무거운 태스크끼리 겹쳐 돌지 않게 한 줄로 세운다
     // (구성 캐시는 --no-parallel이어도 태스크를 함께 돌린다 — compose README H32).
     mustRunAfter("integrationTest", "postgresIntegrationTest")
+}
+
+// 감사 본체 끝에서 끝(작업 P4): ClickHouse·PostgreSQL 모두 clips_p4만 쓴다. platform-audit의 AuditLogIT가 같은 PostgreSQL clips_p4의
+// platform 스키마를 지우고 만드므로 그 뒤에 한 줄로 세운다. 감사 전용 ClickHouse 계정(p4_audit_writer)을 실행마다 지우고 만든다.
+tasks.register<Test>("auditIntegrationTest") {
+    group = "verification"
+    description = "공유 ClickHouse·PostgreSQL(deploy/compose)에 붙는 감사 본체 통합 테스트. DB는 clips_p4만 쓴다"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("audit") }
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
+    mustRunAfter(":services:server:platform-audit:integrationTest", "integrationTest", "postgresIntegrationTest",
+            "alertingE2eTest")
 }
 
 tasks.register<Test>("integrationTest") {

@@ -358,7 +358,7 @@ jobs:
           sudo sysctl -w net.core.rmem_default=8388608
 
       # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9·clips_h30·clips_r1·clips_p3·clips_h32·clips_h33·clips_h38(보고서)·clips_op2(설정 백업 왕복, bootstrap postgresIntegrationTest),
-      # 알람 근거 e2e는 ClickHouse·PostgreSQL 모두 clips_h34).
+      # 알람 근거 e2e는 ClickHouse·PostgreSQL 모두 clips_h34, 감사 본체(P4 — platform-audit integrationTest·bootstrap auditIntegrationTest)는 모두 clips_p4).
       # --no-parallel: 같은 DB를 지우고 만드는 테스트끼리 겹치지 않게 — 겹치면 서로의 테이블을 지운다(H20에서 한 번 봤다).
       - name: Java 통합 테스트
         if: steps.probe.outputs.run == 'true'
@@ -372,6 +372,8 @@ jobs:
           :services:server:data-alerting:integrationTest
           :services:server:data-forwarding:integrationTest
           :services:server:platform-iam:integrationTest
+          :services:server:platform-audit:integrationTest
+          :services:server:bootstrap:auditIntegrationTest
           :services:server:app-visibility-ops:integrationTest
           :services:server:app-visibility-report:integrationTest
           :services:ingest:java:integrationTest
@@ -408,6 +410,7 @@ jobs:
             **/build/reports/tests/integrationTest/**
             **/build/reports/tests/postgresIntegrationTest/**
             **/build/reports/tests/alertingE2eTest/**
+            **/build/reports/tests/auditIntegrationTest/**
           if-no-files-found: ignore
           retention-days: 7
 
