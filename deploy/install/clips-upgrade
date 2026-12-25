@@ -1,0 +1,568 @@
+#!/usr/bin/env bash
+# clips-upgrade — 판 올리기와 되돌리기(docs/spec/operations.md §2 S2·§4.5, OP-R5~R8, 작업 OP2 T5·T6).
+#
+#   sudo clips-upgrade <번들 디렉터리 | 번들 tar> [--trusted-key <공개 키> | --allow-unsigned] [--yes] [--health-timeout <초>]
+#   sudo clips-upgrade --rollback [--yes]          마지막으로 올린 판을 옛 판·업그레이드 직전 DB로 되돌린다(수동, OP-R7)
+#
+# 순서(§4.5): ① 사전 점검(서명·체크섬, 올릴 수 있는 판, 3rd-party 판, ClickHouse 추가형 DDL, 디스크, 프로세스 ready, 잠금)
+#   ② 자동 백업(내부 설정 백업 — 장비 키, PostgreSQL 덤프, /etc/clips 사본 → /var/lib/clips/upgrade/<옛 판>-<시각>/, root 0700)
+#   ③ 새 판 RPM을 /opt/clips/releases/<새 판>에 **옛 판과 나란히** 깐다(rpm -i — 서비스별 RPM 유지, lead 결정 2026-12-25)
+#   ④ 정지(server → forwarder → realtime → ingest) ⑤ current 링크 교체 + 설정 파일 이관(upgrade/config-changes.json)
+#   ⑥ 기동(ingest → server(Flyway) → realtime → forwarder) → 건강 확인(기본 300초: 모두 실행·지표 포트 응답·재시작 없음, 받던 로그가
+#   있었으면 수신·저장 건수 증가) ⑦ 실패하면 자동 되돌림: 정지 → 옛 판 링크 → PostgreSQL 덤프 복원 → /etc/clips 복원 → 기동 → 건강 확인.
+#   결과는 /var/lib/clips/upgrade/last-result.json(System 상태 화면)과 감사(주체 system, OP-R8)에 남는다.
+#
+# 다시 실행해도 안전하다(OP-N8): 진행 단계를 /var/lib/clips/upgrade/state.env에 적고, 끊긴 뒤 같은 번들로 다시 돌리면 이어서 한다.
+# 비밀 값은 0600 파일과 환경 변수에만 있다. 이 스크립트는 set -x를 쓰지 않고 비밀 값을 출력하지 않는다(OP-N2).
+set -euo pipefail
+set +x
+umask 077
+export LC_ALL=C.UTF-8
+
+LOG_TAG=clips-upgrade
+# shellcheck source=deploy/install/lib.sh
+. /usr/share/clips-deploy/lib.sh
+
+readonly STATE_FILE="$CLIPS_UPGRADE_DIR/state.env"
+# 마지막으로 성공한 업그레이드(수동 되돌림의 근거). 되돌리면 지운다 — 두 번 되돌리지 않는다.
+readonly LAST_FILE="$CLIPS_UPGRADE_DIR/last-upgrade.env"
+readonly HELPER="$CLIPS_SHARE/upgrade-helper.py"
+readonly CONFIG_CHANGES="$CLIPS_SHARE/upgrade/config-changes.json"
+readonly DDL_PATH=schema/ddl/clickhouse/create.sql
+# 판 디렉터리를 몇 개 남기나: 지금 판 + 옛 판 2개(§4.2 "옛 판 2개 남김").
+readonly KEEP_RELEASES=3
+# 업그레이드 전 백업 디렉터리를 몇 개 남기나. PostgreSQL 덤프가 들어 있어 무한히 두지 않는다.
+readonly KEEP_BACKUPS=3
+# 건강 확인: 마지막에 이만큼 더 지켜보며 재시작(NRestarts)이 늘지 않는지 본다 — Restart=on-failure로 죽고 살아나기를 되풀이하는 판을 거른다.
+readonly STABLE_SECONDS=30
+
+usage() {
+  sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+bundle_arg=''
+keyring_file=''
+allow_unsigned=0
+assume_yes=0
+rollback_only=0
+health_timeout=300
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --trusted-key) keyring_file="${2:-}"; shift 2 ;;
+    --allow-unsigned) allow_unsigned=1; shift ;;
+    --yes | -y) assume_yes=1; shift ;;
+    --rollback) rollback_only=1; shift ;;
+    --health-timeout) health_timeout="${2:-}"; shift 2 ;;
+    -h | --help) usage 0 ;;
+    -*) printf '모르는 인자: %s\n' "$1" >&2; usage 2 ;;
+    *) [ -z "$bundle_arg" ] || usage 2; bundle_arg="$1"; shift ;;
+  esac
+done
+[[ "$health_timeout" =~ ^[0-9]{2,4}$ ]] || { printf -- '--health-timeout은 10~9999초다\n' >&2; exit 2; }
+if [ "$rollback_only" -eq 0 ] && [ -z "$bundle_arg" ]; then
+  usage 2
+fi
+
+require_root
+[ -d /run/systemd/system ] || die "systemd로 부팅한 장비가 아니다"
+install -d -o root -g "$CLIPS_USER" -m 0750 "$CLIPS_UPGRADE_DIR"
+# 업그레이드 로그(root 전용). 화면과 같은 내용이다 — 비밀 값을 출력하지 않으므로 로그에도 없다.
+readonly UPGRADE_LOG=/var/log/clips-upgrade.log
+touch "$UPGRADE_LOG"
+chmod 0600 "$UPGRADE_LOG"
+exec > >(tee -a "$UPGRADE_LOG") 2>&1
+
+# 진행 중인 업그레이드 잠금(§4.5 1단계). 프로세스가 죽으면 커널이 푼다.
+exec 9>/run/clips-upgrade.lock
+flock -n 9 || die "다른 clips-upgrade가 돌고 있다"
+
+# ---------------------------------------------------------------------------------------------------------------
+# 상태 파일
+# ---------------------------------------------------------------------------------------------------------------
+
+PHASE=''
+FROM_VERSION=''
+TO_VERSION=''
+BACKUP_DIR=''
+
+save_state() {
+  PHASE="$1"
+  printf 'PHASE=%s\nFROM_VERSION=%s\nTO_VERSION=%s\nBACKUP_DIR=%s\n' "$PHASE" "$FROM_VERSION" "$TO_VERSION" "$BACKUP_DIR" \
+    | install_atomic root:root 0600 "$STATE_FILE"
+}
+
+write_result() {
+  local outcome="$1" reason="$2"
+  python3 -I "$HELPER" write-result "$CLIPS_UPGRADE_RESULT" "$FROM_VERSION" "$TO_VERSION" "$outcome" "$reason"
+  # 감사(OP-R8, 주체 system). 지금 current 판의 server 명령으로 남긴다. 감사를 못 남겨도 업그레이드 결과는 바꾸지 않는다 — 결과 파일이 남는다.
+  if ! server_cli record-upgrade --from "$FROM_VERSION" --to "$TO_VERSION" --outcome "$outcome" --reason "$reason" \
+    >/dev/null 2>&1; then
+    warn "감사에 결과를 남기지 못했다(결과 파일 $CLIPS_UPGRADE_RESULT에는 있다)"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# ① 사전 점검
+# ---------------------------------------------------------------------------------------------------------------
+
+BUNDLE=''
+EXTRACTED=''
+cleanup() {
+  if [ -n "$EXTRACTED" ]; then
+    rm -rf "$EXTRACTED"
+  fi
+}
+trap cleanup EXIT
+
+open_bundle() {
+  if [ -d "$bundle_arg" ]; then
+    BUNDLE="$(cd "$bundle_arg" && pwd)"
+    return
+  fi
+  [ -f "$bundle_arg" ] || die "번들이 없다: $bundle_arg"
+  EXTRACTED="$(mktemp -d /var/tmp/clips-upgrade.XXXXXX)"
+  tar -C "$EXTRACTED" -xf "$bundle_arg" --no-same-owner
+  BUNDLE="$(find "$EXTRACTED" -mindepth 1 -maxdepth 1 -type d -name 'clips-bundle-*' | head -n 1)"
+  [ -n "$BUNDLE" ] || die "tar 안에 clips-bundle-* 디렉터리가 없다"
+}
+
+# 번들 검사(OP-N7): 서명이 먼저, 그다음 체크섬, 목록에 없는 RPM 거절. clips-install의 같은 단계와 규칙이 같다.
+verify_bundle() {
+  local listed actual version
+  [ -f "$BUNDLE/SHA256SUMS" ] && [ -f "$BUNDLE/VERSION" ] || die "번들에 SHA256SUMS·VERSION이 없다"
+  version="$(tr -d '[:space:]' <"$BUNDLE/VERSION")"
+  if [ -f "$BUNDLE/SHA256SUMS.asc" ]; then
+    [ -n "$keyring_file" ] || die "번들이 서명돼 있다. 믿을 공개 키를 --trusted-key로 준다"
+    gpgv --keyring "$keyring_file" "$BUNDLE/SHA256SUMS.asc" "$BUNDLE/SHA256SUMS" >/dev/null 2>&1 \
+      || die "번들 서명이 맞지 않다 — 올리지 않는다"
+    log "번들 서명 확인"
+  elif [ "$allow_unsigned" -eq 1 ]; then
+    if release_build "$version"; then
+      die "출시 빌드 번들에 서명이 없다 — --allow-unsigned는 개발 빌드만 받는다"
+    fi
+    warn "서명 없는 번들이다(개발·시험 빌드). --allow-unsigned로 진행한다"
+  else
+    die "번들 서명(SHA256SUMS.asc)이 없다. 개발·시험 번들이면 --allow-unsigned를 준다"
+  fi
+  (cd "$BUNDLE" && sha256sum --quiet --strict -c SHA256SUMS) || die "번들 체크섬이 맞지 않다 — 파일이 손상됐거나 바뀌었다"
+  listed="$(sed -n 's/^[0-9a-f]\{64\}  \(repo\/.*\.rpm\)$/\1/p' "$BUNDLE/SHA256SUMS" | sort)"
+  actual="$(cd "$BUNDLE" && find repo -name '*.rpm' -type f | sort)"
+  [ "$listed" = "$actual" ] || die "번들 저장소에 체크섬 목록에 없는 RPM이 있다"
+}
+
+# 번들 안 우리 RPM 파일 경로(판 하나).
+bundle_rpm() {
+  local name="$1" file
+  file="$(find "$BUNDLE/repo" -maxdepth 1 -type f -name "$name-$TO_VERSION.*.rpm" | head -n 1)"
+  [ -n "$file" ] || die "번들에 $name-$TO_VERSION RPM이 없다"
+  printf '%s' "$file"
+}
+
+# 3rd-party 판(ClickHouse·PostgreSQL)이 바뀌는 업그레이드는 MVP에서 하지 않는다 — PostgreSQL 주 판 이관(pg_upgrade)과 ClickHouse 되돌림은
+# 이 명령의 "덤프로 되돌림"으로 덮을 수 없다(§4.5 4단계 "3rd-party 판이 바뀔 때만" — 그 절차는 다음 작업).
+check_third_party() {
+  local package installed file found
+  for package in clickhouse-server "postgresql$PG_MAJOR-server"; do
+    installed="$(rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}' "$package")"
+    found=''
+    # 파일 이름은 배포처마다 모양이 다르다(ClickHouse는 릴리스를 이름에 넣지 않는다) — RPM 머리의 판으로 비교한다.
+    for file in "$BUNDLE"/repo/"$package"-[0-9]*.rpm; do
+      [ -f "$file" ] || continue
+      if [ "$(rpm -qp --nosignature --qf '%{NAME}-%{VERSION}-%{RELEASE}' "$file" 2>/dev/null)" = "$installed" ]; then
+        found="$file"
+      fi
+    done
+    [ -n "$found" ] || die "번들의 $package 판이 장비(${installed#"$package"-})와 다르다 — 3rd-party 판 바꾸기는 이 명령이 하지 않는다"
+  done
+}
+
+# ClickHouse 이관은 추가만(§4.5, T6): 지금 판의 create.sql과 새 판의 것을 비교한다. 새 판 파일은 clips-ingest RPM에서 꺼낸다(아직 깔기 전).
+check_clickhouse_ddl() {
+  local work old new
+  old="$CLIPS_OPT/current/$DDL_PATH"
+  [ -f "$old" ] || die "지금 판의 ClickHouse DDL이 없다: $old"
+  work="$(mktemp -d /var/tmp/clips-ddl.XXXXXX)"
+  (cd "$work" && rpm2cpio "$(bundle_rpm clips-ingest)" | cpio -idm --quiet "./opt/clips/releases/$TO_VERSION/$DDL_PATH") \
+    || { rm -rf "$work"; die "새 판 clips-ingest RPM에서 ClickHouse DDL을 꺼내지 못했다"; }
+  new="$work/opt/clips/releases/$TO_VERSION/$DDL_PATH"
+  if ! python3 -I "$HELPER" ch-check "$old" "$new" >"$work/problems" 2>&1; then
+    sed 's/^/  /' "$work/problems" >&2
+    rm -rf "$work"
+    die "새 판의 ClickHouse 이관이 추가형이 아니다 — 되돌림이 깨지므로 올리지 않는다(§4.5 이관 규칙)"
+  fi
+  rm -rf "$work"
+  log "ClickHouse 이관: 추가만(표·칸·MV를 지우거나 바꾸지 않는다)"
+}
+
+check_disk() {
+  local need_opt=0 file need_backup free_opt free_backup pg_bytes
+  for file in "$BUNDLE"/repo/clips-*-"$TO_VERSION".*.rpm; do
+    need_opt=$((need_opt + $(stat -c %s "$file")))
+  done
+  # 판을 풀면 RPM(압축)보다 커진다 — 두 배를 본다(§2 S2 "번들 × 2").
+  need_opt=$((need_opt * 2))
+  pg_bytes="$(runuser -u postgres -- "$PG_BIN/psql" -X -qtA -d postgres -c "SELECT pg_database_size('$PG_DATABASE')")"
+  [[ "$pg_bytes" =~ ^[0-9]+$ ]] || die "PostgreSQL DB 크기를 읽지 못했다"
+  need_backup=$((pg_bytes + 64 * 1024 * 1024))
+  free_opt=$(($(df -Pk "$CLIPS_OPT" | awk 'NR==2 {print $4}') * 1024))
+  free_backup=$(($(df -Pk "$CLIPS_UPGRADE_DIR" | awk 'NR==2 {print $4}') * 1024))
+  [ "$free_opt" -ge "$need_opt" ] || die "$CLIPS_OPT 여유($free_opt B)가 새 판에 필요한 $need_opt B보다 작다"
+  [ "$free_backup" -ge "$need_backup" ] || die "$CLIPS_UPGRADE_DIR 여유($free_backup B)가 백업에 필요한 $need_backup B보다 작다"
+}
+
+check_running() {
+  local unit
+  for unit in "$PG_SERVICE" clickhouse-server "${CLIPS_UNITS[@]}"; do
+    unit_active "$unit" || die "$unit이 돌고 있지 않다 — 건강한 장비에서만 올린다($(journal_hint "$unit"))"
+  done
+}
+
+# 판 허용 목록(§4.5 1단계 "새 판의 upgrade-from 목록에 지금 판"): 번들의 UPGRADE_FROM 줄마다 glob 무늬 하나.
+check_upgrade_path() {
+  local pattern allowed=0
+  [ -f "$BUNDLE/UPGRADE_FROM" ] || die "번들에 UPGRADE_FROM(올릴 수 있는 판 목록)이 없다"
+  while IFS= read -r pattern || [ -n "$pattern" ]; do
+    case "$pattern" in '' | '#'*) continue ;; esac
+    [[ "$pattern" =~ ^[0-9A-Za-z.*?+~-]{1,64}$ ]] || die "UPGRADE_FROM에 읽을 수 없는 줄이 있다"
+    # shellcheck disable=SC2053 # 무늬 맞추기(glob)가 목적이다.
+    if [[ "$FROM_VERSION" == $pattern ]]; then
+      allowed=1
+    fi
+  done <"$BUNDLE/UPGRADE_FROM"
+  [ "$allowed" -eq 1 ] || die "새 판 $TO_VERSION은 지금 판 $FROM_VERSION에서 올릴 수 없다(UPGRADE_FROM)"
+  [ "$(rpm_vercmp "$TO_VERSION" "$FROM_VERSION")" = 1 ] \
+    || die "새 판 $TO_VERSION이 지금 판 $FROM_VERSION보다 높지 않다 — 낮은 판으로는 clips-upgrade --rollback으로만 간다"
+}
+
+precheck() {
+  open_bundle
+  verify_bundle
+  TO_VERSION="$(tr -d '[:space:]' <"$BUNDLE/VERSION")"
+  FROM_VERSION="$(current_release)"
+  version_valid "$TO_VERSION" || die "번들 판을 읽을 수 없다"
+  version_valid "$FROM_VERSION" || die "지금 판(current 링크)을 읽을 수 없다 — clips-install을 먼저 한다"
+  if [ "$TO_VERSION" = "$FROM_VERSION" ]; then
+    log "이미 $TO_VERSION이다"
+    exit 0
+  fi
+  check_upgrade_path
+  check_third_party
+  check_clickhouse_ddl
+  check_disk
+  check_running
+  log "사전 점검 통과: $FROM_VERSION → $TO_VERSION"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# ② 백업 · ③ 설치 · ④ 정지 · ⑤ 교체 · ⑥ 기동
+# ---------------------------------------------------------------------------------------------------------------
+
+backup() {
+  BACKUP_DIR="$CLIPS_UPGRADE_DIR/$FROM_VERSION-$(date -u +%Y%m%dT%H%M%SZ)"
+  install -d -o root -g root -m 0700 "$BACKUP_DIR"
+  # 내부 설정 백업(장비 키 — 사람 암호 없이, §4.6.3). 지금 판의 server 명령으로 만든다.
+  server_cli backup internal --out "$BACKUP_DIR/config.cbk" >/dev/null
+  # PostgreSQL 전체 덤프(우리 DB 하나 — platform·device·data·visibility 스키마). 되돌림은 이것으로 한다(Flyway는 앞으로만 간다).
+  runuser -u postgres -- "$PG_BIN/pg_dump" -Fc -d "$PG_DATABASE" >"$BACKUP_DIR/pg.dump"
+  # /etc/clips 사본(설정·비밀 파일). 이 디렉터리가 root 0700이라 비밀 파일이 다른 계정에 보이지 않는다.
+  tar -C / -cpf "$BACKUP_DIR/etc-clips.tar" etc/clips
+  save_state backed-up
+  log "업그레이드 전 백업: $BACKUP_DIR (설정 백업·PostgreSQL 덤프·/etc/clips)"
+}
+
+install_release() {
+  local package files=()
+  for package in "${CLIPS_RELEASE_PACKAGES[@]}"; do
+    if ! rpm -q "$package-$TO_VERSION" >/dev/null 2>&1; then
+      files+=("$(bundle_rpm "$package")")
+    fi
+  done
+  if [ "${#files[@]}" -gt 0 ]; then
+    # -i(설치)라 같은 이름의 옛 판을 지우지 않는다 — 판 파일이 /opt/clips/releases/<판>으로 갈라져 부딪치지 않는다. 의존성은
+    # OS·3rd-party 것이 이미 깔려 있다(판이 같음을 사전 점검이 봤다). 번들의 체크섬을 위에서 확인했다.
+    rpm -i --nosignature "${files[@]}"
+  fi
+  if [ "$(rpm -q --qf '%{VERSION}-%{RELEASE}' clips-deploy)" != "$TO_VERSION" ]; then
+    # 명령·단위는 한 판만 둔다. 새 clips-deploy도 옛 판을 띄울 수 있어야 한다(README §4 "clips-deploy 규칙").
+    rpm -U --nosignature "$(bundle_rpm clips-deploy)"
+  fi
+  systemctl daemon-reload
+  [ -d "$CLIPS_OPT/releases/$TO_VERSION/server" ] || die "새 판 디렉터리가 없다: $CLIPS_OPT/releases/$TO_VERSION"
+  save_state installed
+  log "새 판을 나란히 깔았다: $CLIPS_OPT/releases/$TO_VERSION"
+}
+
+stop_services() {
+  local unit
+  for unit in "${CLIPS_UNITS[@]}"; do
+    systemctl stop "$unit"
+  done
+}
+
+start_services() {
+  local unit
+  for unit in "${CLIPS_START_ORDER[@]}"; do
+    # 하나가 뜨지 못해도 나머지를 띄운다 — 판정은 건강 확인이 한다.
+    systemctl start "$unit" || warn "$unit 기동 실패($(journal_hint "$unit"))"
+  done
+}
+
+switch_link() {
+  local target="$1"
+  ln -sfn "releases/$target" "$CLIPS_OPT/current.new"
+  mv -Tf "$CLIPS_OPT/current.new" "$CLIPS_OPT/current"
+}
+
+# ingest 수신·저장 누적(지표 포트). 못 읽으면 "- -".
+ingest_totals() {
+  curl -fsS --max-time 3 http://127.0.0.1:9101/internal/metrics 2>/dev/null | python3 -I "$HELPER" metrics-totals 2>/dev/null \
+    || echo "- -"
+}
+
+# 받던 로그가 있었나: 10초 동안 수신 건수가 늘었는가(업그레이드 전 측정). 원래 0이면 건강 확인에서 수신 조건을 뺀다(§4.5 6단계).
+TRAFFIC=0
+measure_traffic() {
+  local first second
+  read -r first _ < <(ingest_totals)
+  sleep 10
+  read -r second _ < <(ingest_totals)
+  if [[ "$first" =~ ^[0-9]+$ ]] && [[ "$second" =~ ^[0-9]+$ ]] && [ "$second" -gt "$first" ]; then
+    TRAFFIC=1
+    log "업그레이드 전 수신이 있다($((second - first))건/10초) — 건강 확인에 수신·저장 증가를 넣는다"
+  fi
+}
+
+restarts() {
+  local unit total=0 count
+  for unit in "${CLIPS_UNITS[@]}"; do
+    count="$(systemctl show -p NRestarts --value "$unit")"
+    total=$((total + ${count:-0}))
+  done
+  printf '%s' "$total"
+}
+
+all_ready() {
+  local unit url
+  for unit in "${CLIPS_UNITS[@]}"; do
+    unit_active "$unit" || return 1
+  done
+  for url in "${CLIPS_METRICS_URLS[@]}"; do
+    curl -fsS -o /dev/null --max-time 2 "$url" 2>/dev/null || return 1
+  done
+}
+
+# 건강 확인(OP-R7): 제한 시간 안에 모두 실행·지표 응답 → 그다음 STABLE_SECONDS 동안 재시작이 늘지 않음 → (받던 로그가 있었으면) 수신·저장
+# 건수가 0보다 큼(재기동한 ingest의 누적은 0부터다). 실패 까닭을 HEALTH_REASON에 남긴다.
+HEALTH_REASON=''
+health_check() {
+  local deadline=$((SECONDS + health_timeout)) base recv store
+  HEALTH_REASON=''
+  until all_ready; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      HEALTH_REASON="${health_timeout}초 안에 모든 프로세스가 ready가 되지 않았다: $(not_ready_units)"
+      return 1
+    fi
+    sleep 5
+  done
+  base="$(restarts)"
+  sleep "$STABLE_SECONDS"
+  if ! all_ready || [ "$(restarts)" != "$base" ]; then
+    HEALTH_REASON="기동 뒤 ${STABLE_SECONDS}초 안에 프로세스가 다시 시작했다: $(not_ready_units)"
+    return 1
+  fi
+  if [ "$TRAFFIC" -eq 1 ]; then
+    until read -r recv store < <(ingest_totals) && [[ "$recv" =~ ^[0-9]+$ ]] && [ "$recv" -gt 0 ] \
+      && [[ "$store" =~ ^[0-9]+$ ]] && [ "$store" -gt 0 ]; do
+      if [ "$SECONDS" -ge "$deadline" ]; then
+        HEALTH_REASON="${health_timeout}초 안에 수신·저장 건수가 늘지 않았다"
+        return 1
+      fi
+      sleep 5
+    done
+  fi
+  return 0
+}
+
+not_ready_units() {
+  local unit out=''
+  for unit in "${CLIPS_UNITS[@]}"; do
+    unit_active "$unit" || out="$out $unit"
+  done
+  printf '%s' "${out:- (지표 포트 응답 없음)}"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# ⑦ 되돌림
+# ---------------------------------------------------------------------------------------------------------------
+
+restore_postgresql() {
+  local dump="$1"
+  [ -s "$dump" ] || die "PostgreSQL 덤프가 없다: $dump — 사람이 복구 절차서로 되돌린다"
+  runuser -u postgres -- "$PG_BIN/psql" -X -q -v ON_ERROR_STOP=1 -d postgres \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$PG_DATABASE' AND pid <> pg_backend_pid()" >/dev/null
+  runuser -u postgres -- "$PG_BIN/dropdb" --if-exists "$PG_DATABASE"
+  runuser -u postgres -- "$PG_BIN/createdb" -O "$PG_USER" -E UTF8 -T template0 "$PG_DATABASE"
+  runuser -u postgres -- "$PG_BIN/psql" -X -q -v ON_ERROR_STOP=1 -d postgres -c "REVOKE ALL ON DATABASE $PG_DATABASE FROM PUBLIC"
+  # 덤프는 root 0600 파일이다 — postgres 계정이 읽지 못하므로 표준 입력으로 넘긴다.
+  runuser -u postgres -- "$PG_BIN/pg_restore" --exit-on-error -d "$PG_DATABASE" <"$dump"
+}
+
+restore_etc() {
+  local archive="$1" failed
+  [ -s "$archive" ] || die "/etc/clips 사본이 없다: $archive"
+  failed="$BACKUP_DIR/etc-clips.failed-$(date -u +%Y%m%dT%H%M%SZ)"
+  # 새 판이 고친 설정을 지우지 않고 옮겨 둔다(원인을 볼 수 있게). 비밀 파일이 들어 있어 root 0700 백업 디렉터리 안이다.
+  mv "$CLIPS_ETC" "$failed"
+  tar -C / -xpf "$archive"
+}
+
+remove_release() {
+  local version="$1" package installed=()
+  for package in "${CLIPS_RELEASE_PACKAGES[@]}"; do
+    if rpm -q "$package-$version" >/dev/null 2>&1; then
+      installed+=("$package-$version")
+    fi
+  done
+  if [ "${#installed[@]}" -gt 0 ]; then
+    rpm -e "${installed[@]}"
+  fi
+}
+
+# 되돌림(§4.5 7단계). 실패하면 사람에게 넘긴다(결과 failed). FROM/TO/BACKUP_DIR이 채워져 있어야 한다.
+rollback() {
+  local reason="$1"
+  warn "되돌린다: $reason"
+  stop_services
+  switch_link "$FROM_VERSION"
+  restore_postgresql "$BACKUP_DIR/pg.dump"
+  restore_etc "$BACKUP_DIR/etc-clips.tar"
+  systemctl daemon-reload
+  save_state rolling-back
+  TRAFFIC=0
+  start_services
+  if ! health_check; then
+    write_result failed "되돌림 뒤에도 건강 확인 실패: $HEALTH_REASON (처음 까닭: $reason)"
+    rm -f "$STATE_FILE"
+    die "되돌렸지만 옛 판도 건강하지 않다: $HEALTH_REASON — 복구 절차서를 본다(백업 $BACKUP_DIR, 로그 $UPGRADE_LOG)"
+  fi
+  # 실패한 새 판은 지운다 — 다음 업그레이드가 같은 판 이름을 깨끗이 다시 깔 수 있게. 명령·단위(clips-deploy)는 새 것을 남긴다.
+  remove_release "$TO_VERSION"
+  write_result rolled_back "$reason"
+  rm -f "$STATE_FILE"
+  log "되돌렸다: $TO_VERSION → $FROM_VERSION (원인: $reason). 설정·DB는 업그레이드 직전 상태다. 로그 $UPGRADE_LOG"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 마무리: 옛 판·옛 백업 정리
+# ---------------------------------------------------------------------------------------------------------------
+
+prune() {
+  local releases=() count i dirs=()
+  mapfile -t releases < <(installed_releases)
+  count="${#releases[@]}"
+  for ((i = 0; i < count - KEEP_RELEASES; i++)); do
+    if [ "${releases[$i]}" != "$(current_release)" ]; then
+      remove_release "${releases[$i]}"
+      log "옛 판을 지웠다: ${releases[$i]} (남기는 판 $KEEP_RELEASES개)"
+    fi
+  done
+  mapfile -t dirs < <(find "$CLIPS_UPGRADE_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
+  for ((i = 0; i < ${#dirs[@]} - KEEP_BACKUPS; i++)); do
+    rm -rf "${dirs[$i]}"
+  done
+}
+
+ensure_dirs() {
+  # 판이 새로 쓰는 자리(OP2: 설정 백업 디렉터리는 server가 쓴다). clips-install과 같은 권한.
+  install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0700 "$CLIPS_BACKUP_DIR"
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 실행
+# ---------------------------------------------------------------------------------------------------------------
+
+upgrade() {
+  local answer
+  if [ -f "$STATE_FILE" ]; then
+    load_env_file "$STATE_FILE"
+    log "끊긴 업그레이드를 이어서 한다: $FROM_VERSION → $TO_VERSION (단계 $PHASE)"
+    open_bundle
+    verify_bundle
+    [ "$(tr -d '[:space:]' <"$BUNDLE/VERSION")" = "$TO_VERSION" ] \
+      || die "끊긴 업그레이드($TO_VERSION)와 다른 번들이다. 그 번들로 다시 돌리거나 clips-upgrade --rollback으로 되돌린다"
+    if [ "$PHASE" = rolling-back ]; then
+      rollback "끊긴 되돌림을 이어서 한다"
+      exit 1
+    fi
+  else
+    precheck
+    if [ "$assume_yes" -eq 0 ]; then
+      read -r -p "$FROM_VERSION → $TO_VERSION. 수신이 잠시 멈춘다(UDP는 그동안 잃고 TCP 장비는 다시 보낸다). 계속할까? [y/N] " answer
+      case "$answer" in y | Y) ;; *) die "멈췄다" ;; esac
+    fi
+    measure_traffic
+    save_state precheck
+  fi
+  case "$PHASE" in precheck) backup ;; esac
+  case "$PHASE" in backed-up) install_release ;; esac
+  case "$PHASE" in installed)
+    ensure_dirs
+    stop_services
+    save_state stopped
+    ;;
+  esac
+  case "$PHASE" in stopped)
+    switch_link "$TO_VERSION"
+    # 설정 이관(§4.5 5단계): 새 판이 더한 키를 장비 값으로 넣고, 없어진 키는 주석 처리한다. 실패하면 되돌린다(서비스가 멈춰 있다).
+    if ! python3 -I "$HELPER" config-migrate "$CONFIG_CHANGES" "$CLIPS_ETC" >"$BACKUP_DIR/config-migrate.log" 2>&1; then
+      rollback "설정 파일 이관 실패: $(tail -n 1 "$BACKUP_DIR/config-migrate.log")"
+      exit 1
+    fi
+    sed 's/^/  설정 이관: /' "$BACKUP_DIR/config-migrate.log"
+    systemctl daemon-reload
+    save_state switched
+    log "current → releases/$TO_VERSION"
+    ;;
+  esac
+  case "$PHASE" in switched | started)
+    start_services
+    save_state started
+    log "건강 확인(최대 ${health_timeout}초)"
+    if ! health_check; then
+      rollback "$HEALTH_REASON"
+      exit 1
+    fi
+    ;;
+  esac
+  write_result succeeded ""
+  printf 'FROM_VERSION=%s\nTO_VERSION=%s\nBACKUP_DIR=%s\n' "$FROM_VERSION" "$TO_VERSION" "$BACKUP_DIR" \
+    | install_atomic root:root 0600 "$LAST_FILE"
+  rm -f "$STATE_FILE"
+  prune
+  log "올렸다: $FROM_VERSION → $TO_VERSION. 되돌리려면 sudo clips-upgrade --rollback (업그레이드 직전 설정·DB로 돌아간다)"
+}
+
+manual_rollback() {
+  local answer
+  [ ! -f "$STATE_FILE" ] || die "끊긴 업그레이드가 있다($STATE_FILE) — 같은 번들로 clips-upgrade를 다시 돌려 이어서 끝낸다"
+  [ -f "$LAST_FILE" ] || die "되돌릴 업그레이드가 없다(마지막 업그레이드를 이미 되돌렸거나 한 번도 올리지 않았다)"
+  load_env_file "$LAST_FILE"
+  [ "$(current_release)" = "$TO_VERSION" ] || die "지금 판($(current_release))이 마지막으로 올린 판($TO_VERSION)이 아니다"
+  [ -d "$CLIPS_OPT/releases/$FROM_VERSION/server" ] || die "옛 판 $FROM_VERSION이 장비에 없다"
+  [ -d "$BACKUP_DIR" ] || die "업그레이드 전 백업이 없다: $BACKUP_DIR"
+  warn "$TO_VERSION → $FROM_VERSION. 업그레이드 뒤에 바꾼 설정(장비·룰·계정 등)은 업그레이드 직전 상태로 돌아간다"
+  if [ "$assume_yes" -eq 0 ]; then
+    read -r -p "계속할까? [y/N] " answer
+    case "$answer" in y | Y) ;; *) die "멈췄다" ;; esac
+  fi
+  save_state rolling-back
+  rollback "수동 되돌림(clips-upgrade --rollback)"
+  rm -f "$LAST_FILE"
+}
+
+if [ "$rollback_only" -eq 1 ]; then
+  manual_rollback
+else
+  upgrade
+fi

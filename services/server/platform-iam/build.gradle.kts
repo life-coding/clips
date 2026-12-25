@@ -9,6 +9,8 @@
 // 비밀번호 해시는 JDK 내장 PBKDF2라 새 외부 의존성이 없다(AC-D5).
 
 dependencies {
+    // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
+    "api"(project(":services:server:platform-backup"))
     "api"(project(":services:server:platform-audit"))
     "api"(project(":services:server:platform-authz"))
 

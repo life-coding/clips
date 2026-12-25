@@ -34,8 +34,23 @@ readonly CH_HTTP=http://127.0.0.1:8123
 # 콘솔 HTTP 포트(server platform.http.port). 514는 ingest 기본 리스너(server DefaultListeners).
 readonly HTTP_PORT=8080
 
-# 우리 서비스 단위. 정지 순서는 server → forwarder → realtime → ingest(operations.md §4.5 4단계).
+# 우리 서비스 단위. 정지 순서는 server → forwarder → realtime → ingest(operations.md §4.5 4단계) — ingest를 가장 오래 받게 둔다.
 readonly CLIPS_UNITS=(clips-server clips-forwarder clips-realtime clips-ingest)
+# 기동 순서(§4.5 6단계): ingest(Journal 복구·ClickHouse DDL) → server(Flyway) → realtime → forwarder.
+readonly CLIPS_START_ORDER=(clips-ingest clips-server clips-realtime clips-forwarder)
+# 판마다 나란히 까는 RPM(/opt/clips/releases/<판>). clips-deploy는 한 판만 둔다(명령·단위는 옛 판도 띄울 수 있어야 한다 — README §4).
+readonly CLIPS_RELEASE_PACKAGES=(clips-server clips-ingest clips-realtime clips-forwarder clips-tools)
+# 프로세스 지표 포트(루프백). 건강 확인·자가 점검이 본다.
+readonly CLIPS_METRICS_URLS=(http://127.0.0.1:9101/internal/metrics "http://127.0.0.1:8080/internal/metrics"
+  http://127.0.0.1:9301/internal/metrics http://127.0.0.1:9401/internal/metrics)
+
+readonly CLIPS_UPGRADE_DIR=/var/lib/clips/upgrade
+readonly CLIPS_BACKUP_DIR=/var/lib/clips/backup
+# 마지막 업그레이드·되돌림 결과(server의 시스템 정보 platform.system.upgrade_result_file이 읽는다, 0640 root:clips).
+readonly CLIPS_UPGRADE_RESULT=/var/lib/clips/upgrade/last-result.json
+
+# 판 이름(RPM 판-릴리스). 경로·sed·파일 이름에 들어간다 — 이 글자만 받는다.
+readonly VERSION_PATTERN='^[0-9]+(\.[0-9]+)*-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$'
 
 log() { printf '[%s] %s\n' "${LOG_TAG:-clips}" "$*"; }
 warn() { printf '[%s] 경고: %s\n' "${LOG_TAG:-clips}" "$*" >&2; }
@@ -106,4 +121,55 @@ wait_http() {
     waited=$((waited + 2))
   done
   return 1
+}
+
+# 판 이름 검사. 0이면 쓸 수 있다.
+version_valid() {
+  [[ "$1" =~ $VERSION_PATTERN ]]
+}
+
+# RPM 판 비교(rpm 내장 Lua — RHEL 9 rpm 4.16). 앞이 크면 1, 같으면 0, 작으면 -1을 출력한다. 인자는 version_valid를 지난 값만 준다.
+rpm_vercmp() {
+  rpm --eval "%{lua: print(rpm.vercmp('$1', '$2'))}"
+}
+
+# 출시 빌드인가: 릴리스가 0.<시각>.git<커밋>(SNAPSHOT 개발 빌드, build-bundle.sh)이 아니면 출시 빌드다. 출시 빌드는 서명이 있어야 한다.
+release_build() {
+  local release="${1#*-}"
+  [[ "$release" != 0.* ]]
+}
+
+# 서비스 단위의 저널 보는 명령(T7: 프로세스마다 journald 이름 공간 — 100 MB × 5 상한).
+journal_hint() {
+  printf 'journalctl --namespace=%s -u %s -n 50' "$1" "$1"
+}
+
+# server 명령(clips-server backup·record-upgrade)을 지금 판으로 root가 부른다. 비밀 값은 0600 파일에서 읽어 **환경 변수로만** 넘긴다
+# (명령 인자로 넘기면 ps로 보인다). 표준 입력·출력은 그대로 잇는다.
+server_cli() {
+  (
+    load_env_file "$CLIPS_ETC/profile.env"
+    load_env_file "$CLIPS_SECRETS/server.env"
+    export DATA_ALERTING_SECRET_KEY PLATFORM_DB_POSTGRESQL_PASSWORD DATA_STORE_CLICKHOUSE_PASSWORD
+    exec "$CLIPS_OPT/current/runtime/bin/java" -Xmx256m -XX:+ExitOnOutOfMemoryError -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+      -cp "$CLIPS_OPT/current/server/lib/*" dev.clipsplatform.bootstrap.ServerMain "$@" --config "$CLIPS_ETC/server.properties"
+  )
+}
+
+# 판마다 나란히 둔 RPM 중 설치된 clips-server 판 목록(낮은 판부터, 한 줄에 하나). 판은 몇 개뿐이라 삽입 정렬로 충분하다.
+installed_releases() {
+  local versions=() sorted=() version i placed
+  mapfile -t versions < <(rpm -q clips-server --qf '%{VERSION}-%{RELEASE}\n' 2>/dev/null | grep -E "$VERSION_PATTERN" || true)
+  for version in "${versions[@]}"; do
+    placed=0
+    for i in "${!sorted[@]}"; do
+      if [ "$(rpm_vercmp "$version" "${sorted[$i]}")" = -1 ]; then
+        sorted=("${sorted[@]:0:$i}" "$version" "${sorted[@]:$i}")
+        placed=1
+        break
+      fi
+    done
+    [ "$placed" -eq 1 ] || sorted+=("$version")
+  done
+  [ "${#sorted[@]}" -eq 0 ] || printf '%s\n' "${sorted[@]}"
 }

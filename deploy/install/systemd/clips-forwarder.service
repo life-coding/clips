@@ -7,6 +7,9 @@ Wants=clips-ingest.service
 RequiresMountsFor=/run/clips/journal
 
 [Service]
+# 로그 상한(작업 OP2 T7, OP-N6): 프로세스마다 journald 이름 공간 하나 — 파일 100 MB × 5(journald@clips-forwarder.conf.d/50-clips.conf).
+# 보기: journalctl --namespace=clips-forwarder -u clips-forwarder
+LogNamespace=clips-forwarder
 Type=simple
 User=clips
 Group=clips

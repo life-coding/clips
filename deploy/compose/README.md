@@ -114,6 +114,7 @@ docker exec -it clips-dev-postgres psql -U clips_dev -d clips_h
 | H33. 주기 룰·미리보기·로그 끊김 학습 (PostgreSQL만) | `feat/server-*` | `clips_h33` | `services/server/data-alerting` `PeriodicAlarmIT` — 통합 테스트가 data·platform 스키마를 지우고 만든다 |
 | H34. 알람 근거 e2e (ClickHouse + PostgreSQL) | `fix/alert-*` | `clips_h34` | bootstrap `AlertEvidenceE2eIT` — 로그 적재(ClickHouse) → 주기 룰 발동 → 근거 로그. 두 저장소에 같은 이름의 DB를 쓰고 통합 테스트가 표·스키마를 지우고 만든다 |
 | H38. 보고서 (PostgreSQL만) | `feat/report-generation` | `clips_h38` | `services/server/app-visibility-report` `ReportsIT` — 통합 테스트가 visibility·platform·data 스키마를 지우고 만든다(예약·이력·작업·감사·시스템 알람) |
+| OP2. 설정 백업·복원 (PostgreSQL만) | `feat/ops-*` | `clips_op2` | bootstrap `BackupRoundTripIT` — 통합 테스트가 platform·data·device·visibility 스키마를 지우고 두 번(장비 A·B) 띄운다. 이미 띄운 볼륨에는 `CREATE DATABASE clips_op2`를 손으로 한다 |
 | P3. 계정·세션 (PostgreSQL만) | `feat/platform-*` | `clips_p3` | `services/server/platform-iam`, bootstrap `AccessHttpIT` — 통합 테스트가 platform·data·device 스키마를 지우고 만든다 |
 | R1. 실시간 룰 (PostgreSQL만) | `feat/realtime-*` | `clips_r1` | `services/server/data-alerting` `RealtimeRuleSnapshotIT` — P3 PR에서 init에 더했다(CI에 DB가 없었다) |
 | I. bench | `feat/bench-*` | `clips_i` | `tools/bench`, `docs/poc/` |

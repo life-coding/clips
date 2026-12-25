@@ -5,6 +5,8 @@
 // spec/openapi/forwarding.yaml. 계층: data → data·device·platform만 본다(ADR-0001).
 
 dependencies {
+    // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
+    "api"(project(":services:server:platform-backup"))
     // 이름 표(장비 이름·출발지, 장비 유형 이름)의 원천과 리비전 신호·LISTEN 틀(RevisionSignal·RevisionWatcher). 같은 데이터 계층이다.
     // 장비 대장(device-registry)·최소 JSON·IR 읽기(data-query)가 함께 온다.
     "api"(project(":services:server:data-ingest-config"))

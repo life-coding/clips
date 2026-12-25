@@ -83,6 +83,8 @@ export const PATHS = {
   accessUsers: '/system/access/users',
   accessSecurity: '/system/access/security',
   accessAudit: '/system/access/audit',
+  /** System › Backup(OP2) — 설정 백업 목록·만들기·올리기·받기·복원. 최상위 관리자만 메뉴에 있다(system.yaml §6). `?backup=<id>`면 그 백업의 옆 패널. */
+  systemBackup: '/system/backup',
 } as const;
 
 /**
@@ -113,7 +115,7 @@ export interface NavOptions {
    */
   readonly loggenUrl: string | null;
   /**
-   * 계정 관리(Users·보안 정책)를 메뉴에 둘까(J34). 최상위 관리자(권한 `account`)만 `true`다 — 다른 계정은 메뉴에 처음부터 없고,
+   * 계정 관리(Users·보안 정책)와 설정 백업(Backup, OP2)을 메뉴에 둘까(J34). 최상위 관리자(권한 `account`)만 `true`다 — 다른 계정은 메뉴에 처음부터 없고,
    * 주소로 열면 화면이 "권한 없음"을 그린다(access-forwarding.md §1.2). 숨김은 편의이고 막는 것은 server다. 기본 `true`.
    */
   readonly accountAdmin?: boolean;
@@ -191,6 +193,8 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
         { path: PATHS.accessUsers, label: 'Users', icon: 'user', group: 'Access', enabled: accountAdmin },
         { path: PATHS.accessSecurity, label: '보안 정책', icon: 'shield', group: 'Access', enabled: accountAdmin },
         { path: PATHS.accessAudit, label: 'Audit', icon: 'file-text', group: 'Access' },
+        // 설정 백업·복원(OP2, operations.md S3). 모든 계정 해시·비밀 값이 든 파일이라 최상위 관리자만(system.yaml §6).
+        { path: PATHS.systemBackup, label: 'Backup', icon: 'database', enabled: accountAdmin },
         ...tools,
       ],
     },

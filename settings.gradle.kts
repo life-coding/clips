@@ -25,6 +25,8 @@ include(
     "services:server:platform-report",
     // 정해진 시각에 등록된 종류를 깨운다(최소판) — 작업 H38 (report.md §4.2 #1, ADR-0007 §6 "스케줄은 작업만 만든다")
     "services:server:platform-scheduler",
+    // 설정 백업·복원의 형식·암호화·표 복사(platform 스키마 표 없음). 범위(표)는 각 모듈이 등록한다 — 작업 OP2 (operations.md §4.6, OP-Q11)
+    "services:server:platform-backup",
     // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
     "services:server:device-registry",
     "services:server:data-ingest-config",

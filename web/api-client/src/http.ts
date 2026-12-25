@@ -120,6 +120,24 @@ export async function sendJson<T>(
   return parse<T>(response, requestId);
 }
 
+/**
+ * 이진 본문 하나를 보낸다(`application/octet-stream`). 지금 쓰는 곳은 설정 백업 파일 올리기 하나다(system.yaml `uploadBackup`, 64 MiB 상한).
+ * 응답은 JSON이다.
+ */
+export async function sendBytes<T>(path: string, body: Blob, options: RequestOptions = {}): Promise<T> {
+  const requestId = options.requestId ?? newRequestId();
+  const config = options.config ?? apiConfig;
+  const h = headers(requestId, true, options.headers, 'application/octet-stream');
+  const response = await trackedFetch(apiUrl(path, config), {
+    method: 'POST',
+    headers: h,
+    credentials: config.credentials,
+    body,
+    signal: options.signal,
+  });
+  return parse<T>(response, requestId);
+}
+
 /** 쿼리 문자열을 만든다. `undefined`·`null`은 보내지 않는다. */
 export function query(params: Record<string, string | number | undefined | null>): string {
   const search = new URLSearchParams();

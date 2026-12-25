@@ -80,6 +80,19 @@ public final class ServerConfig {
      */
     static final String TIME_ZONE = "platform.time.zone";
     static final String LIMIT_MAX_FILTER_NODES = "data.query.limits.max-filter-nodes";
+    /** 설정 백업 보관 디렉터리(operations.md §4.2 /var/lib/clips/backup, 작업 OP2). */
+    static final String BACKUP_DIR = "platform.backup.dir";
+    private static final String DEFAULT_BACKUP_DIR = "./data/backup";
+    /** 장비에 남기는 설정 백업 수(§4.6 "최근 N개" — N은 정해지지 않아 10으로 둔다, 추정). */
+    static final String BACKUP_KEEP = "platform.backup.keep";
+    static final int DEFAULT_BACKUP_KEEP = 10;
+    /** 참고 사본으로 넣을 설정 파일(쉼표 목록, OP-Q7 — 복원하지 않는다). 비밀 파일(/etc/clips/secrets)을 넣지 않는다. */
+    static final String BACKUP_REFERENCE_FILES = "platform.backup.reference_files";
+    /** 시스템 정보(system.yaml SystemInfo)가 읽는 설치 파일. 비면 그 칸은 null이다(개발 실행). */
+    static final String SYSTEM_VERSION_FILE = "platform.system.version_file";
+    static final String SYSTEM_PROFILE_FILE = "platform.system.profile_file";
+    static final String SYSTEM_JOURNAL_FILE = "platform.system.journal_file";
+    static final String SYSTEM_UPGRADE_RESULT_FILE = "platform.system.upgrade_result_file";
     static final String LIMIT_MAX_DSL_LENGTH = "data.query.limits.max-dsl-length";
     static final String OPS_TARGETS = "app.visibility.ops.targets";
     static final String OPS_INTERVAL = "app.visibility.ops.interval";
@@ -152,7 +165,7 @@ public final class ServerConfig {
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
             "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.", "data.forwarding.",
-            "data.report.", "platform.time.");
+            "data.report.", "platform.time.", "platform.backup.", "platform.system.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -162,7 +175,9 @@ public final class ServerConfig {
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
             SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL, IAM_DEVELOPMENT_NO_AUTH,
             IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL,
-            REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE, HTTP_STATIC_DIR);
+            REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE, HTTP_STATIC_DIR,
+            BACKUP_DIR, BACKUP_KEEP, BACKUP_REFERENCE_FILES, SYSTEM_VERSION_FILE, SYSTEM_PROFILE_FILE, SYSTEM_JOURNAL_FILE,
+            SYSTEM_UPGRADE_RESULT_FILE);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -222,11 +237,15 @@ public final class ServerConfig {
     private final ForwardingSettings forwarding;
     private final ReportConfig report;
     private final Optional<Path> staticDir;
+    private final BackupConfig backup;
+    private final SystemFiles system;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
             Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding,
-            ReportConfig report, Optional<Path> staticDir) {
+            ReportConfig report, Optional<Path> staticDir, BackupConfig backup, SystemFiles system) {
+        this.backup = backup;
+        this.system = system;
         this.staticDir = staticDir;
         this.report = report;
         this.forwarding = forwarding;
@@ -322,7 +341,67 @@ public final class ServerConfig {
                 limits, store, ops(merged), database(merged),
                 Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http),
                 forwarding(merged), report(merged), Optional.ofNullable(merged.get(HTTP_STATIC_DIR))
-                        .filter(text -> !text.isEmpty()).map(Path::of));
+                        .filter(text -> !text.isEmpty()).map(Path::of), backup(merged), system(merged));
+    }
+
+    /**
+     * 설정 백업(작업 OP2, operations.md §4.6).
+     *
+     * @param dir 보관 디렉터리
+     * @param keep 보관 개수
+     * @param referenceFiles 참고 사본 파일
+     */
+    public record BackupConfig(Path dir, int keep, List<Path> referenceFiles) {
+        public BackupConfig {
+            referenceFiles = List.copyOf(referenceFiles);
+        }
+    }
+
+    private static BackupConfig backup(Map<String, String> merged) {
+        List<Path> files = new ArrayList<>();
+        for (String part : merged.getOrDefault(BACKUP_REFERENCE_FILES, "").split(",", -1)) {
+            String text = part.strip();
+            if (!text.isEmpty()) {
+                if (text.contains("/secrets/") || text.endsWith("/secrets")) {
+                    // 비밀 파일은 백업 평문에 나오면 안 된다(OP-N2, §4.6.1 "비밀 파일은 넣지 않는다").
+                    throw new IllegalArgumentException(BACKUP_REFERENCE_FILES + ": 비밀 디렉터리의 파일은 넣지 않는다");
+                }
+                files.add(Path.of(text));
+            }
+        }
+        return new BackupConfig(Path.of(merged.getOrDefault(BACKUP_DIR, DEFAULT_BACKUP_DIR)),
+                integer(merged, BACKUP_KEEP, DEFAULT_BACKUP_KEEP, 1, 100), files);
+    }
+
+    /** 설정 백업. */
+    public BackupConfig backup() {
+        return backup;
+    }
+
+    /**
+     * 시스템 정보가 읽는 설치 파일(clips-install·clips-upgrade가 쓴다). 비면 그 칸은 null이다.
+     *
+     * @param versionFile 지금 판(releases/&lt;판&gt;/VERSION)
+     * @param profileFile 프로파일(/etc/clips/profile)
+     * @param journalFile 공유 Journal 설정(/etc/clips/journal.json)
+     * @param upgradeResultFile 마지막 업그레이드 결과(/var/lib/clips/upgrade/last-result.json)
+     */
+    public record SystemFiles(Optional<Path> versionFile, Optional<Path> profileFile, Optional<Path> journalFile,
+            Optional<Path> upgradeResultFile) {
+    }
+
+    private static SystemFiles system(Map<String, String> merged) {
+        return new SystemFiles(optionalPath(merged, SYSTEM_VERSION_FILE), optionalPath(merged, SYSTEM_PROFILE_FILE),
+                optionalPath(merged, SYSTEM_JOURNAL_FILE), optionalPath(merged, SYSTEM_UPGRADE_RESULT_FILE));
+    }
+
+    private static Optional<Path> optionalPath(Map<String, String> merged, String key) {
+        return Optional.ofNullable(merged.get(key)).filter(text -> !text.isEmpty()).map(Path::of);
+    }
+
+    /** 시스템 정보 파일. */
+    public SystemFiles system() {
+        return system;
     }
 
     /**
@@ -593,7 +672,7 @@ public final class ServerConfig {
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
                 engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding, report,
-                staticDir);
+                staticDir, backup, system);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
@@ -671,7 +750,9 @@ public final class ServerConfig {
                 + ", console=" + staticDir.map(Path::toString).orElse("(내주지 않음)")
                 + ", forwarding=[max-enabled=" + forwarding.maxEnabledRules() + ", forwarder="
                         + forwarding.forwarderUrl().map(URI::toString).orElse("(미구성)") + "]"
-                + ", report=[dir=" + report.dir() + ", time-zone=" + report.zone().getId() + "]";
+                + ", report=[dir=" + report.dir() + ", time-zone=" + report.zone().getId() + "]"
+                + ", backup=[dir=" + backup.dir() + ", keep=" + backup.keep() + ", reference-files="
+                        + backup.referenceFiles().size() + "]";
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

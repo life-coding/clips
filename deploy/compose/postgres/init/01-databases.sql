@@ -27,6 +27,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
     ('clips_h34'), -- H34. 알람 근거 e2e(bootstrap AlertEvidenceE2eIT가 platform·data·device 스키마를 지우고 만든다 — ClickHouse에도 같은 이름)
     ('clips_h38'), -- H38. 보고서(app-visibility-report 통합 테스트가 visibility·platform·data 스키마를 지우고 만든다)
     ('clips_i'),  -- I. bench
+    ('clips_op2'), -- OP2. 설정 백업·복원 왕복(bootstrap BackupRoundTripIT가 platform·data·device·visibility 스키마를 지우고 두 번 띄운다)
     ('clips_p3'), -- P3. 계정·세션(platform-iam·bootstrap AccessHttpIT가 platform·data·device 스키마를 지우고 만든다)
     ('clips_r1')  -- R1. 실시간 룰 스냅샷(data-alerting RealtimeRuleSnapshotIT)
   ) AS t(d)
@@ -63,6 +64,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
 \connect clips_h38
 \i /opt/clips/sql/schemas.sql
 \connect clips_i
+\i /opt/clips/sql/schemas.sql
+\connect clips_op2
 \i /opt/clips/sql/schemas.sql
 \connect clips_p3
 \i /opt/clips/sql/schemas.sql
