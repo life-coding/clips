@@ -1,0 +1,219 @@
+/*
+ * System › Alerting(J41) — 알람 룰·알림 채널·유지보수. 색·간격은 tokens.css 값만 쓴다(새 색 없음). 이름은 `als-`로 시작한다.
+ * 폼 틀(fw-step·fw-field·fw-row·fw-foot)은 J34 새 전송 패널과 같은 것을 쓴다 — 같은 종류의 패널이 같은 모양이게.
+ */
+@import '../forwarding/forwarding.css';
+
+.als-spacer {
+  flex: 1;
+}
+
+.als-mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.als-dsl {
+  min-height: 64px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  resize: vertical;
+}
+
+.als-select {
+  width: auto;
+  min-width: 96px;
+}
+
+.als-count {
+  width: 112px;
+  text-align: right;
+}
+
+.als-group-input {
+  width: 180px;
+}
+
+.als-sentence {
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.als-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: center;
+}
+
+.als-chip--fixed {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.als-help {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.als-rows {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.als-row {
+  display: grid;
+  grid-template-columns: 44px minmax(140px, 1.2fr) 120px minmax(140px, 1.5fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+}
+
+.als-row__join {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  text-align: right;
+}
+
+.als-header-row {
+  width: 100%;
+}
+
+.als-span {
+  align-self: center;
+}
+
+/* 미리보기 */
+.als-preview {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-2, var(--surface-1));
+}
+
+.als-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.als-progress {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+}
+
+.als-progress__bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--border-hairline);
+}
+
+.als-progress__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--duration-fast);
+}
+
+.als-result {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.als-result--stale {
+  opacity: 0.6;
+}
+
+.als-result__total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.als-result__total strong {
+  font-size: var(--font-size-lg, 18px);
+}
+
+.als-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+  height: 96px;
+  align-items: end;
+}
+
+.als-days__col {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100%;
+  align-items: end;
+  justify-items: center;
+  font-size: var(--font-size-xs);
+}
+
+.als-days__bar {
+  width: 60%;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.als-days__value {
+  color: var(--text-secondary);
+}
+
+.als-days__date {
+  color: var(--text-muted);
+}
+
+.als-result__list ol,
+.als-result__list ul {
+  display: grid;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-size-sm);
+}
+
+.als-result__list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* 채널 */
+.als-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.als-links {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-size-sm);
+}
+
+/* 검색 결과 막대의 "만들었다" 줄 */
+.als-note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}

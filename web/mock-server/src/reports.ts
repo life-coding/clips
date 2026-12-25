@@ -129,6 +129,8 @@ interface RunRecord {
 export interface ReportStoreDeps {
   readonly currentUser: () => { readonly id: string; readonly display_name: string } | null;
   readonly audit: (entry: { readonly action: string; readonly actorId: string | null; readonly target: { readonly resource_type: string; readonly resource_id: string; readonly name: string }; readonly before?: Record<string, unknown> | null; readonly after?: Record<string, unknown> | null }) => void;
+  /** 통지 채널(J41 알람 설정 목). 있으면 그 채널 목록으로 메일 서버를 고르고 본다 — 채널 화면에서 만든 메일 채널이 보고서에도 보이게. */
+  readonly channels?: () => readonly NotificationChannel[];
 }
 
 function fakeSha(seed: number): string {
@@ -163,7 +165,11 @@ export class ReportStore {
   }
 
   channels(): { channels: NotificationChannel[] } {
-    return { channels: CHANNELS.map((channel) => structuredClone(channel)) };
+    return { channels: this.channelList().map((channel) => structuredClone(channel)) };
+  }
+
+  private channelList(): readonly NotificationChannel[] {
+    return this.deps.channels?.() ?? CHANNELS;
   }
 
   // ------------------------------------------------------------------ 실행·이력
@@ -493,7 +499,7 @@ export class ReportStore {
 
   private channel(raw: unknown, pointer: string): string {
     const id = typeof raw === 'string' ? raw : '';
-    const channel = CHANNELS.find((candidate) => candidate.id === id);
+    const channel = this.channelList().find((candidate) => candidate.id === id);
     if (channel === undefined) throw invalid(pointer, '없는 채널이다');
     if (channel.channel_type !== 'email') throw invalid(pointer, '메일 채널이 아니다');
     return id;

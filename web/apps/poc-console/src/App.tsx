@@ -21,6 +21,9 @@ import { UsersPage } from './access/UsersPage.tsx';
 import { ForwardingPage } from './forwarding/ForwardingPage.tsx';
 import { ReportHistoryPage } from './report/ReportHistoryPage.tsx';
 import { ReportSchedulesPage } from './report/ReportSchedulesPage.tsx';
+import { ChannelsPage } from './alerting/ChannelsPage.tsx';
+import { MaintenancePage } from './alerting/MaintenancePage.tsx';
+import { RulesPage } from './alerting/RulesPage.tsx';
 import { useBellAlerts } from './monitor/useBellAlerts.ts';
 import { DevicesPage } from './pages/DevicesPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
@@ -98,6 +101,12 @@ function Route({ path }: { readonly path: string }) {
       return <DevicesPage />;
     case PATHS.forwarding:
       return <ForwardingPage />;
+    case PATHS.alertRules:
+      return <RulesPage />;
+    case PATHS.alertChannels:
+      return <ChannelsPage />;
+    case PATHS.alertMaintenance:
+      return <MaintenancePage />;
     case PATHS.accessUsers:
       return <UsersPage />;
     case PATHS.accessSecurity:

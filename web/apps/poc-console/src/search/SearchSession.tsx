@@ -99,6 +99,7 @@ import {
 } from './query.ts';
 import { DENSITY_LABELS, DetailPanel, ResultTable } from './ResultTable.tsx';
 import { ExportButton } from './ExportButton.tsx';
+import { SearchRuleMenu } from '../alerting/SearchRuleMenu.tsx';
 import type { Density, TabStatus, TabUi } from './tabs.ts';
 import { ScopePanel } from './ScopePanel.tsx';
 import {
@@ -248,6 +249,15 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
     [example, state.dsl, state.scope, state.chips],
   );
   const engine = state.engine === 'compare' ? undefined : state.engine;
+  // 범위의 장비 유형 → 룰 장비 유형 이름(사전 label, 예: NGFW). 사전에 없는 코드는 옮기지 않는다(조건 글에는 남는다).
+  const deviceTypeDictionary = catalog.dictionaries.get('device_type');
+  const ruleDeviceTypes = useMemo(
+    () =>
+      state.scope.deviceTypes
+        .map((code) => deviceTypeDictionary?.entries.find((entry) => String(entry.code) === String(code))?.label ?? null)
+        .filter((label): label is string => label !== null),
+    [state.scope.deviceTypes, deviceTypeDictionary],
+  );
   const queryKey = `${sourceKey(source, state.timeRange)}|${engine ?? ''}`;
 
   // --- 범위 → 프리셋·필드 -----------------------------------------------------
@@ -775,6 +785,12 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
                 {search.data !== null && <QueryMetaBar meta={search.data.meta} showStoreTime />}
                 <span className="ds-toolbar__spacer" />
                 <div className="ds-toolbar__group">
+                  {/* 이 검색으로 → 알람 룰 만들기(SS-R6, AL-G2, J41). 검색 화면을 떠나지 않고 룰 패널이 이 조건으로 열린다. */}
+                  <SearchRuleMenu
+                    dsl={source.kind === 'dsl' ? source.dsl : ''}
+                    deviceTypes={ruleDeviceTypes}
+                    disabledReason={example !== null ? '예제 질의를 보는 중에는 만들 수 없다. 검색 조건으로 바꾼 뒤 만든다' : undefined}
+                  />
                   {/* 원본 내보내기(SS-R17). 열·정렬보다 앞에 둔다 — 결과 전체에 대한 동작이라 보기 방식과 성격이 다르다. */}
                   <ExportButton
                     dsl={source.kind === 'dsl' ? source.dsl : ''}

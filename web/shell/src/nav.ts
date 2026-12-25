@@ -72,6 +72,13 @@ export const PATHS = {
   devices: '/system/devices',
   /** System › Forwarding(J34) — 전송 규칙 목록. `?new=1`이면 새 전송 패널, `?peek=rule:<id>`면 그 규칙의 옆 패널. */
   forwarding: '/system/forwarding',
+  /**
+   * System › Alerting(J41) — 알람 룰·통지 채널·유지보수 창. 설정이라 System에 둔다(alerting.md §4.10 "System > 알람 룰·알림").
+   * 룰 `?rule=<id>` 그 룰의 옆 패널·`?new=1` 새 룰, 채널 `?channel=<id>`·`?new=email|webhook`, 유지보수 `?window=<id>`·`?new=1`.
+   */
+  alertRules: '/system/alerting/rules',
+  alertChannels: '/system/alerting/channels',
+  alertMaintenance: '/system/alerting/maintenance',
   /** System › Access(J34, AF-D1). Users·보안 정책은 최상위 관리자만 메뉴에 있다. */
   accessUsers: '/system/access/users',
   accessSecurity: '/system/access/security',
@@ -177,6 +184,10 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
         { path: PATHS.devices, label: 'Devices', icon: 'hard-drive' },
         // 로그 전송·계정·감사(J34, access-forwarding.md §4). Access는 Ingestion처럼 묶음 제목이다(AF-D1).
         { path: PATHS.forwarding, label: 'Forwarding', icon: 'send' },
+        // 알람 설정(J41). 알람을 지켜보는 화면(Monitor › 알람)과 나눈다 — Monitor는 지켜보기, System은 설정(navigation.md §1).
+        { path: PATHS.alertRules, label: '알람 룰', icon: 'bell', group: 'Alerting' },
+        { path: PATHS.alertChannels, label: '알림 채널', icon: 'send', group: 'Alerting' },
+        { path: PATHS.alertMaintenance, label: '유지보수', icon: 'wrench', group: 'Alerting' },
         { path: PATHS.accessUsers, label: 'Users', icon: 'user', group: 'Access', enabled: accountAdmin },
         { path: PATHS.accessSecurity, label: '보안 정책', icon: 'shield', group: 'Access', enabled: accountAdmin },
         { path: PATHS.accessAudit, label: 'Audit', icon: 'file-text', group: 'Access' },

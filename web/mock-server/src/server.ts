@@ -40,6 +40,8 @@ import { OnboardingStore } from './onboarding/store.ts';
 import { deviceTypePresence } from './device-types.ts';
 import { routeOnboarding } from './onboarding/routes.ts';
 import { AlertStore } from './alerts.ts';
+import { AlertSettingsStore } from './alert-settings.ts';
+import { routeAlertSettings } from './alert-settings-routes.ts';
 
 type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
 type DictionaryListResponse = DataQueryComponents['schemas']['DictionaryListResponse'];
@@ -441,10 +443,17 @@ export function createMockServer(options: MockServerOptions): Server {
   const access = new AccessStore(startMs, options.scenario?.session ?? 'superadmin', (entry) => audit.record(entry));
   const forwarding = new ForwardingStore(startMs, options.scenario?.forwarding ?? 'normal', () => ready.events);
   const j34: J34Stores = { access, audit, forwarding };
-  // J40: 보고서 만들기·이력·예약. 예약 쓰기·다시 보내기는 감사 목에 남는다(RP-D8).
-  const reports = new ReportStore(startMs, { currentUser: () => access.currentUser(), audit: (entry) => audit.record(entry) });
   // J31: 알람 목록·처리. 처리한 사람은 계정 목의 지금 세션이다. 진행 중 사건 알람의 건수는 지금 목 로그에서 센다.
-  const alerts = new AlertStore(startMs, () => ready.events, 'admin', () => access.currentUser());
+  // J41: 알람 룰·채널·유지보수 창. 알람 목이 룰 하나를 볼 때도 이 저장소를 본다(덮어쓰기가 적용된 값).
+  const settings = new AlertSettingsStore(startMs, {
+    currentUser: () => access.currentUser(),
+    require: (permission, what) => access.require(permission, what),
+    audit: (entry) => audit.record(entry),
+    events: () => ready.events,
+  });
+  const alerts = new AlertStore(startMs, () => ready.events, 'admin', () => access.currentUser(), (id) => settings.findRule(id));
+  // J40: 보고서 만들기·이력·예약. 예약 쓰기·다시 보내기는 감사 목에 남는다(RP-D8). 메일 서버는 J41 채널 목의 메일 채널이다(RP-D11).
+  const reports = new ReportStore(startMs, { currentUser: () => access.currentUser(), audit: (entry) => audit.record(entry), channels: () => settings.listChannels().channels });
 
   return createServer((request, response) => {
     const requestId = request.headers['x-request-id'];
@@ -464,7 +473,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, alerts, j34, reports, id).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -486,6 +495,7 @@ async function handle(
   state: MockState,
   onboarding: OnboardingStore,
   alerts: AlertStore,
+  settings: AlertSettingsStore,
   j34: J34Stores,
   reports: ReportStore,
   requestId: string,
@@ -555,9 +565,11 @@ async function handle(
       return;
     }
   }
-  const ruleMatch = /^\/api\/v1\/alert-rules\/([^/]+)$/.exec(path);
-  if (ruleMatch !== null && method === 'GET') {
-    sendJson(response, 200, alerts.rule(decodeURIComponent(ruleMatch[1] ?? '')), requestId);
+  // --- 알람 룰·미리보기 작업·통지 채널·유지보수 창 (alerting.yaml) — J41 ---
+  const settingsResult = await routeAlertSettings(settings, method, url, () => readBody(request), nowMs);
+  if (settingsResult !== null) {
+    if (settingsResult.body === undefined) sendEmpty(response, requestId);
+    else sendJson(response, settingsResult.status, settingsResult.body, requestId);
     return;
   }
 
