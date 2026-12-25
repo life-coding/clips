@@ -1,8 +1,8 @@
 {
-  "$comment": "보고서 위젯 해석 골든(docs/spec/report.md §4.3 안 A, RP-D2 — 작업 H38). 위젯을 질의로 바꾸고 결과를 칸 모양으로 맞추는 일이 웹(web/apps/poc-console/src/content: model.ts buildStatsRequest·pickInterval, useWidgetData.ts fetchStats, shape.ts shapeTimeSeries·cellOf, compute/week.ts rankChanges)과 server(app-visibility-report WidgetQuery·WidgetRunner·ItemShaper)에 두 벌 있다. 두 곳이 같은 파일로 같은 결과를 내야 한다. 입력 = 콘텐츠 화면 report.summary에 놓인 위젯(펼친 source.request는 server 콘텐츠 API가 주는 그대로) + 기간 + 질의 결과(부른 차례). 기대 = 부른 질의의 time_range·간격(나머지 IR 칸은 request 그대로 — filter·source·aggregation의 다른 칸이 바뀌면 안 된다) + 칸 모양. 결과의 error는 그 질의가 실패했다는 뜻이다(problem type). 비교 기간은 RP-D4(달력 단위 — 하루·월요일 시작 주·달이면 바로 앞 같은 단위, 그 밖은 같은 길이 앞)다 — 웹은 아직 같은 길이 앞이라 월 사례(month_calendar_compare)가 다르다(J 후속). series.lines는 계열 칸 값마다 합계가 큰 차례, nonzero는 0이 아닌 버킷만(나머지 0, open_tail이면 마지막 버킷 null). 시간대는 시스템 시간대(RP-D3).",
+  "$comment": "보고서 위젯 해석 골든(docs/spec/report.md §4.3 안 A, RP-D2 — 작업 H38). 위젯을 질의로 바꾸고 결과를 칸 모양으로 맞추는 일이 웹(web/apps/poc-console/src/content: model.ts buildStatsRequest·pickInterval, useWidgetData.ts fetchStats, shape.ts shapeTimeSeries·cellOf, compute/week.ts rankChanges)과 server(app-visibility-report WidgetQuery·WidgetRunner·ItemShaper)에 두 벌 있다. 두 곳이 같은 파일로 같은 결과를 내야 한다. 입력 = 보고서 구역(menu.section = report)의 탭 보드(J39 — boards: 통합 report.summary + 장비 유형 탭 report.ddos …)에 놓인 위젯(펼친 source.request는 server 콘텐츠 API가 주는 그대로) + 기간 + 질의 결과(부른 차례). 기대 = 부른 질의의 time_range·간격(나머지 IR 칸은 request 그대로 — filter·source·aggregation의 다른 칸이 바뀌면 안 된다) + 칸 모양. 결과의 error는 그 질의가 실패했다는 뜻이다(problem type). 비교 기간은 RP-D4(달력 단위 — 하루·월요일 시작 주·달이면 바로 앞 같은 단위, 그 밖은 같은 길이 앞)다 — 웹은 J40에서 같은 규칙으로 맞춘다(월 사례 month_calendar_compare). series.lines는 계열 칸 값마다 합계가 큰 차례, nonzero는 0이 아닌 버킷만(나머지 0, open_tail이면 마지막 버킷 null). 시간대는 시스템 시간대(RP-D3).",
   "version": "v0",
   "time_zone": "Asia/Seoul",
-  "board": "report.summary",
+  "boards": ["report.summary", "report.ddos"],
   "cases": [
     {
       "name": "stat_with_previous",
@@ -50,22 +50,6 @@
           { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
         ],
         "view": { "kind": "stat", "value": null, "previous": 5 }
-      }
-    },
-    {
-      "name": "stat_attacks_source",
-      "widget": "dashboard.ddos_attack_count",
-      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
-      "results": [
-        { "columns": ["count"], "rows": [[3]] },
-        { "columns": ["count"], "rows": [[1]] }
-      ],
-      "expect": {
-        "requests": [
-          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
-          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
-        ],
-        "view": { "kind": "stat", "value": 3, "previous": 1 }
       }
     },
     {

@@ -61,17 +61,20 @@ public final class AlertRules {
      * <p>{@code forward.*}은 A24가 더했다(forwarding.md §4.12 — 판정 이름은 열린 값, spec/openapi/forwarding.yaml "기본 알람").
      * server가 아직 모르는 판정의 룰은 싣지 않고 룰 상태에 이유를 보인다(alert-rule.schema.json HealthCheckName).
      */
-    static final Map<String, HealthCheck> HEALTH_CHECKS = Map.of(
-            "device.log_gap", new HealthCheck("device", Set.of("gap", "learned"), false),
-            "disk.usage", new HealthCheck("process", Set.of(), true),
-            "ingest.backlog", new HealthCheck("process", Set.of("store_lag_seconds", "drop_for"), false),
-            "process.down", new HealthCheck("process", Set.of("consecutive_failures"), false),
-            "realtime.lag", new HealthCheck("process", Set.of("lag_seconds", "for"), false),
-            "notify.failure", new HealthCheck("channel", Set.of(), false),
-            "forward.disconnected", new HealthCheck("process", Set.of("for", "exclude_udp"), false),
-            "forward.hold", new HealthCheck("process", Set.of(), true),
-            "forward.gap", new HealthCheck("process", Set.of(), false),
-            "forward.process_stale", new HealthCheck("process", Set.of("stale_for"), false));
+    static final Map<String, HealthCheck> HEALTH_CHECKS = Map.ofEntries(
+            Map.entry("device.log_gap", new HealthCheck("device", Set.of("gap", "learned"), false)),
+            Map.entry("disk.usage", new HealthCheck("process", Set.of(), true)),
+            Map.entry("ingest.backlog", new HealthCheck("process", Set.of("store_lag_seconds", "drop_for"), false)),
+            Map.entry("process.down", new HealthCheck("process", Set.of("consecutive_failures"), false)),
+            Map.entry("realtime.lag", new HealthCheck("process", Set.of("lag_seconds", "for"), false)),
+            Map.entry("notify.failure", new HealthCheck("channel", Set.of(), false)),
+            Map.entry("forward.disconnected", new HealthCheck("process", Set.of("for", "exclude_udp"), false)),
+            Map.entry("forward.hold", new HealthCheck("process", Set.of(), true)),
+            Map.entry("forward.gap", new HealthCheck("process", Set.of(), false)),
+            Map.entry("forward.process_stale", new HealthCheck("process", Set.of("stale_for"), false)),
+            // H38(RP-D10, README §4.33): 보고서 생성·발송 실패. 보고서 모듈이 발동·해소를 직접 낸다 — 인자 없음.
+            Map.entry("report.failure", new HealthCheck("report", Set.of(), false)),
+            Map.entry("report.delivery_failure", new HealthCheck("report", Set.of(), false)));
 
     /**
      * 장애 판정 하나가 받는 것.

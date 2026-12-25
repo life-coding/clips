@@ -59,6 +59,21 @@ public final class ContentPack {
             "device_id", "name", "device_type_code", "state", "eps", "last_received_at", "last_received_date");
 
     /**
+     * alerting.yaml {@code Alert}의 홑값 속성. 알람 원천의 결과 칸이다(spec/content/README.md §4.35, CC1). 배열·객체 칸
+     * ({@code group_values}·{@code assignee}·{@code resolution})은 그리지 않는다.
+     */
+    static final List<String> ALERT_COLUMNS = List.of(
+            "id", "rule_id", "rule_title", "kind", "severity", "scope_type", "scope_id", "scope_name", "handling_state",
+            "condition_state", "count", "fire_count", "reopen_count", "first_at", "last_at", "in_maintenance",
+            "late_evaluated", "updated_at");
+
+    /** 알람 원천을 그릴 수 있는 부품(README §4.35 V10). */
+    private static final Set<String> ALERT_VIZ = Set.of("list", "stat", "bar");
+
+    /** 알람 룰 {@code applies_to}의 "모든 유형"(alert-rule.schema.json). */
+    static final String APPLIES_TO_ANY = "*";
+
+    /**
      * 시간 축 부품. S11의 히트맵·전중후 비교·겹쳐 그리기도 시계열 원천만 받는다(spec/content/README.md §4.25·§4.26).
      * S11 칸의 뜻 검사(V21~V28)는 {@code Checker.queries}·{@code checkComputed}·{@code checkPlacedComputed}가 한다.
      */
@@ -198,7 +213,26 @@ public final class ContentPack {
         Path constantsFile = contentDir.resolve("constants.json");
         JsonNode constants = Files.isRegularFile(constantsFile) ? Content.read(constantsFile) : null;
         return build(constants, readDir(contentDir.resolve("widgets")), readDir(contentDir.resolve("boards")),
-                registry, index);
+                alertRuleTypes(readDir(contentDir.resolve(AlertRules.DIR))), registry, index);
+    }
+
+    /**
+     * 알람 룰 파일 → 룰 ID → {@code applies_to}(V35). {@code "*"}이면 {@value #APPLIES_TO_ANY} 하나. 룰 자체의 뜻 검사(V33)는
+     * {@link AlertRules}가 따로 한다 — 여기서는 알람 위젯이 가리키는 룰이 있는지, 어느 유형의 룰인지만 쓴다.
+     */
+    static Map<String, List<String>> alertRuleTypes(Map<String, JsonNode> files) {
+        Map<String, List<String>> out = new TreeMap<>();
+        files.forEach((file, rule) -> {
+            JsonNode applies = rule.path("applies_to");
+            List<String> types = new ArrayList<>();
+            if (applies.isArray()) {
+                applies.forEach(t -> types.add(t.asText()));
+            } else {
+                types.add(applies.asText(APPLIES_TO_ANY));
+            }
+            out.put(rule.path("id").asText(file.replaceFirst("\\.json$", "")), List.copyOf(types));
+        });
+        return out;
     }
 
     /** 디렉터리의 {@code *.json}을 파일 이름 순으로 읽는다. 없으면 빈 맵. */
@@ -225,7 +259,18 @@ public final class ContentPack {
      */
     static ContentPack build(JsonNode constants, Map<String, JsonNode> widgets, Map<String, JsonNode> boards,
                              Registry registry, FieldIndex index) {
-        Checker checker = new Checker(registry, index, constants, IrSources.forSchemaDir(registry.schemaDir()));
+        return build(constants, widgets, boards, Map.of(), registry, index);
+    }
+
+    /**
+     * {@link #build(JsonNode, Map, Map, Registry, FieldIndex)}에 알람 룰(ID → {@code applies_to}, V35)을 더한 것.
+     *
+     * @param alertRules 알람 위젯 {@code rule_ids}가 가리킬 수 있는 기본 룰. 비면 {@code rule_ids}를 쓴 위젯이 모두 오류다
+     */
+    static ContentPack build(JsonNode constants, Map<String, JsonNode> widgets, Map<String, JsonNode> boards,
+                             Map<String, List<String>> alertRules, Registry registry, FieldIndex index) {
+        Checker checker = new Checker(registry, index, constants, IrSources.forSchemaDir(registry.schemaDir()),
+                alertRules);
         Map<String, JsonNode> widgetById = checker.byId(widgets, "widgets");
         Map<String, JsonNode> boardById = checker.byId(boards, "boards");
         checker.checkConstants();
@@ -326,7 +371,12 @@ public final class ContentPack {
         private final Map<String, Entity> entities = new LinkedHashMap<>();
         private final Map<String, String> entityOfField = new HashMap<>();
 
-        Checker(Registry registry, FieldIndex index, JsonNode constants, IrSources sources) {
+        /** 기본 알람 룰 ID → {@code applies_to}(V35). */
+        private final Map<String, List<String>> alertRules;
+
+        Checker(Registry registry, FieldIndex index, JsonNode constants, IrSources sources,
+                Map<String, List<String>> alertRules) {
+            this.alertRules = alertRules;
             this.registry = registry;
             this.index = index;
             this.constants = constants;
@@ -456,6 +506,10 @@ public final class ContentPack {
             String where = DIR + "/widgets/" + id + ".json";
             JsonNode source = Content.requireNode(widget, "source", where);
             String kind = Content.requireText(source, "kind", where + " / source");
+            if ("alerts".equals(kind)) {
+                checkAlertsWidget(widget, source, where);
+                return;
+            }
             Allowed allowed = allowedFor(widget, where);
             List<String> columns = switch (kind) {
                 case "stats" -> statsColumns(source, where + " / source", allowed);
@@ -477,6 +531,117 @@ public final class ContentPack {
             if (drill != null && !drill.isNull()) {
                 checkDrilldown(drill, source, kind, drawn, allowed, boards, where + " / drilldown");
                 checkActions(drill, source, kind, viz, allowed, where + " / drilldown");
+            }
+        }
+
+        /**
+         * V35 알람 원천(README §4.35, CC1) 위젯 쪽. 알람 목록 API는 IR이 아니라 조건·범위·기능 전제를 받지 않고, 결과 칸은
+         * alerting.yaml {@code Alert}의 홑값 속성이다. 그리는 법은 목록·숫자 타일·막대(받은 행 세기)뿐이고, 누르면 Alerts 화면으로만
+         * 간다 — 알람은 로그가 아니라 알약·검색·로그 한 건으로 갈 값이 없다. 장비 유형 탭에 놓였을 때의 {@code rule_ids}는
+         * 자리 검사({@link #checkAlertsPlacement})가 본다.
+         */
+        void checkAlertsWidget(JsonNode widget, JsonNode source, String where) {
+            for (String field : List.of("scope", "requires", "basis")) {
+                if (widget.has(field)) {
+                    throw new IllegalStateException(where + ": 알람 원천에는 " + field + "를 두지 않는다 — 알람 목록 API는 IR이 아니다"
+                            + "(README §4.35, V35)");
+                }
+            }
+            for (JsonNode rule : source.path("rule_ids")) {
+                if (!alertRules.containsKey(rule.asText())) {
+                    throw new IllegalStateException(where + " / source.rule_ids: 기본 알람 룰 '" + rule.asText()
+                            + "'이 alerts/에 없다. 있는 룰: " + alertRules.keySet() + "(V35)");
+                }
+            }
+            checkGroup(widget, where);
+            JsonNode viz = Content.requireNode(widget, "viz", where);
+            String vWhere = where + " / viz";
+            String kind = Content.requireText(viz, "kind", vWhere);
+            if (!ALERT_VIZ.contains(kind)) {
+                throw new IllegalStateException(vWhere + ": 알람 원천은 list·stat·bar로만 그린다(README §4.35, V10)");
+            }
+            for (String computed : List.of("derive", "baseline", "ref_lines", "tags", "score", "reduce", "spark")) {
+                if (viz.has(computed)) {
+                    throw new IllegalStateException(vWhere + ": 알람 원천에는 " + computed + "를 쓰지 않는다(README §4.35, V10)");
+                }
+            }
+            switch (kind) {
+                case "list" -> {
+                    for (JsonNode col : viz.path("columns")) {
+                        alertColumn(col.path("column").asText(), false, vWhere + " / columns");
+                    }
+                }
+                case "stat" -> alertColumn(viz.path("value").path("column").asText(), true, vWhere + " / value");
+                default -> {
+                    alertColumn(viz.path("category").asText(), false, vWhere + " / category");
+                    if (!ROW_COUNT.equals(viz.path("value").path("column").asText())) {
+                        throw new IllegalStateException(vWhere + " / value: 알람 원천의 막대는 value.column = " + ROW_COUNT
+                                + "(받은 행을 category 값마다 센다, README §4.35, V10)");
+                    }
+                    if (viz.has("series")) {
+                        alertColumn(viz.path("series").asText(), false, vWhere + " / series");
+                    }
+                }
+            }
+            if ("stat".equals(kind) && !ROW_COUNT.equals(viz.path("value").path("column").asText())) {
+                throw new IllegalStateException(vWhere + " / value: 알람 원천의 stat은 value.column = " + ROW_COUNT
+                        + "(받은 행 수, README §4.35, V10)");
+            }
+            JsonNode rowFilter = viz.get("row_filter");
+            if (rowFilter != null && !rowFilter.isNull()) {
+                alertColumn(rowFilter.path("column").asText(), false, vWhere + " / row_filter");
+            }
+            JsonNode drill = widget.get("drilldown");
+            if (drill == null || drill.isNull()) {
+                return;
+            }
+            String dWhere = where + " / drilldown";
+            if (!"alerts".equals(drill.path("target").path("screen").asText())) {
+                throw new IllegalStateException(dWhere + ": 알람 원천의 대상은 screen alerts(Alerts 화면)뿐이다(README §4.35, V35)");
+            }
+            for (String field : List.of("pass", "filter", "routes", "time")) {
+                if (drill.has(field) && !(drill.get(field).isArray() && drill.get(field).isEmpty())) {
+                    throw new IllegalStateException(dWhere + ": 알람 원천의 드릴다운에는 " + field + "를 두지 않는다(README §4.35, V35)");
+                }
+            }
+            for (JsonNode action : drill.path("actions")) {
+                if (!"open".equals(action.path("kind").asText())) {
+                    throw new IllegalStateException(dWhere + " / actions: 알람 원천은 open만 — 알람은 로그가 아니다(README §4.35, V35)");
+                }
+            }
+            if (drill.has("default") && !"open".equals(drill.path("default").asText())) {
+                throw new IllegalStateException(dWhere + " / default: 알람 원천은 open만(README §4.35, V35)");
+            }
+        }
+
+        /** 알람 원천의 결과 칸(V5). {@code rowCount}면 {@value #ROW_COUNT}도 받는다. */
+        private static void alertColumn(String column, boolean rowCount, String where) {
+            if (ALERT_COLUMNS.contains(column) || rowCount && ROW_COUNT.equals(column)) {
+                return;
+            }
+            throw new IllegalStateException(where + ": '" + column + "'은 알람 원천의 결과 칸이 아니다. 있는 칸: " + ALERT_COLUMNS
+                    + "(README §4.35, V5)");
+        }
+
+        /**
+         * V35 자리 쪽: 장비 유형 탭·보기에 놓인 알람 위젯은 {@code rule_ids}로 유형을 고른다. 알람에는 장비 유형 칸이 없어 화면
+         * {@code device_types}가 닿지 않는다(README §4.35) — 룰 없이 두면 모든 유형의 알람이 그 유형 탭에 나온다(T4).
+         *
+         * @param types 자리의 장비 유형(보드·보기 {@code device_types})
+         */
+        void checkAlertsPlacement(JsonNode widget, List<String> types, String where) {
+            String widgetId = widget.path("id").asText();
+            JsonNode rules = widget.path("source").path("rule_ids");
+            if (rules.isEmpty()) {
+                throw new IllegalStateException(where + ": 알람 위젯 '" + widgetId + "'을 장비 유형 탭에 두려면 source.rule_ids가 있어야 한다 "
+                        + "— 알람에는 장비 유형 칸이 없다(README §4.35, V35)");
+            }
+            for (JsonNode rule : rules) {
+                List<String> applies = alertRules.getOrDefault(rule.asText(), List.of());
+                if (applies.contains(APPLIES_TO_ANY) || applies.stream().noneMatch(types::contains)) {
+                    throw new IllegalStateException(where + ": 알람 위젯 '" + widgetId + "'의 룰 '" + rule.asText() + "'(applies_to "
+                            + applies + ")이 이 탭의 장비 유형 " + types + "과 겹치지 않는다(README §4.35, V35)");
+                }
             }
         }
 
@@ -2367,6 +2532,10 @@ public final class ContentPack {
                             + "'이 " + (viewGroup == null ? "화면" : "보기") + "의 device_types " + types + "에 없다 — 늘 빈 결과다(V8)");
                 }
                 String group = groupOf(widget);
+                boolean alerts = "alerts".equals(widget.path("source").path("kind").asText());
+                if (alerts && "device_type".equals(viewGroup) && !global) {
+                    checkAlertsPlacement(widget, types, iWhere);
+                }
                 if ("integrated".equals(viewGroup) && "device_type".equals(group)) {
                     throw new IllegalStateException(iWhere + ": 장비 유형별 위젯 '" + widgetId + "'은 통합 보기에 두지 않는다(V17)");
                 }
@@ -2382,7 +2551,7 @@ public final class ContentPack {
                 }
                 place(grid, item, iWhere);
                 boolean status = "device_status".equals(widget.path("source").path("kind").asText());
-                out.add(new Placement(iWhere, item, status ? null : allowedFor(widget, iWhere)));
+                out.add(new Placement(iWhere, item, status || alerts ? null : allowedFor(widget, iWhere)));
             }
             return out;
         }

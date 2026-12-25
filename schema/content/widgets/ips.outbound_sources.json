@@ -1,0 +1,108 @@
+{
+  "$comment": "I8: 내부에서 밖으로 나가는 탐지(direction = outbound)의 출발지 — 감염 의심 단말. 방향 값은 장비 코드에서 바꾼 것으로 Aips_Event는 추정이다(dictionaries/direction.json aips_pkt_dir, type-content I6·I8). 사용자 이름은 Aips_Event·Aips_Blacklist만 준다.",
+  "version": "v0",
+  "id": "ips.outbound_sources",
+  "spec_ref": "I8",
+  "title": "밖으로 나가는 탐지 출발지",
+  "question": "내부에서 밖으로 나가다 탐지된 단말은 누구인가? (감염 의심)",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "direction",
+        "value": {
+          "type": "string",
+          "value": "outbound"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_user_full_name"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "signature",
+          "alias": "signatures"
+        }
+      ],
+      "sort": [
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "내부 출발지"
+      },
+      {
+        "column": "src_user_full_name",
+        "label": "사용자"
+      },
+      {
+        "column": "signatures",
+        "label": "공격명 수",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

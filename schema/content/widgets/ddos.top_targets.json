@@ -1,0 +1,114 @@
+{
+  "$comment": "DD4: 존 안의 어느 서버가 표적인가. 공격 로그(Attack_Start·End)에는 표적 칸이 없어 탐지 로그 dpxIps의 dst_ip로 센다(type-content §4.3 주의). 공격 수는 threat_attack_id 고유 수 — 시그니처형 탐지는 attack_id가 빌 수 있다(추정).",
+  "version": "v0",
+  "id": "ddos.top_targets",
+  "spec_ref": "DD4",
+  "title": "공격 표적 서버",
+  "question": "존 안의 어느 서버(IP)가 표적인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat",
+    "module": "dpxIps",
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "dst_ip",
+        "threat_zone"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "threat_attack_id",
+          "alias": "attacks"
+        },
+        {
+          "op": "max",
+          "field": "threat_rate",
+          "alias": "max_rate"
+        }
+      ],
+      "sort": [
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "raw",
+  "requires": [
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "dst_ip",
+        "label": "표적"
+      },
+      {
+        "column": "threat_zone",
+        "label": "존"
+      },
+      {
+        "column": "attacks",
+        "label": "공격 수",
+        "unit": "count"
+      },
+      {
+        "column": "max_rate",
+        "label": "최고 속도"
+      },
+      {
+        "column": "count",
+        "label": "탐지 건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "dst_ip",
+          "threat_zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "dst_ip",
+          "threat_zone"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "dst_ip"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "dst_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "$comment": "기본 알람(A27, H38 #387 후속). docs/spec/report.md RP-R9·RP-D10: 보고서 생성이 다시 시도까지 실패하면 발동, 같은 예약의 다음 성공으로 해소(auto_resolve). 대상 = 예약 ID(예약 없는 실행이면 실행 ID, reports.yaml §3). 화면 알림으로만 — 소유자 메일은 보고서 모듈이 따로 보낸다(README §4.33). 발동·해소는 보고서 모듈이 server 안에서 직접 한다(Alerting.reportAlarm) — 상태 평가기가 주기로 보지 않는다.",
+  "version": "v0",
+  "id": "sys.report_failure",
+  "rule_version": 1,
+  "spec_ref": "RP-D10",
+  "kind": "health",
+  "title": "보고서 생성 실패",
+  "help": "예약 보고서가 다시 시도까지 실패하면 받는 사람이 보고서를 받지 못한다",
+  "applies_to": "*",
+  "scope": "report",
+  "health": {
+    "check": "report.failure"
+  },
+  "suppress": "15m",
+  "severity": "medium",
+  "auto_resolve": true,
+  "default_enabled": true
+}

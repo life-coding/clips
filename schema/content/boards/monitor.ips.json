@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): 보안 관제 IPS 탭 — 옛 monitor.security 보기 'ips'를 옮겼다.",
+  "$comment": "J39(type-tabs T3): 보안 관제 IPS 탭 — 옛 monitor.security 보기 'ips'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
   "version": "v0",
   "id": "monitor.ips",
   "title": "보안 관제 — IPS",
@@ -36,74 +36,95 @@
     "columns": 12,
     "items": [
       {
-        "widget": "ips.detect_eps",
+        "widget": "ips.open_alerts",
         "x": 0,
         "y": 0,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "ips.detect_eps",
+        "x": 0,
+        "y": 3,
         "w": 6,
         "h": 2
       },
       {
         "widget": "ips.high_severity_count",
         "x": 6,
-        "y": 0,
+        "y": 3,
         "w": 6,
         "h": 2
       },
       {
         "widget": "ips.detect_trend_baseline",
         "x": 0,
-        "y": 2,
+        "y": 5,
         "w": 12,
         "h": 4
       },
       {
         "widget": "ips.top_signatures",
         "x": 0,
-        "y": 6,
+        "y": 9,
         "w": 6,
         "h": 5
       },
       {
         "widget": "ips.high_severity_feed",
         "x": 6,
-        "y": 6,
+        "y": 9,
         "w": 6,
         "h": 5
       },
       {
         "widget": "ips.top_attackers",
         "x": 0,
-        "y": 11,
+        "y": 14,
         "w": 6,
         "h": 5
       },
       {
         "widget": "ips.top_targets",
         "x": 6,
-        "y": 11,
+        "y": 14,
         "w": 6,
         "h": 5
       },
       {
         "widget": "ips.direction_split",
         "x": 0,
-        "y": 16,
+        "y": 19,
         "w": 4,
         "h": 4
       },
       {
         "widget": "ips.inspect_vs_detect",
         "x": 4,
-        "y": 16,
+        "y": 19,
         "w": 8,
         "h": 4
       },
       {
         "widget": "ips.device_resources",
         "x": 0,
-        "y": 20,
+        "y": 23,
         "w": 12,
         "h": 4
+      },
+      {
+        "widget": "ips.high_sev_allowed",
+        "x": 0,
+        "y": 27,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.outbound_sources",
+        "x": 6,
+        "y": 27,
+        "w": 6,
+        "h": 5
       }
     ]
   }

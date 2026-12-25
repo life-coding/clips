@@ -96,6 +96,13 @@ public final class ContentBoards {
     private static final String GROUP_DEVICE_TYPE = "device_type";
     private static final String GROUP_ANY = "any";
 
+    /** 알람 원천의 종류 이름(widget.schema.json {@code AlertsSource}, README §4.35). */
+    private static final String ALERTS = "alerts";
+
+    /** 알람 원천 {@code handling_state}를 생략했을 때 = 열린 알람(alerting.yaml {@code HandlingState} 중 해결 전, README §4.35). */
+    private static final JsonArray OPEN_ALERT_STATES = JsonArray.of(
+            List.of(Json.of("new"), Json.of("acknowledged"), Json.of("assigned")));
+
     /** content.yaml 응답 상한: {@code Board.views}·{@code widgets}·{@code filter_fields}, {@code Layout.items}. */
     private static final int MAX_VIEWS = 16;
     private static final int MAX_WIDGETS = 128;
@@ -953,6 +960,11 @@ public final class ContentBoards {
                 expanded = JsonObject.builder().put("kind", kind).put("query", query.build()).build();
                 basis = Optional.empty();
                 main = Query.deviceStatus();
+            } else if (kind.equals(ALERTS)) {
+                // §4.35(CC1): 알람 목록 API는 IR이 아니다 — 화면·위젯 조건을 적용하지 않는다(장비 상태 원천과 같다).
+                expanded = alertsSource(src, where + ".source");
+                basis = Optional.empty();
+                main = Query.deviceStatus();
             } else {
                 BuiltQuery built = query(QueryBudget.MAIN, kind, src, widgetScope, boardConditions, where + ".source");
                 main = built.query();
@@ -1000,6 +1012,35 @@ public final class ContentBoards {
                     main, List.copyOf(inputs), group, interaction.json(), interaction.pillFields(),
                     optionalText(vizSource, "kind").orElse(""), vizSource.find("baseline").isPresent(),
                     chips(source, queries, where));
+        }
+
+        /**
+         * 알람 원천(§4.35, CC1)을 content.yaml {@code AlertsWidgetSource}로. 콘텐츠 {@code rule_ids}가 있으면 룰마다 요청 하나(API
+         * {@code rule_id}가 하나뿐이다), 없으면 하나. {@code handling_state}가 없으면 열린 알람 셋으로 채운다 — 화면이 기본값을
+         * 따로 알 필요가 없게. {@code rule_kind}는 API 이름 {@code kind}로 옮긴다.
+         */
+        private static JsonObject alertsSource(JsonObject src, String where) {
+            Json states = src.find("handling_state").orElse(OPEN_ALERT_STATES);
+            List<Json> queries = new ArrayList<>();
+            List<Json> rules = src.find("rule_ids").isPresent() ? array(src, "rule_ids", where) : List.of();
+            if (rules.size() > QueryBudget.MAX_QUERIES) {
+                throw new IllegalStateException(where + ": rule_ids가 " + rules.size() + "개다 — 룰마다 요청 하나라 "
+                        + QueryBudget.MAX_QUERIES + "개까지(README §4.28·§4.35)");
+            }
+            for (int i = 0; i < Math.max(1, rules.size()); i++) {
+                JsonObject.Builder query = JsonObject.builder().put("handling_state", states);
+                src.find("condition_state").ifPresent(v -> query.put("condition_state", v));
+                src.find("severity").ifPresent(v -> query.put("severity", v));
+                src.find("rule_kind").ifPresent(v -> query.put("kind", v));
+                if (!rules.isEmpty()) {
+                    query.put("rule_id", rules.get(i));
+                }
+                queries.add(query.build());
+            }
+            return JsonObject.builder().put("kind", ALERTS).put("queries", JsonArray.of(queries))
+                    .put("sort", src.find("sort").orElse(Json.of("severity")))
+                    .put("range", src.find("range").orElse(Json.of("none")))
+                    .put("limit", number(src, "limit", where)).build();
         }
 
         /**

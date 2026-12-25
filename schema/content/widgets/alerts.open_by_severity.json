@@ -1,0 +1,36 @@
+{
+  "$comment": "통합 탭 알람 요약(CC1): 열린 알람의 심각도별 수. 받은 행을 심각도마다 센다(README §4.35). 같은 인자라 alerts.open_count와 요청 하나를 함께 쓴다(§4.7).",
+  "version": "v0",
+  "id": "alerts.open_by_severity",
+  "spec_ref": "CC1",
+  "title": "열린 알람 심각도",
+  "question": "열린 알람이 심각도마다 몇 건인가?",
+  "group": "integrated",
+  "source": {
+    "kind": "alerts",
+    "limit": 1000
+  },
+  "viz": {
+    "kind": "bar",
+    "category": "severity",
+    "value": {
+      "column": "row_count",
+      "label": "건",
+      "unit": "count"
+    },
+    "order": "dictionary"
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "Alerts 화면"
+      }
+    ],
+    "target": {
+      "screen": "alerts"
+    }
+  }
+}

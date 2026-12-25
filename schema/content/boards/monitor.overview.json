@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다.",
+  "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다. A27: ips.high_severity_feed(IPS 탭) 대신 장비 전체 security.high_severity_feed, 열린 알람 수·목록(CC1 — 심각도별은 Dashboard 통합 탭, type-content §4.5).",
   "version": "v0",
   "id": "monitor.overview",
   "title": "보안 관제 — 통합",
@@ -42,7 +42,7 @@
         "h": 2
       },
       {
-        "widget": "ips.high_severity_feed",
+        "widget": "security.high_severity_feed",
         "x": 4,
         "y": 0,
         "w": 8,
@@ -74,6 +74,20 @@
         "x": 8,
         "y": 6,
         "w": 4,
+        "h": 5
+      },
+      {
+        "widget": "alerts.open_count",
+        "x": 0,
+        "y": 11,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "alerts.open_list",
+        "x": 4,
+        "y": 11,
+        "w": 8,
         "h": 5
       }
     ]
