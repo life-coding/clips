@@ -1,0 +1,488 @@
+#!/usr/bin/env bash
+# clips-install — 오프라인 번들 하나로 처음부터 첫 로그인 직전까지 설치한다(docs/spec/operations.md §2 S1, 작업 OP1).
+#
+#   sudo ./clips-install [--profile S|M|L] [--address <콘솔 주소의 IP·이름>] [--yes]
+#                        [--trusted-key <공개 키 파일> | --allow-unsigned] [--skip-firewall]
+#
+# 번들 맨 위에서 실행하면 번들 검사(체크섬·서명) → 번들 안 로컬 저장소에서 RPM 설치 → 설치된 /usr/sbin/clips-install로
+# 이어서 설정한다. 설치된 명령을 그대로 다시 실행하면 설정 단계만 다시 돈다. 여러 번 실행해도 안전하다(OP-N8):
+# 있는 설정·비밀 파일은 덮지 않고, DB·계정은 없을 때만 만든다.
+#
+# 비밀 값(DATA_ALERTING_SECRET_KEY, DB 서비스 계정 비밀번호)은 여기서 만들어 /etc/clips/secrets(0600)에만 쓴다.
+# 화면·설치 로그에 내지 않는다(OP-R9, OP-N2). 관리자 1회용 비밀번호는 server가 첫 기동에 파일로 쓰고, 여기서는 경로만 알린다.
+set -euo pipefail
+set +x
+umask 022
+export LC_ALL=C.UTF-8
+
+LOG_TAG=clips-install
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SELF_DIR
+readonly INSTALLED=/usr/sbin/clips-install
+readonly PACKAGES=(clips-deploy clips-server clips-ingest clips-realtime clips-forwarder clips-tools
+  clickhouse-server clickhouse-client postgresql18-server)
+
+usage() {
+  sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+profile_arg=''
+address_arg=''
+assume_yes=0
+keyring_file=''
+allow_unsigned=0
+skip_firewall=0
+ready_timeout=300
+passthrough=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --profile) profile_arg="${2:-}"; passthrough+=("$1" "$profile_arg"); shift 2 ;;
+    --address) address_arg="${2:-}"; passthrough+=("$1" "$address_arg"); shift 2 ;;
+    --yes | -y) assume_yes=1; passthrough+=("$1"); shift ;;
+    --trusted-key) keyring_file="${2:-}"; shift 2 ;;
+    --allow-unsigned) allow_unsigned=1; shift ;;
+    --skip-firewall) skip_firewall=1; passthrough+=("$1"); shift ;;
+    --ready-timeout) ready_timeout="${2:-}"; passthrough+=("$1" "$ready_timeout"); shift 2 ;;
+    -h | --help) usage 0 ;;
+    *) printf '모르는 인자: %s\n' "$1" >&2; usage 2 ;;
+  esac
+done
+case "$profile_arg" in '' | S | M | L) ;; *) printf -- '--profile은 S·M·L 중 하나다\n' >&2; exit 2 ;; esac
+[[ "$ready_timeout" =~ ^[0-9]{1,4}$ ]] || { printf -- '--ready-timeout은 초(정수)다\n' >&2; exit 2; }
+# 콘솔 주소는 설정 파일과 sed 치환에 들어간다 — IP·호스트 이름 글자만 받는다.
+if [ -n "$address_arg" ] && [[ ! "$address_arg" =~ ^[A-Za-z0-9.:-]{1,253}$ ]]; then
+  printf -- '--address는 IP 또는 호스트 이름이다\n' >&2
+  exit 2
+fi
+
+[ "$(id -u)" -eq 0 ] || { printf 'root로 실행한다(sudo)\n' >&2; exit 1; }
+
+# 번들 단계는 lib.sh(clips-deploy RPM)가 아직 없을 때 돈다 — 그 단계가 쓰는 출력 함수만 여기 둔다. lib.sh가 같은 이름으로 다시 정의한다.
+log() { printf '[%s] %s\n' "$LOG_TAG" "$*"; }
+warn() { printf '[%s] 경고: %s\n' "$LOG_TAG" "$*" >&2; }
+die() {
+  printf '[%s] 오류: %s\n' "$LOG_TAG" "$*" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1단계(번들에서 실행했을 때만): 번들 검사 → RPM 설치 → 설치된 명령으로 넘긴다
+# ---------------------------------------------------------------------------------------------------------------
+
+verify_bundle() {
+  local bundle="$1" listed actual
+  [ -f "$bundle/SHA256SUMS" ] || die "번들에 SHA256SUMS가 없다: $bundle"
+  # 서명이 먼저다 — 서명이 맞아야 체크섬 목록을 믿을 수 있다(OP-N7: 실패하면 시작하지 않는다).
+  if [ -f "$bundle/SHA256SUMS.asc" ]; then
+    [ -n "$keyring_file" ] || die "번들이 서명돼 있다. 믿을 공개 키를 --trusted-key로 준다"
+    command -v gpgv >/dev/null || die "gpgv가 없다(gnupg2)"
+    gpgv --keyring "$keyring_file" "$bundle/SHA256SUMS.asc" "$bundle/SHA256SUMS" >/dev/null 2>&1 \
+      || die "번들 서명이 맞지 않다 — 설치하지 않는다"
+    log "번들 서명 확인"
+  elif [ "$allow_unsigned" -eq 1 ]; then
+    warn "서명 없는 번들이다(개발·시험 빌드). --allow-unsigned로 진행한다"
+  else
+    die "번들 서명(SHA256SUMS.asc)이 없다. 개발·시험 번들이면 --allow-unsigned를 준다"
+  fi
+  (cd "$bundle" && sha256sum --quiet --strict -c SHA256SUMS) || die "번들 체크섬이 맞지 않다 — 파일이 손상됐거나 바뀌었다"
+  # 목록에 없는 RPM이 저장소에 끼어 있으면 dnf가 그것을 고를 수 있다 — 목록과 실제 파일이 같아야 한다.
+  listed="$(sed -n 's/^[0-9a-f]\{64\}  \(repo\/.*\.rpm\)$/\1/p' "$bundle/SHA256SUMS" | sort)"
+  actual="$(cd "$bundle" && find repo -name '*.rpm' -type f | sort)"
+  [ "$listed" = "$actual" ] || die "번들 저장소에 체크섬 목록에 없는 RPM이 있다"
+  log "번들 체크섬 확인 ($(printf '%s\n' "$actual" | wc -l)개 RPM)"
+}
+
+install_packages() {
+  local bundle="$1"
+  log "RPM 설치(번들 안 로컬 저장소만 — 인터넷을 쓰지 않는다)"
+  # 다른 저장소를 모두 끈다: 폐쇄망에서 닿지 않는 저장소를 기다리지 않고, 번들 밖 판이 섞이지 않게.
+  # 3rd-party RPM의 GPG 서명은 번들을 만들 때 검사했고, 여기서는 위의 체크섬 목록으로 같은 파일임을 확인했다.
+  dnf -y -q --disablerepo='*' --repofrompath="clips-bundle,file://$bundle/repo" --enablerepo=clips-bundle \
+    --nogpgcheck --setopt=install_weak_deps=False install "${PACKAGES[@]}"
+}
+
+if [ -d "$SELF_DIR/repo" ] && [ -f "$SELF_DIR/SHA256SUMS" ]; then
+  [ -d /run/systemd/system ] || die "systemd로 부팅한 장비가 아니다"
+  verify_bundle "$SELF_DIR"
+  install_packages "$SELF_DIR"
+  [ -x "$INSTALLED" ] || die "clips-deploy 설치 뒤에도 $INSTALLED이 없다"
+  exec "$INSTALLED" "${passthrough[@]}"
+fi
+
+# ---------------------------------------------------------------------------------------------------------------
+# 2단계: 설정 (설치된 /usr/sbin/clips-install)
+# ---------------------------------------------------------------------------------------------------------------
+
+# shellcheck source=deploy/install/lib.sh
+. /usr/share/clips-deploy/lib.sh
+
+# 설치 로그는 root 전용 자리에 둔다(/var/log/clips는 서비스 계정 소유라 거기 두면 clips가 지울 수 있다).
+readonly INSTALL_LOG=/var/log/clips-install.log
+touch "$INSTALL_LOG"
+chmod 0600 "$INSTALL_LOG"
+# 화면과 설치 로그에 같은 내용을 남긴다. 이 스크립트는 비밀 값을 출력하지 않으므로 로그에도 없다(OP-N2).
+exec > >(tee -a "$INSTALL_LOG") 2>&1
+log "시작 $(date -u +%Y-%m-%dT%H:%M:%SZ), 판 $(rpm -q --qf '%{VERSION}-%{RELEASE}' clips-deploy)"
+
+[ -d /run/systemd/system ] || die "systemd로 부팅한 장비가 아니다"
+for tool in python3 curl ss sha256sum runuser; do
+  command -v "$tool" >/dev/null || die "$tool이 없다"
+done
+
+# --- 계정·디렉터리 (OP-R3, §4.2) -------------------------------------------------------------------------------
+ensure_account_and_dirs() {
+  if ! getent passwd "$CLIPS_USER" >/dev/null; then
+    useradd --system --home-dir "$CLIPS_VAR" --no-create-home --shell /sbin/nologin "$CLIPS_USER"
+  fi
+  install -d -o root -g "$CLIPS_USER" -m 0750 "$CLIPS_ETC" "$CLIPS_VAR"
+  install -d -o root -g root -m 0700 "$CLIPS_SECRETS"
+  install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0750 "$JOURNAL_DISK_ROOT" "$CLIPS_VAR/ingest" \
+    "$CLIPS_VAR/realtime" "$CLIPS_VAR/forwarder"
+  install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0700 "$CLIPS_VAR/server"
+  install -d -o root -g "$CLIPS_USER" -m 0750 "$CLIPS_VAR/backup" "$CLIPS_VAR/upgrade"
+  install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0750 "$CLIPS_LOG_DIR"
+}
+
+# --- 프로파일 (OP-R10, §3.3) -----------------------------------------------------------------------------------
+recommend_profile() {
+  local cpus mem_kb
+  cpus="$(nproc)"
+  mem_kb="$(sed -n 's/^MemTotal:[[:space:]]*\([0-9]*\) kB$/\1/p' /proc/meminfo)"
+  # 기준 장비 메모리(16/64/128 GB)는 OS가 보고하는 값이 조금 작다 — 경계를 낮게 둔다.
+  if [ "$cpus" -ge 32 ] && [ "$mem_kb" -ge $((120 * 1024 * 1024)) ]; then
+    echo L
+  elif [ "$cpus" -ge 16 ] && [ "$mem_kb" -ge $((60 * 1024 * 1024)) ]; then
+    echo M
+  else
+    if [ "$cpus" -lt 4 ] || [ "$mem_kb" -lt $((15 * 1024 * 1024)) ]; then
+      warn "이 장비(${cpus}코어, $((mem_kb / 1024 / 1024)) GB)는 기준 장비 S(4코어·16 GB)보다 작다 — 수신 성능 목표를 맞추지 못할 수 있다"
+    fi
+    echo S
+  fi
+}
+
+choose_profile() {
+  local existing='' chosen answer
+  [ -f "$CLIPS_ETC/profile" ] && existing="$(tr -d '[:space:]' <"$CLIPS_ETC/profile")"
+  if [ -n "$profile_arg" ]; then
+    chosen="$profile_arg"
+  elif [ -n "$existing" ]; then
+    chosen="$existing"
+  else
+    chosen="$(recommend_profile)"
+    log "CPU·메모리로 추천한 프로파일: $chosen ($(nproc)코어, $(($(sed -n 's/^MemTotal:[[:space:]]*\([0-9]*\) kB$/\1/p' /proc/meminfo) / 1024 / 1024)) GB)"
+    if [ "$assume_yes" -eq 0 ]; then
+      read -r -p "프로파일 $chosen으로 설치할까? [Y/n/S/M/L] " answer
+      case "$answer" in '' | y | Y) ;; S | M | L) chosen="$answer" ;; *) die "설치를 멈췄다" ;; esac
+    fi
+  fi
+  if [ -n "$existing" ] && [ "$existing" != "$chosen" ]; then
+    # 이미 만든 설정 파일(Journal 한도 등)은 덮지 않으므로 프로파일만 바꾸면 값이 섞인다 — 명시적으로 확인받는다.
+    [ "$assume_yes" -eq 1 ] || die "이미 프로파일 $existing으로 설치돼 있다. 바꾸려면 --profile $chosen --yes"
+    warn "프로파일을 $existing → $chosen으로 바꾼다. cgroup·DB 메모리는 새 값, 이미 있는 설정 파일은 그대로다"
+  fi
+  [ -f "$CLIPS_SHARE/profiles/$chosen.env" ] || die "프로파일 파일이 없다: $chosen"
+  printf '%s\n' "$chosen" | install_atomic root:"$CLIPS_USER" 0640 "$CLIPS_ETC/profile"
+  install_atomic root:"$CLIPS_USER" 0640 "$CLIPS_ETC/profile.env" <"$CLIPS_SHARE/profiles/$chosen.env"
+  load_env_file "$CLIPS_ETC/profile.env"
+  log "프로파일 $PROFILE"
+}
+
+# --- 비밀 값 (OP-R9, §4.7) -------------------------------------------------------------------------------------
+ensure_secrets() {
+  local alert_key pg_password ch_password
+  if [ ! -f "$CLIPS_SECRETS/server.env" ]; then
+    # 고정 기본값이 없다. 32바이트 키는 Base64(SecretBox, ServerConfig ALERTING_SECRET_KEY), 비밀번호는 16바이트 → 32자 16진수.
+    alert_key="$(head -c 32 /dev/urandom | base64 -w0)"
+    pg_password="$(random_hex 16)"
+    ch_password="$(random_hex 16)"
+    # 이름=값 줄. printf는 셸 내장이라 값이 명령 인자(argv)로 나가지 않는다.
+    printf '%s=%s\n' DATA_ALERTING_SECRET_KEY "$alert_key" PLATFORM_DB_POSTGRESQL_PASSWORD "$pg_password" \
+      DATA_STORE_CLICKHOUSE_PASSWORD "$ch_password" | install_atomic root:root 0600 "$CLIPS_SECRETS/server.env"
+    log "비밀 값을 만들었다: $CLIPS_SECRETS/server.env (0600, 값은 출력하지 않는다)"
+  else
+    log "비밀 값이 이미 있다 — 그대로 쓴다: $CLIPS_SECRETS/server.env"
+  fi
+  load_env_file "$CLIPS_SECRETS/server.env"
+  [ -n "${DATA_ALERTING_SECRET_KEY:-}" ] && [ -n "${PLATFORM_DB_POSTGRESQL_PASSWORD:-}" ] \
+    && [ -n "${DATA_STORE_CLICKHOUSE_PASSWORD:-}" ] || die "$CLIPS_SECRETS/server.env에 비밀 값이 빠졌다"
+  # ingest는 ClickHouse 비밀번호만 받는다(필요한 것만 넘긴다). 원본은 server.env 하나다.
+  printf '%s=%s\n' DATA_STORE_CLICKHOUSE_PASSWORD "$DATA_STORE_CLICKHOUSE_PASSWORD" \
+    | install_atomic root:root 0600 "$CLIPS_SECRETS/ingest.env"
+}
+
+# --- 설정 파일 (§4.3: 장비에 묶인 값은 파일) ------------------------------------------------------------------------
+console_address() {
+  local address="$address_arg"
+  if [ -z "$address" ]; then
+    # 첫 번째 비루프백 주소. 여러 NIC이면 --address로 관리망 주소를 준다.
+    address="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  [ -n "$address" ] || address=127.0.0.1
+  [[ "$address" =~ ^[A-Za-z0-9.:-]{1,253}$ ]] || die "콘솔 주소를 정하지 못했다. --address로 준다"
+  if [[ "$address" == *:* ]]; then
+    address="[$address]"
+  fi
+  printf '%s' "$address"
+}
+
+render() {
+  sed -e "s|@HTTP_PORT@|$HTTP_PORT|g" -e "s|@PUBLIC_URL@|$PUBLIC_URL|g" \
+    -e "s|@CH_DATABASE@|$CH_DATABASE|g" -e "s|@CH_USER@|$CH_USER|g" \
+    -e "s|@PG_DATABASE@|$PG_DATABASE|g" -e "s|@PG_USER@|$PG_USER|g" \
+    -e "s|@CLICKHOUSE_DISK_MAX_USED_RATIO@|$CLICKHOUSE_DISK_MAX_USED_RATIO|g" \
+    -e "s|@CLICKHOUSE_DISK_WARN_USED_RATIO@|$CLICKHOUSE_DISK_WARN_USED_RATIO|g" \
+    -e "s|@CLICKHOUSE_MAX_SERVER_MEMORY@|$CLICKHOUSE_MAX_SERVER_MEMORY|g" \
+    -e "s|@CLICKHOUSE_CACHE_BYTES@|$((CLICKHOUSE_MAX_SERVER_MEMORY / 8))|g" "$1"
+}
+
+ensure_config_files() {
+  local name
+  PUBLIC_URL="http://$(console_address):$HTTP_PORT"
+  for name in server.properties ingest.json realtime.properties forwarder.json; do
+    if [ -f "$CLIPS_ETC/$name" ]; then
+      log "설정 파일이 이미 있다 — 덮지 않는다: $CLIPS_ETC/$name"
+      continue
+    fi
+    render "$CLIPS_SHARE/templates/$name.in" | install_atomic root:"$CLIPS_USER" 0640 "$CLIPS_ETC/$name"
+    log "설정 파일을 만들었다: $CLIPS_ETC/$name"
+  done
+  if [ ! -f "$JOURNAL_FILE" ]; then
+    journal_json init "$JOURNAL_MODE" "$JOURNAL_TMPFS_ROOT" "$JOURNAL_DISK_ROOT" "$JOURNAL_SPILL_MAX_BYTES" \
+      | install_atomic root:"$CLIPS_USER" 0640 "$JOURNAL_FILE"
+    log "공유 Journal 설정을 만들었다: $JOURNAL_FILE (모드 $JOURNAL_MODE)"
+  fi
+}
+
+# --- systemd: cgroup 상한·tmpfs (OP-R3, OP-Q2) -------------------------------------------------------------------
+write_dropin() {
+  local unit="$1" body="$2"
+  install -d -m 0755 "/etc/systemd/system/$unit.d"
+  printf '# clips-install이 프로파일 %s에서 만든다. 손으로 고치지 않는다 — 다시 설치하면 덮는다.\n%s\n' "$PROFILE" "$body" \
+    | install_atomic root:root 0644 "/etc/systemd/system/$unit.d/50-clips-profile.conf"
+}
+
+ensure_systemd() {
+  local uid gid
+  uid="$(id -u "$CLIPS_USER")"
+  gid="$(id -g "$CLIPS_USER")"
+  write_dropin run-clips-journal.mount "[Mount]
+Options=mode=0750,uid=$uid,gid=$gid,size=$JOURNAL_TMPFS_SIZE,nosuid,nodev,noexec"
+  write_dropin clips-ingest.service "[Service]
+MemoryMax=$INGEST_MEMORY_MAX
+CPUWeight=$INGEST_CPU_WEIGHT"
+  write_dropin clips-realtime.service "[Service]
+MemoryMax=$REALTIME_MEMORY_MAX
+CPUWeight=$REALTIME_CPU_WEIGHT"
+  write_dropin clips-forwarder.service "[Service]
+MemoryMax=$FORWARDER_MEMORY_MAX
+CPUWeight=$FORWARDER_CPU_WEIGHT"
+  write_dropin clips-server.service "[Service]
+MemoryMax=$SERVER_MEMORY_MAX
+CPUWeight=$SERVER_CPU_WEIGHT"
+  write_dropin clickhouse-server.service "[Service]
+MemoryMax=$CLICKHOUSE_MEMORY_MAX
+CPUWeight=$CLICKHOUSE_CPU_WEIGHT"
+  write_dropin "$PG_SERVICE.service" "[Service]
+MemoryMax=$POSTGRES_MEMORY_MAX"
+  systemctl daemon-reload
+  systemctl enable --quiet run-clips-journal.mount
+  if unit_active run-clips-journal.mount; then
+    # 돌고 있는 tmpfs를 다시 마운트하면 메모리 Journal을 잃는다 — 크기 변경은 재부팅(또는 clips 정지 뒤 재시작)에 반영된다.
+    log "Journal tmpfs가 이미 마운트돼 있다: $JOURNAL_TMPFS_ROOT"
+  else
+    systemctl start run-clips-journal.mount
+    log "Journal tmpfs 마운트: $JOURNAL_TMPFS_ROOT (크기 $JOURNAL_TMPFS_SIZE)"
+  fi
+}
+
+# --- PostgreSQL (OP-R4) ----------------------------------------------------------------------------------------
+psql_admin() {
+  runuser -u postgres -- "$PG_BIN/psql" -X -q -v ON_ERROR_STOP=1 -d postgres "$@"
+}
+
+ensure_postgresql() {
+  local waited=0 current
+  if [ ! -f "$PG_DATA/PG_VERSION" ]; then
+    log "PostgreSQL 초기화"
+    # 로컬은 peer(운영자는 runuser -u postgres), TCP(127.0.0.1)는 SCRAM 비밀번호만.
+    PGSETUP_INITDB_OPTIONS="--encoding=UTF8 --locale=C.UTF-8 --auth-local=peer --auth-host=scram-sha-256" \
+      "$PG_BIN/postgresql-$PG_MAJOR-setup" initdb >/dev/null
+  fi
+  systemctl enable --quiet "$PG_SERVICE"
+  systemctl start "$PG_SERVICE"
+  until runuser -u postgres -- "$PG_BIN/pg_isready" -q; do
+    [ "$waited" -lt 60 ] || die "PostgreSQL이 60초 안에 뜨지 않았다(journalctl -u $PG_SERVICE)"
+    sleep 1
+    waited=$((waited + 1))
+  done
+  current="$(psql_admin -tAc 'SHOW shared_buffers')"
+  if [ "$current" != "$POSTGRES_SHARED_BUFFERS" ]; then
+    psql_admin -c "ALTER SYSTEM SET shared_buffers = '$POSTGRES_SHARED_BUFFERS'"
+    systemctl restart "$PG_SERVICE"
+    until runuser -u postgres -- "$PG_BIN/pg_isready" -q; do sleep 1; done
+    log "PostgreSQL shared_buffers = $POSTGRES_SHARED_BUFFERS"
+  fi
+  if [ "$(psql_admin -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$PG_USER'")" != 1 ]; then
+    psql_admin -c "CREATE ROLE $PG_USER LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
+    log "PostgreSQL 역할을 만들었다: $PG_USER(슈퍼유저 아님)"
+  fi
+  # 비밀번호는 표준 입력으로만 넘긴다(argv에 남지 않게). 이 세션의 문장 기록을 꺼서 오류가 나도 서버 로그에 문장이 남지 않게 한다.
+  printf "SET log_statement = 'none';\nSET log_min_error_statement = 'panic';\nALTER ROLE %s PASSWORD '%s';\n" \
+    "$PG_USER" "$PLATFORM_DB_POSTGRESQL_PASSWORD" | psql_admin -f -
+  if [ "$(psql_admin -tAc "SELECT 1 FROM pg_database WHERE datname = '$PG_DATABASE'")" != 1 ]; then
+    psql_admin -c "CREATE DATABASE $PG_DATABASE OWNER $PG_USER ENCODING 'UTF8' TEMPLATE template0"
+    psql_admin -c "REVOKE ALL ON DATABASE $PG_DATABASE FROM PUBLIC"
+    log "PostgreSQL DB를 만들었다: $PG_DATABASE(소유 $PG_USER). 스키마는 server가 기동 때 Flyway로 만든다"
+  fi
+}
+
+# --- ClickHouse (OP-R4) ----------------------------------------------------------------------------------------
+ch_query() {
+  local headers status
+  headers="$(mktemp /run/clips-install.XXXXXX)"
+  # 사용자·비밀번호는 헤더 파일로만 넘긴다(argv·URL에 남지 않게). 함수가 끝나면 지운다.
+  printf 'X-ClickHouse-User: %s\nX-ClickHouse-Key: %s\n' "$CH_USER" "$DATA_STORE_CLICKHOUSE_PASSWORD" >"$headers"
+  status=0
+  curl -fsS --max-time 30 -H @"$headers" --data-binary "$1" "$CH_HTTP/" || status=$?
+  rm -f "$headers"
+  return "$status"
+}
+
+ensure_clickhouse() {
+  local hash changed=0 waited=0 file target
+  hash="$(printf '%s' "$DATA_STORE_CLICKHOUSE_PASSWORD" | sha256sum | cut -d' ' -f1)"
+  for file in config.d/02-insert-durability.xml config.d/10-clips-profile.xml users.d/10-clips-service-user.xml; do
+    target="/etc/clickhouse-server/$file"
+    case "$file" in
+      config.d/02-insert-durability.xml) cat "$CLIPS_SHARE/clickhouse/02-insert-durability.xml" ;;
+      config.d/10-clips-profile.xml) render "$CLIPS_SHARE/clickhouse/10-profile.xml.in" ;;
+      users.d/10-clips-service-user.xml)
+        render "$CLIPS_SHARE/clickhouse/10-service-user.xml.in" | sed "s|@CH_PASSWORD_SHA256@|$hash|g" ;;
+    esac >"$target.new"
+    if ! cmp -s "$target.new" "$target" 2>/dev/null; then
+      changed=1
+    fi
+    chown root:clickhouse "$target.new"
+    chmod 0640 "$target.new"
+    mv -f "$target.new" "$target"
+  done
+  systemctl enable --quiet clickhouse-server
+  if [ "$changed" -eq 1 ] && unit_active clickhouse-server; then
+    systemctl restart clickhouse-server
+  else
+    systemctl start clickhouse-server
+  fi
+  until curl -fsS -o /dev/null --max-time 2 "$CH_HTTP/ping" 2>/dev/null; do
+    [ "$waited" -lt 120 ] || die "ClickHouse가 120초 안에 뜨지 않았다(journalctl -u clickhouse-server)"
+    sleep 2
+    waited=$((waited + 2))
+  done
+  ch_query "CREATE DATABASE IF NOT EXISTS $CH_DATABASE" >/dev/null || die "ClickHouse DB를 만들지 못했다"
+  log "ClickHouse DB 준비: $CH_DATABASE(계정 $CH_USER, 루프백만). 표는 ingest가 기동 때 create.sql로 만든다"
+}
+
+# --- 판 링크 (OP-R5 준비) ---------------------------------------------------------------------------------------
+ensure_current_link() {
+  local release
+  release="$(rpm -q --qf '%{VERSION}-%{RELEASE}' clips-server)"
+  [ -d "$CLIPS_OPT/releases/$release" ] || die "$CLIPS_OPT/releases/$release가 없다"
+  if [ -L "$CLIPS_OPT/current" ] && [ -d "$CLIPS_OPT/current/" ]; then
+    if [ "$(current_release)" != "$release" ]; then
+      # 판 바꾸기는 clips-upgrade(OP2)가 백업·건강 확인과 함께 한다. 처음 설치 명령은 링크를 옮기지 않는다.
+      warn "current가 $(current_release)를 가리킨다(설치된 RPM은 $release). 판 바꾸기는 clips-upgrade로 한다"
+    fi
+    return
+  fi
+  ln -sfn "releases/$release" "$CLIPS_OPT/current"
+  log "판 링크: $CLIPS_OPT/current → releases/$release"
+}
+
+# --- 방화벽 -----------------------------------------------------------------------------------------------------
+ensure_firewall() {
+  if [ "$skip_firewall" -eq 1 ] || ! command -v firewall-cmd >/dev/null || ! unit_active firewalld; then
+    return
+  fi
+  firewall-cmd --quiet --permanent --add-port=514/udp --add-port=514/tcp --add-port="$HTTP_PORT/tcp"
+  firewall-cmd --quiet --reload
+  log "방화벽: 514/udp, 514/tcp(장비 로그), $HTTP_PORT/tcp(콘솔)를 열었다"
+}
+
+# --- 기동·자가 점검 (OP-R12) -------------------------------------------------------------------------------------
+start_services() {
+  systemctl enable --quiet clips.target clips-ingest.service clips-server.service clips-realtime.service \
+    clips-forwarder.service
+  systemctl start clips.target
+  log "서비스 기동: clips.target"
+}
+
+self_check() {
+  local failed=0 unit url port proto used mount_point
+  log "자가 점검(최대 ${ready_timeout}초)"
+  for unit in "$PG_SERVICE" clickhouse-server clips-ingest clips-server clips-realtime clips-forwarder; do
+    if unit_active "$unit"; then log "  [OK] $unit 실행 중"; else log "  [실패] $unit 실행 중 아님"; failed=1; fi
+  done
+  for url in http://127.0.0.1:9101/internal/metrics "http://127.0.0.1:$HTTP_PORT/internal/metrics" \
+    http://127.0.0.1:9301/internal/metrics http://127.0.0.1:9401/internal/metrics; do
+    if wait_http "$url" "$ready_timeout"; then log "  [OK] 응답 $url"; else log "  [실패] 응답 없음 $url"; failed=1; fi
+  done
+  # 기본 리스너(UDP·TCP 514)는 server가 빈 DB에 만들고 ingest가 설정 스냅샷으로 연다(DefaultListeners, IC-D10).
+  for proto in u t; do
+    port=0
+    for _ in $(seq 1 $((ready_timeout / 2))); do
+      if [ -n "$(ss -Hln"$proto" 'sport = :514')" ]; then port=1; break; fi
+      sleep 2
+    done
+    if [ "$port" -eq 1 ]; then log "  [OK] 리스너 $([ "$proto" = u ] && echo UDP || echo TCP) 514"; else
+      log "  [실패] 리스너 $([ "$proto" = u ] && echo UDP || echo TCP) 514가 열리지 않았다"; failed=1; fi
+  done
+  if [ -f "$CLIPS_VAR/server/initial-admin-password" ]; then
+    log "  [OK] 최상위 관리자 1회용 비밀번호 파일"
+  else
+    log "  [참고] 1회용 비밀번호 파일이 없다 — 이미 비밀번호를 바꿨으면 정상이다(복구: clips-server reset-admin-password)"
+  fi
+  for mount_point in "$CLIPS_VAR" /var/lib/clickhouse /var/lib/pgsql "$JOURNAL_TMPFS_ROOT"; do
+    [ -d "$mount_point" ] || continue
+    used="$(df -P "$mount_point" | awk 'NR==2 {gsub("%", "", $5); print $5}')"
+    if [ "$used" -ge 85 ]; then log "  [경고] 디스크 $mount_point 사용 ${used}%"; else log "  [OK] 디스크 $mount_point 사용 ${used}%"; fi
+  done
+  if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)" = yes ]; then
+    log "  [OK] 시간 동기"
+  else
+    log "  [참고] 시간 동기를 확인하지 못했다(chronyd) — 장비 로그 시각과 검색 시각이 어긋날 수 있다"
+  fi
+  return "$failed"
+}
+
+finish_message() {
+  cat <<EOF
+
+설치를 마쳤다 (판 $(current_release), 프로파일 $PROFILE).
+
+  콘솔:       $PUBLIC_URL
+  첫 로그인:  계정 admin, 1회용 비밀번호는 이 장비에서  sudo cat $CLIPS_VAR/server/initial-admin-password
+              (로그인하면 비밀번호를 바꿔야 한다. 바꾸면 파일은 지워진다)
+  장비 로그:  UDP·TCP 514
+  상태:       clips-ctl status
+
+!! 콘솔은 HTTP(암호화 없음)다. 관리망에서만 열고, 인터넷·업무망에 노출하지 않는다(HTTPS는 다음 판). !!
+EOF
+}
+
+require_root
+ensure_account_and_dirs
+choose_profile
+ensure_secrets
+ensure_config_files
+ensure_systemd
+ensure_postgresql
+ensure_clickhouse
+ensure_current_link
+ensure_firewall
+start_services
+if ! self_check; then
+  log "자가 점검에 실패한 항목이 있다. 원인: journalctl -u <단위 이름> -n 50"
+  exit 1
+fi
+finish_message

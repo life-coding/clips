@@ -1,0 +1,16 @@
+{
+  "settings": {
+    "data.ingest.metrics_addr": "127.0.0.1:9101",
+    "data.ingest.config.server_url": "http://127.0.0.1:8081",
+    "data.ingest.config.dir": "/var/lib/clips/ingest/config",
+    "data.ingest.quarantine.dir": "/var/lib/clips/ingest/quarantine",
+    "data.ingest.content_dir": "/opt/clips/current/schema",
+    "data.store.clickhouse.url": "http://127.0.0.1:8123",
+    "data.store.clickhouse.database": "@CH_DATABASE@",
+    "data.store.clickhouse.user": "@CH_USER@",
+    "data.store.clickhouse.password_env": "DATA_STORE_CLICKHOUSE_PASSWORD",
+    "data.store.clickhouse.create_ddl": "/opt/clips/current/schema/ddl/clickhouse/create.sql",
+    "data.store.clickhouse.disk_max_used_ratio": "@CLICKHOUSE_DISK_MAX_USED_RATIO@",
+    "data.store.clickhouse.disk_warn_used_ratio": "@CLICKHOUSE_DISK_WARN_USED_RATIO@"
+  }
+}

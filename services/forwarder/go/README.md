@@ -13,6 +13,7 @@ Journal(received) ─▶ 규칙마다 소비자 forward-<rule_id> ─▶ 범위(
 ```bash
 go build -o bin/forwarder ./services/forwarder/go/cmd/forwarder
 bin/forwarder -config services/forwarder/go/forwarder.example.json
+# 설치물: -journal-config /etc/clips/journal.json — 공유 Journal 설정을 먼저 읽는다. 같은 키가 -config 파일에도 있으면 기동 거절(operations.md §4.4)
 ```
 
 | 설정 키 | 기본값 | 뜻 |

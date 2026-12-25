@@ -15,7 +15,8 @@ GET /internal/alerting/state · /internal/metrics (루프백 9301) ◀── ser
 
 | 클래스 | 하는 일 |
 |---|---|
-| `RealtimeService`·`RealtimeMain` | 조립·입구. 설정 키 `data.journal.root`·`data.realtime.*`(`RealtimeSettings`) |
+| `RealtimeService`·`RealtimeMain` | 조립·입구. 설정 키 `data.journal.root`·`data.realtime.*`(`RealtimeSettings`). `realtime [--journal-config <journal.json>] [<속성 파일>]` |
+| `SharedJournalSettings` | 공유 Journal 설정 파일(`/etc/clips/journal.json`, `data.journal.*`만)을 자기 설정보다 먼저 읽는다. 같은 키가 자기 설정에 있으면 기동 거절(operations.md §4.4, journal/go/shared.go와 같은 규칙) |
 | `RuleLoader` | long-poll(`since`·`wait=30`), 503·연결 실패 백오프 1→30초, 받은 본문을 로컬 파일로(임시 파일 + rename), 기동 때 digest가 맞으면 복원 |
 | `RuleSnapshotReader`·`FilterCompiler`·`Condition` | digest(JCS + SHA-256) 확인, 룰마다 IR 범위 검사(§4.3.2) → 평가용 노드. 범위 밖은 그 룰만 `error` |
 | `RuleEngine`·`KeyTable`·`GroupKey` | 미끄럼 창(키마다 1초 칸 고리), M번째 레코드에서 `fire`, 억제 창 동안 10초마다 `update`, 연속 2번 평가 아래면 `clear`(AL-D7), `clear_filter`면 `clear`+memo(AL-D24), 키 상한·메모리 예산 |

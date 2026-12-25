@@ -65,8 +65,21 @@ type fileShape struct {
 	Settings map[string]string `json:"settings"`
 }
 
-// Load는 설정 파일을 읽고 검증한다.
+// Load는 설정 파일을 읽고 검증한다. 공유 Journal 설정 파일 없이 읽는다 — LoadWithShared(path, "")와 같다.
 func Load(path string) (*Config, error) {
+	return LoadWithShared(path, "")
+}
+
+// LoadWithShared는 공유 Journal 설정 파일(sharedJournalPath, 비면 쓰지 않는다)을 먼저 읽고 자기 설정 파일을 합쳐 검증한다
+// (docs/spec/operations.md §4.4). 같은 data.journal.* 키가 두 파일에 함께 있으면 오류다.
+func LoadWithShared(path, sharedJournalPath string) (*Config, error) {
+	var shared map[string]string
+	if sharedJournalPath != "" {
+		var err error
+		if shared, err = journal.LoadSharedSettings(sharedJournalPath); err != nil {
+			return nil, err
+		}
+	}
 	f, err := os.Open(path) //nolint:gosec // 운영자가 준 설정 파일 경로다(명령행 인자)
 	if err != nil {
 		return nil, fmt.Errorf("설정 파일을 열 수 없다: %w", err)
@@ -78,11 +91,16 @@ func Load(path string) (*Config, error) {
 	if len(body) > maxFileBytes {
 		return nil, fmt.Errorf("설정 파일이 %d바이트를 넘는다", maxFileBytes)
 	}
-	return Parse(body)
+	return ParseWithShared(body, shared)
 }
 
 // Parse는 설정 본문을 읽고 검증한다.
 func Parse(body []byte) (*Config, error) {
+	return ParseWithShared(body, nil)
+}
+
+// ParseWithShared는 공유 Journal 설정(shared, nil이면 없음)을 앞에 합쳐 설정 본문을 읽고 검증한다.
+func ParseWithShared(body []byte, shared map[string]string) (*Config, error) {
 	var shape fileShape
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
@@ -92,6 +110,10 @@ func Parse(body []byte) (*Config, error) {
 	s := shape.Settings
 	if s == nil {
 		s = map[string]string{}
+	}
+	s, mergeErr := journal.MergeSharedSettings(shared, s)
+	if mergeErr != nil {
+		return nil, mergeErr
 	}
 	known := map[string]bool{KeyServerURL: true, KeyMetricsAddr: true, KeyInstance: true, KeyConfigDir: true,
 		KeyConfigWait: true, KeyMaxSnapshotBytes: true}

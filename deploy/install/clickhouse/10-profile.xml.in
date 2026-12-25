@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!--
+  어플라이언스 ClickHouse 자원 상한 — clips-install이 프로파일 값(/etc/clips/profile.env)으로 만든다(operations.md §3.3).
+  개발용 deploy/compose/clickhouse/config/config.d/01-dev-limits.xml을 쓰지 않는 이유: 그 값은 여러 흐름이 나눠 쓰는 4 GB 컨테이너용이다.
+  서버 상한을 cgroup 상한(systemd drop-in MemoryMax)보다 낮게 두어 OOM kill 대신 ClickHouse가 쿼리를 거절하게 한다.
+-->
+<clickhouse>
+    <max_server_memory_usage>@CLICKHOUSE_MAX_SERVER_MEMORY@</max_server_memory_usage>
+    <!-- 캐시 기본값(mark 5G)은 16 GB 장비에 크다. 서버 상한의 1/8씩 둔다. -->
+    <mark_cache_size>@CLICKHOUSE_CACHE_BYTES@</mark_cache_size>
+    <uncompressed_cache_size>@CLICKHOUSE_CACHE_BYTES@</uncompressed_cache_size>
+
+    <!-- 로그가 디스크를 채우지 않게 상한을 둔다(OP-N6: 100 MB × 5). -->
+    <logger>
+        <level>warning</level>
+        <size>100M</size>
+        <count>5</count>
+    </logger>
+    <query_log>
+        <database>system</database>
+        <table>query_log</table>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+        <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
+    </query_log>
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+</clickhouse>
