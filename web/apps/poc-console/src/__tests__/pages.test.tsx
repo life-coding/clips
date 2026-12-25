@@ -199,8 +199,9 @@ describe('통계 화면', () => {
     await waitFor(() => expect(screen.getByText('롤업 1h')).toBeTruthy());
     expect(screen.getByText('31 ms')).toBeTruthy();
     expect(screen.getByText('900,000')).toBeTruthy();
-    // 표에 차원과 지표가 모두 있다.
-    expect(screen.getByText('203.0.113.45')).toBeTruthy();
+    // 표·막대·타일에 차원 값이 있다(J43 빌더: 기본 = 출발지 IP 상위 10, 지난 기간 대비 켬).
+    expect(screen.getAllByText('203.0.113.45').length).toBeGreaterThan(1);
+    expect(screen.getByRole('columnheader', { name: /지난 기간/ })).toBeTruthy();
   });
 
   it('한쪽 엔진이 없으면 "비교 불가"로 알린다 (불일치와 다르다)', async () => {
@@ -219,12 +220,12 @@ describe('통계 화면', () => {
   it('필요한 설정이 비면 요청을 보내지 않고 이유를 말한다', async () => {
     mockFetch(handlers);
     render(<StatsPage />);
-    const fieldInput = screen.getByLabelText('기준 필드');
-    fireEvent.change(fieldInput, { target: { value: '' } });
+    // 합계를 고르고 대상 필드를 비워 둔다.
+    fireEvent.change(screen.getByLabelText('지표'), { target: { value: 'sum' } });
     await act(async () => {
       screen.getByText('집계 실행').click();
     });
-    expect(screen.getByText('Top-N에는 기준 필드가 필요하다.')).toBeTruthy();
+    expect(screen.getByText('합계에는 대상 필드가 필요하다.')).toBeTruthy();
   });
 });
 
@@ -667,7 +668,7 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
     await act(async () => {
       screen.getByText('집계 실행').click();
     });
-    await waitFor(() => expect(screen.getByText('203.0.113.45')).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText('203.0.113.45').length).toBeGreaterThan(0));
     const link = screen.getAllByRole('link', { name: '근거 로그' })[0];
     const state = parseState(hashQuery(link?.getAttribute('href') ?? ''));
     expect(state?.chips.map((chip) => [chip.field, chip.value])).toEqual([['src_ip', '203.0.113.45']]);
@@ -677,11 +678,11 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
   it('입력 칸에서 Enter로 집계를 실행한다', async () => {
     mockFetch(statsOnly);
     render(<StatsPage />);
-    const field = screen.getByLabelText('기준 필드');
+    const field = screen.getByLabelText('기준 1');
     await act(async () => {
       fireEvent.submit(field.closest('form') as HTMLFormElement);
     });
-    await waitFor(() => expect(screen.getByText('203.0.113.45')).toBeTruthy());
+    await waitFor(() => expect(screen.getAllByText('203.0.113.45').length).toBeGreaterThan(0));
   });
 
   it('다른 화면이 고른 기간으로 시작한다 (P1)', async () => {
@@ -690,7 +691,8 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
     let sent: unknown = null;
     mockFetch([
       route('/api/v1/stats/query', 'POST', (body) => {
-        sent = body;
+        // 지난 기간 대비가 켜져 있어 두 번 묻는다 — 처음이 지금 기간이다.
+        sent ??= body;
         return STATS_RESPONSE;
       }),
     ]);
