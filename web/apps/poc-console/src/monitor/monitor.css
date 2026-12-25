@@ -151,3 +151,141 @@
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   column-gap: var(--space-5);
 }
+
+/* ---- J43 장비 상세 옆 패널(Monitor › Devices). 칸마다 작은 제목 + 내용, 촘촘하게. ---- */
+
+.mon-dp__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mon-dp__sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+}
+
+.mon-dp__foot {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.mon-dp__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.mon-dp__h {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mon-dp__p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.mon-dp__reasons {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.mon-dp__stat {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.mon-dp__basis {
+  font-size: var(--font-size-xs);
+}
+
+.mon-dp__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.mon-dp__top {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+
+.mon-dp__top a {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 2px var(--space-1);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.mon-dp__top a:hover,
+.mon-dp__top a:focus-visible {
+  background: var(--grid-hover);
+}
+
+.mon-dp__bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--series-1) 14%, transparent);
+  pointer-events: none;
+}
+
+.mon-dp__name {
+  position: relative;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mon-dp__count {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-dp__alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+}
+
+.mon-dp__alerts li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.mon-dp__alerts a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mon-dp__err {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--status-critical);
+}

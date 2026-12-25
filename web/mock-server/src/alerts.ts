@@ -457,6 +457,11 @@ export class AlertStore {
     const assignee = assigneeRaw === 'me' ? me.id : assigneeRaw;
     const from = params.get('from');
     const to = params.get('to');
+    // 대상(alerting.yaml `scope_type`·`scope_id` — 함께만 뜻이 있다). 장비 상세의 "최근 알람"이 쓴다(J43).
+    const scopeType = params.get('scope_type');
+    const scopeId = params.get('scope_id');
+    if (scopeType !== null && !['tenant', 'site', 'device', 'listener', 'process', 'log_type', 'channel', 'report'].includes(scopeType)) throw badRequest(`scope_type 값이 아니다: ${scopeType.slice(0, 32)}`);
+    if (scopeId !== null && scopeId.length > 128) throw badRequest('scope_id는 128자까지다.');
 
     const rows = [...this.records.values()]
       .filter((record) => record.visibleFromMs <= nowMs)
@@ -468,6 +473,7 @@ export class AlertStore {
       .filter((alert) => ruleId === null || alert.rule_id === ruleId)
       .filter((alert) => types.size === 0 || ruleMatchesTypes(alert.rule_id))
       .filter((alert) => assignee === null || alert.assignee?.id === assignee)
+      .filter((alert) => scopeType === null || (alert.scope_type === scopeType && (scopeId === null || alert.scope_id === scopeId)))
       .filter((alert) => from === null || alert.last_at >= from)
       .filter((alert) => to === null || alert.last_at < to)
       .sort((a, b) =>

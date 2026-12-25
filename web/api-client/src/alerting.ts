@@ -49,6 +49,8 @@ export interface AlertListFilter {
   readonly ruleId?: string;
   /** 이 장비 유형 코드에 룰(`applies_to`)이 걸린 알람만(API `device_type_code`, FC1). 유형 탭의 알람 위젯이 쓴다. */
   readonly deviceTypeCodes?: readonly number[];
+  /** 대상 하나로 거른다(API `scope_type`·`scope_id` — 함께만 뜻이 있다). 장비 상세의 "최근 알람"이 쓴다(J43). */
+  readonly scope?: { readonly type: Alert['scope_type']; readonly id: string };
   /** 담당자 ID. `me`는 요청한 사용자. */
   readonly assignee?: string;
   readonly from?: string;
@@ -66,6 +68,10 @@ export function alertListQuery(filter: AlertListFilter): string {
   for (const kind of filter.kinds ?? []) search.append('kind', kind);
   if (filter.ruleId !== undefined) search.set('rule_id', filter.ruleId);
   for (const code of filter.deviceTypeCodes ?? []) search.append('device_type_code', String(code));
+  if (filter.scope !== undefined) {
+    search.set('scope_type', filter.scope.type);
+    search.set('scope_id', filter.scope.id);
+  }
   if (filter.conditionState !== undefined) search.set('condition_state', filter.conditionState);
   if (filter.assignee !== undefined) search.set('assignee', filter.assignee);
   if (filter.from !== undefined) search.set('from', filter.from);
