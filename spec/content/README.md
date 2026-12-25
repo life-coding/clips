@@ -466,12 +466,17 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 
 | 누르는 곳 | 기본 | 없으면 |
 |---|---|---|
-| 값(표 칸·막대·도넛 조각·행렬 칸·범례 항목·간트 막대) | `drilldown.default` | `filter`(누른 칸이 필드 칸일 때) → 아니면 `open`·`search` 중 있는 첫 것 → 없으면 메뉴만 |
+| 값(표 칸·막대·도넛 조각·행렬 칸·범례 항목·간트 막대) | `drilldown.default`. 단 `peek`이고 누른 칸이 **범주 칸**(개체 사전에 없는 필드 칸)이면 `filter`(있을 때 — 아래 개체·범주) | `filter`(누른 칸이 필드 칸일 때) → 아니면 `open`·`search` 중 있는 첫 것 → 없으면 메뉴만 |
 | 시계열 버킷·끌기 | `time_zoom`(있을 때) | 값과 같음 |
 | 숫자 타일 | `filter`(타일 `conditions`가 있을 때) | `open`·`search` 중 있는 첫 것 |
 | 검색 원천 행 | `expand`(있을 때) | 값과 같음 |
 
 공격 위젯(간트·진행 중 공격 행)은 `default: peek`으로 옆 패널을 연다(짝 문서 §2.3).
+
+**개체 값은 옆 패널, 범주 값은 거르기 (G7, SS-D22, J46).** 필드 칸 중 개체 사전(§4.19)의 필드가 있는 위젯(= 개체 칸 — IP·공격명·장비·존·공격)은
+`peek` 동작을 두고 `default`를 `filter`·`exclude`로 두지 않는다(보통 `peek`, 행 기본 `expand`·`open`도 된다 — V18). `default`를 빼면 위 표로 `filter`가
+되므로 적어야 한다. 범주 칸(장비 유형·심각도·국가·조치처럼 개체 사전에 없는 필드 칸)은 `default: peek`이어도 화면이 `filter`로 거른다 — 칸마다
+콘텐츠를 나누지 않는다. 옆 패널 머리에 "이 값으로 거르기"(보던 화면에 알약, §4.19 패널 안 누르기와 같은 규칙)를 둬 예전 기본(거르기)도 한 번에 된다.
 
 **하위 호환 — `actions`가 없는 위젯(옛 모양·드릴다운 없음).** 묵시 동작을 쓴다: 필드 칸이 있으면 `filter`·`exclude`, 그 칸 중 개체 사전에 있는 필드가 있으면 `peek`,
 `time_series`면 `time_zoom`, 레코드 검색이면 `expand`, 그리고 `target`이 있으면 `search`(대상이 `search`)이거나 `open`(그 밖 — `log_detail`·`monitor.devices` 포함) 하나 —
@@ -932,7 +937,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 
 | V16 | 보기(§4.16): `tabs`·`selector`에 `views`·`page`·`drawer`에 `layout`(스키마). 통합 보기 하나·가장 작은 `order`, 보기 ID·`order` 유일, 보기 `device_types` ⊆ 화면 `device_types`(있을 때)·사전에 있음, 보기마다 V8(배치·격자·겹침·위젯 유형 ⊆ 보기 유형), `badge.widget`이 있고 `stat`, 드릴다운 대상 `view`가 대상 화면의 보기 | Go(모양·예제) + 생성기(A17) |
 | V17 | 갈래(§4.17): `scope.device_type` ⇒ `group: device_type`. `integrated` 위젯은 장비 유형 보기에 `global` 자리로만, `device_type` 위젯은 통합 보기에 두지 않는다 | Go(예제) + 생성기(A17) |
-| V18 | 동작(§4.18): 종류마다 하나, `default` ∈ 동작(묵시 포함), `filter`·`exclude`의 `columns`·`peek.column`은 그린 표의 필드 칸, `conditions`는 `stat`에만·상수 참조와 `eq`·`in`만, `peek`은 개체를 정할 수 있다(`entity`가 사전에 있거나 칸의 필드가 사전에 있다), `open`은 `target`이 `search`가 아니거나 `routes`가 있을 때, `time_zoom`은 `time_series`에만, `expand`는 레코드 검색에만 | Go(모양·예제) + 생성기(A17) |
+| V18 | 동작(§4.18): 종류마다 하나, `default` ∈ 동작(묵시 포함), `filter`·`exclude`의 `columns`·`peek.column`은 그린 표의 필드 칸, `conditions`는 `stat`에만·상수 참조와 `eq`·`in`만, `peek`은 개체를 정할 수 있다(`entity`가 사전에 있거나 칸의 필드가 사전에 있다), 필드 칸에 개체 칸이 있으면 `peek`이 동작에 있고 `default`가 있으며 `filter`·`exclude`가 아니다(G7 — 개체 칸 규칙은 생성기만, J46), `open`은 `target`이 `search`가 아니거나 `routes`가 있을 때, `time_zoom`은 `time_series`에만, `expand`는 레코드 검색에만 | Go(모양·예제) + 생성기(A17) |
 | V19 | 개체 사전(§4.19): 필드 하나는 종류 하나에, 필드가 색인(또는 sources.json)에 있고 타입이 `type`과 맞는다, `drawer` 화면이 `presentation: drawer`, `page`가 `page`, 둘 다 인자 하나(필수, 같은 타입) | Go(예제) + 생성기(A17) |
 | V20 | `drawer` 화면(§4.19): 메뉴·장비 고르개·보기 없음, 인자 하나 필수(스키마). 다른 위젯의 `open` 대상이 되지 않는다(옆 패널로만 연다) | Go(스키마) + 생성기(A17) |
 | V21 | 보조 질의(§4.21): `id`가 위젯 안에서 유일하고 `main`이 아니다. `then.input`·`anchor.input`·`score.columns[].input`·`stages[].input`·`layers[].input`·`row_trend.input`·`shade.input`은 `main` 또는 있는 `id`. 의존 순환 없음·깊이 ≤ 2. 질의마다 V2~V4·V6·V10(그 질의의 `scope`로 — 없으면 위젯 `scope`). `then.column`이 가리키는 질의의 결과 칸, `then.field`가 그 질의 범위의 필드이고 타입이 `then.type`과 맞다. `bind.param`이 놓인 화면의 인자이고 필드 타입이 인자 `type`과 맞으며, 놓인 자리가 그 인자를 `ignore_params`에 적었다. `anchor.input`은 검색 질의이고 `start`·`end`·`open_when.column`이 그 결과 칸 | Go(모양·예제 일치) + 생성기(A17b) |

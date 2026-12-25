@@ -27,6 +27,7 @@
     "highlight_new": true
   },
   "drilldown": {
+    "default": "peek",
     "actions": [
       { "kind": "expand" },
       { "kind": "filter", "columns": ["signature", "src_ip", "dst_ip"] },
