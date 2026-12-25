@@ -59,7 +59,7 @@ export interface PackParts {
 /**
  * 목 전용 예제(J18): 팩에 아직 없는 모양을 화면에서 확인하려고 더하는 위젯. 실제 콘텐츠가 아니다.
  * - `mock.traffic_inout_baseline`: 기준선이 있는 거울 차트(README §4.22 "mirror_area는 위·아래 띠 하나씩") — 팩 `ddos.traffic_inout`에 `baseline`을 단 것.
- *   보안 관제 DDoS 탭 맨 아래에 놓는다.
+ *   보안 관제 DDoS 탭(`monitor.ddos`) 맨 아래에 놓는다.
  */
 /** 화면(보기가 있으면 그 보기) 배치 맨 아래에 자리를 더한다(목 전용). 화면·위젯이 없으면 아무것도 하지 않는다. */
 function appendSlot(boards: Record<string, Json>, widgets: Record<string, Json>, boardId: string, viewId: string | null, widget: string, w: number, h: number): void {
@@ -90,7 +90,7 @@ function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json
     title: '인/아웃바운드 트래픽 — 평소 범위(목 예제)',
     viz: { ...viz, delta_polarity: 'neutral', baseline: { weeks: 4, k: 3, last_week: true } },
   };
-  appendSlot(boards, widgets, 'monitor.security', 'ddos', id, 12, 5);
+  appendSlot(boards, widgets, 'monitor.ddos', null, id, 12, 5);
 }
 
 /** 팩 + S11 예제(위 머리말 규칙). */
@@ -101,7 +101,9 @@ export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & {
     if (widgets[id] === undefined) widgets[id] = example;
   }
   const boards: Record<string, Json> = { ...pack.boards };
-  for (const example of readDir('boards')) {
+  // J39: 팩이 탭 보드(menu.tab)를 쓰면 예제 보기 화면(tabs·selector)을 얹지 않는다 — 한 구역에 두 방식이 섞인다(V34).
+  const tabbed = Object.values(pack.boards).some((board) => isRecord(board['menu']) && typeof board['menu']['tab'] === 'string');
+  for (const example of tabbed ? [] : readDir('boards')) {
     const presentation = str(example['presentation']);
     if (presentation === null || presentation === 'page') continue;
     if (boards[String(example['id'])] === undefined || str(boards[String(example['id'])]?.['presentation']) !== presentation) boards[String(example['id'])] = example;

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
@@ -231,6 +232,7 @@ public final class ContentPack {
         widgetById.forEach((id, widget) -> checker.checkWidget(id, widget, boardById));
         Map<String, String> menuSlots = new HashMap<>();
         boardById.forEach((id, board) -> checker.checkBoard(id, board, widgetById, menuSlots));
+        checker.checkTabSections(boardById);
         checker.checkEntityBoards(boardById);
         return new ContentPack(constants, widgetById, boardById);
     }
@@ -281,6 +283,14 @@ public final class ContentPack {
     /** 화면 모양(README §4.16). 없으면 {@code page}. */
     static String presentationOf(JsonNode board) {
         return board.path("presentation").asText("page");
+    }
+
+    /** 통합 탭의 탭 키(README §4.34). */
+    static final String TAB_OVERVIEW = "overview";
+
+    /** 탭 보드(README §4.34)의 탭 키. 탭 보드가 아니면 빈 문자열. */
+    static String tabOf(JsonNode board) {
+        return board.path("menu").path("tab").asText("");
     }
 
     /** 보기가 있는 화면 모양(README §4.16): 화면 {@code layout} 대신 보기마다 배치를 둔다. */
@@ -2073,9 +2083,14 @@ public final class ContentPack {
             if ("drawer".equals(presentation)) {
                 checkDrawerShape(board, where);
             }
+            String tab = tabOf(board);
+            if (!tab.isEmpty()) {
+                checkTabBoard(board, tab, deviceTypes, widgets, where);
+            }
             List<Placement> placements = viewed
                     ? checkViews(board, deviceTypes, widgets, where)
-                    : checkLayout(board.path("layout"), where + " / layout", deviceTypes, deviceTypes, null, widgets);
+                    : checkLayout(board.path("layout"), where + " / layout", deviceTypes, deviceTypes,
+                            tab.isEmpty() ? null : TAB_OVERVIEW.equals(tab) ? "integrated" : "device_type", widgets);
             List<Allowed> placed = new ArrayList<>();
             for (Placement pl : placements) {
                 if (pl.allowed() != null) {
@@ -2124,6 +2139,100 @@ public final class ContentPack {
                     }
                 });
             }
+        }
+
+        /**
+         * V34 탭 보드 하나(README §4.34): page 모양만, 장비 유형 탭은 {@code device_types}·{@code tab_label}이 있고 통합 탭은
+         * {@code tab_label}이 없다(스키마와 같은 검사 — 생성기만 돌려도 잡히게), {@code badge} 위젯이 있고 {@code stat}.
+         */
+        void checkTabBoard(JsonNode board, String tab, List<String> deviceTypes, Map<String, JsonNode> widgets, String where) {
+            if (!"page".equals(presentationOf(board))) {
+                throw new IllegalStateException(where + ": 탭 보드(menu.tab)는 page 화면이어야 한다(V34)");
+            }
+            boolean overview = TAB_OVERVIEW.equals(tab);
+            boolean labeled = board.path("menu").has("tab_label");
+            if (overview == labeled) {
+                throw new IllegalStateException(where + " / menu: " + (overview
+                        ? "통합 탭(overview)에는 tab_label을 두지 않는다 — 글자는 화면이 \"통합\""
+                        : "장비 유형 탭에는 tab_label이 있어야 한다") + "(V34)");
+            }
+            if (!overview && deviceTypes.isEmpty()) {
+                throw new IllegalStateException(where + ": 장비 유형 탭 보드에는 device_types가 있어야 한다 — 숨김·거르기의 근거(V34)");
+            }
+            JsonNode badge = board.get("badge");
+            if (badge == null || badge.isNull()) {
+                return;
+            }
+            String badgeWidget = Content.requireText(badge, "widget", where + " / badge");
+            JsonNode w = widgets.get(badgeWidget);
+            if (w == null) {
+                throw new IllegalStateException(where + " / badge: 없는 위젯 '" + badgeWidget + "'(V34)");
+            }
+            if (!"stat".equals(w.path("viz").path("kind").asText())) {
+                throw new IllegalStateException(where + " / badge: 위젯 '" + badgeWidget + "'이 stat이 아니다 — 머리 숫자는 값 하나다(V34)");
+            }
+            JsonNode baseline = w.path("viz").get("baseline");
+            if ("outside_baseline".equals(badge.path("when").asText()) && (baseline == null || baseline.isNull())) {
+                throw new IllegalStateException(where + " / badge: when outside_baseline의 위젯 '" + badgeWidget
+                        + "'에 viz.baseline이 없다(V22)");
+            }
+            String scoped = w.path("scope").path("device_type").asText("");
+            if (!scoped.isEmpty() && !deviceTypes.isEmpty() && !deviceTypes.contains(scoped)) {
+                throw new IllegalStateException(where + " / badge: 위젯 '" + badgeWidget + "'의 장비 유형 '" + scoped
+                        + "'이 화면 유형 " + deviceTypes + "에 없다 — 늘 0이다(V34)");
+            }
+        }
+
+        /**
+         * V34 구역 단위(README §4.34): 탭 보드가 있는 구역은 메뉴가 있는 콘텐츠 보드가 모두 탭 보드다(보기 화면과 섞지 않는다).
+         * 통합 탭 보드는 없어도 된다 — 화면이 구역의 내장 통합 화면을 쓴다(Analysis = 조사). 같은 탭의 보드끼리 {@code tab_label}·{@code device_types}가 같고 {@code badge}는 하나다 — 탭 하나가
+         * 숨김·글자·머리 숫자를 하나로 정해야 한다.
+         */
+        void checkTabSections(Map<String, JsonNode> boards) {
+            Map<String, List<String>> tabbed = new TreeMap<>();
+            Map<String, List<String>> plain = new TreeMap<>();
+            Map<String, JsonNode> firstOfTab = new HashMap<>();
+            Map<String, String> badgeOfTab = new HashMap<>();
+            boards.forEach((id, board) -> {
+                JsonNode menu = board.get("menu");
+                if (menu == null || menu.isNull()) {
+                    return;
+                }
+                String section = menu.path("section").asText();
+                String tab = tabOf(board);
+                if (tab.isEmpty()) {
+                    plain.computeIfAbsent(section, k -> new ArrayList<>()).add(id);
+                    return;
+                }
+                tabbed.computeIfAbsent(section, k -> new ArrayList<>()).add(id);
+                String key = section + "#" + tab;
+                String where = DIR + "/boards/" + id + ".json";
+                JsonNode first = firstOfTab.putIfAbsent(key, board);
+                if (first != null) {
+                    if (!first.path("menu").path("tab_label").equals(menu.path("tab_label"))) {
+                        throw new IllegalStateException(where + " / menu.tab_label: 같은 탭(" + key + ")의 화면 '"
+                                + first.path("id").asText() + "'과 다르다(V34)");
+                    }
+                    if (!new TreeSet<>(Content.textList(first, "device_types")).equals(new TreeSet<>(Content.textList(board, "device_types")))) {
+                        throw new IllegalStateException(where + " / device_types: 같은 탭(" + key + ")의 화면 '"
+                                + first.path("id").asText() + "'과 다르다 — 탭 숨김이 하나로 정해지지 않는다(V34)");
+                    }
+                }
+                JsonNode badge = board.get("badge");
+                if (badge != null && !badge.isNull()) {
+                    String other = badgeOfTab.putIfAbsent(key, id);
+                    if (other != null) {
+                        throw new IllegalStateException(where + " / badge: 같은 탭(" + key + ")의 화면 '" + other
+                                + "'에도 badge가 있다 — 탭 머리 숫자는 하나(V34)");
+                    }
+                }
+            });
+            tabbed.forEach((section, ids) -> {
+                if (plain.containsKey(section)) {
+                    throw new IllegalStateException(DIR + "/boards: 구역 " + section + "에 탭 보드 " + ids + "와 탭이 아닌 메뉴 화면 "
+                            + plain.get(section) + "가 섞였다 — 구역의 메뉴 화면은 모두 탭 보드여야 한다(V34)");
+                }
+            });
         }
 
         /**
@@ -2266,6 +2375,10 @@ public final class ContentPack {
                 }
                 if (global && viewGroup == null) {
                     throw new IllegalStateException(iWhere + ": global은 보기가 있는 화면(tabs·selector)의 자리에만 뜻이 있다(V16)");
+                }
+                if (global && !where.contains(" / views.")) {
+                    // 탭 보드(README §4.34): 화면 device_types(§4.2 1번)는 정적이라 자리에서 풀 수 없다 — 그 정보는 통합 탭에 둔다.
+                    throw new IllegalStateException(iWhere + ": 탭 보드에는 global 자리를 두지 않는다(V34)");
                 }
                 place(grid, item, iWhere);
                 boolean status = "device_status".equals(widget.path("source").path("kind").asText());

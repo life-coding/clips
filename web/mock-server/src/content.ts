@@ -94,6 +94,17 @@ function str(value: unknown): string | null {
 }
 
 /** 장비 유형 이름 → 사전 항목. 모르는 이름은 `null`(생성기 V2가 막으므로 오지 않는다). */
+/** content.yaml `ViewBadge`(기본값을 채운 것) — 보기 badge·탭 보드 badge 공통. */
+function badgeOut(badge: Json): NonNullable<BoardView['badge']> {
+  return {
+    widget: String(badge['widget']),
+    tone: badge['tone'] as NonNullable<BoardView['badge']>['tone'],
+    range: str(badge['range']),
+    refresh_s: typeof badge['refresh_s'] === 'number' ? badge['refresh_s'] : 30,
+    when: badge['when'] === 'outside_baseline' ? 'outside_baseline' : 'nonzero',
+  };
+}
+
 function deviceTypeRef(name: string): DeviceTypeRef | null {
   const entry = dictionary('device_type')?.entries.find((candidate) => candidate.label === name);
   if (entry === undefined) return null;
@@ -294,20 +305,14 @@ export class ContentCatalog {
         enabled,
         disabled_reason: enabled ? null : 'no_registered_device',
         refresh_s: refresh,
-        badge:
-          badge === null
-            ? null
-            : {
-                widget: String(badge['widget']),
-                tone: badge['tone'] as NonNullable<BoardView['badge']>['tone'],
-                range: str(badge['range']),
-                refresh_s: typeof badge['refresh_s'] === 'number' ? badge['refresh_s'] : 30,
-                when: badge['when'] === 'outside_baseline' ? 'outside_baseline' : 'nonzero',
-              },
+        badge: badge === null ? null : badgeOut(badge),
         layout: { columns: 12, items: expandItems(view['layout'], refresh) },
       };
     });
     const items = views.length > 0 ? (views[0]?.layout.items ?? []) : expandItems(board['layout'], boardRefresh);
+    // J39 탭 보드의 머리 숫자(README §4.34): 위젯은 배치에 없어도 펼친다(보기 badge와 같다).
+    const rawBadge = isRecord(board['badge']) ? board['badge'] : null;
+    if (rawBadge !== null) use(String(rawBadge['widget']));
 
     // 알약 필드(README §4.20): 화면 전체 = 위젯 동작 칸 + 개체 필드, 자리마다 = 그중 위젯 범위에서 쓸 수 있는 것.
     const filterFields = boardFilterFields(
@@ -353,6 +358,7 @@ export class ContentCatalog {
       ...summary,
       presentation,
       ...(viewsOut.length > 0 ? { views: viewsOut } : {}),
+      badge: rawBadge === null ? null : badgeOut(rawBadge),
       filter_fields: filterFields,
       spec_ref: str(board['spec_ref']),
       device_selector: board['device_selector'] === true,
@@ -413,6 +419,9 @@ export class ContentCatalog {
               section: menu['section'] as MenuSection,
               order: Number(menu['order']),
               label: str(menu['label']) ?? String(board['title']),
+              // J39 탭 보드(README §4.34). 통합 탭에는 글자가 없다(화면이 "통합").
+              tab: str(menu['tab']),
+              tab_label: str(menu['tab']) === null || menu['tab'] === 'overview' ? null : str(menu['tab_label']),
             },
       device_types: deviceTypes,
       enabled,

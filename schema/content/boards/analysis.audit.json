@@ -7,8 +7,10 @@
   "description": "VPN 로그인 실패·터널 실패와 관리자 접속·설정 변경 이력을 본다.",
   "menu": {
     "section": "analysis",
-    "order": 30,
-    "label": "VPN·관리자 감사"
+    "order": 20,
+    "label": "VPN·관리자 감사",
+    "tab": "firewall",
+    "tab_label": "방화벽"
   },
   "device_types": [
     "NGFW"

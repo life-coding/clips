@@ -43,124 +43,120 @@ class ContentPackBundleTest {
     }
 
     @Test
-    @DisplayName("실제 콘텐츠가 뜻 검사를 통과하고 S11-IA 정보 구조(보안 관제 탭·Dashboard 고르개·개체 옆 패널)의 메뉴 자리를 갖는다")
+    @DisplayName("실제 콘텐츠가 뜻 검사를 통과하고 J39 탭 보드(메뉴 × 장비 유형)·개체 옆 패널의 메뉴 자리를 갖는다")
     void realPackCoversFirstRound() {
         ContentPack pack = real();
         JsonNode bundle = pack.toJson(TestSchema.registry().schemaVersion());
         Map<String, String> menus = new TreeMap<>();
         bundle.get("boards").properties().forEach(e -> {
             JsonNode menu = e.getValue().get("menu");
-            menus.put(e.getKey(), menu == null ? "-" : menu.get("section").asText() + "#" + menu.get("order").asInt());
+            menus.put(e.getKey(), menu == null ? "-" : menu.get("section").asText() + "#" + menu.get("order").asInt()
+                    + "#" + menu.path("tab").asText());
         });
-        // navigation.md (SC2-D15·D18): Monitor = 보안 관제(5) · Devices(10, 내장) · System(90, 내장). Analysis = 조사(내장) ·
-        // DDoS 공격 이력(20) · Statistics(90, 내장) — 대상 조사(analysis.target)는 개체 ip의 전체 화면이라 메뉴가 없다.
-        // 공격 상세·차단 vs 탐지만은 이동 전용, entity.*는 옆 패널이라 메뉴가 없다(V20).
+        // type-tabs T3(J39): 네 구역 모두 탭 보드 — 구역#순서#탭. Analysis의 통합 탭은 내장 조사 화면이라 콘텐츠 보드가 없다(T5).
+        // 대상 조사(analysis.target)는 개체 ip의 전체 화면, 공격 상세·차단 vs 탐지만은 이동 전용, entity.*는 옆 패널이라 메뉴가 없다(V20).
         assertEquals(new TreeMap<>(Map.ofEntries(
                 Map.entry("analysis.attack_detail", "-"),
                 Map.entry("analysis.ips_block_detect", "-"),
-                Map.entry("analysis.ddos_history", "analysis#20"),
-                Map.entry("analysis.audit", "analysis#30"), // A23 VPN·관리자 감사
-                Map.entry("analysis.malware", "analysis#40"), // A23 PR 2 악성코드 탐지
+                Map.entry("analysis.audit", "analysis#20#firewall"), // A23 VPN·관리자 감사
+                Map.entry("analysis.ddos_history", "analysis#40#ddos"),
+                Map.entry("analysis.malware", "analysis#50#atp"), // A23 PR 2 악성코드 탐지
                 Map.entry("analysis.target", "-"),
-                Map.entry("dashboard.overview", "dashboard#10"),
+                Map.entry("dashboard.overview", "dashboard#10#overview"),
+                Map.entry("dashboard.firewall", "dashboard#20#firewall"),
+                Map.entry("dashboard.ips", "dashboard#30#ips"),
+                Map.entry("dashboard.ddos", "dashboard#40#ddos"),
                 Map.entry("entity.attack", "-"),
                 Map.entry("entity.device", "-"),
                 Map.entry("entity.ip", "-"),
                 Map.entry("entity.signature", "-"),
                 Map.entry("entity.zone", "-"),
-                Map.entry("monitor.security", "monitor#5"),
-                // A25: Report = 보안 요약 하나(일간·주간·월간은 기간 조건으로 — 사용자 피드백 2026-12-23).
-                Map.entry("report.summary", "report#10"))), menus);
+                Map.entry("monitor.overview", "monitor#5#overview"),
+                Map.entry("monitor.firewall", "monitor#20#firewall"),
+                Map.entry("monitor.ips", "monitor#30#ips"),
+                Map.entry("monitor.ddos", "monitor#40#ddos"),
+                // A25: 보안 요약 하나(일간·주간·월간은 기간 조건으로). J39 T2: DDoS 구역은 DDoS 탭으로.
+                Map.entry("report.summary", "report#10#overview"),
+                Map.entry("report.ddos", "report#40#ddos"))), menus);
     }
 
     @Test
-    @DisplayName("A17·A25·H37: 보안 관제 탭·Dashboard 보기 넷, 상태 띠는 통합(과 DDoS) 보기에만, 유형 보기에 다른 유형 위젯 없음, 대시보드·관제 중복 없음, 공통 틀 같은 자리")
+    @DisplayName("A25·H37·J39: 보안 관제·Dashboard 탭 보드 넷, 통합 탭에 유형 전용 위젯 없음(T2), 유형 탭에 다른 유형 위젯 없음, 대시보드·관제 중복 없음, 공통 틀 같은 자리")
     void realPackViews() {
         JsonNode boards = real().toJson(0).get("boards");
-        JsonNode security = boards.get("monitor.security");
-        assertEquals("tabs", security.path("presentation").asText());
-        assertEquals(List.of("overview:integrated", "firewall:device_type", "ips:device_type", "ddos:device_type"), views(security));
-        assertEquals("selector", boards.get("dashboard.overview").path("presentation").asText());
-        assertEquals(List.of("all:integrated", "firewall:device_type", "ips:device_type", "ddos:device_type"),
-                views(boards.get("dashboard.overview")));
-        // 탭 머리 숫자: IPS 최근 15분 고위험, DDoS 진행 중 공격.
-        assertEquals("ips.high_severity_count", security.path("views").get(2).path("badge").path("widget").asText());
-        assertEquals("15m", security.path("views").get(2).path("badge").path("range").asText());
-        assertEquals("dashboard.ddos_open_count", security.path("views").get(3).path("badge").path("widget").asText());
-        for (JsonNode board : List.of(security, boards.get("dashboard.overview"))) {
-            for (JsonNode view : board.path("views")) {
-                String id = view.path("id").asText();
-                List<String> widgets = new ArrayList<>();
-                view.path("layout").path("items").forEach(i -> widgets.add(i.path("widget").asText()));
-                // A25(J35): 진행 중 DDoS는 한 보기에 한 번 — 띠·진행 중 타일·진행 중 표 중 하나만(타일 숫자는 badge로).
-                assertTrue(Stream.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "ddos.attack_table")
-                        .filter(widgets::contains).count() <= 1, id + ": 진행 중 DDoS 중복");
-                if ("integrated".equals(view.path("group").asText())) {
-                    // 진행 중 DDoS 띠는 통합 보기의 맨 위, global(DDoS 장비가 없으면 공격 행이 없어 숨는다).
-                    JsonNode first = view.path("layout").path("items").get(0);
-                    assertEquals("dashboard.ddos_open_band", first.path("widget").asText(), id);
-                    assertTrue(first.path("global").asBoolean(), id);
-                    continue;
-                }
-                // A25: 장비 유형 보기에는 다른 유형의 위젯(DDoS 띠·공격 수)이 없다.
-                List<String> types = new ArrayList<>();
-                view.path("device_types").forEach(t -> types.add(t.asText()));
-                if (!types.contains("DDOS")) {
-                    for (String ddos : List.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "dashboard.ddos_attack_count")) {
-                        assertFalse(widgets.contains(ddos), id + ": " + ddos);
-                    }
-                }
-                // H37: Dashboard 유형 보기에는 수신 끊긴 장비가 global이 아닌 자리에 있다 — 그 보기 유형의 장비만 보인다.
-                if (board == boards.get("dashboard.overview")) {
-                    view.path("layout").path("items").forEach(i -> {
-                        if ("dashboard.disconnected_devices".equals(i.path("widget").asText())) {
-                            assertFalse(i.path("global").asBoolean(), id + ": 끊긴 장비는 보기 유형으로 걸린다");
-                        }
-                    });
-                    assertTrue(widgets.contains("dashboard.disconnected_devices"), id + ": 끊긴 장비");
-                }
-                view.path("layout").path("items").forEach(i -> assertTrue(!i.path("global").asBoolean()
-                        || "dashboard.ddos_open_band".equals(i.path("widget").asText()), id + ": global 자리"));
+        for (String section : List.of("monitor", "dashboard")) {
+            for (String tab : List.of("overview", "firewall", "ips", "ddos")) {
+                JsonNode board = boards.get(section + "." + tab);
+                assertEquals(tab, board.path("menu").path("tab").asText(), section + "." + tab);
+                assertEquals("page", ContentPack.presentationOf(board), section + "." + tab);
             }
         }
-        // A25 중복 정리: Dashboard 보기와 보안 관제의 같은 보기가 함께 쓰는 위젯은 하나뿐이다 — 유형 보기는 주 추이,
-        // 통합은 고위험 건수(대시보드 24h 요약 · 관제 1h 감시로 묻는 기간이 다르다).
-        Map<String, String> sharedOk = Map.of("all", "dashboard.high_severity_count",
-                "firewall", "fw.allow_deny_trend", "ips", "ips.detect_trend_baseline");
-        for (JsonNode view : boards.get("dashboard.overview").path("views")) {
-            String id = view.path("id").asText();
-            JsonNode tab = null;
-            for (JsonNode t : security.path("views")) {
-                if (t.path("id").asText().equals("all".equals(id) ? "overview" : id)) {
-                    tab = t;
+        // 탭 머리 숫자: IPS 최근 15분 고위험, DDoS 진행 중 공격, 방화벽 기준선 벗어남 "!".
+        assertEquals("ips.high_severity_count", boards.get("monitor.ips").path("badge").path("widget").asText());
+        assertEquals("15m", boards.get("monitor.ips").path("badge").path("range").asText());
+        assertEquals("dashboard.ddos_open_count", boards.get("monitor.ddos").path("badge").path("widget").asText());
+        assertEquals("dashboard.ddos_open_count", boards.get("dashboard.ddos").path("badge").path("widget").asText());
+        assertEquals("outside_baseline", boards.get("monitor.firewall").path("badge").path("when").asText());
+        for (String id : List.of("monitor.overview", "monitor.firewall", "monitor.ips", "monitor.ddos",
+                "dashboard.overview", "dashboard.firewall", "dashboard.ips", "dashboard.ddos")) {
+            JsonNode board = boards.get(id);
+            List<String> widgets = widgetsOf(board);
+            // V34: 탭 보드에는 global 자리가 없다(화면 device_types는 정적 조건이라 자리에서 풀 수 없다).
+            board.path("layout").path("items").forEach(i -> assertFalse(i.path("global").asBoolean(), id + ": global 자리"));
+            // A25(J35): 진행 중 DDoS는 한 탭에 한 번 — 띠·진행 중 타일·진행 중 표 중 하나만(타일 숫자는 badge로).
+            assertTrue(Stream.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "ddos.attack_table")
+                    .filter(widgets::contains).count() <= 1, id + ": 진행 중 DDoS 중복");
+            List<String> types = Content.textList(board, "device_types");
+            if ("overview".equals(board.path("menu").path("tab").asText())) {
+                // J39(type-tabs T2): 통합 탭에는 유형 전용 위젯을 두지 않는다 — 진행 중 DDoS는 DDoS 탭에만 있고,
+                // 통합에서는 DDoS 탭 머리 숫자(badge)가 "숫자 + 링크" 몫을 한다.
+                for (String ddos : List.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "ddos.attack_table")) {
+                    assertFalse(widgets.contains(ddos), id + ": 통합 탭에 " + ddos);
+                }
+                continue;
+            }
+            // A25: 장비 유형 탭에는 다른 유형의 위젯(DDoS 띠·공격 수)이 없다.
+            if (!types.contains("DDOS")) {
+                for (String ddos : List.of("dashboard.ddos_open_band", "dashboard.ddos_open_count", "dashboard.ddos_attack_count")) {
+                    assertFalse(widgets.contains(ddos), id + ": " + ddos);
                 }
             }
-            Set<String> mine = new TreeSet<>();
-            view.path("layout").path("items").forEach(i -> mine.add(i.path("widget").asText()));
+            // H37: Dashboard 유형 탭에는 수신 끊긴 장비가 있다 — 화면이 보드 유형을 device_type_code로 넘겨 그 유형 장비만 보인다.
+            if (id.startsWith("dashboard.")) {
+                assertTrue(widgets.contains("dashboard.disconnected_devices"), id + ": 끊긴 장비");
+            }
+        }
+        // A25 중복 정리: Dashboard 탭과 보안 관제의 같은 탭이 함께 쓰는 위젯은 하나뿐이다 — 유형 탭은 주 추이,
+        // 통합은 고위험 건수(대시보드 24h 요약 · 관제 1h 감시로 묻는 기간이 다르다).
+        Map<String, String> sharedOk = Map.of("overview", "dashboard.high_severity_count",
+                "firewall", "fw.allow_deny_trend", "ips", "ips.detect_trend_baseline");
+        for (String tab : List.of("overview", "firewall", "ips", "ddos")) {
+            Set<String> mine = new TreeSet<>(widgetsOf(boards.get("dashboard." + tab)));
             Set<String> shared = new TreeSet<>();
-            tab.path("layout").path("items").forEach(i -> {
-                String w = i.path("widget").asText();
+            for (String w : widgetsOf(boards.get("monitor." + tab))) {
                 if (mine.contains(w) && !"dashboard.ddos_open_band".equals(w)) {
                     shared.add(w);
                 }
-            });
-            assertEquals(sharedOk.containsKey(id) ? Set.of(sharedOk.get(id)) : Set.of(), shared, id);
-        }
-        // 공통 틀(출발 국가)은 Dashboard 모든 보기의 같은 자리에 남는다.
-        Set<String> slots = new TreeSet<>();
-        boards.get("dashboard.overview").path("views").forEach(v -> v.path("layout").path("items").forEach(i -> {
-            if ("dashboard.top_src_countries".equals(i.path("widget").asText())) {
-                slots.add(i.path("x").asInt() + "," + i.path("y").asInt() + "," + i.path("w").asInt());
             }
-        }));
+            assertEquals(sharedOk.containsKey(tab) ? Set.of(sharedOk.get(tab)) : Set.of(), shared, tab);
+        }
+        // 공통 틀(출발 국가)은 Dashboard 모든 탭의 같은 자리에 남는다.
+        Set<String> slots = new TreeSet<>();
+        for (String tab : List.of("overview", "firewall", "ips", "ddos")) {
+            boards.get("dashboard." + tab).path("layout").path("items").forEach(i -> {
+                if ("dashboard.top_src_countries".equals(i.path("widget").asText())) {
+                    slots.add(i.path("x").asInt() + "," + i.path("y").asInt() + "," + i.path("w").asInt());
+                }
+            });
+        }
         assertEquals(Set.of("0,7,4"), slots);
-        // H37: Dashboard 모든 보기에 빈칸이 없다 — 카드가 있는 줄은 12칸이 다 찬다(사용자는 빈자리에 민감하다).
+        // H37: Dashboard 모든 탭에 빈칸이 없다 — 카드가 있는 줄은 12칸이 다 찬다(사용자는 빈자리에 민감하다).
         // 숨을 수 있는 띠(hide_when_empty)는 혼자 한 줄이라 숨으면 줄이 접힌다(격자 줄 높이 auto). 끊긴 장비는 타일 줄 오른쪽 끝.
-        boards.get("dashboard.overview").path("views").forEach(v -> {
-            String id = v.path("id").asText();
+        for (String tab : List.of("overview", "firewall", "ips", "ddos")) {
+            String id = "dashboard." + tab;
             Map<Integer, boolean[]> rows = new java.util.TreeMap<>();
             Map<Integer, Set<String>> rowWidgets = new java.util.TreeMap<>();
-            v.path("layout").path("items").forEach(i -> {
+            boards.get(id).path("layout").path("items").forEach(i -> {
                 for (int y = i.path("y").asInt(); y < i.path("y").asInt() + i.path("h").asInt(); y++) {
                     boolean[] cells = rows.computeIfAbsent(y, k -> new boolean[12]);
                     rowWidgets.computeIfAbsent(y, k -> new TreeSet<>()).add(i.path("widget").asText());
@@ -180,12 +176,12 @@ class ContentPackBundleTest {
                     assertEquals(Set.of("dashboard.ddos_open_band"), rowWidgets.get(y), id + ": 숨는 띠는 혼자 한 줄");
                 }
             });
-        });
+        }
     }
 
-    private static List<String> views(JsonNode board) {
+    private static List<String> widgetsOf(JsonNode board) {
         List<String> out = new ArrayList<>();
-        board.path("views").forEach(v -> out.add(v.path("id").asText() + ":" + v.path("group").asText()));
+        board.path("layout").path("items").forEach(i -> out.add(i.path("widget").asText()));
         return out;
     }
 
@@ -257,7 +253,7 @@ class ContentPackBundleTest {
     }
 
     @Test
-    @DisplayName("A16: 비율 타일·선은 blocked_action·drop을 분자로 백분율, D10은 장비 유형마다 보안 관제의 그 탭으로 간다(A17)")
+    @DisplayName("A16: 비율 타일·선은 blocked_action·drop을 분자로 백분율, D10은 장비 유형마다 보안 관제의 그 탭 보드로 간다(A17·J39)")
     void ratioWidgetsAndDeviceTypeRoutes() {
         JsonNode widgets = real().toJson(0).get("widgets");
         for (String id : List.of("fw.block_ratio", "ips.block_ratio")) {
@@ -274,11 +270,8 @@ class ContentPackBundleTest {
         Map<String, String> routes = new TreeMap<>();
         widgets.get("dashboard.device_type_activity").path("drilldown").path("routes").path("cases")
                 .forEach(c -> routes.put(c.path("equals").asText(), c.path("target").path("board").asText()));
-        assertEquals(Map.of("NGFW", "monitor.security", "IPS", "monitor.security", "DDOS", "monitor.security"), routes);
-        Map<String, String> views = new TreeMap<>();
-        widgets.get("dashboard.device_type_activity").path("drilldown").path("routes").path("cases")
-                .forEach(c -> views.put(c.path("equals").asText(), c.path("target").path("view").asText()));
-        assertEquals(Map.of("NGFW", "firewall", "IPS", "ips", "DDOS", "ddos"), views);
+        // J39: 보안 관제의 그 유형 탭 보드로 간다(보기 대신 보드 — README §4.34 드릴다운).
+        assertEquals(Map.of("NGFW", "monitor.firewall", "IPS", "monitor.ips", "DDOS", "monitor.ddos"), routes);
     }
 
     @Test

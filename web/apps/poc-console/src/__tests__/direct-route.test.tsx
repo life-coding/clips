@@ -6,7 +6,9 @@
  */
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { ContentBoardSummary } from '@web/api-client';
 import { DEFAULT_PATH, PATHS, buildNavSections, contentBoardPath, isRoutable, useHashRoute, visibleScreens } from '@web/shell';
+import { rewriteBoardHref } from '../content/routes.ts';
 
 function enter(hash: string): string {
   globalThis.location.hash = hash;
@@ -65,5 +67,40 @@ describe('주소로 바로 들어오기 (J37)', () => {
     expect(globalThis.location.hash).toBe(`#${PATHS.logTypes}?c=cand-1`);
     expect(enter('#/no/such/screen')).toBe(DEFAULT_PATH);
     expect(globalThis.location.hash).toBe(`#${DEFAULT_PATH}`);
+  });
+});
+
+describe('탭 보드의 옛 주소 (J39, README §4.34)', () => {
+  const tabBoard = (id: string, section: 'dashboard' | 'monitor' | 'analysis' | 'report', order: number, tab: string): ContentBoardSummary => ({
+    id,
+    title: id,
+    description: null,
+    menu: { section, order, label: tab, tab, tab_label: tab === 'overview' ? null : tab },
+    device_types: [],
+    enabled: true,
+    disabled_reason: null,
+    presentation: 'page',
+  });
+  const boards = [
+    tabBoard('dashboard.overview', 'dashboard', 10, 'overview'),
+    tabBoard('monitor.firewall', 'monitor', 20, 'firewall'),
+    tabBoard('analysis.ddos_history', 'analysis', 20, 'ddos'),
+    tabBoard('report.summary', 'report', 10, 'overview'),
+  ];
+
+  it('옛 메뉴 줄(#/board/analysis.ddos_history 등)은 그 구역 탭 화면의 탭으로 바꿔 보낸다', () => {
+    expect(rewriteBoardHref('#/board/analysis.ddos_history?range=30d', boards, [])).toBe(`#${PATHS.investigate}?tab=ddos&range=30d`);
+    expect(rewriteBoardHref('#/board/monitor.firewall', boards, [])).toBe(`#${PATHS.monitorSecurity}?tab=firewall`);
+    // J38 옛 보고서 주소는 shell이 report.summary?preset=으로, 앱이 다시 보고서 탭 화면으로(프리셋 유지).
+    expect(rewriteBoardHref('#/board/report.summary?preset=last_week', boards, [])).toBe(`#${PATHS.report}?preset=last_week`);
+    // 옛 Dashboard 고르개 주소의 view=는 남긴다 — 탭 화면이 탭 키로 읽는다(옛 화면 id dashboard.overview는 이제 통합 탭 보드).
+    expect(rewriteBoardHref('#/board/dashboard.overview?view=ips', boards, [])).toBe(`#${PATHS.dashboard}?view=ips`);
+  });
+
+  it('탭 화면 경로(?tab=)는 첫 진입에서 그 화면이다', () => {
+    for (const path of [PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate, PATHS.report]) {
+      expect(enter(`#${path}?tab=ddos&range=24h`)).toBe(path);
+      expect(globalThis.location.hash).toBe(`#${path}?tab=ddos&range=24h`);
+    }
   });
 });

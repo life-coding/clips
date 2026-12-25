@@ -110,6 +110,24 @@ export interface ScreenRoute {
   readonly header?: ReactNode;
   /** 인자 입력 줄을 숨긴다(조사 화면은 머리의 값 입력이 인자다). */
   readonly hideParamForm?: boolean;
+  /**
+   * 탭 보드 화면(J39, README §4.34)의 탭 줄. 있으면 화면 단축키 1~9와 관제 순환(J23)이 보기 대신 이 탭을 돈다 —
+   * 탭 줄은 보드 바깥(탭 화면)에 있지만 패널·메뉴가 열렸는지는 이 화면만 안다.
+   */
+  readonly tabs?: ScreenTabs;
+}
+
+export interface ScreenTabs {
+  /** 순환 설정을 기억할 열쇠(구역마다). */
+  readonly key: string;
+  /** 보이는 탭(순서대로). */
+  readonly ids: readonly string[];
+  readonly current: string;
+  /** 지금 탭 글자(탭 패널 이름). */
+  readonly label: string;
+  readonly select: (id: string, how: 'push' | 'replace') => void;
+  /** 관제 순환 단추를 둔다(Monitor). */
+  readonly rotate: boolean;
 }
 
 export interface BoardPageProps {
@@ -178,6 +196,11 @@ export function screenHash(
   for (const pill of next.pills) search.append('f', encodePill(pill));
   if (next.peek !== null) search.set('peek', encodePeek(next.peek));
   return `#${route.base}?${search.toString()}`;
+}
+
+/** 화면의 탭 패널 id. 탭 화면(J39)의 탭 줄 `aria-controls`가 같은 값을 쓴다. */
+export function boardPanelId(boardId: string): string {
+  return `cb-panel-${boardId.replace(/\./g, '-')}`;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -358,14 +381,22 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   );
 
   // J23 관제 화면 탭 순환(SC2-D12): 켠 화면만, 만지면 멈춤, 패널·메뉴가 열려 있으면 멈춤. 주소는 바꿔 쓴다.
-  const [rotate, setRotate] = useRotateSetting(board.id);
-  const rotating = rotate.on && presentation === 'tabs' && choice.shown.length > 1;
+  // J39: 탭 보드 화면이면 탭 화면이 준 탭을, 아니면 보기를 돈다.
+  const outer = route.tabs;
+  const tabIds = useMemo(() => outer?.ids ?? choice.shown.map((candidate) => candidate.id), [outer, choice.shown]);
+  const selectTab = useCallback(
+    (id: string, how: 'push' | 'replace' = 'push'): void => (outer === undefined ? selectView(id, how) : outer.select(id, how)),
+    [outer, selectView],
+  );
+  const canRotate = (outer === undefined ? presentation === 'tabs' : outer.rotate) && tabIds.length > 1;
+  const [rotate, setRotate] = useRotateSetting(outer?.key ?? board.id);
+  const rotating = rotate.on && canRotate;
   const pausedUntil = useTabRotation({
     setting: { ...rotate, on: rotating },
-    shown: choice.shown.map((candidate) => candidate.id),
-    current: view?.id ?? null,
+    shown: tabIds,
+    current: outer?.current ?? view?.id ?? null,
     busy: stack.length > 0 || menu !== null || help,
-    onRotate: (viewId) => selectView(viewId, 'replace'),
+    onRotate: (id) => selectTab(id, 'replace'),
   });
 
   const openPeek = useCallback(
@@ -650,11 +681,11 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
         }
         return;
       }
-      if (/^[1-9]$/.test(event.key) && choice.shown.length > 0) {
-        const target = choice.shown[Number(event.key) - 1];
+      if (/^[1-9]$/.test(event.key) && tabIds.length > 0) {
+        const target = tabIds[Number(event.key) - 1];
         if (target !== undefined) {
           event.preventDefault();
-          selectView(target.id);
+          selectTab(target);
         }
         return;
       }
@@ -676,7 +707,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [menu, help, undo, doUndo, stack, closePeek, pills, changePills, choice.shown, selectView, state, board, conditions, pillNodesAll]);
+  }, [menu, help, undo, doUndo, stack, closePeek, pills, changePills, tabIds, selectTab, state, board, conditions, pillNodesAll]);
 
   // 보고서가 프리셋 기간을 적기 전에는 질의하지 않는다(굴러가는 기본 기간으로 한 번 더 읽지 않게).
   const blocked = !board.enabled || missing.length > 0 || presetPending;
@@ -684,7 +715,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const refresh = Math.min(...items.map((item) => item.refresh_s).filter((s) => s > 0), Infinity);
   const description = board.description === null ? '' : operatorText(board.description);
   const deviceTypes = view !== null && view.group === 'device_type' ? view.device_types : board.device_types;
-  const panelId = `cb-panel-${board.id.replace(/\./g, '-')}`;
+  const panelId = boardPanelId(board.id);
   const showParams = board.params.length > 0 && route.hideParamForm !== true;
   const top = stack.at(-1);
   const topEntity = top === undefined ? undefined : entities.get(top.entity);
@@ -702,9 +733,6 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       }
     >
       <PageTools>
-        {presentation === 'selector' && view !== null && (
-          <ViewBar board={board} choice={choice} mode="selector" state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
-        )}
         {description.length > 0 && <HelpTip label={`${board.title} 화면 설명`}>{description}</HelpTip>}
         <AsOf at={asOf.oldest} refreshSeconds={Number.isFinite(refresh) ? refresh : 0} />
         <BoardTools board={board} state={state} onChange={go} deviceTypes={deviceTypes} {...(preset === null ? {} : { preset })} />
@@ -718,7 +746,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             <span>인쇄</span>
           </button>
         )}
-        {presentation === 'tabs' && choice.shown.length > 1 && (
+        {canRotate && (
           <RotateControl setting={rotate} onChange={setRotate} pausedUntil={pausedUntil} />
         )}
         <button type="button" className="cb-iconbutton" onClick={() => setHelp((open) => !open)} title="단축키 (?)" aria-label="단축키 도움말">
@@ -728,8 +756,9 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       <div className={top === undefined ? 'cb-screen' : 'cb-screen cb-screen--peek'}>
         {route.header}
         {report && !presetPending && <ReportHead title={board.title} range={resolveRange(state.range, Date.now())} generatedAt={asOf.oldest} />}
-        {presentation === 'tabs' && view !== null && (
-          <ViewBar board={board} choice={choice} mode="tabs" state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
+        {view !== null && (
+          // T1: 보안 관제(tabs)와 Dashboard(selector)가 같은 탭 줄 — 제목 아래 왼쪽.
+          <ViewBar board={board} choice={choice} state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
         )}
         <PillBar
           ref={pillBar}
@@ -759,7 +788,14 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             </div>
           </div>
         ) : null}
-        <div id={panelId} {...(presentation === 'tabs' && view !== null ? { role: 'tabpanel', 'aria-label': `${view.label} 탭` } : {})}>
+        <div
+          id={panelId}
+          {...(view !== null
+            ? { role: 'tabpanel', 'aria-label': `${view.label} 탭` }
+            : route.tabs !== undefined
+              ? { role: 'tabpanel', 'aria-label': `${route.tabs.label} 탭` }
+              : {})}
+        >
           <BoardGrid
             board={board}
             items={items}

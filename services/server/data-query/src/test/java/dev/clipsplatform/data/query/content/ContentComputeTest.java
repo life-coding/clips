@@ -343,8 +343,8 @@ class ContentComputeTest {
         String dashboard = write(boards.board("dashboard.overview", TENANT).orElseThrow());
         assertTrue(dashboard.contains("\"model\":\"source_risk\""), "RK1이 펼쳐진다");
         assertTrue(dashboard.contains("\"label\":\"고위험 탐지\""), "점수 항목 라벨이 풀린다");
-        assertTrue(write(boards.board("monitor.security", TENANT).orElseThrow()).contains("\"outside_baseline\""),
-                "방화벽 탭 머리 \"!\"");
+        assertTrue(write(boards.board("monitor.firewall", TENANT).orElseThrow()).contains("\"outside_baseline\""),
+                "방화벽 탭 머리 \"!\"(J39: 탭 보드 badge)");
     }
 
     /** 실제 팩에서 보조 질의가 있는 위젯과 그 자리, scores를 뺀 옛 모양 팩. */

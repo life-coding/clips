@@ -42,8 +42,7 @@
       }
     ],
     "target": {
-      "board": "monitor.security",
-      "view": "ddos"
+      "board": "monitor.ddos"
     }
   }
 }

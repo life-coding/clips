@@ -43,8 +43,8 @@ const HIDDEN_TITLES: Readonly<Record<string, string>> = {
   [PATHS.accessSecurity]: '보안 정책',
 };
 
-/** 콘텐츠를 그리는 내장 화면(J16). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
-const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate]);
+/** 콘텐츠를 그리는 내장 화면(J16, J39 탭 화면 — Report 포함). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
+const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate, PATHS.report]);
 
 /** 메뉴의 Monitor › 알람 항목에 열린 알람 수를 단다. 모르면(`null`) 그대로. */
 function withAlertBadge(sections: readonly NavSection[], openCount: number | null): readonly NavSection[] {
