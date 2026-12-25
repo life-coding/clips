@@ -543,6 +543,51 @@ class ContentPackTest {
         return (ObjectNode) p.constants().get("entities").get(kind);
     }
 
+    /** 예제의 monitor 구역을 탭 보드로 바꾼다(J39): 보안 관제(tabs)는 메뉴에서 빼고, 방화벽·IPS 화면을 장비 유형 탭으로. */
+    private static void tabSection(Pack p) {
+        p.board("monitor.security").remove("menu");
+        ((ObjectNode) p.board("monitor.firewall").get("menu")).put("tab", "firewall").put("tab_label", "방화벽");
+        ((ObjectNode) p.board("monitor.ips").get("menu")).put("tab", "ips").put("tab_label", "IPS");
+    }
+
+    @Test
+    @DisplayName("V34: 탭 보드 — 구역에 섞지 않음, 같은 탭의 글자·유형 일치, 탭에 badge 하나·stat, global 없음, 유형 탭은 글자·유형 필수")
+    void tabBoards() {
+        Pack ok = pack();
+        tabSection(ok);
+        ok.board("monitor.ips").putObject("badge").put("widget", "fw.block_ratio").put("tone", "warning");
+        assertDoesNotThrow(ok::build);
+
+        String msg = rejected(p -> ((ObjectNode) p.board("monitor.firewall").get("menu")).put("tab", "firewall").put("tab_label", "방화벽"));
+        assertTrue(msg.contains("V34") && msg.contains("섞였다"), msg);
+        msg = rejected(p -> {
+            tabSection(p);
+            ((ObjectNode) p.board("monitor.ips").get("menu")).put("tab", "firewall");
+        });
+        assertTrue(msg.contains("V34") && msg.contains("같은 탭"), msg);
+        msg = rejected(p -> {
+            tabSection(p);
+            p.board("monitor.firewall").putObject("badge").put("widget", "fw.allow_deny_trend").put("tone", "info");
+        });
+        assertTrue(msg.contains("V34") && msg.contains("stat"), msg);
+        msg = rejected(p -> {
+            tabSection(p);
+            ((ObjectNode) p.board("monitor.firewall").get("layout").get("items").get(0)).put("global", true);
+        });
+        assertTrue(msg.contains("global"), msg);
+        msg = rejected(p -> {
+            tabSection(p);
+            ((ObjectNode) p.board("monitor.firewall").get("menu")).remove("tab_label");
+        });
+        assertTrue(msg.contains("V34") && msg.contains("tab_label"), msg);
+        msg = rejected(p -> {
+            tabSection(p);
+            p.board("monitor.ips").remove("device_types");
+            p.board("monitor.ips").remove("device_selector");
+        });
+        assertTrue(msg.contains("V34") && msg.contains("device_types"), msg);
+    }
+
     @Test
     @DisplayName("V16: 통합 보기 하나·가장 작은 order, 보기 ID·order 유일, 보기 유형 ⊆ 화면 유형, badge = stat, 대상 보기가 있다, 모양과 배치")
     void views() {

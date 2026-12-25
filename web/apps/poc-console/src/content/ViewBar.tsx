@@ -10,7 +10,7 @@
 import type { ReactNode } from 'react';
 import { readViz, type ContentBoard, type ContentBoardView } from '@web/api-client';
 import { formatValue } from '@web/design-system';
-import { toRate, type BoardUrlState } from './model.ts';
+import { toRate, type BoardUrlState, type IrNode } from './model.ts';
 import { reduceTile, tileBaseline } from './S11Views.tsx';
 import type { QueryQueue } from './queue.ts';
 import { TypeTabs } from './TypeTabs.tsx';
@@ -69,18 +69,50 @@ function ViewBadgeCount({
   readonly queue: QueryQueue;
   readonly reloadToken: number;
 }): ReactNode {
-  const badge = view.badge;
-  const widget = badge === null ? undefined : board.widgets[badge.widget];
+  return (
+    <BadgeCount
+      board={board}
+      badge={view.badge}
+      typeNode={viewTypeNode(view, { global: false })}
+      typeCodes={viewTypeCodes(view, { global: false })}
+      state={state}
+      queue={queue}
+      reloadToken={reloadToken}
+    />
+  );
+}
+
+/**
+ * 머리 숫자 하나 — 보기 badge(§4.16)와 탭 보드 badge(§4.34)가 함께 쓴다. `typeNode`는 보기의 유형 거르기(§4.2 7번, 탭 보드는 이미
+ * 정적 조건이라 `null`), `typeCodes`는 장비 상태 위젯의 `device_type_code`.
+ */
+export function BadgeCount({
+  board,
+  badge,
+  typeNode,
+  typeCodes,
+  state,
+  queue,
+  reloadToken,
+}: {
+  readonly board: ContentBoard;
+  readonly badge: ContentBoardView['badge'] | undefined;
+  readonly typeNode: IrNode | null;
+  readonly typeCodes: readonly number[] | null;
+  readonly state: BoardUrlState;
+  readonly queue: QueryQueue;
+  readonly reloadToken: number;
+}): ReactNode {
+  const widget = badge == null ? undefined : board.widgets[badge.widget];
   const viz = widget === undefined ? null : readViz(widget.viz);
-  const usable = badge !== null && widget !== undefined && widget.availability.state === 'available' && viz?.kind === 'stat';
-  const typeNode = viewTypeNode(view, { global: false });
+  const usable = badge != null && widget !== undefined && widget.availability.state === 'available' && viz?.kind === 'stat';
   const load = useWidgetData({
     // 쓸 수 없으면 막힌 채로 둔다(질의하지 않는다). 훅 순서를 지키려고 위젯 자리는 늘 채운다.
     widget: widget ?? Object.values(board.widgets)[0]!,
     board,
     state: { ...state, range: badge?.range == null ? state.range : { kind: 'relative', text: badge.range }, params: {} },
     conditions: { device: state.device, params: new Map(), extra: typeNode === null ? [] : [typeNode] },
-    slot: { typeNode, typeCodes: viewTypeCodes(view, { global: false }), inputPills: {}, inputParamFields: {} },
+    slot: { typeNode, typeCodes, inputPills: {}, inputParamFields: {} },
     blocked: !usable,
     refreshSeconds: badge?.refresh_s ?? 30,
     queue,

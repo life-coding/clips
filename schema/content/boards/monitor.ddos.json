@@ -1,0 +1,122 @@
+{
+  "$comment": "J39(type-tabs T3): 보안 관제 DDoS 탭 — 옛 monitor.security 보기 'ddos'를 옮겼다.",
+  "version": "v0",
+  "id": "monitor.ddos",
+  "title": "보안 관제 — DDoS",
+  "description": "DDoS 장비의 실시간 흐름(기본 1시간).",
+  "menu": {
+    "section": "monitor",
+    "order": 40,
+    "label": "DDoS",
+    "tab": "ddos",
+    "tab_label": "DDoS"
+  },
+  "device_types": [
+    "DDOS"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 5,
+  "badge": {
+    "widget": "dashboard.ddos_open_count",
+    "tone": "critical"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_timeline",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_table",
+        "x": 0,
+        "y": 4,
+        "w": 7,
+        "h": 5
+      },
+      {
+        "widget": "ddos.attack_types",
+        "x": 7,
+        "y": 4,
+        "w": 5,
+        "h": 5
+      },
+      {
+        "widget": "ddos.attacks_by_zone",
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.zone_detections",
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.traffic_inout",
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.zone_traffic",
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.pass_vs_drop",
+        "x": 0,
+        "y": 21,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ddos.drop_ratio",
+        "x": 8,
+        "y": 21,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_rate_by_zone",
+        "x": 0,
+        "y": 25,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.device_resources",
+        "x": 6,
+        "y": 25,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.health_layers",
+        "x": 0,
+        "y": 29,
+        "w": 12,
+        "h": 5
+      }
+    ]
+  }
+}

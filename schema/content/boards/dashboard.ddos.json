@@ -1,0 +1,85 @@
+{
+  "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다.",
+  "version": "v0",
+  "id": "dashboard.ddos",
+  "title": "대시보드 — DDoS",
+  "description": "DDoS 장비의 숫자·추이·주요 목록(기본 24시간).",
+  "menu": {
+    "section": "dashboard",
+    "order": 40,
+    "label": "DDoS",
+    "tab": "ddos",
+    "tab_label": "DDoS"
+  },
+  "device_types": [
+    "DDOS"
+  ],
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "refresh_s": 60,
+  "badge": {
+    "widget": "dashboard.ddos_open_count",
+    "tone": "critical"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "dashboard.ddos_open_band",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 1
+      },
+      {
+        "widget": "dashboard.ddos_attack_count",
+        "x": 0,
+        "y": 1,
+        "w": 8,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.disconnected_devices",
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ddos.attack_starts_trend",
+        "x": 0,
+        "y": 3,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_top_ports",
+        "x": 8,
+        "y": 3,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.top_src_countries",
+        "x": 0,
+        "y": 7,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.week_heatmap",
+        "x": 4,
+        "y": 7,
+        "w": 8,
+        "h": 4
+      }
+    ]
+  }
+}

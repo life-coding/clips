@@ -91,6 +91,11 @@ export interface components {
         ActionKindOrNull: "filter" | "exclude" | "peek" | "search" | "open" | "time_zoom" | "expand" | null;
         /** 화면 하나(펼친 것) */
         Board: {
+            /** @description 탭 보드의 탭 머리 상태 숫자(J39, spec/content/README.md §4.34 — 보기 `badge`와 같은 모양·뜻). 위젯은 이 보드에서 펼친 것(`widgets`에 있다).
+             *     `menu.tab`이 있는 장비 유형 탭은 `device_status` 위젯에 보드 `device_types`의 코드를 `device_type_code`로 넣는다(README §4.2).
+             *     없거나 빠졌으면 머리 숫자를 그리지 않는다.
+             *      */
+            badge?: components["schemas"]["ViewBadge"] | null;
             description: string | null;
             /** @description 참이면 장비 고르개를 둔다. 장비 목록은 `GET /api/v1/devices?device_type_code=`(device-registry.yaml)로 `device_types`마다 읽는다. */
             device_selector: boolean;
@@ -130,7 +135,7 @@ export interface components {
              *
              */
             views?: components["schemas"]["BoardView"][];
-            /** @description 배치(모든 보기)와 보기 머리 숫자(`badge`)에 쓰인 위젯. 키 = 위젯 ID. S11-IA에서 상한을 32 → 128로 올렸다(보기 여럿). */
+            /** @description 배치(모든 보기)와 머리 숫자(보기 `badge`·보드 `badge`)에 쓰인 위젯. 키 = 위젯 ID. S11-IA에서 상한을 32 → 128로 올렸다(보기 여럿). */
             widgets: {
                 [key: string]: components["schemas"]["Widget"];
             };
@@ -212,7 +217,7 @@ export interface components {
             name: string;
         };
         /**
-         * @description `no_registered_device`: 이 화면의 장비 유형으로 등록된(삭제되지 않은) 장비가 테넌트에 없다(SC-D4).
+         * @description `no_registered_device`: 이 화면의 장비 유형으로 등록된(삭제되지 않은) 장비가 테넌트에 없다(SC-D4). 장비 유형 탭 보드(`menu.tab` ≠ `overview`)면 화면은 흐리게가 아니라 탭을 숨긴다(spec/content/README.md §4.34).
          * @enum {string|null}
          */
         DisabledReason: "no_registered_device" | null;
@@ -300,6 +305,12 @@ export interface components {
             label: string;
             order: number;
             section: components["schemas"]["MenuSection"];
+            /** @description 탭 보드의 탭 키(J39, spec/content/README.md §4.34). `overview` = 통합 탭, 그 밖 = 장비 유형 탭(주소 `?tab=`).
+             *     `null`이거나 빠졌으면 탭 보드가 아니다(빠짐 = J39 이전 server — 화면은 v1 메뉴 줄로 그린다).
+             *      */
+            tab?: string | null;
+            /** @description 장비 유형 탭의 글자(콘텐츠 `menu.tab_label`). 통합 탭·탭 보드가 아니면 `null`(통합 탭 글자는 화면이 "통합"). */
+            tab_label?: string | null;
         };
         /** @enum {string} */
         MenuSection: "dashboard" | "monitor" | "analysis" | "report";

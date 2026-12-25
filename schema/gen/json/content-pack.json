@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:652212a9e67f9c88bf01c2cd1a55a3bc4a5368657e5d3b8bc8466b87a2305927",
+  "pack_version": "sha256:58c13e1735b23f93e64a03f87eb9f255aa98abd9e7dd4de2ce0dbdc6f8917201",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -1730,12 +1730,12 @@
     },
     "dashboard.ddos_open_band": {
       "version": "v0",
-      "$comment": "D12 진행 중 DDoS 띠 (A14) — IR 예제 q18 모양. 진행 중 공격(attack_state = open)이 있을 때만 화면 맨 위에 경고 띠로 보인다(hide_when_empty). 누르면 공격 상세(A-DD1).",
+      "$comment": "D12 진행 중 DDoS 띠 (A14) — IR 예제 q18 모양. 진행 중 공격(attack_state = open)이 있을 때만 화면 맨 위에 경고 띠로 보인다(hide_when_empty). 누르면 공격 상세(A-DD1). J39: DDoS 탭(dashboard.ddos)에만 둔다 — 공격 행은 DDoS 장비에서만 나와 유형으로 걸러도 뜻이 같다(any).",
       "id": "dashboard.ddos_open_band",
       "spec_ref": "D12",
       "title": "진행 중 DDoS 공격",
       "question": "지금 맞고 있나?",
-      "group": "integrated",
+      "group": "any",
       "source": {
         "kind": "search",
         "from": "attacks",
@@ -1875,8 +1875,7 @@
           }
         ],
         "target": {
-          "board": "monitor.security",
-          "view": "ddos"
+          "board": "monitor.ddos"
         }
       }
     },
@@ -1958,22 +1957,19 @@
             {
               "equals": "NGFW",
               "target": {
-                "board": "monitor.security",
-                "view": "firewall"
+                "board": "monitor.firewall"
               }
             },
             {
               "equals": "IPS",
               "target": {
-                "board": "monitor.security",
-                "view": "ips"
+                "board": "monitor.ips"
               }
             },
             {
               "equals": "DDOS",
               "target": {
-                "board": "monitor.security",
-                "view": "ddos"
+                "board": "monitor.ddos"
               }
             }
           ]
@@ -10895,8 +10891,10 @@
       "description": "VPN 로그인 실패·터널 실패와 관리자 접속·설정 변경 이력을 본다.",
       "menu": {
         "section": "analysis",
-        "order": 30,
-        "label": "VPN·관리자 감사"
+        "order": 20,
+        "label": "VPN·관리자 감사",
+        "tab": "firewall",
+        "tab_label": "방화벽"
       },
       "device_types": [
         "NGFW"
@@ -10989,7 +10987,9 @@
       "description": "지난 기간의 DDoS 공격 목록과 존별·유형별 합계.",
       "menu": {
         "section": "analysis",
-        "order": 20
+        "order": 40,
+        "tab": "ddos",
+        "tab_label": "DDoS"
       },
       "device_types": [
         "DDOS"
@@ -11089,8 +11089,10 @@
       "description": "ATP가 탐지한 악성 파일·메일·URL — 진단명, 공격지, 같은 파일 반복, 최근 탐지.",
       "menu": {
         "section": "analysis",
-        "order": 40,
-        "label": "악성코드 탐지"
+        "order": 50,
+        "label": "악성코드 탐지",
+        "tab": "atp",
+        "tab_label": "ATP"
       },
       "device_types": [
         "ATP"
@@ -11253,16 +11255,301 @@
         ]
       }
     },
-    "dashboard.overview": {
-      "$comment": "Dashboard › Overview — 화면 하나 + 장비 유형 고르개(SC2-D17 (c), 짝 문서 §1.3, A17). 대시보드는 '상태 요약'(기간 24h의 건수·비율·주 추이·처음 본 것·공통 틀)이고 실시간 숫자(EPS)·상위 목록·흐름·자원은 보안 관제(monitor.security)에 한 번만 둔다(A25 중복 정리). 0층 상태 띠는 전체 보기에만 있다 — 진행 중 DDoS 띠는 전체(DDoS 장비가 없으면 공격 행이 없어 hide_when_empty로 숨는다)와 DDoS 보기에, '진행 중 N' 숫자는 띠와 같은 정보라 타일로 두지 않고 DDoS 보기 머리 숫자(badge)로만 쓴다(A25). 수신이 끊긴 장비는 모든 보기에서 숫자 타일 줄 오른쪽 끝에 있다 — 전체 보기는 global(모든 장비), 유형 보기는 global이 아니라 그 보기 유형의 장비만(장비 상태 API device_type_code, H37 — A25에서 뺐던 것을 되돌림). 빈칸을 두지 않는다: 전체 보기의 DDoS 띠는 혼자 한 줄(w12)이라 숨으면 줄이 접히고, 타일 줄은 타일 + 끊긴 장비로 12칸을 채운다(H37). 공통 틀 카드(출발 국가 x0·y7)는 모든 보기의 같은 자리에서 보기의 유형으로 걸린다. 기본 보기 = 전체, 주소 ?view=. 첫 보기(전체)의 배치가 옛 화면(J14)이 그리는 layout이다(H16).",
+    "dashboard.ddos": {
+      "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다.",
       "version": "v0",
-      "id": "dashboard.overview",
-      "title": "Overview",
-      "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 유형을 고르면 그 장비의 숫자·추이·주요 카드로 바뀌고, 출발 국가·위험도는 같은 자리에서 그 유형으로 걸린다.",
-      "presentation": "selector",
+      "id": "dashboard.ddos",
+      "title": "대시보드 — DDoS",
+      "description": "DDoS 장비의 숫자·추이·주요 목록(기본 24시간).",
       "menu": {
         "section": "dashboard",
-        "order": 10
+        "order": 40,
+        "label": "DDoS",
+        "tab": "ddos",
+        "tab_label": "DDoS"
+      },
+      "device_types": [
+        "DDOS"
+      ],
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "refresh_s": 60,
+      "badge": {
+        "widget": "dashboard.ddos_open_count",
+        "tone": "critical"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.ddos_open_band",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 1
+          },
+          {
+            "widget": "dashboard.ddos_attack_count",
+            "x": 0,
+            "y": 1,
+            "w": 8,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 1,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "ddos.attack_starts_trend",
+            "x": 0,
+            "y": 3,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_top_ports",
+            "x": 8,
+            "y": 3,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.week_heatmap",
+            "x": 4,
+            "y": 7,
+            "w": 8,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "dashboard.firewall": {
+      "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다.",
+      "version": "v0",
+      "id": "dashboard.firewall",
+      "title": "대시보드 — 방화벽",
+      "description": "방화벽 장비의 숫자·추이·주요 목록(기본 24시간).",
+      "menu": {
+        "section": "dashboard",
+        "order": 20,
+        "label": "방화벽",
+        "tab": "firewall",
+        "tab_label": "방화벽"
+      },
+      "device_types": [
+        "NGFW"
+      ],
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "refresh_s": 60,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.blocked_count",
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "fw.distinct_sources",
+            "x": 4,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "fw.allow_deny_trend",
+            "x": 0,
+            "y": 2,
+            "w": 8,
+            "h": 5
+          },
+          {
+            "widget": "fw.new_allowed_ports",
+            "x": 8,
+            "y": 2,
+            "w": 4,
+            "h": 5
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "fw.new_apps",
+            "x": 4,
+            "y": 7,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "fw.app_bytes_p95",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 4,
+            "refresh_s": 300
+          }
+        ]
+      }
+    },
+    "dashboard.ips": {
+      "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다.",
+      "version": "v0",
+      "id": "dashboard.ips",
+      "title": "대시보드 — IPS",
+      "description": "IPS 장비의 숫자·추이·주요 목록(기본 24시간).",
+      "menu": {
+        "section": "dashboard",
+        "order": 30,
+        "label": "IPS",
+        "tab": "ips",
+        "tab_label": "IPS"
+      },
+      "device_types": [
+        "IPS",
+        "NGFW"
+      ],
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "refresh_s": 60,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.threat_count",
+            "x": 0,
+            "y": 0,
+            "w": 2,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.high_severity_count",
+            "x": 2,
+            "y": 0,
+            "w": 2,
+            "h": 2
+          },
+          {
+            "widget": "ips.block_ratio",
+            "x": 4,
+            "y": 0,
+            "w": 2,
+            "h": 2
+          },
+          {
+            "widget": "ips.distinct_attackers",
+            "x": 6,
+            "y": 0,
+            "w": 2,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "ips.detect_trend_baseline",
+            "x": 0,
+            "y": 2,
+            "w": 8,
+            "h": 5
+          },
+          {
+            "widget": "ips.new_signatures",
+            "x": 8,
+            "y": 2,
+            "w": 4,
+            "h": 5
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.severity_dist",
+            "x": 4,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "security.new_threat_sources",
+            "x": 8,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.week_heatmap",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "dashboard.overview": {
+      "$comment": "J39(type-tabs T3): Dashboard 통합 탭 — 장비를 가로지르는 상태 요약(24h)만(T2). 유형 전용 정보는 그 유형 탭에, 통합에서는 탭 머리 숫자가 대신한다.",
+      "version": "v0",
+      "id": "dashboard.overview",
+      "title": "대시보드 — 통합",
+      "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다.",
+      "menu": {
+        "section": "dashboard",
+        "order": 10,
+        "label": "통합",
+        "tab": "overview"
       },
       "time": {
         "default_range": "24h",
@@ -11274,343 +11561,103 @@
         "max_range": "30d"
       },
       "refresh_s": 60,
-      "views": [
-        {
-          "id": "all",
-          "label": "전체",
-          "group": "integrated",
-          "order": 10,
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "dashboard.blocked_count",
-                "x": 0,
-                "y": 0,
-                "w": 3,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.threat_count",
-                "x": 3,
-                "y": 0,
-                "w": 3,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.high_severity_count",
-                "x": 6,
-                "y": 0,
-                "w": 3,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.disconnected_devices",
-                "x": 9,
-                "y": 0,
-                "w": 3,
-                "h": 2,
-                "global": true
-              },
-              {
-                "widget": "dashboard.event_trend",
-                "x": 0,
-                "y": 2,
-                "w": 8,
-                "h": 5
-              },
-              {
-                "widget": "dashboard.top_attacks",
-                "x": 8,
-                "y": 2,
-                "w": 4,
-                "h": 5
-              },
-              {
-                "widget": "dashboard.top_src_countries",
-                "x": 0,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.severity_dist",
-                "x": 4,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.device_type_activity",
-                "x": 8,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "analysis.source_risk",
-                "x": 0,
-                "y": 11,
-                "w": 6,
-                "h": 5,
-                "refresh_s": 300
-              },
-              {
-                "widget": "ips.new_signatures",
-                "x": 6,
-                "y": 11,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "security.new_threat_sources",
-                "x": 0,
-                "y": 16,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.week_heatmap",
-                "x": 0,
-                "y": 20,
-                "w": 12,
-                "h": 4
-              }
-            ]
-          }
-        },
-        {
-          "id": "firewall",
-          "label": "방화벽",
-          "group": "device_type",
-          "device_types": [
-            "NGFW"
-          ],
-          "order": 20,
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "dashboard.blocked_count",
-                "x": 0,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "fw.distinct_sources",
-                "x": 4,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.disconnected_devices",
-                "x": 8,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "fw.allow_deny_trend",
-                "x": 0,
-                "y": 2,
-                "w": 8,
-                "h": 5
-              },
-              {
-                "widget": "fw.new_allowed_ports",
-                "x": 8,
-                "y": 2,
-                "w": 4,
-                "h": 5
-              },
-              {
-                "widget": "dashboard.top_src_countries",
-                "x": 0,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "fw.new_apps",
-                "x": 4,
-                "y": 7,
-                "w": 8,
-                "h": 4
-              },
-              {
-                "widget": "fw.app_bytes_p95",
-                "x": 0,
-                "y": 11,
-                "w": 12,
-                "h": 4,
-                "refresh_s": 300
-              }
-            ]
-          }
-        },
-        {
-          "id": "ips",
-          "label": "IPS",
-          "group": "device_type",
-          "device_types": [
-            "IPS",
-            "NGFW"
-          ],
-          "order": 30,
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "dashboard.threat_count",
-                "x": 0,
-                "y": 0,
-                "w": 2,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.high_severity_count",
-                "x": 2,
-                "y": 0,
-                "w": 2,
-                "h": 2
-              },
-              {
-                "widget": "ips.block_ratio",
-                "x": 4,
-                "y": 0,
-                "w": 2,
-                "h": 2
-              },
-              {
-                "widget": "ips.distinct_attackers",
-                "x": 6,
-                "y": 0,
-                "w": 2,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.disconnected_devices",
-                "x": 8,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "ips.detect_trend_baseline",
-                "x": 0,
-                "y": 2,
-                "w": 8,
-                "h": 5
-              },
-              {
-                "widget": "ips.new_signatures",
-                "x": 8,
-                "y": 2,
-                "w": 4,
-                "h": 5
-              },
-              {
-                "widget": "dashboard.top_src_countries",
-                "x": 0,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.severity_dist",
-                "x": 4,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "security.new_threat_sources",
-                "x": 8,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.week_heatmap",
-                "x": 0,
-                "y": 11,
-                "w": 12,
-                "h": 4
-              }
-            ]
-          }
-        },
-        {
-          "id": "ddos",
-          "label": "DDoS",
-          "group": "device_type",
-          "device_types": [
-            "DDOS"
-          ],
-          "order": 40,
-          "badge": {
-            "widget": "dashboard.ddos_open_count",
-            "tone": "critical"
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.blocked_count",
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 2
           },
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "dashboard.ddos_open_band",
-                "x": 0,
-                "y": 0,
-                "w": 12,
-                "h": 1,
-                "global": true
-              },
-              {
-                "widget": "dashboard.ddos_attack_count",
-                "x": 0,
-                "y": 1,
-                "w": 8,
-                "h": 2
-              },
-              {
-                "widget": "dashboard.disconnected_devices",
-                "x": 8,
-                "y": 1,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "ddos.attack_starts_trend",
-                "x": 0,
-                "y": 3,
-                "w": 8,
-                "h": 4
-              },
-              {
-                "widget": "ddos.attack_top_ports",
-                "x": 8,
-                "y": 3,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.top_src_countries",
-                "x": 0,
-                "y": 7,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "dashboard.week_heatmap",
-                "x": 4,
-                "y": 7,
-                "w": 8,
-                "h": 4
-              }
-            ]
+          {
+            "widget": "dashboard.threat_count",
+            "x": 3,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.high_severity_count",
+            "x": 6,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 9,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.event_trend",
+            "x": 0,
+            "y": 2,
+            "w": 8,
+            "h": 5
+          },
+          {
+            "widget": "dashboard.top_attacks",
+            "x": 8,
+            "y": 2,
+            "w": 4,
+            "h": 5
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.severity_dist",
+            "x": 4,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.device_type_activity",
+            "x": 8,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "analysis.source_risk",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 300
+          },
+          {
+            "widget": "ips.new_signatures",
+            "x": 6,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "security.new_threat_sources",
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.week_heatmap",
+            "x": 0,
+            "y": 20,
+            "w": 12,
+            "h": 4
           }
-        }
-      ]
+        ]
+      }
     },
     "entity.attack": {
       "$comment": "개체 공격(DDoS 공격 하나) 옆 패널(EN5 요약판). 전체 화면은 analysis.attack_detail(entities.attack.page). 인자 attack은 공격 행·ddos 로그에는 attack_id, 탐지 로그에는 threat_attack_id로 붙는다(README §4.10).",
@@ -12006,16 +12053,367 @@
         ]
       }
     },
-    "monitor.security": {
-      "$comment": "Monitor › 보안 관제 — 화면 하나 + 탭(SC2-D15, 짝 문서 §1.2). 옛 monitor.firewall·monitor.ips·monitor.ddos 세 화면을 보기 넷(통합 → 방화벽 → IPS → DDoS)으로 모았다(A17). 옛 주소는 navigation.md 규칙으로 ?tab=에 바꿔 보낸다(J16). 보안 관제는 '실시간 감시'(기본 1h, 10초)다 — 실시간 숫자(EPS)·흐름·상위 목록·자원·행위를 두고, 기간 건수·고유 수 타일은 Dashboard에만 둔다(A25 중복 정리 — 차단 비율은 관제 방화벽 탭, 고위험 건수는 양쪽: 대시보드 24h · 관제 1h로 묻는 기간이 다르다). 진행 중 DDoS 띠는 통합 탭에만(global) — 방화벽·IPS 탭에서는 뺐고(DDoS는 DDoS 유형에서만 중요하다, A25), DDoS 탭은 같은 내용을 더 자세히 보이는 '진행 중 공격' 표(M-DD2)가 있다. 통합 탭 = 지금 고위험 건수·흐름과 장비를 가로지르는 연계 위젯(같은 출발지의 여러 장비 출현, 위협 정보 일치, 상위 공격 출발지, 장비 건강). IPS 보기는 v1처럼 방화벽 IPS 기능 로그도 다룬다(device_types IPS·NGFW). 탭 머리 숫자(badge): 통합 = 끊긴 장비, IPS = 최근 15분 고위험, DDoS = 진행 중 공격. 방화벽 '!'(기준선 벗어남).",
+    "monitor.ddos": {
+      "$comment": "J39(type-tabs T3): 보안 관제 DDoS 탭 — 옛 monitor.security 보기 'ddos'를 옮겼다.",
       "version": "v0",
-      "id": "monitor.security",
-      "title": "보안 관제",
-      "description": "통합 → 방화벽 → IPS → DDoS 탭. 지금 위험한 것과 장비 유형별 흐름을 한 화면에서 본다.",
-      "presentation": "tabs",
+      "id": "monitor.ddos",
+      "title": "보안 관제 — DDoS",
+      "description": "DDoS 장비의 실시간 흐름(기본 1시간).",
       "menu": {
         "section": "monitor",
-        "order": 5
+        "order": 40,
+        "label": "DDoS",
+        "tab": "ddos",
+        "tab_label": "DDoS"
+      },
+      "device_types": [
+        "DDOS"
+      ],
+      "device_selector": true,
+      "time": {
+        "default_range": "1h",
+        "ranges": [
+          "15m",
+          "1h",
+          "6h",
+          "24h"
+        ],
+        "max_range": "24h"
+      },
+      "refresh_s": 5,
+      "badge": {
+        "widget": "dashboard.ddos_open_count",
+        "tone": "critical"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "ddos.attack_timeline",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_table",
+            "x": 0,
+            "y": 4,
+            "w": 7,
+            "h": 5
+          },
+          {
+            "widget": "ddos.attack_types",
+            "x": 7,
+            "y": 4,
+            "w": 5,
+            "h": 5
+          },
+          {
+            "widget": "ddos.attacks_by_zone",
+            "x": 0,
+            "y": 9,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ddos.zone_detections",
+            "x": 6,
+            "y": 9,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ddos.traffic_inout",
+            "x": 0,
+            "y": 13,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "ddos.zone_traffic",
+            "x": 0,
+            "y": 17,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "ddos.pass_vs_drop",
+            "x": 0,
+            "y": 21,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "ddos.drop_ratio",
+            "x": 8,
+            "y": 21,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_rate_by_zone",
+            "x": 0,
+            "y": 25,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ddos.device_resources",
+            "x": 6,
+            "y": 25,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ddos.health_layers",
+            "x": 0,
+            "y": 29,
+            "w": 12,
+            "h": 5
+          }
+        ]
+      }
+    },
+    "monitor.firewall": {
+      "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다.",
+      "version": "v0",
+      "id": "monitor.firewall",
+      "title": "보안 관제 — 방화벽",
+      "description": "방화벽 장비의 실시간 흐름(기본 1시간).",
+      "menu": {
+        "section": "monitor",
+        "order": 20,
+        "label": "방화벽",
+        "tab": "firewall",
+        "tab_label": "방화벽"
+      },
+      "device_types": [
+        "NGFW"
+      ],
+      "device_selector": true,
+      "time": {
+        "default_range": "1h",
+        "ranges": [
+          "15m",
+          "1h",
+          "6h",
+          "24h"
+        ],
+        "max_range": "24h"
+      },
+      "refresh_s": 10,
+      "badge": {
+        "widget": "fw.block_eps",
+        "tone": "warning",
+        "when": "outside_baseline"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "fw.allow_eps",
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "fw.block_eps",
+            "x": 4,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "fw.block_ratio",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "fw.allow_deny_trend",
+            "x": 0,
+            "y": 2,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "fw.top_blocked_sources",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.zone_flows",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.top_blocked_ports",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.top_policies",
+            "x": 6,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.device_resources",
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "fw.scan_sources",
+            "x": 0,
+            "y": 20,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 60
+          },
+          {
+            "widget": "fw.sweep_sources",
+            "x": 6,
+            "y": 20,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 60
+          }
+        ]
+      }
+    },
+    "monitor.ips": {
+      "$comment": "J39(type-tabs T3): 보안 관제 IPS 탭 — 옛 monitor.security 보기 'ips'를 옮겼다.",
+      "version": "v0",
+      "id": "monitor.ips",
+      "title": "보안 관제 — IPS",
+      "description": "IPS 장비의 실시간 흐름(기본 1시간).",
+      "menu": {
+        "section": "monitor",
+        "order": 30,
+        "label": "IPS",
+        "tab": "ips",
+        "tab_label": "IPS"
+      },
+      "device_types": [
+        "IPS",
+        "NGFW"
+      ],
+      "device_selector": true,
+      "time": {
+        "default_range": "1h",
+        "ranges": [
+          "15m",
+          "1h",
+          "6h",
+          "24h"
+        ],
+        "max_range": "24h"
+      },
+      "refresh_s": 10,
+      "badge": {
+        "widget": "ips.high_severity_count",
+        "tone": "warning",
+        "range": "15m"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "ips.detect_eps",
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 2
+          },
+          {
+            "widget": "ips.high_severity_count",
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 2
+          },
+          {
+            "widget": "ips.detect_trend_baseline",
+            "x": 0,
+            "y": 2,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "ips.top_signatures",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ips.high_severity_feed",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ips.top_attackers",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ips.top_targets",
+            "x": 6,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ips.direction_split",
+            "x": 0,
+            "y": 16,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ips.inspect_vs_detect",
+            "x": 4,
+            "y": 16,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "ips.device_resources",
+            "x": 0,
+            "y": 20,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "monitor.overview": {
+      "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다.",
+      "version": "v0",
+      "id": "monitor.overview",
+      "title": "보안 관제 — 통합",
+      "description": "지금 위험한 것과 장비를 가로지르는 흐름(기본 1시간).",
+      "menu": {
+        "section": "monitor",
+        "order": 5,
+        "label": "통합",
+        "tab": "overview"
       },
       "device_types": [
         "NGFW",
@@ -12033,358 +12431,113 @@
         ],
         "max_range": "24h"
       },
-      "refresh_s": 10,
-      "views": [
-        {
-          "id": "overview",
-          "label": "통합",
-          "group": "integrated",
-          "order": 10,
-          "refresh_s": 30,
-          "badge": {
-            "widget": "dashboard.disconnected_count",
-            "tone": "warning"
+      "refresh_s": 30,
+      "badge": {
+        "widget": "dashboard.disconnected_count",
+        "tone": "warning"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.high_severity_count",
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 2
           },
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "dashboard.high_severity_count",
-                "x": 0,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "ips.high_severity_feed",
-                "x": 4,
-                "y": 0,
-                "w": 8,
-                "h": 6
-              },
-              {
-                "widget": "security.device_health",
-                "x": 0,
-                "y": 2,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "security.multi_device_sources",
-                "x": 0,
-                "y": 6,
-                "w": 4,
-                "h": 5
-              },
-              {
-                "widget": "security.threat_intel_matches",
-                "x": 4,
-                "y": 6,
-                "w": 4,
-                "h": 5
-              },
-              {
-                "widget": "dashboard.top_attack_sources",
-                "x": 8,
-                "y": 6,
-                "w": 4,
-                "h": 5
-              }
-            ]
-          }
-        },
-        {
-          "id": "firewall",
-          "label": "방화벽",
-          "group": "device_type",
-          "device_types": [
-            "NGFW"
-          ],
-          "order": 20,
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "fw.allow_eps",
-                "x": 0,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "fw.block_eps",
-                "x": 4,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "fw.block_ratio",
-                "x": 8,
-                "y": 0,
-                "w": 4,
-                "h": 2
-              },
-              {
-                "widget": "fw.allow_deny_trend",
-                "x": 0,
-                "y": 2,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "fw.top_blocked_sources",
-                "x": 0,
-                "y": 6,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "fw.zone_flows",
-                "x": 6,
-                "y": 6,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "fw.top_blocked_ports",
-                "x": 0,
-                "y": 11,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "fw.top_policies",
-                "x": 6,
-                "y": 11,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "fw.device_resources",
-                "x": 0,
-                "y": 16,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "fw.scan_sources",
-                "x": 0,
-                "y": 20,
-                "w": 6,
-                "h": 5,
-                "refresh_s": 60
-              },
-              {
-                "widget": "fw.sweep_sources",
-                "x": 6,
-                "y": 20,
-                "w": 6,
-                "h": 5,
-                "refresh_s": 60
-              }
-            ]
+          {
+            "widget": "ips.high_severity_feed",
+            "x": 4,
+            "y": 0,
+            "w": 8,
+            "h": 6
           },
-          "badge": {
-            "widget": "fw.block_eps",
-            "tone": "warning",
-            "when": "outside_baseline"
-          }
-        },
-        {
-          "id": "ips",
-          "label": "IPS",
-          "group": "device_type",
-          "device_types": [
-            "IPS",
-            "NGFW"
-          ],
-          "order": 30,
-          "badge": {
-            "widget": "ips.high_severity_count",
-            "tone": "warning",
-            "range": "15m"
+          {
+            "widget": "security.device_health",
+            "x": 0,
+            "y": 2,
+            "w": 4,
+            "h": 4
           },
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "ips.detect_eps",
-                "x": 0,
-                "y": 0,
-                "w": 6,
-                "h": 2
-              },
-              {
-                "widget": "ips.high_severity_count",
-                "x": 6,
-                "y": 0,
-                "w": 6,
-                "h": 2
-              },
-              {
-                "widget": "ips.detect_trend_baseline",
-                "x": 0,
-                "y": 2,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "ips.top_signatures",
-                "x": 0,
-                "y": 6,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "ips.high_severity_feed",
-                "x": 6,
-                "y": 6,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "ips.top_attackers",
-                "x": 0,
-                "y": 11,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "ips.top_targets",
-                "x": 6,
-                "y": 11,
-                "w": 6,
-                "h": 5
-              },
-              {
-                "widget": "ips.direction_split",
-                "x": 0,
-                "y": 16,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "ips.inspect_vs_detect",
-                "x": 4,
-                "y": 16,
-                "w": 8,
-                "h": 4
-              },
-              {
-                "widget": "ips.device_resources",
-                "x": 0,
-                "y": 20,
-                "w": 12,
-                "h": 4
-              }
-            ]
-          }
-        },
-        {
-          "id": "ddos",
-          "label": "DDoS",
-          "group": "device_type",
-          "device_types": [
-            "DDOS"
-          ],
-          "order": 40,
-          "refresh_s": 5,
-          "badge": {
-            "widget": "dashboard.ddos_open_count",
-            "tone": "critical"
+          {
+            "widget": "security.multi_device_sources",
+            "x": 0,
+            "y": 6,
+            "w": 4,
+            "h": 5
           },
-          "layout": {
-            "columns": 12,
-            "items": [
-              {
-                "widget": "ddos.attack_timeline",
-                "x": 0,
-                "y": 0,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "ddos.attack_table",
-                "x": 0,
-                "y": 4,
-                "w": 7,
-                "h": 5
-              },
-              {
-                "widget": "ddos.attack_types",
-                "x": 7,
-                "y": 4,
-                "w": 5,
-                "h": 5
-              },
-              {
-                "widget": "ddos.attacks_by_zone",
-                "x": 0,
-                "y": 9,
-                "w": 6,
-                "h": 4
-              },
-              {
-                "widget": "ddos.zone_detections",
-                "x": 6,
-                "y": 9,
-                "w": 6,
-                "h": 4
-              },
-              {
-                "widget": "ddos.traffic_inout",
-                "x": 0,
-                "y": 13,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "ddos.zone_traffic",
-                "x": 0,
-                "y": 17,
-                "w": 12,
-                "h": 4
-              },
-              {
-                "widget": "ddos.pass_vs_drop",
-                "x": 0,
-                "y": 21,
-                "w": 8,
-                "h": 4
-              },
-              {
-                "widget": "ddos.drop_ratio",
-                "x": 8,
-                "y": 21,
-                "w": 4,
-                "h": 4
-              },
-              {
-                "widget": "ddos.attack_rate_by_zone",
-                "x": 0,
-                "y": 25,
-                "w": 6,
-                "h": 4
-              },
-              {
-                "widget": "ddos.device_resources",
-                "x": 6,
-                "y": 25,
-                "w": 6,
-                "h": 4
-              },
-              {
-                "widget": "ddos.health_layers",
-                "x": 0,
-                "y": 29,
-                "w": 12,
-                "h": 5
-              }
-            ]
+          {
+            "widget": "security.threat_intel_matches",
+            "x": 4,
+            "y": 6,
+            "w": 4,
+            "h": 5
+          },
+          {
+            "widget": "dashboard.top_attack_sources",
+            "x": 8,
+            "y": 6,
+            "w": 4,
+            "h": 5
           }
-        }
-      ]
+        ]
+      }
+    },
+    "report.ddos": {
+      "$comment": "J39(type-tabs T2·T3): 보고서 DDoS 탭 — 옛 report.summary의 DDoS 구역(공격 목록·시작 추이·존별 통계)을 옮겼다. 통합 보고서에는 장비를 가로지르는 것만 남는다.",
+      "version": "v0",
+      "id": "report.ddos",
+      "spec_ref": "R-D1",
+      "title": "DDoS 보고서",
+      "description": "고른 기간의 DDoS 공격 목록, 시작한 공격 추이, 존별 통계.",
+      "menu": {
+        "section": "report",
+        "order": 40,
+        "label": "DDoS",
+        "tab": "ddos",
+        "tab_label": "DDoS"
+      },
+      "device_types": [
+        "DDOS"
+      ],
+      "time": {
+        "default_range": "7d",
+        "ranges": [
+          "24h",
+          "7d",
+          "30d",
+          "90d"
+        ],
+        "max_range": "90d"
+      },
+      "refresh_s": 0,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "ddos.attack_starts_trend",
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "report.ddos_zone_stats",
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_history",
+            "x": 0,
+            "y": 4,
+            "w": 12,
+            "h": 5
+          }
+        ]
+      }
     },
     "report.summary": {
       "$comment": "Report 보안 요약(security-content v1 §4.5·SC-R6, A25): 일간·주간·월간 세 화면을 하나로 합쳤다(사용자 피드백 2026-12-23 — 기간 조건만 바꿔 같은 화면에서 본다). 읽기 전용, 고른 기간을 바로 앞 같은 길이 기간과 비교한다. 1h·1d 롤업으로 답한다(IP 차원 표만 원본 — 보고서는 누를 때만 읽는다, SC-N3). 모든 항목이 어느 기간(24h~90d)에서도 뜻이 있게 골랐다: 추이는 auto_interval 위젯(dashboard.event_trend) 하나, 존별 공격 수는 존별 DDoS 통계에 함께 있어 하나만, '수신이 끊긴 장비'(지금 상태)는 기간 요약이 아니라 뺐다 — 기간의 장비 가용성은 장비별 날마다 로그 수(R-W4). 기간에 따라 항목을 숨기는 칸은 계약에 없다(A25 결과 — 필요하면 spec 후속). 화면 기간 고르개의 달력 프리셋(어제·지난주·지난달)은 J 후속(지금 화면은 기본 기간으로 프리셋 하나만 고른다). 예약·PDF는 단계 2. 새로고침은 누를 때만(refresh_s 0). R-M3(정책 위생)은 정책 대장이 없어(v1 G5) 넣지 않았다.",
@@ -12392,11 +12545,12 @@
       "id": "report.summary",
       "spec_ref": "R-D1",
       "title": "보안 요약",
-      "description": "고른 기간(하루·한 주·한 달·석 달)의 차단·탐지·고위험·DDoS를 바로 앞 같은 길이 기간과 비교한다 — 건수·추이, 상위 공격·공격자·국가·표적과 순위 변화, DDoS 공격 목록·존별 통계, 장비 가용성.",
+      "description": "고른 기간(하루·한 주·한 달·석 달)의 차단·탐지·고위험을 바로 앞 같은 길이 기간과 비교한다 — 건수·추이, 상위 공격·공격자·국가·표적과 순위 변화, 장비 가용성. DDoS는 DDoS 탭.",
       "menu": {
         "section": "report",
         "order": 10,
-        "label": "보안 요약"
+        "label": "보안 요약",
+        "tab": "overview"
       },
       "time": {
         "default_range": "7d",
@@ -12416,28 +12570,21 @@
             "widget": "report.blocked_count",
             "x": 0,
             "y": 0,
-            "w": 3,
+            "w": 4,
             "h": 2
           },
           {
             "widget": "report.threat_count",
-            "x": 3,
+            "x": 4,
             "y": 0,
-            "w": 3,
+            "w": 4,
             "h": 2
           },
           {
             "widget": "report.high_severity_count",
-            "x": 6,
+            "x": 8,
             "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.ddos_attack_count",
-            "x": 9,
-            "y": 0,
-            "w": 3,
+            "w": 4,
             "h": 2
           },
           {
@@ -12476,30 +12623,9 @@
             "h": 5
           },
           {
-            "widget": "ddos.attack_history",
-            "x": 0,
-            "y": 16,
-            "w": 12,
-            "h": 5
-          },
-          {
-            "widget": "ddos.attack_starts_trend",
-            "x": 0,
-            "y": 21,
-            "w": 6,
-            "h": 4
-          },
-          {
-            "widget": "report.ddos_zone_stats",
-            "x": 6,
-            "y": 21,
-            "w": 6,
-            "h": 4
-          },
-          {
             "widget": "report.device_daily_logs",
             "x": 0,
-            "y": 25,
+            "y": 16,
             "w": 12,
             "h": 4
           }
