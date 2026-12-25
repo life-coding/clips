@@ -1,0 +1,73 @@
+{
+  "$comment": "I3: 공격 유형(카테고리)이 기간 동안 어떻게 변했나. threat_category는 threat 롤업 차원이다.",
+  "version": "v0",
+  "id": "ips.category_trend",
+  "spec_ref": "I3",
+  "title": "공격 유형 추이",
+  "question": "공격 유형(카테고리)이 어떻게 변해 왔나?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "threat_category"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "threat_category"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "threat_category"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "threat_category"
+        ]
+      },
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "threat_category",
+        "to": "threat_category"
+      }
+    ]
+  }
+}

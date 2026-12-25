@@ -1,0 +1,142 @@
+{
+  "$comment": "I6: 오탐 의심 — 한 공격명이 많은데 출발지가 몇 개뿐(꼬리표 '출발지 적음')이거나 같은 목적지에만 몰린다. distinct는 원본이다. 꼬리표는 판정이 아니라 살펴볼 후보 표시다.",
+  "version": "v0",
+  "id": "ips.fp_candidates",
+  "spec_ref": "I6",
+  "title": "오탐 의심 공격명",
+  "question": "한 공격명이 대량인데 출발지는 몇 개뿐인가? (오탐 후보)",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "src_ip",
+          "alias": "sources"
+        },
+        {
+          "op": "distinct_count",
+          "field": "dst_ip",
+          "alias": "targets"
+        }
+      ],
+      "sort": [
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 30
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "fp_hint",
+        "label": "후보"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "sources",
+        "label": "고유 출발지",
+        "unit": "count"
+      },
+      {
+        "column": "targets",
+        "label": "고유 목적지",
+        "unit": "count"
+      }
+    ],
+    "tags": {
+      "name": "fp_hint",
+      "label": "후보",
+      "rules": [
+        {
+          "value": "few_sources",
+          "label": "출발지 적음",
+          "tone": "warning",
+          "when": [
+            {
+              "column": "sources",
+              "lte": 2
+            },
+            {
+              "column": "count",
+              "gte": 100
+            }
+          ]
+        },
+        {
+          "value": "one_target",
+          "label": "목적지 하나",
+          "tone": "info",
+          "when": [
+            {
+              "column": "targets",
+              "lte": 1
+            },
+            {
+              "column": "count",
+              "gte": 100
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  }
+}

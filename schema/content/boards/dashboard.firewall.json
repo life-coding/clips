@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다.",
+  "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다. A27: F17 VPN 로그인 실패 수를 타일 줄에(type-content §4.4 D 칸). F21 터널 실패 목록은 관제 방화벽 탭(대시보드·관제 중복 없음).",
   "version": "v0",
   "id": "dashboard.firewall",
   "title": "대시보드 — 방화벽",
@@ -31,21 +31,28 @@
         "widget": "dashboard.blocked_count",
         "x": 0,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 2
       },
       {
         "widget": "fw.distinct_sources",
-        "x": 4,
+        "x": 3,
         "y": 0,
-        "w": 4,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "audit.vpn_auth_fail_count",
+        "x": 6,
+        "y": 0,
+        "w": 3,
         "h": 2
       },
       {
         "widget": "dashboard.disconnected_devices",
-        "x": 8,
+        "x": 9,
         "y": 0,
-        "w": 4,
+        "w": 3,
         "h": 2
       },
       {

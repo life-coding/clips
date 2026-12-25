@@ -1,0 +1,107 @@
+{
+  "$comment": "F15: C&C 서버에 붙으려 한 내부 단말(security_cnc) — 감염 확정에 가장 가까운 신호. 출발지마다 건수·고유 C&C 수·마지막 시각. 원본(IP 차원).",
+  "version": "v0",
+  "id": "fw.cnc_hosts",
+  "spec_ref": "F15",
+  "title": "C&C 접속 시도 단말",
+  "question": "C&C 서버에 붙으려 한 내부 단말은 누구인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat",
+    "module": "security_cnc"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "dst_ip",
+          "alias": "servers"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        }
+      ],
+      "sort": [
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "raw",
+  "requires": [
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "내부 단말"
+      },
+      {
+        "column": "servers",
+        "label": "C&C 수",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

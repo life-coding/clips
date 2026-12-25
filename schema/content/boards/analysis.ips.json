@@ -1,0 +1,55 @@
+{
+  "$comment": "A27(type-content §4.4 A 칸 IPS, 빈 탭 채우기): I6 오탐 의심, I5 차단 vs 탐지만(옛 analysis.ips_block_detect의 위젯), 조치별 탐지 추이. TC-D1: 방화벽 IPS 기능 로그도 이 탭(보드 device_types = IPS·NGFW).",
+  "version": "v0",
+  "id": "analysis.ips",
+  "title": "IPS 탐지 분석",
+  "description": "오탐 의심 공격명, 막은 것과 탐지만 한 것, 조치별 탐지 추이를 깊이 본다.",
+  "menu": {
+    "section": "analysis",
+    "order": 30,
+    "label": "탐지 분석",
+    "tab": "ips",
+    "tab_label": "IPS"
+  },
+  "device_types": [
+    "IPS",
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d",
+      "30d"
+    ],
+    "max_range": "90d"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ips.fp_candidates",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 6
+      },
+      {
+        "widget": "analysis.block_vs_detect",
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 6
+      },
+      {
+        "widget": "ips.detect_trend",
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

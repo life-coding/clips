@@ -42,6 +42,10 @@ export interface AlertListFilter {
   readonly handlingStates?: readonly HandlingState[];
   readonly conditionState?: ConditionState;
   readonly severities?: readonly AlertSeverity[];
+  /** 룰 종류(API `kind`). 위젯 알람 원천(README §4.35)이 쓴다. */
+  readonly kinds?: readonly AlertRuleKind[];
+  /** 룰 하나로 거른다(API `rule_id`). */
+  readonly ruleId?: string;
   /** 담당자 ID. `me`는 요청한 사용자. */
   readonly assignee?: string;
   readonly from?: string;
@@ -56,6 +60,8 @@ export function alertListQuery(filter: AlertListFilter): string {
   const search = new URLSearchParams();
   for (const state of filter.handlingStates ?? []) search.append('handling_state', state);
   for (const severity of filter.severities ?? []) search.append('severity', severity);
+  for (const kind of filter.kinds ?? []) search.append('kind', kind);
+  if (filter.ruleId !== undefined) search.set('rule_id', filter.ruleId);
   if (filter.conditionState !== undefined) search.set('condition_state', filter.conditionState);
   if (filter.assignee !== undefined) search.set('assignee', filter.assignee);
   if (filter.from !== undefined) search.set('from', filter.from);

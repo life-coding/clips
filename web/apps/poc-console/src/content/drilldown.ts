@@ -7,6 +7,7 @@
  * | `search` | `#/search?s=` — `pass`는 `field = 값` 조건 칩, `drilldown.filter`(펼친 IR)는 DSL로 적어 함께 |
  * | `log_detail` | 화면 안에서 누른 로그 한 건을 연다(주소 없음) |
  * | `monitor.devices` | `#/monitor/devices` |
+ * | `alerts` | `#/monitor/alerts`(누른 행이 알람이면 `?alert=<id>`, README §4.35) |
  *
  * 기간: `time: board`면 지금 화면 기간(상대면 상대 그대로), `clicked_bucket`이면 누른 버킷 `[시작, 시작 + 간격)`.
  *
@@ -191,6 +192,11 @@ export function drillAction(chosen: ContentDrilldown | null, row: ResultRow, con
       return { kind: 'log', row };
     case 'monitor.devices':
       return { kind: 'href', href: `#${PATHS.monitorDevices}` };
+    case 'alerts': {
+      // 알람 원천(README §4.35): 누른 행이 알람이면 그 알람의 옆 패널(`?alert=`)로, 숫자·막대면 목록으로.
+      const id = row['id'];
+      return { kind: 'href', href: `#${PATHS.monitorAlerts}${typeof id === 'string' && id.length > 0 ? `?alert=${encodeURIComponent(id)}` : ''}` };
+    }
     default: {
       const exhaustive: never = target.screen;
       return exhaustive;
@@ -222,6 +228,8 @@ export function drillLabel(drilldown: ContentDrilldown | null, boardTitles: Read
       return '로그 상세 보기';
     case 'monitor.devices':
       return 'Monitor › Devices로';
+    case 'alerts':
+      return 'Alerts 화면으로';
     default: {
       const exhaustive: never = target.screen;
       return exhaustive;
