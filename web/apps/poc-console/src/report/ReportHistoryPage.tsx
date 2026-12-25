@@ -27,6 +27,7 @@ import {
 import { PATHS } from '@web/shell';
 import { Button, Card, DataTable, EmptyState, Flyout, Page, ProblemView, StatusBadge, useTableColumns, type TableColumn, type TableRow } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
+import { NoMailChannel } from '../alerting/NoMailChannel.tsx';
 import { DetailList, FieldError, ListPanelHost } from '../pages/ListPanel.tsx';
 import { learnSystemTimeZone } from '../content/report.ts';
 import {
@@ -44,7 +45,6 @@ import {
   runPeriodText,
   sizeText,
   triggerText,
-  NO_MAIL_CHANNEL,
 } from './model.ts';
 import { useReportRights } from './ReportActions.tsx';
 import { progressText, useReportJob } from './useReportJob.ts';
@@ -384,7 +384,7 @@ function ResendForm({ run, onClose, onSent }: { readonly run: ReportRun; readonl
       <h3 className="ds-section-title">다시 보내기 — 이미 만든 파일 그대로</h3>
       {channels.error !== null && <ProblemView error={channels.error} />}
       {channels.data !== null && mail.length === 0 ? (
-        <p className="acc-banner acc-banner--warn">{NO_MAIL_CHANNEL}</p>
+        <NoMailChannel />
       ) : (
         <label className="ds-field">
           <span>메일 서버</span>
