@@ -5,8 +5,8 @@
  * 수신 파이프라인 상세는 System › Ingestion › Status 한 곳에 모았다(파이프라인을 두 화면으로 끊지 않는다).
  * 이 화면에는 파이프라인 요약 카드 하나만 두고 누르면 Status로 간다.
  *
- * 위에서 아래로: KPI(프로세스 생존·CPU·메모리·디스크·디스크 여유 예상·시스템 이상 신호) → 프로세스 표 | 시스템 이상 신호 →
- * 파이프라인 요약 | 디스크 | DB·저장소 → 추이(메모리·디스크 쓰기).
+ * 위에서 아래로: KPI(프로세스 생존·CPU·메모리·디스크·디스크 여유 예상·시스템 이상 신호) → 운영 정보(판·프로파일·Journal 모드·
+ * 시스템 시간대·최근 백업·마지막 업그레이드, OP2) → 프로세스 표 | 시스템 이상 신호 → 파이프라인 요약 | 디스크 | DB·저장소 → 추이(메모리·디스크 쓰기).
  */
 import {
   HISTORY_WINDOW_SECONDS,
@@ -29,6 +29,9 @@ import { ProcessBadge, ProcessTable, SignalsCard } from '../monitor/panels.tsx';
 import { TMPFS_WARN_RATIO, collectSignals, signalsFor, type Signal } from '../monitor/signals.ts';
 import { diskDaysLeft, storeProcesses } from '../monitor/system-view.ts';
 import { Trend } from '../monitor/Trend.tsx';
+import { SystemInfoCard } from '../monitor/SystemInfoCard.tsx';
+import { useAuth } from '../access/AuthGate.tsx';
+import { has } from '../access/model.ts';
 import '../monitor/monitor.css';
 
 const TREND_NOTE = `최근 ${HISTORY_WINDOW_SECONDS / 60}분`;
@@ -44,6 +47,9 @@ export function MonitorSystemPage() {
   const all = collectSignals(snapshot, state);
   const systemSignals = signalsFor(all, 'system');
   const pipelineSignals = signalsFor(all, 'pipeline');
+  // 백업 화면은 최상위 관리자만 연다(system.yaml §6). 로그인 문이 없는 개발 실행(auth 없음)은 보인다 — 막는 것은 server다.
+  const auth = useAuth();
+  const canBackup = auth === null || has(auth.session, 'account');
 
   return (
     <Page>
@@ -53,6 +59,8 @@ export function MonitorSystemPage() {
       <KpiStrip snapshot={full} signals={systemSignals} />
 
       <div className="ds-g12">
+        <SystemInfoCard canBackup={canBackup} />
+
         <h2 className="ds-group-title">프로세스</h2>
         <Card span={8} spanMd={12} title="프로세스 생존 · 자원" hint="JVM 값(heap·GC)은 runtime이 jvm인 프로세스에만 있다. 수집이 끊긴 프로세스가 위로 온다.">
           <ProcessTable snapshot={full} />

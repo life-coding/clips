@@ -23,3 +23,14 @@ platform.iam.initial_password_file=/var/lib/clips/server/initial-admin-password
 
 # 운영 지표 수집 대상. forwarder는 data.forwarding.forwarder_url(기본 127.0.0.1:9401)로 따로 모은다.
 app.visibility.ops.targets=ingest=http://127.0.0.1:9101,realtime=http://127.0.0.1:9301
+
+# 설정 백업(작업 OP2, operations.md §4.6): 보관 자리·개수, 참고 사본(복원하지 않는다 — OP-Q7). 비밀 파일(/etc/clips/secrets)은 넣지 않는다.
+platform.backup.dir=/var/lib/clips/backup
+platform.backup.keep=10
+platform.backup.reference_files=/etc/clips/server.properties,/etc/clips/ingest.json,/etc/clips/realtime.properties,/etc/clips/forwarder.json,/etc/clips/journal.json,/etc/clips/profile.env
+
+# 시스템 정보(System 상태 화면의 판·프로파일·Journal 모드·마지막 업그레이드, OP-R17). 설치·업그레이드 명령이 쓰는 파일이다.
+platform.system.version_file=/opt/clips/current/VERSION
+platform.system.profile_file=/etc/clips/profile
+platform.system.journal_file=/etc/clips/journal.json
+platform.system.upgrade_result_file=/var/lib/clips/upgrade/last-result.json

@@ -1,0 +1,38 @@
+/* System › Backup(OP2). 목록 + 옆 패널은 J36 틀(list-panel.css), 띠·표는 access.css(acc-banner·acc-diff)를 그대로 쓴다. */
+
+/* 파일 고르기 창은 "파일 올리기" 단추가 연다 — 입력 칸 자체는 보이지 않게(스크린 리더에는 이름이 있다). */
+.bk-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 복원 묶음: 패널 안에서 다른 칸과 갈라 보이게 — 되돌릴 수 없는 동작이다. */
+.bk-box {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.bk-agree {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.bk-problems {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--status-critical);
+}
+
+.bk-done {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 48rem;
+}

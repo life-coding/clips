@@ -44,6 +44,13 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 # 최상위 관리자 복구(AC-R13): 새 1회용 비밀번호를 platform.iam.initial_password_file에 쓰고(0600), 잠금을 풀고, 세션을 끊는다.
 # 비밀번호는 화면에 찍지 않는다. 감사에 남는다(주체 system, 사유 "로컬 복구"). 서버가 떠 있어도 된다(30초 안에 반영).
 build/install/clips-server/bin/clips-server reset-admin-password --config /etc/<패키지>/server.properties
+
+# 설정 백업(OP2, operations.md §4.6). 백업 암호는 표준 입력 첫 줄로만 받는다(명령 인자·환경 변수로 받지 않는다). 장비에서는 clips-backup이 감싼다.
+build/install/clips-server/bin/clips-server backup create --out <파일> --config <설정>
+# 업그레이드 전 내부 백업(장비 키 DATA_ALERTING_SECRET_KEY에서 유도한 키로 잠근다 — clips-upgrade가 부른다).
+build/install/clips-server/bin/clips-server backup internal --out <파일> --config <설정>
+# 업그레이드·되돌림 결과를 감사에 남긴다(OP-R8, 주체 system "clips-upgrade", 동작 platform:system:upgrade).
+build/install/clips-server/bin/clips-server record-upgrade --from <판> --to <판> --outcome succeeded|rolled_back|failed [--reason <한 줄>] --config <설정>
 ```
 
 **첫 기동**: PostgreSQL이 있고 최상위 관리자가 없으면 `admin` 계정과 무작위 1회용 비밀번호(20자)를 만들어
@@ -119,6 +126,10 @@ build/install/clips-server/bin/clips-server reset-admin-password --config /etc/<
 | `platform.http.public_url` | (없음) | 콘솔 주소. 알람 통지 본문의 `console_url`(`<주소>/alerts/<id>`). 없으면 `null` — 인증 필터의 CSRF 검사도 이 출처를 받는다 |
 | `platform.iam.development_bypass` | `false` | **개발 전용** 인증 우회(작업 P3). 켜면 로그인 없이 모든 경로가 개발용 사용자로 열린다. 루프백이 아닌 `platform.http.host`와 함께 켜면 기동을 거절한다 |
 | `platform.iam.initial_password_file` | `./data/initial-admin-password` | 최상위 관리자 1회용 비밀번호 파일(access.md §4.3.5). 첫 기동(최상위 관리자가 없을 때)과 복구 명령이 0600으로 쓰고, 비밀번호를 바꾸면 지운다. 설치는 root 전용 경로로 바꾼다(D-a) |
+| `platform.backup.dir` | `./data/backup` | 설정 백업 보관 디렉터리(OP2). `<ID>.cbk`(백업 암호로 잠긴 파일) + `<ID>.json`(목록 칸). 설치물은 `/var/lib/clips/backup`(clips 0700) |
+| `platform.backup.keep` | `10` | 장비에 남기는 백업 수(1~100, operations.md §4.6 "최근 N개" — N은 추정 값). 만들기·올리기 뒤 넘으면 오래된 것부터 지운다 |
+| `platform.backup.reference_files` | (없음) | 참고 사본으로 넣을 설정 파일(쉼표). 복원하지 않는다(OP-Q7). `/secrets/` 안의 파일은 기동을 거절한다 |
+| `platform.system.version_file` · `profile_file` · `journal_file` · `upgrade_result_file` | (없음) | 시스템 정보(`GET /api/v1/system/info`)가 읽는 설치 파일 — 판(`/opt/clips/current/VERSION`)·프로파일·공유 Journal 설정·마지막 업그레이드 결과. 없거나 깨졌으면 그 칸이 `null`이다 |
 | `platform.iam.allowed_origins` | (없음) | 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)에 더 받아 줄 `Origin`(쉼표, `scheme://host[:port]`). 요청 `Host`와 같은 출처는 늘 받는다(CSRF, AC-N4) |
 
 기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`platform.iam.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`data.forwarding.*`·`device.registry.*`·
@@ -227,6 +238,7 @@ Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `C
 | (위와 같은 명령) `OpsHttpTest` | 운영 API 조립과 루프백 HTTP: `/api/v1/ops/pipeline`, SSE 프레임(`event`·`id`·`data`, `id` = `collected_at` epoch ms), 종료가 열린 SSE에 붙잡히지 않음, 304에 JDK 경고 없음 | 없음 |
 | `./gradlew :services:server:bootstrap:integrationTest` | 설정 → 조립 → HTTP → `engine=clickhouse` 검색·통계 왕복 | 공유 ClickHouse, DB `clips_h`만 |
 | `./gradlew :services:server:bootstrap:postgresIntegrationTest` | `ConfigStoreIT`: 공개 포트로 리스너 등록 → 내부 포트 long-poll이 깨어남 → 스냅샷, 적용 보고 → 리비전 상태 `in_sync`, 재기동 뒤 유지, 공개 포트에 `/internal/` 없음 | 공유 PostgreSQL, DB `clips_h9`만(`POSTGRES_USER`·`POSTGRES_PASSWORD`) |
+| `./gradlew :services:server:bootstrap:postgresIntegrationTest --tests "*BackupRoundTripIT"` | 설정 백업 → 새 장비 복원 왕복(OP2): 장비 A(키 K1)에서 넣은 설정 → HTTP 백업·받기 → 스키마를 지우고 장비 B(키 K2) → 올리기 → 틀린 암호 422 → 미리 보기 → 실행 → 장비 ID·시퀀스·계정 그대로, 채널·전송 비밀 값이 K2로만 풀림, 세션 비움, 리비전 증가, 감사, 파일·로그에 비밀 없음 | 공유 PostgreSQL, DB `clips_op2`만 |
 | `./gradlew :services:server:bootstrap:postgresIntegrationTest --tests "*AccessHttpIT"` | 첫 기동 → 1회용 비밀번호 로그인 → 변경 강제 → 계정 추가 → 읽기 관리자 거부 → 로그아웃, 비밀값이 로그에 없음(작업 P3) | 공유 PostgreSQL, DB `clips_p3`만 |
 
 ```bash

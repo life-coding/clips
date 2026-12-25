@@ -31,8 +31,18 @@ usage() {
 }
 
 cmd_version() {
+  local release
   printf '판: %s\n' "$(current_release)"
-  rpm -q clips-deploy clips-server clips-ingest clips-realtime clips-forwarder 2>/dev/null || true
+  # 판을 나란히 둔다(clips-upgrade, 옛 판 2개까지 — 되돌림용). RPM 데이터베이스에도 판마다 따로 있다.
+  printf '깔린 판:\n'
+  while IFS= read -r release; do
+    [ -n "$release" ] || continue
+    printf '  %s%s\n' "$release" "$([ "$release" = "$(current_release)" ] && echo '  (current)')"
+  done < <(installed_releases)
+  rpm -q clips-deploy 2>/dev/null || true
+  if [ -f "$CLIPS_UPGRADE_RESULT" ]; then
+    printf '마지막 업그레이드: %s\n' "$(tr -d '\n' <"$CLIPS_UPGRADE_RESULT")"
+  fi
 }
 
 cmd_status() {
@@ -89,7 +99,7 @@ cmd_journal_set_mode() {
   systemctl start clips-ingest
   if ! wait_http http://127.0.0.1:9101/internal/metrics "$MIGRATE_TIMEOUT" || ! unit_active clips-ingest; then
     warn "ingest가 새 모드로 뜨지 않았다. 원인(최근 로그):"
-    journalctl -u clips-ingest -n 30 --no-pager >&2 || true
+    journalctl --namespace=clips-ingest -u clips-ingest -n 30 --no-pager >&2 || true
     die "멈췄다. 옛 설정은 $JOURNAL_FILE.before-set-mode에 있다 — 원인을 고친 뒤 다시 실행하거나 그 파일로 되돌린다"
   fi
   if head_at "$old_root" && ! head_at "$new_root"; then
@@ -99,7 +109,7 @@ cmd_journal_set_mode() {
     install_atomic root:"$CLIPS_USER" 0640 "$JOURNAL_FILE" <"$JOURNAL_FILE.before-set-mode"
     systemctl start clips-ingest
     restart_readers
-    journalctl -u clips-ingest -n 30 --no-pager >&2 || true
+    journalctl --namespace=clips-ingest -u clips-ingest -n 30 --no-pager >&2 || true
     die "모드를 바꾸지 못했다(옛 모드 $old_mode 그대로). 위 로그의 원인을 본다"
   fi
   # ⑥ 읽는 쪽 기동.

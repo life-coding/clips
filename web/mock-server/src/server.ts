@@ -546,6 +546,38 @@ async function handle(
     return;
   }
 
+  // --- 시스템 정보·설정 백업 (system.yaml, OP2) — 개발 콘솔이 Monitor › System 운영 정보·System › Backup 목록을 그릴 만큼만.
+  // 만들기·올리기·복원은 목이 하지 않는다(파일 암호화는 server 몫) — 503으로 알린다.
+  if (path === '/api/v1/system/info' && method === 'GET') {
+    sendJson(
+      response,
+      200,
+      {
+        version: 'mock',
+        profile: 'S',
+        journal_mode: 'performance',
+        time_zone: { id: 'Asia/Seoul', utc_offset: '+09:00' },
+        server_time: new Date(nowMs).toISOString(),
+        last_backup: null,
+        last_upgrade: null,
+      },
+      requestId,
+    );
+    return;
+  }
+  if (path === '/api/v1/system/backups' && method === 'GET') {
+    sendJson(response, 200, { items: [], keep: 10 }, requestId);
+    return;
+  }
+  if (path.startsWith('/api/v1/system/')) {
+    sendProblem(
+      response,
+      new HttpProblem(503, 'urn:problem:common.service-unavailable', '하위 구성요소를 쓸 수 없다', '목 서버는 설정 백업·복원을 하지 않는다 — 실제 server에서 쓴다'),
+      requestId,
+    );
+    return;
+  }
+
   // --- 알람 (alerting.yaml, S24) — J31 ---
   if (path === '/api/v1/alerts' && method === 'GET') {
     sendJson(response, 200, alerts.list(url.searchParams, nowMs), requestId);

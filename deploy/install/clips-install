@@ -81,6 +81,10 @@ verify_bundle() {
       || die "번들 서명이 맞지 않다 — 설치하지 않는다"
     log "번들 서명 확인"
   elif [ "$allow_unsigned" -eq 1 ]; then
+    # 출시 빌드(릴리스가 0.<시각>.git<커밋>이 아닌 판)는 서명 없이 깔지 않는다 — --allow-unsigned는 개발 빌드만(lead 결정 2026-12-25).
+    if [[ "$(cat "$bundle/VERSION" 2>/dev/null)" =~ ^[0-9.]+-([0-9A-Za-z.]+)$ ]] && [[ "${BASH_REMATCH[1]}" != 0.* ]]; then
+      die "출시 빌드 번들에 서명이 없다 — --allow-unsigned는 개발 빌드만 받는다"
+    fi
     warn "서명 없는 번들이다(개발·시험 빌드). --allow-unsigned로 진행한다"
   else
     die "번들 서명(SHA256SUMS.asc)이 없다. 개발·시험 번들이면 --allow-unsigned를 준다"
@@ -140,7 +144,11 @@ ensure_account_and_dirs() {
   install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0750 "$JOURNAL_DISK_ROOT" "$CLIPS_VAR/ingest" \
     "$CLIPS_VAR/realtime" "$CLIPS_VAR/forwarder"
   install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0700 "$CLIPS_VAR/server"
-  install -d -o root -g "$CLIPS_USER" -m 0750 "$CLIPS_VAR/backup" "$CLIPS_VAR/upgrade"
+  # 설정 백업은 server(clips)가 쓴다(화면 "설정 백업", OP2). 비밀 값이 든 파일이라 다른 계정은 못 본다.
+  install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0700 "$CLIPS_BACKUP_DIR"
+  # 업그레이드 전 백업(PostgreSQL 덤프·/etc/clips 사본 — 비밀 값 포함)은 판마다 root 0700 하위 디렉터리에 둔다. 이 디렉터리는 server가
+  # 마지막 결과(last-result.json)를 읽을 수 있게 root:clips 0750이다.
+  install -d -o root -g "$CLIPS_USER" -m 0750 "$CLIPS_UPGRADE_DIR"
   install -d -o "$CLIPS_USER" -g "$CLIPS_USER" -m 0750 "$CLIPS_LOG_DIR"
 }
 
@@ -386,7 +394,9 @@ ensure_clickhouse() {
 # --- 판 링크 (OP-R5 준비) ---------------------------------------------------------------------------------------
 ensure_current_link() {
   local release
-  release="$(rpm -q --qf '%{VERSION}-%{RELEASE}' clips-server)"
+  # 판을 나란히 두므로(clips-upgrade) clips-server가 여러 판일 수 있다 — 처음 링크는 가장 높은 판이다.
+  release="$(installed_releases | tail -n 1)"
+  [ -n "$release" ] || die "설치된 clips-server가 없다"
   [ -d "$CLIPS_OPT/releases/$release" ] || die "$CLIPS_OPT/releases/$release가 없다"
   if [ -L "$CLIPS_OPT/current" ] && [ -d "$CLIPS_OPT/current/" ]; then
     if [ "$(current_release)" != "$release" ]; then
@@ -482,7 +492,7 @@ ensure_current_link
 ensure_firewall
 start_services
 if ! self_check; then
-  log "자가 점검에 실패한 항목이 있다. 원인: journalctl -u <단위 이름> -n 50"
+  log "자가 점검에 실패한 항목이 있다. 원인: journalctl --namespace=<단위 이름> -u <단위 이름> -n 50 (PostgreSQL·ClickHouse는 journalctl -u)"
   exit 1
 fi
 finish_message

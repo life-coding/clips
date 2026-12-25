@@ -6,6 +6,8 @@
 // 이 모듈이 정한 인터페이스(ConfigChangeLog, DeviceReferences)로 받는다 — 구현은 data-ingest-config가 하고 조립은 bootstrap이 한다.
 
 dependencies {
+    // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
+    "api"(project(":services:server:platform-backup"))
     // Flyway (Apache License 2.0): 모듈별 마이그레이션과 스키마마다의 이력 표(ADR-0005 결정 4가 이름으로 든 도구).
     // Community 판만 쓴다. PostgreSQL 방언은 별도 모듈이다(Flyway 10+).
     "implementation"("org.flywaydb:flyway-core:11.20.0")

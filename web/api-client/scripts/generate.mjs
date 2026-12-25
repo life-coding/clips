@@ -59,6 +59,8 @@ for (const [spec, out] of [
   ['forwarding.yaml', 'forwarding.ts'],
   // J40: 보고서 만들기·이력·받기·다시 보내기·예약(H38). Report › 받기·예약·이력 화면.
   ['reports.yaml', 'reports.ts'],
+  // OP2: 시스템 정보(판·프로파일·시스템 시간대·최근 백업·마지막 업그레이드)와 설정 백업·복원. Monitor › System·System › Backup 화면.
+  ['system.yaml', 'system.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {

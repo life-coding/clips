@@ -5,6 +5,11 @@
 #
 # 판 파일은 /opt/clips/releases/<판>/ 아래(§4.2). systemd 단위는 /opt/clips/current를 가리키고, current 링크는 RPM이 아니라
 # clips-install(처음)·clips-upgrade(OP2)가 다룬다 — 판 바꾸기를 백업·건강 확인과 묶기 위해서다.
+#
+# 판 나란히 두기(OP2, lead 결정 2026-12-25 "서비스별 RPM 유지"): 판 RPM(server·ingest·realtime·forwarder·tools)은 파일이 모두
+# releases/<판> 아래라 판끼리 부딪치지 않는다. clips-upgrade가 `rpm -i`로 새 판을 옛 판 옆에 깔고(RPM 데이터베이스에도 판마다 따로 있다)
+# 옛 판 2개까지 남긴다. 그래서 판 RPM은 clips-deploy의 **판을 묶지 않는다**(Requires: clips-deploy) — clips-deploy는 한 판만 두고
+# 옛 판도 띄울 수 있어야 한다(README §4). 판 사이에 같은 경로를 갖는 파일(/usr/bin/journal-cli 등)은 clips-deploy에만 둔다.
 
 %global rel_dir /opt/clips/releases/%{clips_version}-%{clips_release}
 %global share_dir /usr/share/clips-deploy
@@ -40,15 +45,18 @@ Requires:       /usr/bin/python3
 Requires:       /usr/bin/curl
 Requires:       /usr/sbin/ss
 Requires:       /usr/bin/gpgv
+# clips-upgrade: 새 판 RPM에서 ClickHouse DDL을 꺼내 추가형인지 본다(rpm2cpio는 rpm에, cpio는 따로), 잠금(flock).
+Requires:       /usr/bin/cpio
+Requires:       /usr/bin/flock
 Requires(pre):  /usr/sbin/useradd
 
 %description -n clips-deploy
-clips-install, clips-ctl, 실행 계정 clips, /etc/clips·/var/lib/clips 디렉터리, clips.target과 서비스 단위,
-Journal 전용 tmpfs 마운트 단위, 프로파일(S/M/L) 기본값.
+clips-install, clips-upgrade, clips-backup, clips-ctl, 실행 계정 clips, /etc/clips·/var/lib/clips 디렉터리, clips.target과 서비스 단위,
+Journal 전용 tmpfs 마운트 단위, 프로세스별 로그 상한(journald 이름 공간), 프로파일(S/M/L) 기본값.
 
 %package -n clips-server
 Summary:        clips server (API, console static files, jlink Java runtime)
-Requires:       clips-deploy = %{version}-%{release}
+Requires:       clips-deploy
 Requires:       glibc
 Requires:       zlib
 
@@ -57,14 +65,14 @@ server jar 묶음, jlink로 줄인 Java 25 런타임(realtime과 함께 쓴다),
 
 %package -n clips-ingest
 Summary:        clips ingest (receive, parse, Journal writer)
-Requires:       clips-deploy = %{version}-%{release}
+Requires:       clips-deploy
 
 %description -n clips-ingest
 ingest(Go)와 콘텐츠 팩(schema: 파서 정의·매핑·ClickHouse DDL).
 
 %package -n clips-realtime
 Summary:        clips realtime rule engine
-Requires:       clips-deploy = %{version}-%{release}
+Requires:       clips-deploy
 # Java 런타임은 clips-server의 것을 같이 쓴다(operations.md §4.1).
 Requires:       clips-server = %{version}-%{release}
 
@@ -73,7 +81,7 @@ realtime jar 묶음.
 
 %package -n clips-forwarder
 Summary:        clips forwarder (send logs to external systems)
-Requires:       clips-deploy = %{version}-%{release}
+Requires:       clips-deploy
 
 %description -n clips-forwarder
 forwarder(Go).
@@ -82,7 +90,7 @@ forwarder(Go).
 Summary:        clips diagnostic tools (journal-cli)
 
 %description -n clips-tools
-진단 도구. 판 디렉터리의 bin과 /usr/bin/journal-cli 링크.
+진단 도구(판 디렉터리의 bin). /usr/bin/journal-cli 링크는 판마다 겹치지 않게 clips-deploy가 current로 둔다.
 
 # --------------------------------------------------------------------------------------------------------------
 %install
@@ -92,18 +100,26 @@ s=%{stagedir}
 install -d %{buildroot}%{rel_dir}
 cp -a "$s/runtime" "$s/server" "$s/console" "$s/realtime" "$s/ingest" "$s/forwarder" "$s/tools" "$s/schema" \
   %{buildroot}%{rel_dir}/
+# 판 이름(server 시스템 정보 platform.system.version_file이 읽는다 — current/VERSION).
+printf '%s-%s\n' "%{clips_version}" "%{clips_release}" >%{buildroot}%{rel_dir}/VERSION
 
 install -d %{buildroot}/usr/sbin %{buildroot}%{share_dir} %{buildroot}%{_unitdir}
-install -m 0755 "$s/deploy/clips-install" "$s/deploy/clips-ctl" %{buildroot}/usr/sbin/
-install -m 0644 "$s/deploy/lib.sh" "$s/deploy/journal-json.py" %{buildroot}%{share_dir}/
-cp -a "$s/deploy/profiles" "$s/deploy/templates" "$s/deploy/clickhouse" %{buildroot}%{share_dir}/
+install -m 0755 "$s/deploy/clips-install" "$s/deploy/clips-ctl" "$s/deploy/clips-upgrade" "$s/deploy/clips-backup" \
+  %{buildroot}/usr/sbin/
+install -m 0644 "$s/deploy/lib.sh" "$s/deploy/journal-json.py" "$s/deploy/upgrade-helper.py" %{buildroot}%{share_dir}/
+cp -a "$s/deploy/profiles" "$s/deploy/templates" "$s/deploy/clickhouse" "$s/deploy/upgrade" %{buildroot}%{share_dir}/
 install -m 0644 "$s"/deploy/systemd/* %{buildroot}%{_unitdir}/
+# 로그 상한(T7): 우리 서비스마다 journald 이름 공간 설정 하나(단위의 LogNamespace=와 같은 이름).
+for unit in clips-server clips-ingest clips-realtime clips-forwarder; do
+  install -D -m 0644 "$s/deploy/journald/50-clips.conf" "%{buildroot}/usr/lib/systemd/journald@$unit.conf.d/50-clips.conf"
+done
 
 install -d %{buildroot}/usr/bin
-ln -s %{rel_dir}/tools/bin/journal-cli %{buildroot}/usr/bin/journal-cli
+ln -s /opt/clips/current/tools/bin/journal-cli %{buildroot}/usr/bin/journal-cli
 
 install -d %{buildroot}/opt/clips/releases
-install -d -m 0750 %{buildroot}/etc/clips %{buildroot}/var/lib/clips %{buildroot}/var/log/clips
+install -d -m 0750 %{buildroot}/etc/clips %{buildroot}/var/lib/clips %{buildroot}/var/log/clips %{buildroot}/var/lib/clips/upgrade
+install -d -m 0700 %{buildroot}/var/lib/clips/backup
 install -d -m 0700 %{buildroot}/etc/clips/secrets
 
 # --------------------------------------------------------------------------------------------------------------
@@ -124,6 +140,13 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %files -n clips-deploy
 /usr/sbin/clips-install
 /usr/sbin/clips-ctl
+/usr/sbin/clips-upgrade
+/usr/sbin/clips-backup
+/usr/bin/journal-cli
+/usr/lib/systemd/journald@clips-server.conf.d
+/usr/lib/systemd/journald@clips-ingest.conf.d
+/usr/lib/systemd/journald@clips-realtime.conf.d
+/usr/lib/systemd/journald@clips-forwarder.conf.d
 %{share_dir}
 %{_unitdir}/clips.target
 %{_unitdir}/clips-server.service
@@ -137,12 +160,15 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %dir %attr(0700, root, root) /etc/clips/secrets
 %dir %attr(0750, root, clips) /var/lib/clips
 %dir %attr(0750, clips, clips) /var/log/clips
+%dir %attr(0750, root, clips) /var/lib/clips/upgrade
+%dir %attr(0700, clips, clips) /var/lib/clips/backup
 
 %files -n clips-server
 %dir %{rel_dir}
 %{rel_dir}/runtime
 %{rel_dir}/server
 %{rel_dir}/console
+%{rel_dir}/VERSION
 
 %files -n clips-ingest
 %dir %{rel_dir}
@@ -160,4 +186,3 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %files -n clips-tools
 %dir %{rel_dir}
 %{rel_dir}/tools
-/usr/bin/journal-cli
