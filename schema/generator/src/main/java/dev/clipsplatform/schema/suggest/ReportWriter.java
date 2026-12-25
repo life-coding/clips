@@ -1,6 +1,13 @@
 package dev.clipsplatform.schema.suggest;
 
-import dev.clipsplatform.schema.StandardType;
+import dev.clipsplatform.data.schema.suggest.Confidence;
+import dev.clipsplatform.data.schema.suggest.Disposition;
+import dev.clipsplatform.data.schema.suggest.FieldSuggestion;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.ModuleSuggestion;
+import dev.clipsplatform.data.schema.suggest.NameTokens;
+import dev.clipsplatform.data.schema.suggest.content.StandardType;
+
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

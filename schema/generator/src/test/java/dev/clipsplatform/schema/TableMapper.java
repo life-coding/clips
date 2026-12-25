@@ -1,5 +1,8 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+import dev.clipsplatform.data.schema.suggest.content.StandardType;
+
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.clipsplatform.data.schema.Dicts;
 import dev.clipsplatform.data.schema.Expands;

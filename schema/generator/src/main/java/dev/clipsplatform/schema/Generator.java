@@ -1,5 +1,7 @@
 package dev.clipsplatform.schema;
 
+import dev.clipsplatform.data.schema.suggest.content.Content;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;

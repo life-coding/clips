@@ -2,6 +2,9 @@ rootProject.name = "clips"
 
 // 스키마 코드 생성기
 include("schema:generator")
+// 매핑 제안 엔진과 엔진이 쓰는 콘텐츠 해석기(작업 A7 엔진을 J44에서 옮김). 생성기와 server(data-ingest-config)가 함께 쓴다.
+// 패키지는 데이터 계층(dev.clipsplatform.data.schema.suggest) — server 패키지 규칙(ADR-0008)을 지킨다
+include("schema:suggest")
 // 생성된 Java(외부 의존성 0). 디렉터리는 schema/gen/java — schema/model은 콘텐츠 JSON 자리다 (작업 A2)
 include("schema:model"); project(":schema:model").projectDir = file("schema/gen/java")
 
