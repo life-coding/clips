@@ -69,6 +69,7 @@ import {
 import { PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { CompareResult } from '../components/CompareResult.tsx';
+import { engineToolsEnabled } from '../tools.ts';
 import {
   MODULE_DICTIONARY,
   buildScopeCounts,
@@ -192,7 +193,12 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
   const catalog = useCatalog();
   // 상대 기간은 탭을 열 때(세션이 마운트될 때)마다 그때의 "지금"으로 다시 푼다(J8 결정 2026-12-06).
   // 다시 풀면 기간이 옮겨지므로 저장된 쪽 커서·열린 문서는 쓸 수 없다(커서는 옛 기간에 묶인다). 절대 기간 탭만 돌아간다.
-  const [state, setState] = useState<SearchState>(() => refreshRelative(initial.state));
+  const engineTools = useMemo(() => engineToolsEnabled(), []);
+  // 엔진 고르기가 숨은 화면에서는 주소의 `e=`(옛 공유 주소)도 기본 엔진으로 읽는다 — 보이지 않는 단추의 상태로 질의하지 않는다.
+  const [state, setState] = useState<SearchState>(() => {
+    const start = refreshRelative(initial.state);
+    return engineTools || start.engine === 'clickhouse' ? start : { ...start, engine: 'clickhouse' };
+  });
   const reResolved = initial.state.relative !== null;
   const [dslDraft, setDslDraft] = useState(state.dsl);
   const [runNonce, setRunNonce] = useState(0);
@@ -629,13 +635,18 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
     <div className="disc" hidden={!active}>
       {active && (
       <PageTools>
-        <SegmentedControl
-          ariaLabel="엔진 선택"
-          value={state.engine}
-          options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
-          onChange={(next) => update({ engine: next })}
-        />
-        <span className="page-tools__sep" aria-hidden="true" />
+        {engineTools && (
+          // SS-D24: 엔진 고르기·비교는 개발 빌드(또는 VITE_ENGINE_TOOLS=1)에서만.
+          <>
+            <SegmentedControl
+              ariaLabel="엔진 선택"
+              value={state.engine}
+              options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
+              onChange={(next) => update({ engine: next })}
+            />
+            <span className="page-tools__sep" aria-hidden="true" />
+          </>
+        )}
         <PopoverButton
           label="예제 질의"
           icon="folder-open"

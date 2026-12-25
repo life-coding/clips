@@ -8,7 +8,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { DeviceTypePresenceResponse, Dictionary } from '@web/api-client';
 import { OTHER_LABEL, deviceTypeChips } from '../search/device-type-chips.ts';
 import { StrictMode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type * as ToolsModule from '../tools.ts';
+
+// 엔진 고르기·비교는 측정 플래그(VITE_ENGINE_TOOLS=1)에서만 보인다(J46, SS-D24). 비교 시험만 켠다.
+const engineFlag = vi.hoisted(() => ({ on: false }));
+vi.mock('../tools.ts', async (original) => ({ ...(await original<typeof ToolsModule>()), engineToolsEnabled: () => engineFlag.on }));
 import { LUCENE_SEARCH_RESPONSE, SEARCH_RESPONSE } from './fixtures.ts';
 import { SearchPage } from '../pages/SearchPage.tsx';
 import { readContext, writeContext } from '../context/console-context.ts';
@@ -347,6 +352,11 @@ describe('검색 화면 — 기본 동작 (J1에서 이어진 것)', () => {
   });
 
   it('Lucene을 고르면 스캔 행 수가 "모른다"로 나온다', async () => {
+    // 엔진 고르기·비교는 측정 플래그에서만 보인다(J46, SS-D24).
+    engineFlag.on = true;
+    onTestFinished(() => {
+      engineFlag.on = false;
+    });
     mockApi();
     await openPage();
     await act(async () => {
@@ -358,6 +368,11 @@ describe('검색 화면 — 기본 동작 (J1에서 이어진 것)', () => {
   });
 
   it('비교 모드는 두 엔진 결과와 일치 여부를 나란히 보여준다', async () => {
+    // 엔진 고르기·비교는 측정 플래그에서만 보인다(J46, SS-D24).
+    engineFlag.on = true;
+    onTestFinished(() => {
+      engineFlag.on = false;
+    });
     mockApi();
     await openPage();
     await act(async () => {

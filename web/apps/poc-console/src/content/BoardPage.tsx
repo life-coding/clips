@@ -20,6 +20,7 @@ import { formatDateTime, formatDateTimeShort } from '@web/api-client';
 import { BoardGrid, slotKey, useAsOf, useLabeler } from './BoardGrid.tsx';
 import { searchHref, type DrillAction, type DrillContext } from './drilldown.ts';
 import { ROTATE_CHOICES, useRotateSetting, useTabRotation, type RotateSetting, type RotateSeconds } from './rotation.ts';
+import { DeviceProbeContext, DeviceStatusProbe } from './EmptyReason.tsx';
 import { EntityDrawer, MAX_DRAWER_STACK, type DrawerEntry, type DrawerSibling } from './EntityDrawer.tsx';
 import { useContentEnv } from './environment.tsx';
 import { defaultPlan, entityTable, firstNavigation, hoverPlans, planActions, type ClickTarget, type PlanContext, type PlannedAction } from './interaction.ts';
@@ -97,6 +98,19 @@ export function operatorText(text: string): string {
     .replace(/\s*\d차 위젯[^.]*\.?/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * 설명의 첫 줄(J46, G8): 제목 아래 늘 보이는 한 줄. 첫 줄바꿈 또는 첫 문장(마침표·물음표 뒤 공백)까지. `rest`는 그 뒤가 남았는가 —
+ * 남았을 때만 ⓘ에 전체를 둔다(같은 글을 두 번 보이지 않게).
+ */
+export function firstLine(text: string): { readonly line: string; readonly rest: boolean } {
+  const trimmed = text.trim();
+  const newline = trimmed.indexOf('\n');
+  const head = newline < 0 ? trimmed : trimmed.slice(0, newline);
+  const sentence = /^(.+?[.?!])\s/.exec(head);
+  const line = (sentence?.[1] ?? head).trim();
+  return { line, rest: line.length < trimmed.length };
 }
 
 /** 화면 경로와 경로가 고정한 것. */
@@ -243,6 +257,10 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const missing = missingRequiredParams(board, conditions);
   const queue = useMemo(() => new QueryQueue(), []);
   const [reloadToken, setReloadToken] = useState(0);
+  // J46 0건 이유: 장비 수신 상태는 보드에서 한 번(0건 카드가 생길 때) 읽는다. 다시 읽기를 누르면 새로 읽는다.
+  const probeKey = `${board.id}|${reloadToken}`;
+  const deviceProbe = useMemo(() => new DeviceStatusProbe(probeKey), [probeKey]);
+  useEffect(() => () => deviceProbe.dispose(), [deviceProbe]);
   const [logRow, setLogRow] = useState<ResultRow | null>(null);
   const [undo, setUndo] = useState<readonly UndoEntry[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -715,6 +733,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const items = layoutOf(board, view);
   const refresh = Math.min(...items.map((item) => item.refresh_s).filter((s) => s > 0), Infinity);
   const description = board.description === null ? '' : operatorText(board.description);
+  const about = firstLine(description);
   const deviceTypes = view !== null && view.group === 'device_type' ? view.device_types : board.device_types;
   const panelId = boardPanelId(board.id);
   const showParams = board.params.length > 0 && route.hideParamForm !== true;
@@ -734,7 +753,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       }
     >
       <PageTools>
-        {description.length > 0 && <HelpTip label={`${board.title} 화면 설명`}>{description}</HelpTip>}
+        {about.rest && <HelpTip label={`${board.title} 화면 설명`}>{description}</HelpTip>}
         <AsOf at={asOf.oldest} refreshSeconds={Number.isFinite(refresh) ? refresh : 0} />
         <BoardTools board={board} state={state} onChange={go} deviceTypes={deviceTypes} {...(preset === null ? {} : { preset })} />
         <button type="button" className="cb-iconbutton" onClick={() => setReloadToken((n) => n + 1)} title="모든 위젯을 지금 다시 읽는다">
@@ -768,6 +787,12 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
         {view !== null && (
           // T1: 보안 관제(tabs)와 Dashboard(selector)가 같은 탭 줄 — 제목 아래 왼쪽.
           <ViewBar board={board} choice={choice} state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
+        )}
+        {about.line.length > 0 && (
+          // G8: 이 화면이 답하는 질문을 ⓘ 안이 아니라 제목 아래 한 줄로 늘 보인다. 탭 줄 아래 — 탭을 바꾸면 그 탭 보드의 설명이다.
+          <p className="cb-about" title={description}>
+            {about.line}
+          </p>
         )}
         <PillBar
           ref={pillBar}
@@ -805,6 +830,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
               ? { role: 'tabpanel', 'aria-label': `${route.tabs.label} 탭` }
               : {})}
         >
+          <DeviceProbeContext.Provider value={deviceProbe}>
           <BoardGrid
             board={board}
             items={items}
@@ -827,6 +853,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             expanded={expanded}
             onCollapse={() => setExpanded(null)}
           />
+          </DeviceProbeContext.Provider>
         </div>
       </div>
       {top !== undefined && topEntity !== undefined && (
@@ -896,7 +923,7 @@ function ShortcutHelp({ onClose }: { readonly onClose: () => void }) {
   }, [onClose]);
   const rows: readonly (readonly [string, string])[] = [
     ['1 ~ 9', '탭·보기 고르기 (탭 줄에서는 ← →)'],
-    ['Enter', '값: 이 값만 보기 · 시계열: 기간 좁히기 · 행: 펼치기'],
+    ['Enter', '값: 개체(IP·공격명) = 옆 패널, 범주 = 이 값만 보기 · 시계열: 기간 좁히기 · 행: 펼치기'],
     ['Shift+F10 · 메뉴 키 · 오른쪽 누르기', '값 동작 메뉴'],
     ['-', '이 값 빼기'],
     ['i', '옆 패널(개체 값일 때)'],

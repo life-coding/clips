@@ -38,7 +38,8 @@ import {
 } from '@web/design-system';
 import { formatDateTime } from '@web/api-client';
 import { APPROX_TITLE, hasApproximate, relabelViz, widgetQueryFacts } from './approx.ts';
-import { drillAction, drillLabel, type DrillAction, type DrillContext } from './drilldown.ts';
+import { drillAction, drillLabel, irToDsl, searchHref, type DrillAction, type DrillContext } from './drilldown.ts';
+import { EmptyReason } from './EmptyReason.tsx';
 import { ACTION_TEXT, type ClickTarget, type Place } from './interaction.ts';
 import {
   MAX_BAR_BUCKETS,
@@ -74,7 +75,37 @@ import { ChainBody, EventStripBody, HeatmapWeekBody, LayersBody, PhaseBody, delt
 export const GRID_ROW_PX = 52;
 export const GRID_GAP_PX = 12;
 /** 위젯 머리줄 + 본문 안쪽 여백(px). */
-const FRAME_CHROME_PX = 40 + 20;
+/**
+ * 0건이면 그림 대신 이유 한 줄을 그리는 그림(J46). 숫자 타일(0은 값이다)·보조 질의 그림(단계 잇기·전중후 — 자기 빈 문구가 있다)은 뺀다.
+ */
+const EMPTY_REASON_KINDS: ReadonlySet<string> = new Set(['top_table', 'list', 'bar', 'line', 'stacked_bar', 'mirror_area', 'matrix', 'gantt', 'heatmap_week']);
+
+/** 0건 이유를 다는 원천 — 로그 원천만. 장비 상태·알람 목록의 0건(끊긴 장비 없음·열린 알람 없음)은 그 자체가 답이라 예전 문구 그대로다. */
+const RECORD_SOURCES: ReadonlySet<string> = new Set(['stats', 'search']);
+
+/** 원천 질의의 IR 필터(펼친 것 — 범위·상수) + 이 자리 알약. 레코드 원천(`stats`·`search`)만. */
+function emptyFilterNodes(widget: ContentWidget, extra: readonly unknown[]): unknown[] {
+  if (widget.source.kind !== 'stats' && widget.source.kind !== 'search') return [];
+  return [widget.source.request['filter'], ...extra].filter((node) => node !== null && node !== undefined);
+}
+
+/** "조건 보기"에 보일 DSL 글. 옮기지 못하는 노드는 빼지 않고 "…"로 둔다(조건이 없어 보이지 않게). */
+function conditionDsl(widget: ContentWidget, extra: readonly unknown[]): string {
+  return emptyFilterNodes(widget, extra)
+    .map((node) => irToDsl(node) ?? '…')
+    .join(' AND ');
+}
+
+/** 같은 조건으로 검색을 연다(조건 보기의 "검색에서 열기"). 레코드 원천이 아니면 `null`. */
+function emptySearchHref(widget: ContentWidget, context: DrillContext, extra: readonly unknown[]): string | null {
+  if (widget.source.kind !== 'stats' && widget.source.kind !== 'search') return null;
+  if (widget.source.kind === 'stats' && widget.source.request['source'] !== undefined && widget.source.request['source'] !== 'records') return null;
+  const filter = widget.source.request['filter'] ?? null;
+  return searchHref({ pass: [], filter: filter as Record<string, unknown> | null, time: 'board' }, {}, context, extra).href;
+}
+
+/** 카드 머리(40) + 질문 한 줄(18, J46) + 몸 안쪽 여백(20). */
+const FRAME_CHROME_PX = 40 + 18 + 20;
 /** 범례 한 줄 자리(px). */
 const LEGEND_PX = 26;
 /**
@@ -313,12 +344,16 @@ export function WidgetView(props: WidgetViewProps) {
               {line}
             </span>
           ))}
-          <span>{widget.question}</span>
           {widget.basis === 'raw' && <span className="cb-widget__hint"> 원본 로그에서 계산한다 — 기간이 길면 느릴 수 있다.</span>}
           {daily && <span className="cb-widget__hint"> 개체 상태 표에서 날 단위로 읽는다 — 짧은 기간도 그날 전체를 센다.</span>}
           {target !== null && <span className="cb-widget__hint"> 누르면 {target} 간다.</span>}
           {interactor !== null && (
-            <span className="cb-widget__hint"> 값을 누르면 이 화면을 그 값으로 거른다(되돌리기 Ctrl+Z). 오른쪽 누르기·Shift+F10 = 동작 메뉴.</span>
+            <span className="cb-widget__hint">
+              {widget.interaction?.defaults.value === 'peek'
+                ? ' IP·공격명 같은 개체 값을 누르면 옆 패널, 유형·심각도 같은 범주 값을 누르면 이 화면을 그 값으로 거른다(되돌리기 Ctrl+Z).'
+                : ' 값을 누르면 이 화면을 그 값으로 거른다(되돌리기 Ctrl+Z).'}{' '}
+              오른쪽 누르기·Shift+F10 = 동작 메뉴.
+            </span>
           )}
           {load.data?.meta !== null && load.data?.meta !== undefined && (
             <span className="cb-widget__hint">
@@ -382,6 +417,12 @@ export function WidgetView(props: WidgetViewProps) {
           )}
         </span>
       </header>
+      {widget.question.length > 0 && (
+        // G8(J46): 카드가 답하는 질문을 ⓘ 안이 아니라 제목 아래 한 줄로 늘 보인다. 넘치면 자르고 전체는 title로.
+        <p className="cb-widget__question" title={widget.question}>
+          {widget.question}
+        </p>
+      )}
       <div className="cb-widget__body">
         {viz === null ? (
           <div className="cb-placeholder">이 콘솔이 그릴 수 없는 위젯이다 ({String(widget.viz['kind']).slice(0, 32)})</div>
@@ -402,6 +443,15 @@ export function WidgetView(props: WidgetViewProps) {
           </div>
         ) : load.data === null ? (
           <Skeleton label={`${widget.title} 불러오는 중`} block={viz.kind !== 'stat'} lines={1} />
+        ) : EMPTY_REASON_KINDS.has(viz.kind) && RECORD_SOURCES.has(widget.source.kind) && visibleRows.length === 0 ? (
+          <EmptyReason
+            widget={widget}
+            scopeCodes={props.viewTypeCodes ?? null}
+            range={load.data.range}
+            rawRows={load.data.rows.length}
+            conditionText={conditionDsl(widget, conditions.extra ?? [])}
+            searchHref={context === null ? null : emptySearchHref(widget, context, conditions.extra ?? [])}
+          />
         ) : (
           <VizBody
             viz={viz}

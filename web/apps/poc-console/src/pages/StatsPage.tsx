@@ -67,6 +67,7 @@ import { labelOf } from '../search/catalog.ts';
 import { fieldLabel } from '../alerts/model.ts';
 import { useDeviceDirectory } from '../alerts/data.ts';
 import { CompareResult } from '../components/CompareResult.tsx';
+import { engineToolsEnabled } from '../tools.ts';
 import { deltaBadge } from '../content/S11Views.tsx';
 import {
   BUILDER_PRESETS,
@@ -129,6 +130,7 @@ export function StatsPage() {
     // 통계는 범위(장비·모듈)를 고르지 않는다. 검색이 고른 범위는 그대로 두고 기간만 바꾼다.
     writeContext({ timeRange, scope: readContext()?.scope ?? EMPTY_SCOPE });
   }, [timeRange]);
+  const engineTools = useMemo(() => engineToolsEnabled(), []);
   const [engine, setEngine] = useState<EngineSelection>('clickhouse');
   const [form, setForm] = useState<BuilderForm>(DEFAULT_BUILDER);
   const [dsl, setDsl] = useState('');
@@ -270,13 +272,18 @@ export function StatsPage() {
       }
     >
       <PageTools>
-        <SegmentedControl
-          ariaLabel="엔진 선택"
-          value={engine}
-          options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
-          onChange={setEngine}
-        />
-        <span className="page-tools__sep" aria-hidden="true" />
+        {engineTools && (
+          // SS-D24: 엔진 고르기·비교는 개발 빌드(또는 VITE_ENGINE_TOOLS=1)에서만.
+          <>
+            <SegmentedControl
+              ariaLabel="엔진 선택"
+              value={engine}
+              options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
+              onChange={setEngine}
+            />
+            <span className="page-tools__sep" aria-hidden="true" />
+          </>
+        )}
         <PopoverButton label="예제 질의" icon="folder-open" panelLabel="예제 질의 (Q2·Q7~Q11)" align="end" width={320}>
           {(close) => (
             <StatsExamples
