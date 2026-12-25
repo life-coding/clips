@@ -39,6 +39,8 @@ var openapiFiles = []string{
 	"access.yaml",
 	// H38: 보고서 생성·이력·받기·예약 (docs/spec/report.md 확정 v1 §4.8)
 	"reports.yaml",
+	// OP2: 시스템 정보·설정 백업·복원 (docs/spec/operations.md 확정 v1 §4.6·§4.8, 작업 후보 T3)
+	"system.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -90,6 +92,15 @@ var requiredPaths = map[string][]string{
 		"/api/v1/reports/schedules/{scheduleId}",
 		"/api/v1/reports/schedules/{scheduleId}/test",
 		"/api/v1/reports/schedule-tests",
+	},
+	// OP2: operations.md §5 T3(백업 API)·T12(시스템 정보)
+	"system.yaml": {
+		"/api/v1/system/info",
+		"/api/v1/system/backups",
+		"/api/v1/system/backups/uploads",
+		"/api/v1/system/backups/{backupId}",
+		"/api/v1/system/backups/{backupId}/file",
+		"/api/v1/system/restore",
 	},
 	"ingest.yaml": {
 		"/api/v1/ingest/raw",
