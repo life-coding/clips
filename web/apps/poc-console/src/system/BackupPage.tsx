@@ -118,7 +118,7 @@ export function BackupPage() {
         <section className="bk-done" role="status">
           <h2>설정을 복원했다</h2>
           <p>
-            {restored.device_name}에서 {instantText(restored.created_at)}에 만든 백업(판 {restored.product_version})으로 장비·리스너·로그 유형·알람·전송·계정·보고서 예약을
+            {restored.device_name}에서 {instantText(restored.created_at)}에 만든 백업(판 {restored.product_version})으로 장비·리스너·로그 유형·알람·전송·계정·저장된 검색·보고서 예약을
             통째로 바꿨다. <strong>모든 세션이 끊겼다</strong> — 백업의 계정으로 다시 로그인한다.
           </p>
           {(restored.secrets_missing ?? 0) > 0 && (
@@ -158,7 +158,7 @@ export function BackupPage() {
             span={12}
             title="설정 백업"
             meta={backups.data === null ? undefined : `${list.length} / 보관 ${backups.data.keep}개`}
-            hint="장비·리스너·로그 유형·알람 룰·알림 채널·전송 규칙·계정·보안 정책·보고서 예약을 파일 하나로 묶어 백업 암호로 잠근다. 감사 기록·알람 이력은 넣지 않는다. 설정 파일은 참고 사본만 들어가고 복원하지 않는다."
+            hint="장비·리스너·로그 유형·알람 룰·알림 채널·전송 규칙·계정·보안 정책·저장된 검색·보고서 예약을 파일 하나로 묶어 백업 암호로 잠근다. 감사 기록·알람 이력은 넣지 않는다. 설정 파일은 참고 사본만 들어가고 복원하지 않는다."
             actions={
               <span className="lp-actions">
                 <Button

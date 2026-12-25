@@ -431,6 +431,8 @@ public final class DeviceRegistry {
             try {
                 changeLog.lock(tx);
                 committed = work.run(tx);
+                // 걸어 둔 감사가 있으면 같은 트랜잭션에 넣는다(작업 P5, AC-N10). 감사를 못 쓰면 예외 → 아래에서 변경까지 되돌린다.
+                dev.clipsplatform.platform.audit.TransactionAudit.beforeCommit(tx, committed.value());
                 tx.commit();
             } catch (SQLException | RegistryRejection | RuntimeException e) {
                 rollback(tx, e);

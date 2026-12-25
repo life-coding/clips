@@ -8,7 +8,10 @@ import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrWriter;
 import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -32,7 +35,7 @@ final class DslParse {
     }
 
     /**
-     * 본문 {@code {"dsl": "..."}}을 해석해 {@code {"filter": <IR 노드> | null}} 본문을 만든다.
+     * 본문 {@code {"dsl": "..."}}을 해석해 {@code {"filter": <IR 노드> | null, "bare_values": [...]}} 본문을 만든다.
      *
      * @param body 요청 본문
      * @return QueryParseResponse JSON 글
@@ -42,10 +45,28 @@ final class DslParse {
     String write(JsonObject body) throws QueryException {
         JsonRequests.allowOnly(body, "", MEMBERS);
         Json dsl = body.find("dsl").orElseThrow(() -> JsonRequests.badRequest("/dsl", "dsl이 없다"));
-        Optional<FilterNode> filter = parser.parse(JsonRequests.string(dsl, "/dsl"));
+        DslParser.Parsed parsed = parser.parseDetailed(JsonRequests.string(dsl, "/dsl"));
+        Optional<FilterNode> filter = parsed.filter();
         return JsonObject.builder()
                 .put("filter", filter.<Json>map(IrWriter::write).orElseGet(Json::ofNull))
+                .put("bare_values", bareValues(parsed.bareValues()))
                 .build()
                 .toJson();
+    }
+
+    /** 맨 값마다 어느 필드에서 찾았는지(data-query.yaml {@code BareValue}, spec/dsl/README.md §11.5). */
+    private static JsonArray bareValues(List<DslParser.BareValue> values) {
+        List<Json> items = new ArrayList<>(values.size());
+        for (DslParser.BareValue value : values) {
+            items.add(JsonObject.builder()
+                    .put("value", value.value())
+                    .put("shape", value.shape().wire())
+                    .put("line", value.line())
+                    .put("column", value.column())
+                    .put("length", value.length())
+                    .put("fields", JsonArray.of(value.fields().stream().map(Json::of).toList()))
+                    .build());
+        }
+        return JsonArray.of(items);
     }
 }

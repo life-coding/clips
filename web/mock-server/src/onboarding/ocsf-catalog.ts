@@ -127,6 +127,22 @@ const CLASSES: readonly OcsfClass[] = [
     ],
   },
   {
+    // 자체 확장 class(장비 지표, 내부 class_uid 5999, ADR-0011 §6). 등록 카탈로그에도 담는다(J44, lead 결정 2026-12-25).
+    class_uid: 5999,
+    name: 'Device Metrics (provisional)',
+    category_uid: 5,
+    category_name: 'Discovery',
+    activities: [{ id: 1, name: 'Report' }],
+    attributes: [
+      ...BASE,
+      attr('cpu_usage', 'cpu_usage', 'double', 'optional'),
+      attr('memory_usage', 'memory_usage', 'double', 'optional'),
+      attr('disk_usage', 'disk_usage', 'double', 'optional'),
+      attr('session_count', 'session_count', 'int64', 'optional'),
+      attr('interface_name', 'interface_name', 'string', 'optional'),
+    ],
+  },
+  {
     class_uid: 6003,
     name: 'API Activity',
     category_uid: 6,

@@ -237,3 +237,33 @@
 .ob-scroll-lg > .ds-table-wrap {
   max-height: 420px;
 }
+
+/* J44: 제안 근거 한 줄. 낮은 확신도는 경고 색으로 강조한다(색은 문제가 있을 때만, J4). */
+.ob-field__why {
+  margin: var(--space-1) 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ob-field__why--low {
+  color: var(--status-serious);
+}
+.ob-paste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ob-paste textarea {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  resize: vertical;
+}
+.ob-paste__split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}

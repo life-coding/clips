@@ -18,6 +18,11 @@
  *
  * 1 GiB에 닿아 끊긴 작업은 `partially_succeeded`다. **받을 파일이 있고 전부가 아닐 뿐**이라, 받기 단추를
  * 그대로 두고 "어디까지 나갔는지"와 이어받는 방법을 함께 보인다.
+ *
+ * ## 시작 전에 크기를 보인다 (J42, SR-G4)
+ *
+ * 팝오버를 열면 서버가 어림한 크기("약 N MiB")를 보인다. 만들기의 사전 검사와 **같은 계산**이라(H29 추정기), 1 GiB를 넘는다고
+ * 나오면 시작해도 거절된다 — 시작하기 전에 기간·조건을 좁히게 한다. 서버가 모르면(5초 상한, 엔진이 건수를 모름) 모른다고 적는다.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -26,12 +31,14 @@ import {
   cancelJob,
   createExport,
   downloadable,
+  estimateLogExport,
   exportDownloadUrl,
   formatBytes,
   getJob,
   newRequestId,
   running,
   type ExportJobResult,
+  type LogExportEstimate,
   type Job,
   type LogExportFormat,
   type LogExportTarget,
@@ -134,6 +141,8 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
             <strong>조건 전체</strong>가 대상이다.
           </p>
 
+          <ExportEstimate dsl={dsl} timeRange={timeRange} engine={engine} target={target} />
+
           <Choice legend="무엇을" options={TARGETS} value={target} onChange={setTarget} disabled={busy} />
           <Choice legend="어떤 모양으로" options={FORMATS} value={format} onChange={setFormat} disabled={busy} />
 
@@ -154,6 +163,70 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
         </div>
       )}
     </PopoverButton>
+  );
+}
+
+/** 팝오버가 열려 있는 동안 조건이 바뀌면 다시 어림한다. 열 때마다 한 번 — 입력마다 묻지 않는다(조건은 실행해야 바뀐다). */
+function ExportEstimate({
+  dsl,
+  timeRange,
+  engine,
+  target,
+}: {
+  readonly dsl: string;
+  readonly timeRange: TimeRange;
+  readonly engine: string | undefined;
+  readonly target: LogExportTarget;
+}) {
+  const [estimate, setEstimate] = useState<{ key: string; value: LogExportEstimate | null; error: unknown } | null>(null);
+  const key = `${target}|${dsl}|${timeRange.from}|${timeRange.to}|${engine ?? ''}`;
+  useEffect(() => {
+    const controller = new AbortController();
+    estimateLogExport(
+      { target, dsl, time_range: timeRange, ...(engine === undefined ? {} : { engine }) },
+      { signal: controller.signal },
+    ).then(
+      (value) => setEstimate({ key, value, error: null }),
+      (error: unknown) => {
+        if (!controller.signal.aborted) setEstimate({ key, value: null, error });
+      },
+    );
+    return () => controller.abort();
+    // key가 조건 전체를 대표한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (estimate === null || estimate.key !== key) {
+    return (
+      <p className="exp__estimate exp__estimate--pending" role="status">
+        크기를 어림하는 중…
+      </p>
+    );
+  }
+  if (estimate.value === null) {
+    return (
+      <p className="exp__estimate" role="status">
+        크기를 어림하지 못했다. 시작하면 서버가 다시 본다.
+      </p>
+    );
+  }
+  const { estimated_bytes: bytes, limit_bytes: limit, exceeds_limit: exceeds, range_clamped: clamped } = estimate.value;
+  return (
+    <p className={exceeds ? 'exp__estimate exp__estimate--over' : 'exp__estimate'} role="status">
+      {bytes === null ? (
+        <>크기를 어림할 수 없다(엔진이 건수를 모르거나 5초 안에 세지 못했다).</>
+      ) : (
+        <>
+          약 <strong>{formatBytes(bytes)}</strong>
+          {exceeds ? (
+            <> — 상한 {formatBytes(limit)}을 넘는다. 기간을 좁히거나 조건을 더한다.</>
+          ) : (
+            <> · 상한 {formatBytes(limit)}</>
+          )}
+        </>
+      )}
+      {clamped && <> 보관 기간 밖 부분은 뺐다.</>}
+    </p>
   );
 }
 

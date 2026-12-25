@@ -1165,3 +1165,294 @@ td.disc-doc__actions {
   gap: var(--ds-space-2);
   align-items: center;
 }
+
+/* --- J42 검색 편의: 자동완성 목록, 맨 값 알약, 진행 표시, 검색 기록, 크기 어림, 옆 패널 --- */
+
+.qa-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+  padding: 2px 0;
+}
+
+.qa-list__head,
+.qa-list__foot {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.qa-list__keys {
+  margin-left: auto;
+}
+
+.qa-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 3px var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.qa-item:hover,
+.qa-item--active {
+  background: var(--surface-hover);
+}
+
+.qa-item--active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.qa-item__name {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qa-item__hint,
+.qa-item__code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.qa-item__count {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.qa-bare {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+}
+
+.qa-bare__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.qa-bare__value {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.qa-bare__field {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.qa-bare__field:hover {
+  border-color: var(--accent);
+}
+
+.qa-bare__hint {
+  color: var(--text-muted);
+}
+
+.disc__progress {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.disc__progress--slow {
+  color: var(--text-primary);
+}
+
+/* 끝을 모르는 막대 — 진행률을 지어내지 않는다(서버가 주지 않는다). */
+.disc__progress-bar {
+  position: relative;
+  width: 96px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--border-hairline);
+}
+
+.disc__progress-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: disc-progress 1.2s ease-in-out infinite;
+}
+
+.disc__progress--slow .disc__progress-bar::after {
+  background: var(--status-warning);
+}
+
+@keyframes disc-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disc__progress-bar::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}
+
+.hist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.hist__save {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.hist__name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hist__label,
+.hist__sub {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.hist__share {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--control-height, 28px);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.hist__note,
+.hist__empty {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.hist__list {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hist__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hist__open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hist__open:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.hist__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+
+.hist__title--mono {
+  font-family: var(--font-mono);
+}
+
+.hist__meta {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.hist__badge {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.exp__estimate {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.exp__estimate--pending {
+  color: var(--text-muted);
+}
+
+.exp__estimate--over {
+  color: var(--status-critical);
+}
+
+/* 검색 화면의 옆 패널은 문서 플라이아웃과 같은 자리(오른쪽)다. 알람 화면의 패널 모양을 그대로 쓴다. */
+.search-logpanel {
+  z-index: 45;
+}

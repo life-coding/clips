@@ -33,6 +33,7 @@ export function listAuditEvents(params: AuditQuery, options?: RequestOptions): P
       from: params.from,
       to: params.to,
       actor_id: params.actor_id,
+      resource_type: params.resource_type,
       actions: params.actions === undefined || params.actions.length === 0 ? undefined : params.actions.join(','),
       outcome: params.outcome,
       cursor: params.cursor,

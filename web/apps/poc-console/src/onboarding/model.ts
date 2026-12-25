@@ -14,6 +14,7 @@ import {
   type LogSample,
   type MappingDocument,
   type MappingIssue,
+  type MappingSuggestion,
   type OcsfClass,
   type ScalarValue,
 } from '@web/api-client';
@@ -194,6 +195,8 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
 export type OnboardingView =
   | { readonly kind: 'list'; readonly tab: 'candidates' | 'registered' }
+  /** 새 형식: 샘플 붙여넣기에서 시작한다(J44). */
+  | { readonly kind: 'paste' }
   | { readonly kind: 'candidate'; readonly candidateId: string }
   | { readonly kind: 'logType'; readonly logTypeId: string };
 
@@ -207,6 +210,7 @@ export function readView(hash: string): OnboardingView {
   const logTypeId = params.get('t');
   if (candidateId !== null && ID.test(candidateId)) return { kind: 'candidate', candidateId };
   if (logTypeId !== null && ID.test(logTypeId)) return { kind: 'logType', logTypeId };
+  if (params.get('new') === 'paste') return { kind: 'paste' };
   return { kind: 'list', tab: params.get('tab') === 'registered' ? 'registered' : 'candidates' };
 }
 
@@ -218,9 +222,48 @@ export function viewHref(view: OnboardingView): string {
       return `#${ONBOARDING_PATH}?c=${encodeURIComponent(view.candidateId)}`;
     case 'logType':
       return `#${ONBOARDING_PATH}?t=${encodeURIComponent(view.logTypeId)}`;
+    case 'paste':
+      return `#${ONBOARDING_PATH}?new=paste`;
     default: {
       const unreachable: never = view;
       throw new Error(`모르는 화면: ${JSON.stringify(unreachable)}`);
     }
   }
+}
+
+// ---------- 제안 수락률(J44) ----------
+
+/**
+ * 제안 수락률: 제안이 OCSF로 보낸 줄(`promote`·`path_only`) 중 관리자가 고치지 않은 줄의 비율.
+ * 목표(MG IN-K4 "80% 이상 자동 매핑")를 화면에서 관리자가 직접 본다. 제안이 없거나 보낸 줄이 없으면 `null`.
+ */
+export function acceptance(
+  suggestion: MappingSuggestion | null,
+  mapping: MappingDocument,
+  edited: ReadonlySet<number>,
+): { readonly suggested: number; readonly accepted: number; readonly ratio: number | null } {
+  if (suggestion === null) return { suggested: 0, accepted: 0, ratio: null };
+  let suggested = 0;
+  let accepted = 0;
+  mapping.fields.forEach((field, index) => {
+    if (field.from.length !== 1) return;
+    const entry = suggestion.field_suggestions.find((item) => item.source === field.from[0]);
+    if (entry === undefined) return;
+    const disposition = entry.disposition ?? (entry.target_path === null ? 'unmapped' : 'promote');
+    if (disposition === 'unmapped' || disposition === 'drop') return;
+    suggested += 1;
+    if (!edited.has(index)) accepted += 1;
+  });
+  return { suggested, accepted, ratio: suggested === 0 ? null : accepted / suggested };
+}
+
+/** 붙여넣은 샘플에서 초안에 함께 저장할 것: 앞에서부터 초안 상한(20건·64 KiB) 안에서. */
+export function draftSamplesFrom(samples: readonly LogSample[]): LogSample[] {
+  let chosen: readonly LogSample[] = [];
+  for (const sample of samples) {
+    const result = toggleSample(chosen, sample);
+    if (result.rejected !== null) break;
+    chosen = result.selected;
+  }
+  return [...chosen];
 }

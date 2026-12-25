@@ -6,7 +6,7 @@
  *
  * 질의 글자는 사용자 입력이다. 그대로 서버에 보내고 화면에는 React가 이스케이프한 글자로만 보인다.
  */
-import { useRef, type ReactNode, type Ref } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { Icon } from './icons.tsx';
 import { MenuList, Popover, usePopover, type MenuItem } from './Popover.tsx';
 
@@ -51,6 +51,16 @@ export interface QueryInputProps {
   readonly highlight?: (value: string) => ReactNode;
   /** 언어 표식 옆의 도움말 자리(문법 표 등). */
   readonly help?: ReactNode;
+  /**
+   * 키를 먼저 본다(자동완성 목록의 위·아래·Enter·Esc — J42). 참을 돌려주면 처리한 것이라 기본 동작(Enter = 실행)을 하지 않는다.
+   */
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  /** 커서 자리(UTF-16 색인)가 바뀔 때. 자동완성이 "지금 치는 낱말"을 찾는 데 쓴다. */
+  readonly onCaret?: (index: number) => void;
+  /** 칸 바로 아래에 겹쳐 그릴 것(자동완성 목록). 칸과 같은 폭이다. */
+  readonly overlay?: ReactNode;
+  /** 칸이 포커스를 얻거나 잃을 때(자동완성 목록은 칸에 포커스가 있을 때만 보인다). */
+  readonly onFocusChange?: (focused: boolean) => void;
 }
 
 /**
@@ -67,6 +77,10 @@ export function QueryInput({
   language,
   highlight,
   help,
+  onKeyDown,
+  onCaret,
+  overlay,
+  onFocusChange,
 }: QueryInputProps) {
   const backdrop = useRef<HTMLPreElement | null>(null);
   const field = (
@@ -79,12 +93,22 @@ export function QueryInput({
       maxLength={maxLength}
       placeholder={placeholder}
       aria-label={label}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => {
+        onChange(event.target.value);
+        onCaret?.(event.target.selectionStart);
+      }}
+      onSelect={(event) => onCaret?.(event.currentTarget.selectionStart)}
+      onFocus={() => onFocusChange?.(true)}
+      onBlur={() => onFocusChange?.(false)}
       onScroll={(event) => {
         // 내용이 칸보다 길면 textarea가 스크롤한다 — 뒤의 강조도 같이 움직인다.
         if (backdrop.current !== null) backdrop.current.scrollTop = event.currentTarget.scrollTop;
       }}
       onKeyDown={(event) => {
+        if (onKeyDown?.(event) === true) {
+          event.preventDefault();
+          return;
+        }
         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
         event.preventDefault();
         onSubmit();
@@ -108,6 +132,7 @@ export function QueryInput({
       )}
       {help !== undefined && <span className="ds-queryinput__help">{help}</span>}
       {language !== undefined && <span className="ds-queryinput__lang">{language}</span>}
+      {overlay !== undefined && overlay !== null && <div className="ds-queryinput__overlay">{overlay}</div>}
     </div>
   );
 }

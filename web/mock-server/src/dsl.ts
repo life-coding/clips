@@ -18,6 +18,7 @@
  */
 import { FIELDS_BY_NAME, resolveFieldName } from './catalog.ts';
 import { dslParseError, HttpProblem, unknownField, type ProblemItem } from './problems.ts';
+import { bareRule, classifyBareValue, cidrBounds, MAX_BARE_VALUE_LENGTH, type BareShape } from './bare-values.ts';
 import { buildPattern, MAX_LENGTH, MAX_PATTERN_NODES, PatternFault, patternLength, type PatternOp } from './text-pattern.ts';
 
 /** DSL 길이 상한. data-query.yaml의 `dsl.maxLength`와 같다. */
@@ -285,9 +286,27 @@ function literal(field: string, token: Token): Node {
   return typeMismatch(`${field}에 맞지 않는 값이다`, token, `${field}은(는) ${types.join('·')} 필드다`, token.text);
 }
 
+/** 맨 값 하나의 해석(data-query.yaml `BareValue`, spec/dsl §11.5). */
+export interface MockBareValue {
+  readonly value: string;
+  readonly shape: Exclude<BareShape, 'number'>;
+  readonly line: number;
+  readonly column: number;
+  readonly length: number;
+  readonly fields: readonly string[];
+}
+
+/** 연산자 자리를 여는 토큰인가(§11.1) — 아니면 앞 낱말은 맨 값이다. */
+function startsOperator(token: Token | undefined): boolean {
+  if (token === undefined) return false;
+  if (token.kind === 'op' || token.kind === 'colon' || token.kind === 'tilde') return true;
+  return token.kind === 'term' && (token.text.toUpperCase() === 'IN' || TEXT_OPS.has(token.text.toLowerCase()));
+}
+
 class Parser {
   private at = 0;
   private patterns = 0;
+  readonly bareValues: MockBareValue[] = [];
 
   constructor(
     private readonly tokens: readonly Token[],
@@ -354,6 +373,7 @@ class Parser {
       this.next();
       return node;
     }
+    if (this.isBare(token)) return this.bare(token);
     if (token.kind !== 'term') fail('필드 이름이 와야 한다', token, '필드 이름이 와야 한다', token.text);
     if (token.text === '_exists_') {
       const colon = this.next();
@@ -384,6 +404,50 @@ class Parser {
     const op = { '=': 'eq', '!=': 'ne', '<': 'lt', '<=': 'lte', '>': 'gt', '>=': 'gte' }[operator.text];
     if (op === undefined) fail('연산자를 읽을 수 없다', operator, '모르는 연산자', operator.text);
     return { op, field, value: lit };
+  }
+
+  /** 따옴표 글이거나, 낱말 뒤에 연산자가 없다(§11.1). `_exists_`와 묶음 키워드는 아니다. */
+  private isBare(token: Token): boolean {
+    if (token.kind === 'quoted') return true;
+    if (token.kind !== 'term' || token.text === '_exists_') return false;
+    if (['AND', 'OR', 'NOT'].includes(token.text.toUpperCase())) return false;
+    return !startsOperator(this.peek());
+  }
+
+  /** 맨 값 → 후보 필드의 or 묶음(§11.3). 지금 필드 목록에 없는 후보는 건너뛴다. */
+  private bare(token: Token): Node {
+    const value = token.text;
+    if (token.kind === 'term' && (value.includes('*') || value.includes('?'))) {
+      fail('필드 없는 값에는 무늬를 쓸 수 없다', token, "필드 없는 값에는 무늬(*, ?)를 쓸 수 없다. 'url : login*'처럼 필드를 적거나, 글자 그대로면 따옴표로 감싼다", value);
+    }
+    if (value.length === 0 || value.length > MAX_BARE_VALUE_LENGTH) {
+      fail(`값 길이는 1~${MAX_BARE_VALUE_LENGTH}자다`, token, `필드 없는 값의 길이는 1~${MAX_BARE_VALUE_LENGTH}자다`, value);
+    }
+    const shape = classifyBareValue(value);
+    const rule = bareRule(shape);
+    if (shape === 'number' || rule.fields.length === 0) {
+      fail(rule.reason ?? '필드를 적는다', token, rule.reason ?? '필드를 적는다', value);
+    }
+    const nodes: Node[] = [];
+    const used: string[] = [];
+    for (const candidate of rule.fields) {
+      const name = resolveFieldName(candidate.field);
+      if (name === null) continue;
+      used.push(name);
+      if (candidate.match === 'contains') {
+        nodes.push({ op: 'contains', field: name, value, case_sensitive: false });
+      } else if (candidate.match === 'cidr_range') {
+        const [from, to] = cidrBounds(value);
+        nodes.push({ op: 'range', field: name, from: { type: 'ip', value: from }, to: { type: 'ip', value: to }, include_to: true });
+      } else {
+        nodes.push({ op: 'eq', field: name, value: literal(name, token) });
+      }
+    }
+    if (nodes.length === 0) fail('찾을 필드가 없다', token, `이 값(${rule.label})을 찾을 필드가 지금 필드 목록에 없다. 필드를 적는다`, value);
+    // 따옴표 글의 end는 닫는 따옴표 자리, 낱말의 end는 마지막 글자 바로 뒤다.
+    const length = token.kind === 'quoted' ? token.end - token.column + 1 : token.end - token.column;
+    this.bareValues.push({ value, shape, line: token.line, column: token.column, length, fields: used });
+    return nodes.length === 1 ? (nodes[0] as Node) : { op: 'or', nodes };
   }
 
   private field(token: Token): string {
@@ -525,12 +589,19 @@ class Parser {
  * @throws HttpProblem `dsl-parse-error`·`unknown-field`·`field-type-mismatch`·`invalid-pattern`·`query-too-complex` (줄·열 담음)
  */
 export function parseMockDsl(dsl: string): Record<string, unknown> | null {
+  return parseMockDslDetailed(dsl).filter;
+}
+
+/** `parseMockDsl`과 같고 맨 값의 해석(`bare_values`)을 함께 돌려준다(J42). */
+export function parseMockDslDetailed(dsl: string): { filter: Record<string, unknown> | null; bareValues: MockBareValue[] } {
   if (dsl.length > MAX_DSL_LENGTH) {
     fail(`DSL이 상한(${MAX_DSL_LENGTH}자)을 넘었다`, { line: 1, column: MAX_DSL_LENGTH }, '길이 상한 초과');
   }
   const tokens = new Lexer(dsl).run();
-  if (tokens.length === 0) return null;
+  if (tokens.length === 0) return { filter: null, bareValues: [] };
   const lines = dsl.split('\n');
   const end = { line: lines.length, column: (lines.at(-1) ?? '').length + 1 };
-  return new Parser(tokens, end).parse();
+  const parser = new Parser(tokens, end);
+  const filter = parser.parse();
+  return { filter, bareValues: parser.bareValues };
 }

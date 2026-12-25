@@ -49,6 +49,34 @@ done </etc/clips/secrets/server.env
 if grep -qF -- "$(cat "$pw_file")" /var/log/clips-install.log; then fail "1회용 비밀번호가 설치 로그에 있다"; fi
 ok "비밀 값 노출 없음(설치 로그·저널·설정 파일), 비밀 파일 0600"
 
+# 3b. 감사 본체 계정(작업 P5, AC-N9): server가 감사 전용 계정으로 기동했고, 그 계정으로는 감사 표를 지우거나 고칠 수 없다.
+#     로그 서비스 계정도 감사 DB에 닿지 않는다. 자격 증명은 헤더 파일로만 넘긴다(argv에 남기지 않는다).
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_PASSWORD=' /etc/clips/secrets/server.env || fail "감사 계정 비밀번호가 server.env에 없다"
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/server.env || fail "감사 관리 계정 비밀번호가 없다"
+ch_as() { # <계정> <비밀 값 키> <문>
+  local headers value
+  value="$(grep "^$2=" /etc/clips/secrets/server.env | cut -d= -f2-)"
+  headers="$(mktemp /run/check.XXXXXX)"
+  printf 'X-ClickHouse-User: %s
+X-ClickHouse-Key: %s
+' "$1" "$value" >"$headers"
+  curl -sS --max-time 30 -H @"$headers" --data-binary "$3" http://127.0.0.1:8123/ || true
+  rm -f "$headers"
+}
+for _ in $(seq 1 30); do
+  [ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event")" = 1 ] && break
+  sleep 1
+done
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event")" = 1 ] || fail "server가 감사 표를 만들지 않았다"
+ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event" | grep -qE '^[0-9]+$'   || fail "감사 계정이 감사 표를 읽지 못한다"
+for statement in "ALTER TABLE audit.audit_event DELETE WHERE 1" "ALTER TABLE audit.audit_event UPDATE reason = 'x' WHERE 1"   "TRUNCATE TABLE audit.audit_event" "DROP TABLE audit.audit_event"   "ALTER TABLE audit.audit_event MODIFY TTL toDateTime(occurred_at) + INTERVAL 1 DAY"; do
+  ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "$statement" | grep -q 'ACCESS_DENIED' || fail "감사 계정이 거부되지 않았다: $statement"
+done
+ch_as logs_svc DATA_STORE_CLICKHOUSE_PASSWORD "DROP TABLE audit.audit_event" | grep -q 'ACCESS_DENIED'   || fail "로그 서비스 계정이 감사 표를 지울 수 있다"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event")" = 1 ] || fail "감사 표가 사라졌다"
+journalctl --namespace='*' --no-pager -o cat | grep -q '계정 전용(추가만)' || fail "server가 감사 전용 계정으로 뜨지 않았다(저널)"
+ok "감사 계정: 지우기·고치기·TTL 바꾸기·표 지우기 거부(ACCESS_DENIED), 로그 계정도 거부, server는 전용 계정"
+
 # 4. cgroup 상한(프로파일 S)과 실행 계정.
 [ "$(systemctl show -p MemoryMax --value clips-ingest)" = $((1536 * 1024 * 1024)) ] || fail "ingest MemoryMax"
 [ "$(systemctl show -p CPUWeight --value clips-ingest)" = 1000 ] || fail "ingest CPUWeight"

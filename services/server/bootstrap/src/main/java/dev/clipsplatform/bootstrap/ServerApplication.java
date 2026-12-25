@@ -22,6 +22,7 @@ import dev.clipsplatform.data.query.fields.LayeredFieldRegistry;
 import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.memory.MemoryRecord;
+import dev.clipsplatform.data.query.saved.JdbcSavedSearchStore;
 import dev.clipsplatform.platform.backup.Backups;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -133,6 +134,14 @@ final class ServerApplication implements AutoCloseable {
         }
         QueryApi api = new QueryApi(executor, fields, access.identity(), dictionaries,
                 SearchPresets.load(dictionaries, fields), contentBoards);
+        // 저장된 검색(J42): 설정 저장소와 같은 DB의 data.saved_search. 없으면 꽂지 않고 그 API가 503이다. 마이그레이션이 실패하면 기동을
+        // 멈춘다 — 운영자가 PostgreSQL을 구성했는데 저장 검색만 조용히 503이 되면 원인을 찾기 어렵다.
+        try {
+            store.ifPresent(opened -> api.useSavedSearches(JdbcSavedSearchStore.open(opened.dataSource()), clock));
+        } catch (RuntimeException e) {
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
         // 작업 실행·감사·내보내기(ADR-0007·0006, SS-D17). PostgreSQL이 있어야 작업 저장소를 만들 수 있다 —
         // 없으면 꽂지 않고, 내보내기 API가 503을 준다(QueryApi.route).
         Optional<JobAssembly> jobs = store.map(opened -> JobAssembly.start(
@@ -178,7 +187,9 @@ final class ServerApplication implements AutoCloseable {
         try {
             ops = OpsApi.start(config.ops(), metrics::json, clock, store.map(opened -> new OpsApi.ConfigWiring(
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
-                    opened.health()::rows)));
+                    opened.health()::rows,
+                    // 수신 설정·장비 변경의 감사를 변경과 같은 트랜잭션에 넣는다(작업 P5). platform 스키마는 작업 조립이 이미 올렸다.
+                    Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())))));
         } catch (RuntimeException e) {
             forwarding.ifPresent(ForwardingAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
@@ -187,10 +198,15 @@ final class ServerApplication implements AutoCloseable {
             throw e;
         }
         // 상태 평가기(H32, alerting.md §5.2 #5): 운영 수집기(프로세스·장비)와 전송 상태를 1초마다 읽어 장애 알람을 판정한다.
+        // 감사 적체(작업 P5, AC-R21)는 감사 조립이 뒤에 서므로 자리를 먼저 만들고 나중에 채운다. 채우기 전 회차는 "모른다"다.
+        java.util.concurrent.atomic.AtomicReference<Optional<AuditAssembly>> auditHolder =
+                new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
         alerting.ifPresent(assembly -> assembly.startHealth(() -> {
             HealthReading reading = ops.healthReading();
             return new HealthReading(reading.processes(), reading.devices(),
-                    forwarding.flatMap(assembled -> assembled.forwarding().healthReading()));
+                    forwarding.flatMap(assembled -> assembled.forwarding().healthReading()),
+                    auditHolder.get().flatMap(AuditAssembly::backlog).map(status ->
+                            new HealthReading.AuditReading(status.pending(), status.oldestPendingAt())));
         }));
         // 주기 룰·7일 미리보기(H33, alerting.md §5.2 #9·§4.7): 작업 실행 위에서 ClickHouse에 묻는다. 구간 끝은 store 소비자 지연만큼 당긴다.
         alerting.ifPresent(assembly -> jobs.ifPresent(assembled -> assembly.startJobs(assembled, executor,
@@ -223,10 +239,26 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        // 감사 본체(작업 P4): 아웃박스 → ClickHouse audit_event 전달, 조회·CSV·무결성 검사. 설정 저장소(아웃박스)가 있어야 연다 —
+        // 없으면 감사 API가 503이다. 전용 계정에 지우기 권한이 있으면 기동을 멈춘다(AC-N9).
+        Optional<AuditAssembly> audit;
+        try {
+            audit = store.map(opened -> AuditAssembly.start(config, opened.dataSource(), jobs,
+                    access::auditRetentionDays, clock));
+            auditHolder.set(audit);
+        } catch (RuntimeException e) {
+            reports.ifPresent(ReportAssembly::close);
+            ops.close();
+            forwarding.ifPresent(ForwardingAssembly::close);
+            alerting.ifPresent(AlertingAssembly::close);
+            jobs.ifPresent(JobAssembly::close);
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
         SystemApi system = new SystemApi(new SystemInfoReader(config.system(), config.report().zone(),
                 () -> backups.flatMap(Backups::lastCreated)), backups, clock);
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
-                forwarding, reports, access, config.staticDir(), system);
+                forwarding, reports, access, config.staticDir(), system, audit);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

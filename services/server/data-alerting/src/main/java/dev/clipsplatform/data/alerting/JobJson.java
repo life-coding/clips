@@ -23,7 +23,8 @@ final class JobJson {
                 .put("state", job.state().wire())
                 .put("created_at", job.createdAt().toString())
                 .put("created_by", job.createdBy())
-                .put("attempt", job.attempt());
+                // 아직 집어 가지 않은 작업은 0번째 시도다. 계약은 1부터(jobs.yaml attempt.minimum).
+                .put("attempt", Math.max(1, job.attempt()));
         job.startedAt().ifPresent(at -> json.put("started_at", at.toString()));
         job.finishedAt().ifPresent(at -> json.put("finished_at", at.toString()));
         job.progress().ifPresent(progress -> json.put("progress", progress(progress)));

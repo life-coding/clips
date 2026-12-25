@@ -12,6 +12,9 @@ public final class ProblemTypes {
     public static final String BAD_REQUEST = "urn:problem:common.bad-request";
     /** 리소스가 없다. */
     public static final String NOT_FOUND = "urn:problem:common.not-found";
+
+    /** 권한이 없다 — 경로 분류는 통과했지만 처리기가 더 본 권한(공유 저장 검색의 {@code change}, J42)이 없다. */
+    public static final String FORBIDDEN = "urn:problem:common.forbidden";
     /** 서버 오류. */
     public static final String INTERNAL_ERROR = "urn:problem:common.internal-error";
     /** 요청 본문이 그 API의 크기 상한을 넘었다 (common.yaml §7, S4). {@code detail}에 상한을 바이트로 적는다. */
@@ -45,6 +48,9 @@ public final class ProblemTypes {
     public static final String UNSUPPORTED_CAPABILITY = "urn:problem:data.query.unsupported-capability";
     /** 요청한 엔진이 등록되지 않았거나 응답하지 않는다. */
     public static final String ENGINE_UNAVAILABLE = "urn:problem:data.query.engine-unavailable";
+
+    /** 저장된 검색 상한(사람마다 100, 테넌트 공유 500) 초과 (J42). */
+    public static final String SAVED_SEARCH_LIMIT = "urn:problem:data.query.saved-search-limit";
 
     private ProblemTypes() {
     }

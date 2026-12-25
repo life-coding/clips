@@ -47,6 +47,9 @@ public final class ExportEndpoints {
     /** 작업 하나. {@code /api/v1/jobs/{jobId}} */
     public static final String JOB_PREFIX = JOBS_PATH + "/";
 
+    /** 크기 어림(J42, SR-G4). 작업을 만들지 않는다. */
+    public static final String ESTIMATE_PATH = EXPORT_PATH + "/estimate";
+
     private static final String DOWNLOAD_SUFFIX = "/download";
 
     private final JobService jobs;
@@ -138,6 +141,35 @@ public final class ExportEndpoints {
                 3));
         return new ApiResponse(202, ApiResponse.JSON,
                 java.util.Map.of("X-Request-Id", caller.requestId()), jobJson(job));
+    }
+
+    /**
+     * 크기를 어림한다 ({@code POST /api/v1/logs/export/estimate}, J42). 만들기({@link #create})의 사전 검사와 <b>같은 계산·같은
+     * 보관 기간 규칙</b>이다 — 여기서 {@code exceeds_limit}이면 만들기도 {@code 422 too-large}가 된다. 작업을 만들지 않는다.
+     */
+    public ApiResponse estimate(ApiRequest request, QueryCaller caller) {
+        ExportRequest parsed;
+        try {
+            parsed = readRequest(request.body());
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST,
+                    e.getMessage(), caller.requestId()));
+        }
+        long oldest = retention.oldestAvailableMicros(caller.tenantId());
+        if (oldest != Long.MIN_VALUE && oldest >= parsed.toMicros()) {
+            return ApiResponse.problem(Problems.of("urn:problem:logs.export.out-of-retention",
+                    "요청 기간 전체가 보관 기간 밖이다. 내보낼 수 있는 기간: " + instant(oldest) + " 이후",
+                    caller.requestId()));
+        }
+        long estimated = estimate.estimate(parsed, caller);
+        JsonObject body = JsonObject.builder()
+                // 모르면(음수) null — 0으로 두면 "비었다"로 읽힌다(common.yaml §6).
+                .put("estimated_bytes", estimated < 0 ? Json.ofNull() : Json.of(estimated))
+                .put("limit_bytes", limits.maxBytes())
+                .put("exceeds_limit", estimated > limits.maxBytes())
+                .put("range_clamped", oldest != Long.MIN_VALUE && oldest > parsed.fromMicros())
+                .build();
+        return ApiResponse.json(body.toJson(), caller.requestId());
     }
 
     private ApiResponse tooLarge(String requestId, long estimated) {
@@ -348,7 +380,8 @@ public final class ExportEndpoints {
                 .append(",\"state\":\"").append(job.state().wire()).append('"')
                 .append(",\"created_at\":\"").append(job.createdAt()).append('"')
                 .append(",\"created_by\":\"").append(job.createdBy()).append('"')
-                .append(",\"attempt\":").append(job.attempt());
+                // 아직 집어 가지 않은 작업은 저장소에서 0번째 시도다. 계약은 1부터(jobs.yaml attempt.minimum) — 기다리는 것도 첫 시도로 보인다.
+                .append(",\"attempt\":").append(Math.max(1, job.attempt()));
         job.startedAt().ifPresent(at -> json.append(",\"started_at\":\"").append(at).append('"'));
         job.finishedAt().ifPresent(at -> json.append(",\"finished_at\":\"").append(at).append('"'));
         job.progress().ifPresent(progress -> {

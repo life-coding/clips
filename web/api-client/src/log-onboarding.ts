@@ -25,6 +25,9 @@ export type SourceField = Schemas['SourceField'];
 export type ClassSuggestion = Schemas['ClassSuggestion'];
 export type FieldSuggestion = Schemas['FieldSuggestion'];
 export type MappingSuggestion = Schemas['MappingSuggestion'];
+export type PastedSampleRequest = Schemas['PastedSampleRequest'];
+export type PasteSplit = Schemas['PasteSplit'];
+export type PastedSuggestion = Schemas['PastedSuggestion'];
 export type TransformKind = Schemas['TransformKind'];
 export type FieldDisposition = Schemas['FieldDisposition'];
 export type FieldMapping = Schemas['FieldMapping'];
@@ -90,6 +93,18 @@ export function setCandidateStatus(
 export function suggestMapping(body: SuggestionRequest, options?: RequestOptions): Promise<MappingSuggestion> {
   return sendJson('POST', `${BASE}/suggestion`, body, options);
 }
+
+/**
+ * 붙여넣은 샘플 글 → 줄·칸 분할 + 제안(작업 J44). server가 byte 단위로 줄을 나누고 `samples`(줄마다 하나)를 돌려준다 —
+ * 미리보기와 초안 저장에 그대로 보낸다. 글도 제안도 server에 남지 않는다.
+ */
+export function suggestFromPastedSample(body: PastedSampleRequest, options?: RequestOptions): Promise<PastedSuggestion> {
+  return sendJson('POST', `${BASE}/sample-suggestion`, body, options);
+}
+
+/** 명세 상한: 붙여넣은 글 UTF-8 256 KiB(넘으면 413), 샘플로 쓰는 줄 200. */
+export const PASTE_BYTES_LIMIT = 256 * 1024;
+export const PASTE_LINE_LIMIT = 200;
 
 /** 미등록 원본 스트림(SSE) 경로. 원본은 저장되지 않는다 — 구독하는 동안 들어온 것만 온다. */
 export function unmatchedStreamPath(candidateId?: string): string {

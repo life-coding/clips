@@ -547,7 +547,7 @@ components:
       required: [name, schema_version, tables]
       properties:
         name:
-          description: 범위 이름. `iam`·`device`·`ingest-config`·`alerting`·`forwarding`·`report`(열거로 닫지 않는다 — 판이 오르며 는다)
+          description: 범위 이름. `iam`·`device`·`ingest-config`·`alerting`·`forwarding`·`saved-search`·`report`(열거로 닫지 않는다 — 판이 오르며 는다)
           type: string
           pattern: '^[a-z][a-z0-9-]{0,31}$'
         schema_version:

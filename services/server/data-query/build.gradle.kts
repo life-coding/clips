@@ -10,6 +10,32 @@ dependencies {
 
     // 내보내기를 작업으로 돌린다 (SS-D17, ADR-0007). 데이터 계층 → 플랫폼 공통은 허용 방향이다(ADR-0001).
     "implementation"(project(":services:server:platform-job"))
+
+    // 설정 백업 범위 등록(J42 후속, operations.md §4.6.1): 저장된 검색 표를 BackupSection으로 내놓는다. 데이터 계층 → 플랫폼 공통은 허용 방향이다(ADR-0001).
+    "api"(project(":services:server:platform-backup"))
+
+    // 저장된 검색(J42): data 스키마에 표 하나. Flyway (Apache License 2.0)는 data-alerting·data-ingest-config와 같은 버전이다 —
+    // 새 외부 의존성이 아니다. JDBC 드라이버는 조립(bootstrap)이 이미 싣는다.
+    "implementation"("org.flywaydb:flyway-core:11.20.0")
+    "runtimeOnly"("org.flywaydb:flyway-database-postgresql:11.20.0")
+    // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 통합 테스트(@Tag("postgres"))가 공유 PostgreSQL의 clips_j42에 붙는다.
+    "testImplementation"("org.postgresql:postgresql:42.7.8")
+}
+
+val sourceSets = the<SourceSetContainer>()
+
+tasks.named<Test>("test") {
+    useJUnitPlatform { excludeTags("postgres") }
+}
+
+tasks.register<Test>("integrationTest") {
+    group = "verification"
+    description = "공유 PostgreSQL(deploy/compose)에 붙는 통합 테스트. DB는 clips_j42만 쓴다"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("postgres") }
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
 }
 
 tasks.withType<Test>().configureEach {

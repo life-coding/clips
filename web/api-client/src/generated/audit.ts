@@ -174,6 +174,8 @@ export interface components {
             actor_id?: string;
             from: components["schemas"]["Timestamp"];
             outcome?: components["schemas"]["AuditOutcome"];
+            /** @description (P4) 대상 종류. `GET /api/v1/audit-events`의 `resource_type`과 같다 */
+            resource_type?: string;
             to: components["schemas"]["Timestamp"];
         };
         /** 감사 이벤트 목록 응답 */
@@ -475,6 +477,10 @@ export interface operations {
                 from: components["schemas"]["Timestamp"];
                 limit?: components["parameters"]["Limit"];
                 outcome?: components["schemas"]["AuditOutcome"];
+                /** @description (P4) 대상 종류로 거르기 — `AuditTarget.resource_type`과 **정확히 같은** 값만(`device`, `rule`, `user` …).
+                 *     대상이 없는 이벤트(`target: null`)는 이 인자가 오면 빠진다.
+                 *      */
+                resource_type?: string;
                 /** @description 끝 시각(제외) */
                 to: components["schemas"]["Timestamp"];
             };

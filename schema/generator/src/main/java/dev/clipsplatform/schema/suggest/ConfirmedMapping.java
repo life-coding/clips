@@ -1,5 +1,8 @@
 package dev.clipsplatform.schema.suggest;
 
+import dev.clipsplatform.data.schema.suggest.BoundedJson;
+import dev.clipsplatform.data.schema.suggest.InputLimits;
+
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.IOException;

@@ -1,6 +1,7 @@
 package dev.clipsplatform.platform.audit;
 
-// 통합 테스트의 PostgreSQL 연결: deploy/compose의 공유 PostgreSQL, DB는 이 작업 몫인 clips_p2만(AGENTS.md §6).
+// 통합 테스트의 PostgreSQL 연결: deploy/compose의 공유 PostgreSQL, DB는 clips_p4만(AGENTS.md §6). P2 때는 clips_p2였는데 compose init에
+// 없어 CI에 못 올렸다 — P4가 init에 clips_p4를 더하며 옮겼다. bootstrap AuditHttpIT와 같은 DB라 태스크를 한 줄로 세운다(build.gradle.kts).
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -14,7 +15,7 @@ import org.postgresql.ds.PGSimpleDataSource;
 
 final class AuditFixture {
 
-    static final String DATABASE = "clips_p2";
+    static final String DATABASE = "clips_p4";
 
     private AuditFixture() {
     }

@@ -159,13 +159,25 @@ public final class ServerConfig {
     /** 1회용 비밀번호 파일 기본 경로. 개발 실행용이다 — 설치는 root 전용 경로로 바꾼다(D-a). */
     private static final String DEFAULT_INITIAL_PASSWORD_FILE = "./data/initial-admin-password";
 
+    /**
+     * 감사 본체(ClickHouse {@code audit_event}) 계정 (작업 P4, docs/spec/access.md §4.4.4 "권한"). 비면 {@code data.store.clickhouse.*}의
+     * 계정·DB를 쓴다 — 그 계정은 표를 지울 수 있으므로 기동 로그에 경고한다. 계정을 주면 그 계정이 {@code INSERT}·{@code SELECT}
+     * 말고 다른 권한을 가졌을 때 기동을 멈춘다(AC-N9).
+     */
+    static final String AUDIT_CH_DATABASE = "platform.audit.clickhouse.database";
+    static final String AUDIT_CH_USER = "platform.audit.clickhouse.user";
+    public static final String AUDIT_CH_PASSWORD_KEY = "platform.audit.clickhouse.password";
+    /** 표 만들기·보관 기간(TTL) 바꾸기만 하는 관리 계정. 일반 계정에는 그 권한이 없다(access.md §4.4.4 "보관"). */
+    static final String AUDIT_CH_ADMIN_USER = "platform.audit.clickhouse.admin_user";
+    public static final String AUDIT_CH_ADMIN_PASSWORD_KEY = "platform.audit.clickhouse.admin_password";
+
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
             "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.", "data.forwarding.",
-            "data.report.", "platform.time.", "platform.backup.", "platform.system.");
+            "data.report.", "platform.time.", "platform.backup.", "platform.system.", "platform.audit.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -177,7 +189,8 @@ public final class ServerConfig {
             IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL,
             REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE, HTTP_STATIC_DIR,
             BACKUP_DIR, BACKUP_KEEP, BACKUP_REFERENCE_FILES, SYSTEM_VERSION_FILE, SYSTEM_PROFILE_FILE, SYSTEM_JOURNAL_FILE,
-            SYSTEM_UPGRADE_RESULT_FILE);
+            SYSTEM_UPGRADE_RESULT_FILE, AUDIT_CH_DATABASE, AUDIT_CH_USER, AUDIT_CH_PASSWORD_KEY, AUDIT_CH_ADMIN_USER,
+            AUDIT_CH_ADMIN_PASSWORD_KEY);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -239,11 +252,14 @@ public final class ServerConfig {
     private final Optional<Path> staticDir;
     private final BackupConfig backup;
     private final SystemFiles system;
+    private final AuditSettings audit;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
             Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding,
-            ReportConfig report, Optional<Path> staticDir, BackupConfig backup, SystemFiles system) {
+            ReportConfig report, Optional<Path> staticDir, BackupConfig backup, SystemFiles system,
+            AuditSettings audit) {
+        this.audit = audit;
         this.backup = backup;
         this.system = system;
         this.staticDir = staticDir;
@@ -296,7 +312,8 @@ public final class ServerConfig {
      * @throws IllegalArgumentException 값이 틀렸거나, 모르는 키가 있거나, 비밀값이 파일에 있다
      */
     public static ServerConfig from(Map<String, String> fromFile, Map<String, String> environment) {
-        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY, ALERTING_SECRET_KEY)) {
+        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY, ALERTING_SECRET_KEY, AUDIT_CH_PASSWORD_KEY,
+                AUDIT_CH_ADMIN_PASSWORD_KEY)) {
             if (fromFile.containsKey(secret)) {
                 throw new IllegalArgumentException(secret + "는 설정 파일에 두지 않는다. 환경 변수 " + envName(secret)
                         + "로 넘긴다");
@@ -307,6 +324,8 @@ public final class ServerConfig {
         overridable.add(CLICKHOUSE_PASSWORD_KEY);
         overridable.add(DB_PASSWORD_KEY);
         overridable.add(ALERTING_SECRET_KEY);
+        overridable.add(AUDIT_CH_PASSWORD_KEY);
+        overridable.add(AUDIT_CH_ADMIN_PASSWORD_KEY);
         Map<String, String> merged = new TreeMap<>(fromFile);
         for (String key : overridable) {
             String value = environment.get(envName(key));
@@ -341,7 +360,56 @@ public final class ServerConfig {
                 limits, store, ops(merged), database(merged),
                 Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http),
                 forwarding(merged), report(merged), Optional.ofNullable(merged.get(HTTP_STATIC_DIR))
-                        .filter(text -> !text.isEmpty()).map(Path::of), backup(merged), system(merged));
+                        .filter(text -> !text.isEmpty()).map(Path::of), backup(merged), system(merged), audit(merged));
+    }
+
+    /**
+     * 감사 본체 계정(작업 P4). 비밀번호는 환경 변수로만 받는다.
+     *
+     * @param database 감사 표가 있는 DB. 비면 저장소 DB
+     * @param user 일반(쓰기·읽기) 계정. 비면 저장소 계정 — 그러면 지우기를 계정으로 막지 못한다
+     * @param password 그 비밀번호. <b>로그에 찍지 않는다</b>
+     * @param adminUser 표 만들기·TTL 바꾸기 계정. 비면 일반 계정이 저장소 계정일 때만 그것으로 한다
+     * @param adminPassword 그 비밀번호. <b>로그에 찍지 않는다</b>
+     */
+    public record AuditSettings(Optional<String> database, Optional<String> user, Optional<String> password,
+            Optional<String> adminUser, Optional<String> adminPassword) {
+
+        @Override
+        public String toString() {
+            return "AuditSettings[database=" + database.orElse("(저장소 DB)") + ", user="
+                    + (user.isPresent() ? "(전용 계정)" : "(저장소 계정)") + ", admin="
+                    + (adminUser.isPresent() ? "(설정됨)" : "-") + "]";
+        }
+    }
+
+    private static AuditSettings audit(Map<String, String> merged) {
+        Optional<String> database = nonEmpty(merged, AUDIT_CH_DATABASE);
+        database.ifPresent(name -> {
+            // DB 이름은 SQL 식별자로 들어간다(값 바인딩이 안 되는 자리) — 허용 목록 꼴만 받는다(coding-rules §3.2).
+            if (!name.matches("^[A-Za-z_][A-Za-z0-9_]{0,63}$")) {
+                throw new IllegalArgumentException(AUDIT_CH_DATABASE + ": 영문·숫자·밑줄 64자 이내다");
+            }
+        });
+        Optional<String> user = nonEmpty(merged, AUDIT_CH_USER);
+        Optional<String> admin = nonEmpty(merged, AUDIT_CH_ADMIN_USER);
+        if (user.isEmpty() && nonEmpty(merged, AUDIT_CH_PASSWORD_KEY).isPresent()) {
+            throw new IllegalArgumentException(AUDIT_CH_PASSWORD_KEY + "가 있는데 " + AUDIT_CH_USER + "가 없다");
+        }
+        if (admin.isEmpty() && nonEmpty(merged, AUDIT_CH_ADMIN_PASSWORD_KEY).isPresent()) {
+            throw new IllegalArgumentException(AUDIT_CH_ADMIN_PASSWORD_KEY + "가 있는데 " + AUDIT_CH_ADMIN_USER + "가 없다");
+        }
+        return new AuditSettings(database, user, nonEmpty(merged, AUDIT_CH_PASSWORD_KEY), admin,
+                nonEmpty(merged, AUDIT_CH_ADMIN_PASSWORD_KEY));
+    }
+
+    private static Optional<String> nonEmpty(Map<String, String> merged, String key) {
+        return Optional.ofNullable(merged.get(key)).filter(text -> !text.isEmpty());
+    }
+
+    /** 감사 본체 계정(작업 P4). */
+    public AuditSettings audit() {
+        return audit;
     }
 
     /**
@@ -672,7 +740,7 @@ public final class ServerConfig {
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
                 engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding, report,
-                staticDir, backup, system);
+                staticDir, backup, system, audit);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
@@ -752,7 +820,8 @@ public final class ServerConfig {
                         + forwarding.forwarderUrl().map(URI::toString).orElse("(미구성)") + "]"
                 + ", report=[dir=" + report.dir() + ", time-zone=" + report.zone().getId() + "]"
                 + ", backup=[dir=" + backup.dir() + ", keep=" + backup.keep() + ", reference-files="
-                        + backup.referenceFiles().size() + "]";
+                        + backup.referenceFiles().size() + "]"
+                + ", audit=" + audit;
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

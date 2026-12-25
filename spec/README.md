@@ -8,7 +8,7 @@
 |---|---|---|
 | [`journal/`](journal/README.md) | Journal 레코드(protobuf), 세그먼트·블록·offset 파일 형식, 스트림·소비자 | ingest, journal, realtime, forwarder, store-* |
 | [`ir/`](ir/README.md) | 필터·집계 IR(JSON Schema). 검색 DSL, 탐지 룰, 전송 필터가 공유 | server, realtime, forwarder |
-| [`dsl/`](dsl/README.md) | 검색 DSL 문법(검색창 글 → 필터 IR), 오류 위치 규칙 (S17) | server(H), web 목·검색창(J) |
+| [`dsl/`](dsl/README.md) | 검색 DSL 문법(검색창 글 → 필터 IR), 오류 위치 규칙 (S17), 맨 값 규칙 표·골든 (J42) | server(H), web 목·검색창(J) |
 | [`content/`](content/README.md) | 보안 콘텐츠 팩 형식(위젯·화면·상수 JSON Schema, IR을 그대로 품는다), 조립·검사 규칙 (S6) | schema/content(A), server(H), web(J) |
 | [`openapi/`](openapi/README.md) | 외부·화면 API 명세 (ADR-0008), 프로세스 간 내부 API(`/internal/...`) | server, web, worker, bench, 외부 연동, store-* |
 | [`interfaces/`](interfaces/README.md) | `StoreWriter`·`QueryEngine` 시그니처와 규약 | services/server/data-query, store-clickhouse, store-lucene |

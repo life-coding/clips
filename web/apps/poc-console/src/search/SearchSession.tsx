@@ -115,6 +115,13 @@ import {
   type SplitChoice,
 } from './state.ts';
 import { useCatalog } from './useCatalog.ts';
+import { BareValueHints, useQueryAssist } from './QueryAssist.tsx';
+import { pinBareValue } from './autocomplete.ts';
+import { rememberSearch } from './recent.ts';
+import { SearchHistory } from './SearchHistory.tsx';
+import { SearchLogPanel } from './SearchLogPanel.tsx';
+import { useSessionState } from '../alerts/data.ts';
+import type { PanelLogRow } from '../alerts/model.ts';
 import { readContext, writeContext } from '../context/console-context.ts';
 import './search.css';
 
@@ -197,6 +204,13 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
   const [cancelled, setCancelled] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(initial.ui.sidebarOpen);
   const [density, setDensity] = useState<Density>(initial.ui.density);
+  // J42: 옆 패널(원본 + 같은 장비 앞뒤 로그)에 연 행. 문서 플라이아웃과 함께 열지 않는다.
+  const [logRow, setLogRow] = useState<PanelLogRow | null>(null);
+  // J42: 최근 검색을 쌓은 횟수 — 검색 기록 팝오버가 열려 있으면 다시 읽는다.
+  const [recentVersion, setRecentVersion] = useState(0);
+  const session = useSessionState();
+  // 공유 검색을 만들 수 있나(권한 집합의 change). 세션을 모르면 막지 않는다 — 막는 것은 서버다(403).
+  const canShare = session.status === 'ok' ? session.session.permissions.includes('change') : null;
 
   // 부모에 알리는 함수는 렌더마다 새로 올 수 있다. 최신 것을 ref로 들고 effect 의존성에서 뺀다.
   const callbacks = useRef({ onChange, onStatus });
@@ -517,6 +531,17 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
     // 새로 고침: 상대 기간이면 지금 기준으로 다시 푼다(절대 기간은 그대로).
     setState((current) => refreshRelative({ ...current, dsl: dslDraft }));
     setRunNonce((n) => n + 1);
+    // 최근 검색(J42): 실행한 조건을 이 브라우저에 쌓는다. 예제 IR은 쌓지 않는다(검색 기록이 아니라 예제다).
+    if (example === null) {
+      rememberSearch({ ...state, dsl: dslDraft });
+      setRecentVersion((n) => n + 1);
+    }
+  };
+  /** 저장된·최근 검색을 연다(J42): 그 상태로 바꾸고 바로 검색한다 — 다시 하는 데 클릭 2번. */
+  const openSaved = (next: SearchState): void => {
+    setState(refreshRelative(next));
+    setDslDraft(next.dsl);
+    setRunNonce((n) => n + 1);
   };
   const onCancel = (): void => {
     search.reset();
@@ -581,6 +606,25 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
       ? null
       : userErrorOffset(source.dsl, state.dsl, dslError.line, dslError.column);
 
+  // 검색창 자동완성(J42). 값 후보는 범위·칩 조건 안에서 센다 — 치는 중인 글은 깨져 있을 수 있어 넣지 않는다.
+  const contextDsl = example === null ? combineDsl('', state.scope, state.chips) : '';
+  const assist = useQueryAssist({
+    value: dslDraft,
+    onChange: setDslDraft,
+    fields: panelFields.filter((field) => field.searchable !== false),
+    timeRange: state.timeRange,
+    contextDsl,
+    engine,
+    cacheKey: `${state.timeRange.from}|${state.timeRange.to}|${contextDsl}|${engine ?? ''}`,
+    focusInput: (caret) => {
+      const input = dslInput.current;
+      if (input === null) return;
+      input.focus();
+      // 값이 바뀐 뒤 그려진 다음에 커서를 옮긴다(먼저 옮기면 React가 값을 다시 넣으며 끝으로 보낸다).
+      globalThis.requestAnimationFrame(() => input.setSelectionRange(caret, caret));
+    },
+  });
+
   return (
     <div className="disc" hidden={!active}>
       {active && (
@@ -609,6 +653,7 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
             />
           )}
         </PopoverButton>
+        <SearchHistory state={{ ...state, dsl: dslDraft }} canShare={canShare} onOpen={openSaved} recentVersion={recentVersion} />
         <ShareButton state={state} />
       </PageTools>
       )}
@@ -647,10 +692,14 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
                 onSubmit={onRun}
                 maxLength={8192}
                 label="검색 DSL"
-                placeholder="action = deny AND dst_port = 445"
+                placeholder="10.1.2.3 · example.com · alice — 또는 action = deny AND dst_port = 445"
                 language="DSL"
                 highlight={(value) => renderDsl(value, errorAt)}
                 help={<DslHelp />}
+                onKeyDown={assist.onKeyDown}
+                onCaret={assist.onCaret}
+                onFocusChange={assist.onFocusChange}
+                overlay={assist.overlay}
               />
             )
           }
@@ -682,6 +731,14 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
             }
           />
         )}
+        {example === null && (
+          <BareValueHints
+            dsl={dslDraft}
+            labelOf={(field) => field}
+            onPin={(bare, field) => setDslDraft((current) => pinBareValue(current, bare, field))}
+          />
+        )}
+        {runPending && <SearchProgress onCancel={onCancel} />}
         {/* 파싱 오류의 열 번호는 서버에 보낸 DSL 전문 위에 찍는다(칩이 붙어 사용자 입력과 다를 수 있다). */}
         {search.error !== null && <ProblemView error={search.error} dsl={source.kind === 'dsl' ? source.dsl : undefined} />}
         {compare.error !== null && <ProblemView error={compare.error} dsl={source.kind === 'dsl' ? source.dsl : undefined} />}
@@ -906,8 +963,48 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
           onToggleColumn={toggleColumn}
           onAdd={addChip}
           onClose={() => setSelectedRow(null)}
+          onOpenContext={() => {
+            setLogRow({ fields: selected.fields, raw: selected.raw ?? null });
+            setSelectedRow(null);
+          }}
         />
       )}
+      {active && logRow !== null && (
+        <SearchLogPanel row={logRow} onAddCondition={(field, value) => addChip(field, value, false)} onClose={() => setLogRow(null)} />
+      )}
+    </div>
+  );
+}
+
+/** 진행 표시 시작까지(ms). 짧은 검색에 깜빡이지 않게 1초를 기다린다. */
+const PROGRESS_DELAY_MS = 1000;
+/** 이보다 길면 "오래 걸린다"를 앞에 둔다(G5 결정: 5초 넘게 도는 검색은 진행 표시 + 취소, SS-R20). */
+const PROGRESS_SLOW_MS = 5000;
+
+/**
+ * 긴 검색의 진행 표시(J42, SR-K2·SS-R20). 서버가 진행률을 주지 않으므로 **지난 시간**과 끝을 모르는 막대를 보인다 — 부분 결과는
+ * 만들지 않는다(SS-R15). 취소는 검색 단추 자리에도 있지만, 오래 걸릴 때 눈이 가는 이 줄에도 둔다.
+ */
+function SearchProgress({ onCancel }: { readonly onCancel: () => void }) {
+  const [startedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(startedAt);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+  const elapsed = now - startedAt;
+  if (elapsed < PROGRESS_DELAY_MS) return null;
+  const slow = elapsed >= PROGRESS_SLOW_MS;
+  return (
+    <div className={slow ? 'disc__progress disc__progress--slow' : 'disc__progress'} role="status" aria-live="polite">
+      <span className="disc__progress-bar" aria-hidden="true" />
+      <span>
+        검색 중 · {Math.floor(elapsed / 1000)}초
+        {slow && ' — 오래 걸린다. 기간을 좁히거나 조건을 더하면 빨라진다'}
+      </span>
+      <Button variant="empty" icon="x" onClick={onCancel}>
+        취소
+      </Button>
     </div>
   );
 }
