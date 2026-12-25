@@ -102,8 +102,8 @@ describe('메뉴 구조(nav.ts, J10)', () => {
     const blocks = navBlocks(system as NavSection).map((block) =>
       block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label,
     );
-    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices', 'Forwarding', 'Alerting: 알람 룰, 알림 채널, 유지보수', 'Access: Users, 보안 정책, Audit']);
-    // 최상위 관리자가 아니면 Users·보안 정책은 메뉴에 없다(AF-D1). Audit은 세 종류 모두 본다.
+    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices', 'Forwarding', 'Alerting: 알람 룰, 알림 채널, 유지보수', 'Access: Users, 보안 정책, Audit', 'Backup']);
+    // 최상위 관리자가 아니면 Users·보안 정책·Backup(OP2 — 모든 계정 해시·비밀 값이 든 파일)은 메뉴에 없다(AF-D1). Audit은 세 종류 모두 본다.
     const limited = buildNavSections({ loggenUrl: null, accountAdmin: false }).find((section) => section.id === 'system') as NavSection;
     expect(navBlocks(limited).map((block) => (block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label))).toEqual([
       'Ingestion: Listeners, Log types, Status',

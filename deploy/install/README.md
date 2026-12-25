@@ -1,13 +1,17 @@
-# deploy/install — clips-install·clips-ctl·systemd 단위·프로파일 (`clips-deploy` RPM 내용)
+# deploy/install — clips-install·clips-upgrade·clips-backup·clips-ctl·systemd 단위·프로파일 (`clips-deploy` RPM 내용)
 
 장비에 설치되는 명령과 파일. 만드는 법은 [../packaging/README.md](../packaging/README.md). 계약 [operations.md](../../docs/spec/operations.md)
-§2 S1·§4.2·§4.4·§4.7, 작업 [OP1](../../docs/plan/tasks/OP1.md).
+§2 S1~S3·§4.2·§4.4~§4.7, 작업 [OP1](../../docs/plan/tasks/OP1.md)·[OP2](../../docs/plan/tasks/OP2.md).
 
 | 파일 | 설치 자리 | 내용 |
 |---|---|---|
 | `clips-install` | 번들 맨 위, `/usr/sbin` | 설치(아래) |
-| `clips-ctl` | `/usr/sbin` | `status`·`version`·`journal show`·`journal set-mode` |
-| `lib.sh`, `journal-json.py` | `/usr/share/clips-deploy` | 두 명령이 함께 쓰는 상수·함수, 공유 Journal 파일 계산 |
+| `clips-ctl` | `/usr/sbin` | `status`·`version`(깔린 판·마지막 업그레이드)·`journal show`·`journal set-mode` |
+| `clips-upgrade` | `/usr/sbin` | 판 올리기·자동 되돌림·`--rollback`(§4 아래, OP2) |
+| `clips-backup` | `/usr/sbin` | 설정 백업 `create`(백업 암호를 터미널에서 두 번)·`list`(OP2) |
+| `lib.sh`, `journal-json.py`, `upgrade-helper.py` | `/usr/share/clips-deploy` | 명령들이 함께 쓰는 상수·함수, 공유 Journal 파일 계산, 업그레이드 도구(ClickHouse 추가형 검사·설정 이관·결과 파일) |
+| `upgrade/config-changes.json` | 〃 | 판을 올릴 때 설정 파일에 더할 키·지울 키(판마다 고친다) |
+| `journald/50-clips.conf` | `/usr/lib/systemd/journald@<단위>.conf.d/` | 프로세스별 로그 상한 100 MB × 5(T7) |
 | `systemd/` | `/usr/lib/systemd/system` | `clips.target`, 서비스 4개, `run-clips-journal.mount` |
 | `profiles/{S,M,L}.env` | `/usr/share/clips-deploy/profiles` | 프로파일 기본값(operations.md §3.3) |
 | `templates/` | 〃 | 설정 파일 틀(server·ingest·realtime·forwarder) |
@@ -55,7 +59,7 @@ sudo ./clips-install [--profile S|M|L] [--address <관리망 IP>] [--yes] [--tru
 | `clips-forwarder` | `forwarder -config /etc/clips/forwarder.json -journal-config /etc/clips/journal.json` | clips | 〃 |
 
 모든 서비스: `NoNewPrivileges`, `ProtectSystem=strict` + 필요한 자리만 `ReadWritePaths`, `PrivateTmp`, `ProtectHome` 등(OP-N3).
-로그는 표준 오류 → systemd 저널(`journalctl -u clips-ingest`). 저널 크기 상한은 journald 기본값(파일 시스템의 10%, 최대 4 GiB)이다.
+로그는 표준 오류 → 프로세스별 journald 이름 공간(`journalctl --namespace=clips-ingest -u clips-ingest`), 상한 100 MB × 5 — §6.
 
 ## 3. 공유 Journal 설정과 모드 바꾸기 (§4.4, T8)
 
@@ -75,3 +79,52 @@ ingest 기동(`MigrateMode`가 옮김, C10) → **새 자리에 head가 생기�
 |---|---|---|---|
 | performance(기본) | `/run/clips/journal`(전용 tmpfs) | `/var/lib/clips/journal` | `spill_max_bytes`(S 80 GiB) |
 | durable | `/var/lib/clips/journal` | – | `primary_max_bytes`(같은 값) |
+
+## 4. 판 올리기와 되돌리기 (`sudo clips-upgrade`, OP2 T5·T6)
+
+```bash
+sudo clips-upgrade clips-bundle-<새 판>.x86_64.tar --trusted-key <공개 키>   # 개발 번들은 --allow-unsigned (출시 판은 받지 않는다)
+sudo clips-upgrade --rollback                                               # 마지막으로 올린 판을 업그레이드 직전 상태로
+```
+
+| # | 단계 | 실패하면 |
+|---|---|---|
+| 1 | 사전 점검: 잠금, 서명·체크섬, `UPGRADE_FROM`(지금 판이 올릴 수 있는 판인가)·새 판이 더 높은가, ClickHouse·PostgreSQL 판 같음, **ClickHouse DDL 추가형 검사**(새 clips-ingest RPM에서 `create.sql`을 꺼내 지금 판과 비교 — 표·칸·MV 지우기·이름 바꾸기·형 바꾸기·`MODIFY COLUMN`·`DROP` 거절), 디스크, 모든 프로세스 실행 중. 받던 로그가 있는지 10초 잰다 | 아무것도 안 바꾸고 끝 |
+| 2 | 백업 → `/var/lib/clips/upgrade/<옛 판>-<시각>/`(root 0700): 내부 설정 백업(장비 키), `pg_dump -Fc`(DB `config` 전체), `/etc/clips` tar | 끝 |
+| 3 | 새 판 RPM을 `rpm -i`로 옛 판 **옆에** 깐다(`/opt/clips/releases/<새 판>`), `clips-deploy`만 `rpm -U` | – |
+| 4 | 정지: server → forwarder → realtime → ingest | – |
+| 5 | `current` 링크 교체 + 설정 이관(`config-changes.json`: 새 키는 장비 값으로 추가, 없어진 키는 주석) | 되돌림 |
+| 6 | 기동: ingest → server(Flyway) → realtime → forwarder. **건강 확인**(기본 300초 `--health-timeout`): 네 단위 실행 + 지표 포트 4개 응답 → 30초 더 지켜봐 재시작(`NRestarts`)이 늘지 않음 → 받던 로그가 있었으면 수신·저장 건수 > 0 | 되돌림 |
+| 7 | 되돌림: 정지 → 옛 판 링크 → PostgreSQL을 2의 덤프로 다시 만들기(Flyway는 앞으로만 간다) → `/etc/clips` 복원(새 판이 고친 것은 백업 디렉터리로 옮겨 둔다) → 기동 → 건강 확인 → 실패한 새 판 RPM 지움 | 옛 판도 건강하지 않으면 결과 `failed` — 사람이 복구 절차서로 |
+
+결과는 `/var/lib/clips/upgrade/last-result.json`(System 상태 화면의 "마지막 업그레이드")과 감사(`platform:system:upgrade`, 주체 `clips-upgrade`)에 남는다.
+업그레이드 로그는 `/var/log/clips-upgrade.log`(root 0600, 비밀 값 없음). 단계는 `state.env`에 적혀 끊겨도 같은 번들로 다시 돌리면 이어서 한다(OP-N8).
+판은 지금 판 + 옛 판 2개를 남기고, 업그레이드 전 백업은 최근 3개를 남긴다. 정지 동안 UDP는 잃고 TCP 장비는 다시 보낸다(S2).
+
+**ClickHouse는 되돌리지 않는다** — 추가만 허용했으므로 옛 판이 새 표·칸을 무시한다(§4.5 이관 규칙). 3rd-party 판이 바뀌는 번들은 받지 않는다(다음 작업).
+
+**`clips-deploy` 규칙:** 명령·systemd 단위는 한 판만 둔다(되돌려도 새 것이 남는다). 그래서 새 `clips-deploy`는 **옛 판(지금 + 옛 2개)도 띄울 수 있어야 한다** —
+단위의 실행 경로(`/opt/clips/current/...`)·인자를 판 사이에 바꾸려면 옛 판이 장비에서 다 빠진 뒤에 한다. RPM 데이터베이스에 `clips-server` 등이 판마다 따로 보이는 것은
+의도다(`dnf check`가 중복으로 보인다 — `clips-ctl version`이 판 목록을 보여 준다).
+
+## 5. 설정 백업 (`sudo clips-backup`, OP2)
+
+```bash
+sudo clips-backup create [--out <파일>]   # 백업 암호 두 번(12자 이상, 화면에 보이지 않는다). /var/lib/clips/backup에도 넣는다
+sudo clips-backup list
+```
+
+화면 System › Backup과 같은 파일이다(만들기·받기·올리기·복원 — 복원은 화면에서만, 미리 보기 → 실행 → 모든 세션 끊김). 암호는 표준 입력으로 server 명령에 넘긴다 —
+명령 인자·환경 변수·로그에 남지 않는다. 범위·형식은 [platform-backup README](../../services/server/platform-backup/README.md).
+
+## 6. 로그 상한 (T7, OP-N6)
+
+우리 서비스 네 개는 `LogNamespace=<단위 이름>`으로 **프로세스마다 journald 이름 공간**에 쓴다. 상한은 `journald@<단위>.conf.d/50-clips.conf`:
+파일 100 MB(`SystemMaxFileSize`) × 보관 5개(`SystemMaxFiles`), 합계 500 MB(`SystemMaxUse`). 한 프로세스가 로그를 쏟아도 다른 프로세스·OS 저널을 밀어내지 않는다.
+
+```bash
+journalctl --namespace=clips-server -u clips-server -n 100     # 프로세스 하나
+journalctl --namespace='*' -u clips-ingest                    # 모든 이름 공간
+```
+
+ingest의 비정상 종료 기록(`/var/log/clips/ingest-crash.log`)은 죽을 때만 쓰는 작은 파일이라 따로 돌리지 않는다.

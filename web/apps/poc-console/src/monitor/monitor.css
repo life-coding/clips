@@ -144,3 +144,10 @@
   color: var(--accent);
   font-size: var(--font-size-sm);
 }
+
+/* 운영 정보(OP2): 줄 일곱 개를 한 줄로 길게 늘이지 않고 넓은 화면에서 2~3단으로 접는다. */
+.mon-sysinfo .ds-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  column-gap: var(--space-5);
+}

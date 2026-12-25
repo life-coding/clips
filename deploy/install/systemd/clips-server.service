@@ -7,6 +7,9 @@ After=network-online.target postgresql-18.service clickhouse-server.service
 Wants=network-online.target postgresql-18.service clickhouse-server.service
 
 [Service]
+# 로그 상한(작업 OP2 T7, OP-N6): 프로세스마다 journald 이름 공간 하나 — 파일 100 MB × 5(journald@clips-server.conf.d/50-clips.conf).
+# 보기: journalctl --namespace=clips-server -u clips-server
+LogNamespace=clips-server
 Type=simple
 User=clips
 Group=clips
@@ -30,7 +33,8 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/clips/server /var/log/clips
+# 설정 백업 보관(operations.md §4.2 /var/lib/clips/backup, 작업 OP2)도 server가 쓴다.
+ReadWritePaths=/var/lib/clips/server /var/lib/clips/backup /var/log/clips
 UMask=0077
 
 [Install]

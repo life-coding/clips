@@ -6,6 +6,8 @@
 // 제품 앱(app-*)에 두면 다른 앱(정책 등)이 알람을 쓰려 할 때 앱끼리 의존이 생긴다.
 
 dependencies {
+    // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
+    "api"(project(":services:server:platform-backup"))
     // 최소 JSON 트리와 IR 읽기(필터·집계). 같은 데이터 계층이다.
     "api"(project(":services:server:data-query"))
     // 감사 아웃박스(ADR-0006). 룰·채널 변경을 변경과 같은 트랜잭션에 남긴다(사용자 결정 2026-12-21: 주요 설정 변경만).

@@ -40,7 +40,9 @@ while IFS='=' read -r key value; do
   for target in /var/log/clips-install.log /etc/clips/*.json /etc/clips/*.properties /etc/clips/profile.env; do
     if grep -qF -- "$value" "$target"; then fail "$key 값이 $target에 있다"; fi
   done
-  if journalctl --no-pager -o cat | grep -qF -- "$value"; then fail "$key 값이 systemd 저널에 있다"; fi
+  # 우리 프로세스는 이름 공간마다 따로 쓴다(T7) — 모든 이름 공간을 본다.
+  journalctl --namespace='*' --no-pager -o cat >/root/all-journal.txt
+  if grep -qF -- "$value" /root/all-journal.txt; then fail "$key 값이 systemd 저널에 있다"; fi
 done </etc/clips/secrets/server.env
 [ "$(stat -c '%a %U' /etc/clips/secrets/server.env)" = "600 root" ] || fail "server.env 권한"
 [ "$(stat -c '%a %U' /etc/clips/secrets)" = "700 root" ] || fail "secrets 디렉터리 권한"

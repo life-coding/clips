@@ -14,6 +14,8 @@ dependencies {
     // 계정·세션(platform-iam)과 경로 → 판정 분류 표·allows(platform-authz) — 작업 P3. 인증·권한 필터와 계정 API 바인딩이 여기다.
     "implementation"(project(":services:server:platform-iam"))
     "implementation"(project(":services:server:platform-authz"))
+    // 설정 백업·복원(작업 OP2): 모듈마다 범위를 등록하고 API(/api/v1/system/*)·명령(backup create·internal)을 바인딩한다.
+    "implementation"(project(":services:server:platform-backup"))
 
     "implementation"(project(":services:server:app-visibility-search"))
     // 운영 API /api/v1/ops/* (H6). 수집 대상 주소 설정과 HTTP 바인딩은 이 모듈이 한다.
@@ -69,7 +71,7 @@ tasks.named<Test>("test") {
 // 공유 PostgreSQL(DB clips_h9)에 붙는 조립 확인(H9). 접속 정보는 환경 변수(POSTGRES_USER·POSTGRES_PASSWORD)로만 받는다.
 tasks.register<Test>("postgresIntegrationTest") {
     group = "verification"
-    description = "공유 PostgreSQL(deploy/compose)에 붙는 조립 테스트. ConfigStoreIT는 clips_h9, AccessHttpIT(P3)는 clips_p3만 쓴다"
+    description = "공유 PostgreSQL(deploy/compose)에 붙는 조립 테스트. ConfigStoreIT는 clips_h9, AccessHttpIT(P3)는 clips_p3, BackupRoundTripIT(OP2)는 clips_op2만 쓴다"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeTags("postgres") }

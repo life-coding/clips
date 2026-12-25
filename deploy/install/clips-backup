@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# clips-backup — 설정 백업을 명령으로(docs/spec/operations.md OP-R13·R14, 작업 OP2). 화면 System › Backup과 같은 파일을 만든다.
+#
+#   sudo clips-backup create [--out <파일>]     백업 암호를 두 번 묻고 만든다. 장비 보관(/var/lib/clips/backup)에도 넣는다
+#   sudo clips-backup list                      장비에 있는 백업
+#
+# 복원은 화면에서 한다(미리 보기 → 실행, 모든 세션이 끊긴다). 백업 암호는 터미널에서만 받고(입력이 보이지 않는다) 표준 입력으로 server
+# 명령에 넘긴다 — 명령 인자·환경 변수·로그에 남지 않는다. 암호를 잃으면 그 파일을 열 수 없다(저장하지 않는다).
+set -euo pipefail
+set +x
+umask 077
+export LC_ALL=C.UTF-8
+
+LOG_TAG=clips-backup
+# shellcheck source=deploy/install/lib.sh
+. /usr/share/clips-deploy/lib.sh
+
+usage() {
+  sed -n '3,5p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+cmd_create() {
+  local out="" password confirm
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --out) out="${2:-}"; shift 2 ;;
+      *) usage 2 ;;
+    esac
+  done
+  [ -n "$out" ] || out="$PWD/config-backup-$(date -u +%Y%m%dT%H%M%SZ).cbk"
+  [ ! -e "$out" ] || die "이미 있는 파일이다: $out"
+  [ -t 0 ] || die "백업 암호는 터미널에서 받는다(표준 입력이 터미널이 아니다)"
+  read -r -s -p "백업 암호(12자 이상): " password
+  printf '\n'
+  read -r -s -p "한 번 더: " confirm
+  printf '\n'
+  [ "$password" = "$confirm" ] || die "두 암호가 다르다"
+  [ "${#password}" -ge 12 ] || die "백업 암호는 12자 이상이다"
+  # printf는 셸 내장이라 암호가 명령 인자로 나가지 않는다.
+  printf '%s\n' "$password" | server_cli backup create --out "$out"
+  password=''
+  confirm=''
+  chmod 0600 "$out"
+  # 명령은 root로 돌아 보관 파일도 root 것이 된다 — server(clips)가 화면 목록에서 읽을 수 있게 넘긴다.
+  chown -R "$CLIPS_USER:$CLIPS_USER" "$CLIPS_BACKUP_DIR"
+  log "백업 파일: $out (암호로 잠겼다 — 암호를 잃으면 열 수 없다)"
+}
+
+cmd_list() {
+  local info
+  shopt -s nullglob
+  for info in "$CLIPS_BACKUP_DIR"/bk-*.json; do
+    python3 -I -c 'import json, sys
+item = json.load(open(sys.argv[1], encoding="utf-8"))
+print(item["id"], item["origin"], item["created_at"], item["product_version"], str(item["size_bytes"]) + "B")' "$info"
+  done
+}
+
+require_root
+case "${1:-}" in
+  create) shift; cmd_create "$@" ;;
+  list) cmd_list ;;
+  -h | --help | '') usage 0 ;;
+  *) usage 2 ;;
+esac

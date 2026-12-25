@@ -1,0 +1,18 @@
+{
+  "_comment": "판을 올릴 때 /etc/clips 설정 파일에 할 일(clips-upgrade 5단계, operations.md §4.5). add = 없을 때만 넣는 키(장비 값이 코드 기본값과 다른 것), remove = 이 판에서 없어진 키(.properties는 주석, .json은 삭제 — 모르는 키는 기동을 거절한다). 판마다 이 파일을 고친다. 설치는 템플릿(templates/)이 같은 값을 처음부터 쓴다.",
+  "version": "OP2",
+  "files": {
+    "server.properties": {
+      "add": {
+        "platform.backup.dir": "/var/lib/clips/backup",
+        "platform.backup.keep": "10",
+        "platform.backup.reference_files": "/etc/clips/server.properties,/etc/clips/ingest.json,/etc/clips/realtime.properties,/etc/clips/forwarder.json,/etc/clips/journal.json,/etc/clips/profile.env",
+        "platform.system.version_file": "/opt/clips/current/VERSION",
+        "platform.system.profile_file": "/etc/clips/profile",
+        "platform.system.journal_file": "/etc/clips/journal.json",
+        "platform.system.upgrade_result_file": "/var/lib/clips/upgrade/last-result.json"
+      },
+      "remove": []
+    }
+  }
+}

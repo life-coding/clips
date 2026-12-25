@@ -101,6 +101,10 @@ info:
     | `urn:problem:data.forwarding.unsupported-filter` | 422 | 전송 범위 조건이 FW-D8 연산 밖이거나 노드·값 상한을 넘었다. `errors[].pointer` (S24) |
     | `urn:problem:data.forwarding.rule-rejected` | 422 | 전송 규칙을 저장할 수 없다 — TLS 자료를 읽을 수 없다, 프로토콜과 맞지 않는 칸 (S24) |
     | `urn:problem:data.forwarding.forwarder-unavailable` | 503 | forwarder에 닿을 수 없어 미리 보기·테스트 전송을 못 한다 (S24, FW-D12) |
+    | `urn:problem:platform.backup.password-policy` | 422 | 백업 암호가 12자보다 짧거나 128자를 넘는다 (OP2, system.yaml) |
+    | `urn:problem:platform.backup.invalid-file` | 422 | 백업 파일이 아니다 — 머리 표시·형식 판·머리 크기, 또는 풀어 보니 상한(256 MiB·항목 수·행 수)·zip 경로(`..`) 위반 (OP2, operations.md §4.6.2) |
+    | `urn:problem:platform.backup.wrong-password-or-corrupt` | 422 | 백업 암호가 틀렸거나 파일이 깨졌다 — GCM 인증 태그가 맞지 않는다. 둘을 가르지 않는다 (OP2, §4.6.2) |
+    | `urn:problem:platform.backup.incompatible` | 409 | 이 장비가 복원할 수 없는 백업이다 — 범위의 스키마 판이 이 장비보다 새롭거나, 모르는 범위·표·칸이 있다. 아무것도 바꾸지 않았다 (OP2, OP-R15) |
     | `urn:problem:platform.iam.invalid-credentials` | 401 | 로그인 실패 — ID 또는 비밀번호가 틀렸다. 없는 ID·비활성 계정을 가르지 않는다 (S28, access.yaml, AC-N6) |
     | `urn:problem:platform.iam.account-locked` | 403 | 계정이 잠겼다. **비밀번호가 맞을 때만** 이 응답이다 (S28, AC-R4·AC-N6) |
     | `urn:problem:platform.iam.password-policy` | 422 | 새 비밀번호가 정책에 맞지 않는다. `errors[].reason`에 어긴 규칙 (S28, AC-R2) |
