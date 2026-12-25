@@ -61,14 +61,16 @@ class OpsLogTypeApiIT {
                 + "\",\"window_seconds\":1" + config + "}";
     }
 
+    // act 값은 공통 action 라벨(allow·deny) 그대로다. 장비 고유 값(ACCEPT·DROP)은 내장 사전 표가 있어야 바뀐다 — 제안은
+    // A7 엔진 하나가 내고 장비 지식은 schema/ 콘텐츠에만 있다(작업 J44, ADR-0009).
     private static final String SAMPLES = """
             [{"id":"s1","candidate_id":"%1$s","received_at":"2026-12-07T00:00:00Z","sender_ip":"192.0.2.10",
               "listener":{"protocol":"udp","port":514},
-              "raw":"<134>Dec  7 10:00:00 gw1 app: time=1733650061 src=192.0.2.10 dst=198.51.100.20 dpt=443 act=ACCEPT proto=tcp sent=10 rcvd=20",
+              "raw":"<134>Dec  7 10:00:00 gw1 app: time=1733650061 src=192.0.2.10 dst=198.51.100.20 dpt=443 act=allow proto=tcp sent=10 rcvd=20",
               "raw_truncated":false,"size_bytes":120},
              {"id":"s2","candidate_id":"%1$s","received_at":"2026-12-07T00:00:01Z","sender_ip":"192.0.2.10",
               "listener":{"protocol":"udp","port":514},
-              "raw":"<134>Dec  7 10:00:01 gw1 app: time=1733650062 src=192.0.2.11 dst=198.51.100.21 dpt=80 act=DROP proto=udp sent=1 rcvd=0",
+              "raw":"<134>Dec  7 10:00:01 gw1 app: time=1733650062 src=192.0.2.11 dst=198.51.100.21 dpt=80 act=deny proto=udp sent=1 rcvd=0",
               "raw_truncated":false,"size_bytes":118}]
             """.formatted(CANDIDATE);
 
@@ -88,6 +90,18 @@ class OpsLogTypeApiIT {
         RecordingSink catalog = call("GET", LogTypeEndpoints.OCSF_CLASSES, "");
         assertEquals(200, catalog.status);
         assertConforms(spec, DOC, "OcsfCatalog", catalog.json());
+
+        // 붙여넣은 샘플(작업 J44): 같은 줄을 글로 보내면 server가 줄·칸으로 나누고 같은 엔진으로 제안한다.
+        RecordingSink pasted = call("POST", LogTypeEndpoints.SAMPLE_SUGGESTION, "{\"text\":\"src_ip,dst_ip,dst_port\\n"
+                + "192.0.2.10,198.51.100.20,443\\n192.0.2.11,198.51.100.21,80\",\"listener\":{\"protocol\":\"udp\",\"port\":514}}");
+        assertEquals(200, pasted.status, pasted.body::toString);
+        assertConforms(spec, DOC, "PastedSuggestion", pasted.json());
+        assertEquals("2", json(pasted.json(), "/split/lines_used"));
+        assertEquals("\"src_endpoint.ip\"", json(pasted.json(), "/suggestion/field_suggestions/0/target_path"));
+        assertProblem(call("POST", LogTypeEndpoints.SAMPLE_SUGGESTION, "{\"text\":\"a\"}"), 400, OpsProblems.BAD_REQUEST);
+        // 글자 수(140,000)는 명세 안이지만 UTF-8로 280,000바이트라 256 KiB를 넘는다.
+        assertProblem(call("POST", LogTypeEndpoints.SAMPLE_SUGGESTION, "{\"text\":\"" + "é".repeat(140_000)
+                + "\",\"listener\":{\"protocol\":\"udp\",\"port\":514}}"), 413, OpsProblems.PAYLOAD_TOO_LARGE);
 
         RecordingSink suggestion = call("POST", LogTypeEndpoints.SUGGESTION,
                 "{\"candidate_id\":\"" + CANDIDATE + "\",\"samples\":" + SAMPLES + "}");

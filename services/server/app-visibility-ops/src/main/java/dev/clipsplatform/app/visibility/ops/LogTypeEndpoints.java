@@ -1,7 +1,7 @@
 package dev.clipsplatform.app.visibility.ops;
 
 // 로그 유형 등록 (log-onboarding.yaml, 작업 H11): log-types·draft·versions·activations, mapping-preview, suggestion,
-// ocsf/classes. 후보(candidates*)는 CandidateEndpoints다. 저장·검증·변환은 data-ingest-config(LogTypes·mapping 패키지)가
+// sample-suggestion(붙여넣은 샘플, 작업 J44), ocsf/classes. 후보(candidates*)는 CandidateEndpoints다. 저장·검증·변환은 data-ingest-config(LogTypes·mapping 패키지)가
 // 하고, 여기서는 JSON 모양(400·413), 응답, 감사를 맡는다. 상태 흐름은 J5 목 서버(web/mock-server/src/onboarding)와 같다.
 
 import dev.clipsplatform.app.visibility.search.ApiRequest;
@@ -14,9 +14,12 @@ import dev.clipsplatform.data.ingestconfig.mapping.LogSamples;
 import dev.clipsplatform.data.ingestconfig.mapping.MappingDocument;
 import dev.clipsplatform.data.ingestconfig.mapping.MappingPreview;
 import dev.clipsplatform.data.ingestconfig.mapping.MappingSuggester;
+import dev.clipsplatform.data.ingestconfig.mapping.PastedSamples;
+import dev.clipsplatform.data.ingestconfig.mapping.SuggestEngine;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +36,7 @@ final class LogTypeEndpoints {
     static final String LOG_TYPES = BASE + "/log-types";
     static final String PREVIEW = BASE + "/mapping-preview";
     static final String SUGGESTION = BASE + "/suggestion";
+    static final String SAMPLE_SUGGESTION = BASE + "/sample-suggestion";
     static final String OCSF_CLASSES = BASE + "/ocsf/classes";
 
     /** spec "상한": 매핑 저장·제안·미리보기 요청 본문 1 MiB. */
@@ -41,6 +45,12 @@ final class LogTypeEndpoints {
     /** spec LogTypeId·CandidateId. */
     private static final Pattern LOG_TYPE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$");
     private static final Pattern CANDIDATE_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    /** spec LogFormat·ListenerRef.protocol·PastedSampleRequest.csv_header. */
+    private static final Set<String> FORMATS = Set.of("cef", "leef", "json", "csv", "kv", "unknown");
+    private static final Set<String> PROTOCOLS = Set.of("udp", "tcp", "tls", "http");
+    private static final Set<String> HEADER_MODES = Set.of("auto", "first_line", "none");
+    /** spec PastedSampleRequest.text.maxLength(글자). 바이트 상한(256 KiB)은 따로 413으로 본다. */
+    private static final int MAX_PASTE_CHARS = 262_144;
 
     private final LogTypes logTypes;
     private final MappingPreview preview;
@@ -51,14 +61,15 @@ final class LogTypeEndpoints {
     LogTypeEndpoints(IngestConfig config, AuditLog audit, Clock clock) {
         this.logTypes = config.logTypes();
         this.preview = new MappingPreview(logTypes.content());
-        this.suggester = new MappingSuggester(logTypes.content());
+        // 제안 엔진은 하나다(LO-R7·LO-D18). 시작할 때 한 번 띄우고 두 제안 경로가 함께 쓴다.
+        this.suggester = new MappingSuggester(logTypes.content(), SuggestEngine.load());
         this.audit = audit;
         this.clock = clock;
     }
 
     static boolean handles(String path) {
         return path.equals(LOG_TYPES) || path.startsWith(LOG_TYPES + "/") || PREVIEW.equals(path)
-                || SUGGESTION.equals(path) || OCSF_CLASSES.equals(path);
+                || SUGGESTION.equals(path) || SAMPLE_SUGGESTION.equals(path) || OCSF_CLASSES.equals(path);
     }
 
     Optional<ApiResponse> route(ApiRequest request, Caller caller) {
@@ -72,6 +83,9 @@ final class LogTypeEndpoints {
         }
         if (SUGGESTION.equals(path)) {
             return "POST".equals(method) ? Optional.of(suggest(request, caller)) : Optional.empty();
+        }
+        if (SAMPLE_SUGGESTION.equals(path)) {
+            return "POST".equals(method) ? Optional.of(suggestPasted(request, caller)) : Optional.empty();
         }
         if (LOG_TYPES.equals(path)) {
             return switch (method) {
@@ -276,6 +290,51 @@ final class LogTypeEndpoints {
         } catch (LogSamples.InvalidSamples e) {
             return badRequest(e.pointer(), e.getMessage(), caller);
         }
+    }
+
+    /**
+     * 붙여넣은 샘플 글 → 줄·칸 분할 + 제안(spec suggestFromPastedSample). 상태를 바꾸지 않고 글을 남기지 않는다 —
+     * 감사 대상이 아니다(suggestion과 같다). 글은 적대적 입력이다: 바이트 상한(256 KiB, 413)을 여기서, 줄 수·줄 길이 상한을
+     * {@link PastedSamples}에서 본다.
+     */
+    private ApiResponse suggestPasted(ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId(), MAX_BODY_BYTES);
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow()
+                .closed(Set.of("text", "listener", "log_name", "format", "csv_header", "class_uid"));
+        Optional<String> text = body.text("text", 1, MAX_PASTE_CHARS, Optional.empty(), true);
+        BodyReader listener = body.child("listener").closed(Set.of("protocol", "port"));
+        Optional<String> protocol = listener.oneOf("protocol", PROTOCOLS, true);
+        Optional<Long> port = listener.integer("port", 1, 65_535, true);
+        Optional<String> logName = body.text("log_name", 0, 128, Optional.empty(), false).filter(v -> !v.isBlank());
+        Optional<String> format = body.oneOf("format", FORMATS, false);
+        String headerMode = body.oneOf("csv_header", HEADER_MODES, false).orElse("auto");
+        Optional<Long> classUid = body.integer("class_uid", 0, Integer.MAX_VALUE, false);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        byte[] utf8 = text.orElseThrow().getBytes(StandardCharsets.UTF_8);
+        if (utf8.length > PastedSamples.MAX_TEXT_BYTES) {
+            return OpsProblems.problem(OpsProblems.PAYLOAD_TOO_LARGE,
+                    "붙여넣은 글 상한은 UTF-8 " + PastedSamples.MAX_TEXT_BYTES + "바이트다", caller.requestId());
+        }
+        if (classUid.isPresent() && logTypes.content().ocsfClass(classUid.get()).isEmpty()) {
+            return badRequest("/class_uid", "카탈로그에 없는 class다", caller);
+        }
+        PastedSamples.Split split = PastedSamples.split(utf8, protocol.orElseThrow(), port.orElseThrow(),
+                clock.instant(), format, PastedSamples.HeaderMode.ofWire(headerMode).orElseThrow());
+        if (split.samples().isEmpty()) {
+            return badRequest("/text", "샘플로 쓸 줄이 없다(빈 줄과 칸 이름 줄만 있다)", caller);
+        }
+        JsonObject out = JsonObject.builder()
+                .put("split", split.json())
+                .put("samples", LogSamples.toJson(split.samples()))
+                .put("suggestion", suggester.suggestPasted(split, logName, classUid))
+                .build();
+        return json(out, caller);
     }
 
     /**

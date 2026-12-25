@@ -28,12 +28,15 @@ import {
   previewMapping,
   sampleBytes,
   saveDraft,
+  suggestFromPastedSample,
   suggestMapping,
   type LogSample,
   type LogTypeDetail,
   type MappingDocument,
   type MappingIssue,
   type MappingSuggestion,
+  type PastedSampleRequest,
+  type PastedSuggestion,
   type PreviewResponse,
   type PreviewRowStatus,
   STREAM_STATE_DETAILS,
@@ -60,16 +63,24 @@ import { useRequest } from '../hooks/useRequest.ts';
 import { HelpIcon } from './HelpIcon.tsx';
 import { MappingEditor } from './MappingEditor.tsx';
 import { QuarantinePanel } from './QuarantinePanel.tsx';
-import { previewSet, toggleSample, viewHref, type SampleRejection } from './model.ts';
+import { acceptance, draftSamplesFrom, previewSet, toggleSample, viewHref, type SampleRejection } from './model.ts';
+import { PastePanel } from './PastePanel.tsx';
 import { useUnmatchedStream } from './useUnmatchedStream.ts';
 
-export type WorkbenchSubject = { readonly kind: 'candidate'; readonly candidateId: string } | { readonly kind: 'logType'; readonly logTypeId: string };
+export type WorkbenchSubject =
+  | { readonly kind: 'candidate'; readonly candidateId: string }
+  | { readonly kind: 'logType'; readonly logTypeId: string }
+  /** 새 형식: 샘플 붙여넣기에서 시작한다(J44). */
+  | { readonly kind: 'paste' };
 
 /** 실시간 원본 표에 그리는 줄 수. 버퍼는 200건이지만 한 화면에는 최근 것만. */
 const LIVE_ROWS = 50;
 /** 적용 결과를 다시 읽는 간격과 횟수. 목은 1.5초 뒤 applied가 된다. */
 const ACTIVATION_POLL_MS = 1_000;
 const ACTIVATION_POLL_MAX = 30;
+/** 붙여넣기부터 저장까지의 목표(MG IN-K4: 30분). 경과 시간을 이 기준으로 보인다. */
+const PASTE_TARGET_MS = 30 * 60_000;
+const ELAPSED_TICK_MS = 15_000;
 
 const ROW_STATUS: Record<PreviewRowStatus, { tone: StatusTone; label: string }> = {
   ok: { tone: 'good', label: '성공' },
@@ -88,7 +99,19 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
   const [paused, setPaused] = useState(false);
   // 로그 유형 화면에서는 미등록 스트림을 열지 않는다(식별되는 로그는 미등록으로 오지 않는다).
   const stream = useUnmatchedStream(candidateId, paused, subject.kind === 'candidate');
-  const buffered = useMemo(() => (candidateId === undefined ? [] : (stream.buffer.get(candidateId) ?? [])), [stream.buffer, candidateId]);
+  const [pasted, setPasted] = useState<PastedSuggestion | null>(null);
+  // 붙여넣기 화면에서는 붙여넣은 줄이 스트림 버퍼 자리를 대신한다(미리보기·제안 대상).
+  const buffered = useMemo(
+    () => (pasted !== null ? pasted.samples : candidateId === undefined ? [] : (stream.buffer.get(candidateId) ?? [])),
+    [pasted, stream.buffer, candidateId],
+  );
+  const [startedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (subject.kind !== 'paste') return;
+    const timer = setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
+    return () => clearInterval(timer);
+  }, [subject.kind]);
 
   const catalog = useRequest(useCallback((signal: AbortSignal) => listOcsfClasses({ signal }), []));
   const candidate = useRequest(useCallback((signal: AbortSignal, id: string) => getCandidate(id, { signal }), []));
@@ -107,7 +130,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
   const [comment, setComment] = useState('');
   const [dirty, setDirty] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<'suggest' | 'preview' | 'save' | 'apply' | null>(null);
+  const [busy, setBusy] = useState<'suggest' | 'paste' | 'preview' | 'save' | 'apply' | null>(null);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [polls, setPolls] = useState(0);
 
@@ -207,6 +230,27 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
     }
   };
 
+  /** 붙여넣은 글 → 줄·칸 분할 + 제안 → 편집기 시작값 → 같은 샘플로 바로 미리보기(J44). */
+  const onPaste = async (request: PastedSampleRequest): Promise<void> => {
+    setBusy('paste');
+    setActionError(null);
+    try {
+      const result = await suggestFromPastedSample(request);
+      setPasted(result);
+      setSuggestion(result.suggestion);
+      setMapping(result.suggestion.mapping);
+      setSelected(draftSamplesFrom(result.samples));
+      setEdited(new Set());
+      setDirty(true);
+      if (displayName === '' && request.log_name != null) setDisplayName(request.log_name);
+      setBusy(null);
+      await runPreview(result.suggestion.mapping, result.samples.slice(0, PREVIEW_SAMPLE_LIMIT));
+    } catch (cause) {
+      setActionError(cause);
+      setBusy(null);
+    }
+  };
+
   const onMappingChange = (next: MappingDocument, editedIndex?: number, removedIndex?: number): void => {
     setMapping(next);
     setDirty(true);
@@ -290,7 +334,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
           <a className="ds-button ds-button--empty" href={viewHref({ kind: 'list', tab: subject.kind === 'candidate' ? 'candidates' : 'registered' })}>
             <Icon name="arrow-left" size="sm" /> 목록
           </a>
-          {logTypeId !== null && subject.kind === 'candidate' && (
+          {logTypeId !== null && subject.kind !== 'logType' && (
             <a className="ds-button ds-button--empty" href={viewHref({ kind: 'logType', logTypeId })}>
               로그 유형 {logTypeId} 열기
             </a>
@@ -362,6 +406,8 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
             />
           )}
         </>
+      ) : subject.kind === 'paste' ? (
+        <PastePanel busy={busy === 'paste'} split={pasted?.split ?? null} detectedFormat={pasted?.suggestion.detected_format ?? null} onSubmit={(request) => void onPaste(request)} />
       ) : (
         <Card title="로그 유형" span={12}>
           {detail.error !== null && <ProblemView error={detail.error} />}
@@ -423,6 +469,10 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
             </Button>
           )}
         </div>
+      )}
+
+      {mapping !== null && subject.kind === 'paste' && suggestion !== null && (
+        <ProgressCard rate={acceptance(suggestion, mapping, edited)} low={lowRemaining(suggestion, mapping, edited)} elapsedMs={now - startedAt} />
       )}
 
       {mapping !== null && (
@@ -637,6 +687,43 @@ function PreviewCard({ preview, sampleCount, busy, onRun }: { readonly preview: 
         />
         </div>
       )}
+    </Card>
+  );
+}
+
+/** 아직 고치지 않은 낮은 확신도 줄 수(검토 우선 순서, J44). */
+function lowRemaining(suggestion: MappingSuggestion, mapping: MappingDocument, edited: ReadonlySet<number>): number {
+  return mapping.fields.filter((field, index) => {
+    if (edited.has(index) || field.from.length !== 1) return false;
+    return suggestion.field_suggestions.find((entry) => entry.source === field.from[0])?.level === 'low';
+  }).length;
+}
+
+/** 붙여넣기 진행: 제안 수락률(목표 80%), 남은 확인 필요 줄, 경과 시간(목표 30분). */
+function ProgressCard({
+  rate,
+  low,
+  elapsedMs,
+}: {
+  readonly rate: ReturnType<typeof acceptance>;
+  readonly low: number;
+  readonly elapsedMs: number;
+}) {
+  const minutes = Math.floor(elapsedMs / 60_000);
+  const late = elapsedMs > PASTE_TARGET_MS;
+  return (
+    <Card title="진행" span={12} meta={<HelpIcon topic="acceptance" />}>
+      <div className="ob-summary">
+        <StatTile label="제안 수락률" value={rate.ratio === null ? null : formatRatio(rate.ratio)} tone="warning" toneLabel={rate.ratio !== null && rate.ratio < 0.8 ? '80% 미만' : undefined}>
+          <span className="ds-text-muted">
+            {formatNumber(rate.accepted)}/{formatNumber(rate.suggested)}줄
+          </span>
+        </StatTile>
+        <StatTile label="확인 필요" value={formatNumber(low)} tone="serious" toneLabel={low > 0 ? '낮은 확신도' : undefined} />
+        <StatTile label="경과" value={`${minutes}분`} tone="warning" toneLabel={late ? '30분 넘음' : undefined}>
+          <span className="ds-text-muted">목표 30분</span>
+        </StatTile>
+      </div>
     </Card>
   );
 }

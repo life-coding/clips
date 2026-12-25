@@ -26,6 +26,7 @@ import type {
   MappingDocument,
   MappingSuggestion,
   MappingVersion,
+  PastedSuggestion,
   PreviewRequest,
   PreviewResponse,
   UnmatchedBatch,
@@ -38,6 +39,7 @@ import { OCSF_VERSION, ocsfClass } from './ocsf-catalog.ts';
 import { detectFormat, parseByFormat } from './parse.ts';
 import { CANDIDATE_SEEDS, makeEvent, seededRandom, type CandidateSeed } from './samples.ts';
 import { suggest } from './suggest.ts';
+import { splitPasted, type HeaderMode } from './paste.ts';
 
 /** 적용 요청이 `applied`가 되기까지(목). 실제 값은 엔진 결정(D1) 뒤에 정해진다. */
 export const APPLY_DELAY_MS = 1_500;
@@ -48,6 +50,9 @@ const DRAFT_SAMPLE_LIMIT = 20;
 const DRAFT_SAMPLE_BYTES = 64 * 1024;
 const SUGGESTION_SAMPLE_LIMIT = 50;
 const PREVIEW_SAMPLE_LIMIT = 200;
+/** 명세 상한: 붙여넣은 글(PastedSampleRequest.text) 262144자, UTF-8 256 KiB. */
+const PASTE_TEXT_CHARS = 262_144;
+const PASTE_TEXT_BYTES = 256 * 1024;
 /** 사용자 로그 유형의 module_id 시작값(목). ADR-0011 §9-5 기본안(10억 이상), 경계는 미결정 7. */
 const CUSTOM_MODULE_ID_BASE = 1_000_000_000;
 const DEFAULT_LIST_LIMIT = 100;
@@ -446,6 +451,55 @@ export class OnboardingStore {
       suggestedName: state?.seed.suggestedName ?? null,
       classUid: typeof classUid === 'number' ? classUid : undefined,
     });
+  }
+
+  /** 붙여넣은 샘플(J44). server와 같은 상한: 글 256 KiB(413), 샘플 200줄, 제안 50줄. */
+  suggestPasted(body: unknown): PastedSuggestion {
+    if (!isRecord(body)) throw badRequest('본문은 객체다.');
+    const text = body['text'];
+    if (typeof text !== 'string' || text.length === 0 || text.length > PASTE_TEXT_CHARS) {
+      throw badRequest(`text는 1~${PASTE_TEXT_CHARS}자 문자열이다.`, [{ pointer: '/text', reason: '1자 이상 문자열' }]);
+    }
+    if (new TextEncoder().encode(text).length > PASTE_TEXT_BYTES) {
+      throw new HttpProblem(413, 'urn:problem:common.payload-too-large', '요청 본문이 크기 상한을 넘었다', `붙여넣은 글 상한은 UTF-8 ${PASTE_TEXT_BYTES}바이트다`);
+    }
+    const listener = body['listener'];
+    if (!isRecord(listener) || !['udp', 'tcp', 'tls', 'http'].includes(String(listener['protocol'])) || typeof listener['port'] !== 'number' || !Number.isInteger(listener['port']) || listener['port'] < 1 || listener['port'] > 65_535) {
+      throw badRequest('listener는 {protocol: udp|tcp|tls|http, port: 1~65535}다.', [{ pointer: '/listener', reason: '리스너' }]);
+    }
+    const format = body['format'];
+    if (format != null && !['cef', 'leef', 'json', 'csv', 'kv', 'unknown'].includes(String(format))) throw badRequest('format이 LogFormat이 아니다.');
+    const header = body['csv_header'] ?? 'auto';
+    if (header !== 'auto' && header !== 'first_line' && header !== 'none') throw badRequest('csv_header는 auto|first_line|none이다.');
+    const logName = typeof body['log_name'] === 'string' && body['log_name'].trim() !== '' ? body['log_name'].slice(0, 128) : null;
+    const classUid = body['class_uid'];
+    if (classUid !== undefined && (typeof classUid !== 'number' || ocsfClass(classUid) === undefined)) {
+      throw badRequest('class_uid가 카탈로그에 없다.');
+    }
+    const result = splitPasted(text, { protocol: listener['protocol'] as LogSample['listener']['protocol'], port: listener['port'] }, iso(this.clock()), (format ?? null) as PastedSuggestion['suggestion']['detected_format'] | null, header as HeaderMode);
+    if (result.samples.length === 0) throw badRequest('샘플로 쓸 줄이 없다(빈 줄과 칸 이름 줄만 있다).', [{ pointer: '/text', reason: '샘플 없음' }]);
+    const head = result.samples.slice(0, SUGGESTION_SAMPLE_LIMIT);
+    const options = { csvDelimiter: result.csvDelimiter ?? undefined };
+    const parsed = head
+      .map((sample) => parseByFormat(sample.raw, result.format, options))
+      .filter((fields): fields is NonNullable<typeof fields> => fields !== null);
+    const labels = new Map(result.split.column_names.map((name, index) => [`col_${index + 1}`, name] as const));
+    const first = head[0] as LogSample;
+    const suggestion = suggest({
+      candidateId: null,
+      format: result.format,
+      formatConfidence: result.formatConfidence,
+      parsed,
+      sampleIds: head.map((sample) => sample.id),
+      listener: listenerKey(first),
+      signature: signatureOf(first.raw, result.format),
+      suggestedName: logName,
+      classUid: typeof classUid === 'number' ? classUid : undefined,
+      labels,
+      csvDelimiter: result.csvDelimiter ?? undefined,
+      logName,
+    });
+    return { split: result.split, samples: result.samples, suggestion };
   }
 
   // ---------- 로그 유형 ----------
