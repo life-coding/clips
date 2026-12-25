@@ -30,7 +30,7 @@ tasks.named<Test>("test") {
 
 tasks.register<Test>("integrationTest") {
     group = "verification"
-    description = "공유 PostgreSQL(deploy/compose)에 붙는 통합 테스트. DB는 clips_p2만 쓴다"
+    description = "공유 PostgreSQL(deploy/compose)에 붙는 통합 테스트. DB는 clips_p4만 쓴다"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeTags("postgres") }

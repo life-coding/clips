@@ -14,3 +14,4 @@ CREATE DATABASE IF NOT EXISTS clips_g COMMENT 'G. store-lucene';
 CREATE DATABASE IF NOT EXISTS clips_h COMMENT 'H. server-query';
 CREATE DATABASE IF NOT EXISTS clips_h34 COMMENT 'H34. alert evidence e2e';
 CREATE DATABASE IF NOT EXISTS clips_i COMMENT 'I. bench';
+CREATE DATABASE IF NOT EXISTS clips_p4 COMMENT 'P4. audit store (bootstrap AuditHttpIT)';
