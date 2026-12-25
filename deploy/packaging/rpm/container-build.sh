@@ -21,6 +21,8 @@ readonly BUNDLE="/tmp/out/$NAME"
 readonly REPO="$BUNDLE/repo"
 
 log() { printf '[container-build] %s\n' "$*"; }
+# 어느 명령에서 멈췄는지 남긴다(set -e는 말없이 끝난다).
+trap 'log "실패: 줄 $LINENO: $BASH_COMMAND (종료 코드 $?)"' ERR
 
 rm -rf /tmp/out "/work/out/$NAME.tar"
 mkdir -p "$REPO"
@@ -69,7 +71,7 @@ jdk_tar="/work/cache/corretto-${CORRETTO_VERSION}.tar.gz"
 mkdir -p /work/cache
 if [ ! -f "$jdk_tar" ] || ! echo "$CORRETTO_SHA256  $jdk_tar" | sha256sum --quiet -c; then
   log "JDK 내려받기: Corretto $CORRETTO_VERSION"
-  curl -fsSL -o "$jdk_tar.part" \
+  curl -fsSL --retry 3 -o "$jdk_tar.part" \
     "https://corretto.aws/downloads/resources/${CORRETTO_VERSION}/amazon-corretto-${CORRETTO_VERSION}-linux-x64.tar.gz"
   mv "$jdk_tar.part" "$jdk_tar"
 fi
@@ -77,16 +79,14 @@ echo "$CORRETTO_SHA256  $jdk_tar" | sha256sum --quiet -c || { log "JDK 체크섬
 rm -rf /tmp/jdk && mkdir -p /tmp/jdk
 tar -xzf "$jdk_tar" -C /tmp/jdk --strip-components=1
 # 필요한 모듈은 jar에서 계산한다(jdeps). 손으로 적은 목록은 의존성이 늘 때 조용히 깨진다.
-# server와 realtime이 같은 jar(같은 이름)를 함께 가진다 — 두 번 넘기면 jdeps가 split package로 본다. 이름으로 한 번씩만 넘긴다.
-declare -A seen_jar=()
-jars=()
-for jar in /tmp/stage/server/lib/*.jar /tmp/stage/realtime/lib/*.jar; do
-  [ -n "${seen_jar[${jar##*/}]:-}" ] && continue
-  seen_jar[${jar##*/}]=1
-  jars+=("$jar")
-done
+# server와 realtime이 같은 jar(같은 이름)를 함께 가진다 — 두 번 넘기면 jdeps가 split package로 본다. 한 디렉터리에 한 번씩 모은다.
+# --module-path로 준다: 모듈 jar(예: fastexcel)가 module-info로 요구하는 다른 jar(opczip)를 클래스 경로로는 찾지 못한다.
+rm -rf /tmp/alljars && mkdir /tmp/alljars
+cp /tmp/stage/server/lib/*.jar /tmp/alljars/
+cp -n /tmp/stage/realtime/lib/*.jar /tmp/alljars/
 # 경고는 표준 오류로 간다. 모듈 목록은 마지막 줄 하나다.
-modules="$(/tmp/jdk/bin/jdeps --ignore-missing-deps --multi-release 25 --print-module-deps "${jars[@]}" | tail -n 1)"
+modules="$(/tmp/jdk/bin/jdeps --ignore-missing-deps --multi-release 25 --print-module-deps \
+  --module-path /tmp/alljars /tmp/alljars/*.jar | tail -n 1)"
 [[ "$modules" =~ ^[a-z][a-z0-9.,]*$ ]] || { log "jdeps 결과를 읽을 수 없다: $modules"; exit 1; }
 # jdeps가 리플렉션·서비스 로더로만 쓰는 모듈을 못 본다: TLS 타원곡선·DNS(JNDI)·지역 데이터·JMX(진단).
 modules="$(printf '%s' "$modules,jdk.crypto.ec,jdk.naming.dns,jdk.localedata,jdk.management,jdk.zipfs" \
