@@ -188,6 +188,58 @@ public final class ConfigRevisions implements ConfigChangeLog {
         return next;
     }
 
+    /**
+     * 설정 복원 뒤 한 번(작업 OP2, operations.md OP-R16): 리비전을 "복원한 행들이 적은 리비전"과 "지금" 중 큰 값 + 1로 올리고 알림을 건다.
+     * ingest·realtime은 리비전이 올라야 새 스냅샷을 받는다. 다른 장비에서 온 행의 리비전이 이 장비보다 클 수 있어 둘 다 본다 —
+     * 리비전은 증가만 한다(§4.5). 바닥(콘텐츠 판)은 기동 때 initialize가 이미 넘겼다.
+     *
+     * @param tx 복원 트랜잭션(장비·수신 설정 행을 넣은 뒤)
+     * @return 새 리비전. 머리 행이 없으면(server가 한 번도 뜨지 않았다) 0 — 다음 기동의 initialize가 맞춘다
+     */
+    static long recordRestore(Connection tx, Instant now, String actor, String summary) throws SQLException {
+        long current;
+        try (PreparedStatement statement = tx.prepareStatement(
+                "SELECT revision FROM data.config_revision_head WHERE singleton FOR UPDATE");
+                ResultSet rows = statement.executeQuery()) {
+            if (!rows.next()) {
+                return 0;
+            }
+            current = rows.getLong(1);
+        }
+        long restored;
+        try (PreparedStatement statement = tx.prepareStatement("SELECT greatest("
+                + "(SELECT coalesce(max(revision), 0) FROM data.listener),"
+                + " (SELECT coalesce(max(revision), 0) FROM data.device_type),"
+                + " (SELECT coalesce(max(revision), 0) FROM device.device),"
+                + " (SELECT coalesce(max(config_revision), 0) FROM data.log_type_activation))");
+                ResultSet rows = statement.executeQuery()) {
+            restored = rows.next() ? rows.getLong(1) : 0;
+        }
+        long next = Math.max(current, restored) + 1;
+        OffsetDateTime at = OffsetDateTime.ofInstant(now.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+        try (PreparedStatement statement = tx.prepareStatement(
+                "UPDATE data.config_revision_head SET revision = ?, updated_at = ? WHERE singleton")) {
+            statement.setLong(1, next);
+            statement.setObject(2, at);
+            statement.executeUpdate();
+        }
+        try (PreparedStatement statement = tx.prepareStatement(
+                "INSERT INTO data.config_revision (revision, created_at, actor, summary) VALUES (?, ?, ?, ?)"
+                        + " ON CONFLICT (revision) DO NOTHING")) {
+            statement.setLong(1, next);
+            statement.setObject(2, at);
+            statement.setString(3, clip(actor, MAX_ACTOR));
+            statement.setString(4, clip(summary, MAX_SUMMARY));
+            statement.executeUpdate();
+        }
+        try (PreparedStatement statement = tx.prepareStatement("SELECT pg_notify(?, ?)")) {
+            statement.setString(1, CHANNEL);
+            statement.setString(2, Long.toString(next));
+            statement.execute();
+        }
+        return next;
+    }
+
     @Override
     public void committed(long revision) {
         signal.raise(revision);

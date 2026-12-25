@@ -22,6 +22,7 @@ import dev.clipsplatform.data.query.fields.LayeredFieldRegistry;
 import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.memory.MemoryRecord;
+import dev.clipsplatform.platform.backup.Backups;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.time.Clock;
@@ -208,8 +209,24 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        // 설정 백업(OP2): 모든 모듈의 이관이 끝난 뒤(표가 있어야 한다)에 연다. 비밀 값 상자는 알람 모듈의 것(채널·전송이 같은 키).
+        Optional<Backups> backups;
+        try {
+            backups = store.flatMap(opened -> alerting.map(assembly -> BackupAssembly.open(opened.dataSource(), config,
+                    assembly.secrets(), clock)));
+        } catch (RuntimeException e) {
+            reports.ifPresent(ReportAssembly::close);
+            ops.close();
+            forwarding.ifPresent(ForwardingAssembly::close);
+            alerting.ifPresent(AlertingAssembly::close);
+            jobs.ifPresent(JobAssembly::close);
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
+        SystemApi system = new SystemApi(new SystemInfoReader(config.system(), config.report().zone(),
+                () -> backups.flatMap(Backups::lastCreated)), backups, clock);
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
-                forwarding, reports, access, config.staticDir());
+                forwarding, reports, access, config.staticDir(), system);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

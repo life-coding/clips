@@ -5,6 +5,8 @@
 // LISTEN/NOTIFY다(ADR-0010 결정 2). 계층: data → device(device-registry)만 본다(ADR-0001).
 
 dependencies {
+    // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
+    "api"(project(":services:server:platform-backup"))
     // 장비 대장. 스냅샷의 devices[]와 장비 유형 폐기 검사에 쓰고, 이 모듈은 그 인터페이스(ConfigChangeLog,
     // DeviceReferences)를 구현한다.
     "api"(project(":services:server:device-registry"))

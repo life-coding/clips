@@ -83,17 +83,19 @@ final class QueryServer implements AutoCloseable {
      * @param reports 보고서 모듈. 작업 실행기보다 먼저 닫는다
      * @param access 인증·권한 필터와 계정 API(작업 P3)
      * @param staticDir 콘솔 정적 파일 디렉터리(작업 OP1 T9). 비면 화면을 내주지 않는다
+     * @param system 시스템 정보·설정 백업·복원 API(작업 OP2)
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
      * @throws IOException 바인딩할 수 없다(포트 사용 중 등), 또는 정적 파일 디렉터리에 index.html이 없다
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs,
             Optional<AlertingAssembly> alerting, Optional<ForwardingAssembly> forwarding,
-            Optional<ReportAssembly> reports, AccessAssembly access, Optional<Path> staticDir) throws IOException {
+            Optional<ReportAssembly> reports, AccessAssembly access, Optional<Path> staticDir, SystemApi system)
+            throws IOException {
         HttpServer server;
         ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
                 alerting.map(AlertingAssembly::api), forwarding.map(assembly -> assembly.forwarding().api()),
-                reports.map(ReportAssembly::api), access);
+                reports.map(ReportAssembly::api), access, system);
         HttpHandler root = apiHandler;
         try {
             if (staticDir.isPresent()) {

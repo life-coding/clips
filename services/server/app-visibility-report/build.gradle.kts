@@ -6,6 +6,8 @@
 // 보지 않는다 — 콘텐츠 해석(ContentBoards)은 data-query에 있다. HTTP는 모른다 — 바인딩은 bootstrap이 한다.
 
 dependencies {
+    // 설정 백업 범위 등록(작업 OP2, operations.md §4.6.1·OP-Q11 ①): 이 모듈이 BackupSection으로 "내 표"를 내놓는다.
+    "api"(project(":services:server:platform-backup"))
     // 위젯 정의 펼치기(ContentBoards)·질의 실행(QueryExecutor)·IR·최소 JSON·표시 사전.
     "implementation"(project(":services:server:data-query"))
     // 알림 채널 메일(ChannelMail)과 보고서 시스템 알람(RP-D10·D11). 같은 프로젝트의 아래 계층이다 — 새 외부 의존성이 아니다.

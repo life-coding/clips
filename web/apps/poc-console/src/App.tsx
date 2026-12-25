@@ -33,6 +33,7 @@ import { MonitorSystemPage } from './pages/MonitorSystemPage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
 import { StatsPage } from './pages/StatsPage.tsx';
+import { BackupPage } from './system/BackupPage.tsx';
 import { interceptSearchLink } from './search/tab-links.ts';
 import { bundleToolsEnv, resolveLoggenUrl } from './tools.ts';
 
@@ -46,6 +47,7 @@ const LOGGEN_URL = resolveLoggenUrl(bundleToolsEnv());
 const HIDDEN_TITLES: Readonly<Record<string, string>> = {
   [PATHS.accessUsers]: 'Users',
   [PATHS.accessSecurity]: '보안 정책',
+  [PATHS.systemBackup]: 'Backup',
 };
 
 /** 콘텐츠를 그리는 내장 화면(J16, J39 탭 화면 — Report 포함). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
@@ -113,6 +115,8 @@ function Route({ path }: { readonly path: string }) {
       return <SecurityPolicyPage />;
     case PATHS.accessAudit:
       return <AuditPage />;
+    case PATHS.systemBackup:
+      return <BackupPage />;
     default:
       // useHashRoute가 모르는 경로를 기본 경로로 바꾸므로 여기 오지 않는다. 그래도 조용히 빈 화면을 보여주지 않는다.
       return <DashboardScreen />;

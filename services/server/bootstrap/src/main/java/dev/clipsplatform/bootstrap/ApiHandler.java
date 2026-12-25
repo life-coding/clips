@@ -62,13 +62,16 @@ final class ApiHandler implements HttpHandler {
     private final Optional<ReportApi> reports;
     /** 인증·권한 필터와 계정 API. */
     private final AccessAssembly access;
+    /** 시스템 정보·설정 백업·복원(OP2). 시스템 정보는 늘 있고, 백업 경로는 설정 저장소가 없으면 503이다. */
+    private final SystemApi system;
 
     /**
      * @param access 인증·권한 필터와 계정 API(작업 P3). 모든 요청이 본문을 읽기 전에 이 필터를 지난다
      */
     ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts,
             Optional<AlertingApi> alerting, Optional<ForwardingApi> forwarding, Optional<ReportApi> reports,
-            AccessAssembly access) {
+            AccessAssembly access, SystemApi system) {
+        this.system = system;
         this.reports = reports;
         this.forwarding = forwarding;
         this.access = access;
@@ -94,6 +97,12 @@ final class ApiHandler implements HttpHandler {
         Optional<String> sourceIp = Optional.ofNullable(exchange.getRemoteAddress())
                 .map(address -> address.getAddress() == null ? address.getHostString()
                         : address.getAddress().getHostAddress());
+        if (SystemApi.isUpload(headersOnly.method(), headersOnly.path())) {
+            // 백업 파일 올리기: 본문이 이진이고 1 MiB보다 크다 — 문자열 본문 상한·UTF-8 검사를 거치지 않고 따로 상한(64 MiB)까지 읽는다.
+            sink.send(system.upload(headersOnly, exchange.getRequestBody(), declaredLength(exchange), principal,
+                    sourceIp));
+            return;
+        }
         Optional<Map<String, List<String>>> query = queryParameters(exchange.getRequestURI().getRawQuery());
         if (query.isEmpty()) {
             sink.send(api.badRequest(headersOnly, "질의 문자열이 상한을 넘었거나 올바르지 않다"));
@@ -116,6 +125,10 @@ final class ApiHandler implements HttpHandler {
             sink.send(access.api().map(bound -> bound.handle(request, principal, sourceIp))
                     .orElseGet(() -> Problems.of(503, "urn:problem:common.service-unavailable", "하위 구성요소를 쓸 수 없다",
                             "계정 저장소(PostgreSQL)가 구성되지 않았다", Problems.requestId(request))));
+            return;
+        }
+        if (SystemApi.handles(request.path())) {
+            sink.send(system.handle(request, principal, sourceIp));
             return;
         }
         if (AlertingApi.handles(request.path())) {
@@ -250,6 +263,20 @@ final class ApiHandler implements HttpHandler {
             return Optional.empty();
         }
         return Optional.of(parameters);
+    }
+
+    /** {@code Content-Length}. 없거나 숫자가 아니면 빈 값(읽은 양으로 판단한다). */
+    private static Optional<Long> declaredLength(HttpExchange exchange) {
+        String declared = exchange.getRequestHeaders().getFirst("Content-Length");
+        if (declared == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Long.parseLong(declared.strip()));
+        } catch (NumberFormatException e) {
+            // 숫자가 아니면 HttpServer가 이미 거절했을 값이다. 읽는 쪽 상한이 따로 지킨다.
+            return Optional.empty();
+        }
     }
 
     private String readBody(HttpExchange exchange) throws IOException, BodyTooLargeException {

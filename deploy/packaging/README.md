@@ -10,7 +10,7 @@
 ## 1. 만들기
 
 ```bash
-deploy/packaging/build-bundle.sh
+deploy/packaging/build-bundle.sh [--sign-key <GPG 키 ID>]
 # → build/bundle/out/clips-bundle-0.1.0-0.<UTC 시각>.git<커밋>.x86_64.tar
 ```
 
@@ -21,7 +21,12 @@ deploy/packaging/build-bundle.sh
 
 - 필요한 것: bash, git, go, java, docker, (있으면) node·pnpm — 버전은 `mise.toml`. 호스트 pnpm이 `mise.toml` 판이 아니면
   콘솔을 같은 판의 `node` 컨테이너에서 만든다(Windows에서 pnpm 판 전환이 깨지는 경우).
-- 판: `gradle.properties`의 `projectVersion`. SNAPSHOT이면 RPM Release가 `0.<UTC 시각>.git<커밋 8자리>`라 빌드마다 다르다.
+- 판: `gradle.properties`의 `projectVersion`. SNAPSHOT이면 RPM Release가 `0.<UTC 시각>.git<커밋 8자리>`라 빌드마다 다르다(개발 빌드).
+  개발 빌드만 `BUNDLE_RELEASE=0.<…>`로 정해 줄 수 있다(업그레이드 시험).
+- **서명(OP2):** `--sign-key`(또는 `BUNDLE_SIGN_KEY`)면 호스트 gpg로 `SHA256SUMS.asc`(분리 서명)를 tar에 더한다 — 비밀 키는 빌드 컨테이너에 넣지 않는다.
+  **출시 빌드(SNAPSHOT 아님)는 서명 키 없이 만들지 않는다.** 장비의 `clips-install`·`clips-upgrade`도 출시 판에는 `--allow-unsigned`를 받지 않는다.
+  키 관리는 사람이 할 일이다 — [RELEASE.md](RELEASE.md).
+- `UPGRADE_FROM`([versions.env](versions.env)): 이 판으로 올릴 수 있는 지금 판 무늬. 번들 맨 위 `UPGRADE_FROM` 파일이 된다.
 - 3rd-party RPM은 **빌드 도구를 깔기 전에** 내려받는다. dnf는 이미 깔린 패키지를 내려받지 않으므로, 순서를 바꾸면 빌드 도구의
   의존성이 번들에서 빠져 최소 설치 OS에서 설치가 막힌다.
 - CI: `ci.yml`의 `bundle` 잡이 같은 명령으로 만들고 체크섬·패키지 목록만 확인한다(배포·업로드 없음).
@@ -34,7 +39,8 @@ clips-bundle-<판>.x86_64/
   README.txt  VERSION
   repo/              로컬 dnf 저장소: 우리 RPM 6개 + ClickHouse·PostgreSQL + 최소 설치 OS에 없을 수 있는 의존성 + repodata
   sbom.spdx.json     RPM(이름·판·라이선스·SHA-256) + jar + Go 모듈
-  SHA256SUMS         번들 안 모든 파일. 서명은 SHA256SUMS.asc(아래 "남은 일")
+  UPGRADE_FROM       올릴 수 있는 지금 판 무늬(clips-upgrade)
+  SHA256SUMS         번들 안 모든 파일. 서명은 SHA256SUMS.asc(출시 빌드 필수)
 ```
 
 ### 우리 RPM (OP-R2)
@@ -46,9 +52,11 @@ clips-bundle-<판>.x86_64/
 | `clips-ingest` | ingest-go, schema 콘텐츠(파서·매핑·`create.sql`) | `…/{ingest,schema}` |
 | `clips-realtime` | realtime jar | `…/realtime` |
 | `clips-forwarder` | forwarder | `…/forwarder` |
-| `clips-tools` | journal-cli | `…/tools`, `/usr/bin/journal-cli` |
+| `clips-tools` | journal-cli | `…/tools` (`/usr/bin/journal-cli` → `current` 링크는 clips-deploy) |
 
 `/opt/clips/current` 링크는 RPM이 아니라 `clips-install`(처음)·`clips-upgrade`(OP2)가 다룬다.
+**판 나란히 두기(OP2, 서비스별 RPM 유지):** 판 RPM은 파일이 모두 `releases/<판>` 아래라 `clips-upgrade`가 `rpm -i`로 옛 판 옆에 깔고 옛 판 2개까지 남긴다.
+판 RPM은 `clips-deploy`의 판을 묶지 않는다(`Requires: clips-deploy`) — `clips-deploy`는 한 판만 두고 옛 판도 띄울 수 있어야 한다([install README §4](../install/README.md)).
 
 ## 2. 외부 RPM·런타임 (버전 고정: [versions.env](versions.env))
 
@@ -88,9 +96,22 @@ SELinux가 없다(실제 RHEL은 enforcing — T10에서 확인), firewalld가 �
 (fsync 지연은 T10에서 잰다), 부팅이 아니라 컨테이너 시작이다(재부팅 뒤 tmpfs가 비는 것은 실제 장비에서 본다).
 30분 측정(OP-N1)은 어플라이언스에서 한다(T10).
 
-## 4. 남은 일
+## 4. 업그레이드·되돌림·백업 시험 (OP2)
+
+```bash
+deploy/packaging/test/make-upgrade-bundles.sh       # build/upgrade-test/{b1,b2,b3}.tar — b2는 시험용 키로 서명, b3는 server가 뜨지 못하는 판
+deploy/packaging/test/upgrade-test.sh               # 네트워크를 끊은 rockylinux:9 + systemd 컨테이너
+```
+
+[test/in-container-upgrade-check.sh](test/in-container-upgrade-check.sh): b1 설치 → 관리자 로그인 → 시스템 정보 → 설정 백업(API·명령) →
+b2 업그레이드(서명 검사, 옛 판 나란히, 설정 유지, 결과·감사) → 서명된 번들을 키 없이 거절 → b3 업그레이드 실패 → **자동 되돌림**(판·DB·설정 그대로,
+실패 판 RPM 지움) → **수동 되돌림** b2 → b1(PostgreSQL 덤프 복원, 두 번 거절) → **백업 복원**(미리 보기 → 실행 → 세션 끊김 → 다시 로그인) →
+로그 상한 → 비밀 값이 업그레이드·설치 로그와 모든 저널 이름 공간에 없음.
+
+## 5. 남은 일
 
 | 항목 | 상태 |
 |---|---|
-| 번들 서명 | `clips-install`은 `SHA256SUMS.asc`가 있으면 `--trusted-key`로 `gpgv` 검사하고, 없으면 `--allow-unsigned` 없이는 멈춘다(OP-N7). **서명 키 관리(누가·어디서 서명하나)가 정해지지 않아** 빌드는 서명하지 않는다 |
-| OP-Q9 판 나란히 두기 | 결정은 ②(tar + `clips-deploy`만 RPM)지만 작업 문서는 서비스별 RPM을 요구해 RPM으로 만들었다. RPM은 같은 이름의 옛 판 파일을 지우므로 업그레이드 방식(OP2)에서 정한다 |
+| 서명 키 관리 | 빌드·검사는 있다(OP2). 키를 누가 어디에 두고 언제 바꾸나는 사람이 정한다 — [RELEASE.md](RELEASE.md) |
+| 3rd-party 판 바꾸기 | ClickHouse·PostgreSQL 판이 바뀌는 번들은 `clips-upgrade`가 받지 않는다(PostgreSQL 주 판 이관·ClickHouse 되돌림 절차가 없다) |
+| 실제 장비 | 컨테이너 시험은 SELinux·firewalld·RAID HDD·재부팅이 없다. 업그레이드 정지 시간(OP-N5 60초)·30분 설치는 T10 |

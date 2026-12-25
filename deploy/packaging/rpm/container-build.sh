@@ -51,7 +51,7 @@ log "3rd-party RPM 내려받기: ClickHouse $CH, PostgreSQL $PG"
 dnf -y -q install --downloadonly --downloaddir=/tmp/dl --setopt=install_weak_deps=False \
   "clickhouse-server-$CH" "clickhouse-client-$CH" "clickhouse-common-static-$CH" \
   "postgresql${POSTGRES_MAJOR}-server-$PG" "postgresql${POSTGRES_MAJOR}-$PG" "postgresql${POSTGRES_MAJOR}-libs-$PG" \
-  shadow-utils iproute gnupg2 python3 /usr/bin/curl
+  shadow-utils iproute gnupg2 python3 /usr/bin/curl /usr/bin/cpio /usr/bin/flock
 cp /tmp/dl/*.rpm "$REPO/"
 
 # --- 3. 빌드 도구 -----------------------------------------------------------------------------------------------
@@ -64,7 +64,7 @@ cp -r /work/stage /tmp/stage
 find /tmp/stage -type d -exec chmod 0755 {} +
 find /tmp/stage -type f -exec chmod 0644 {} +
 chmod 0755 /tmp/stage/ingest/bin/* /tmp/stage/forwarder/bin/* /tmp/stage/tools/bin/* \
-  /tmp/stage/deploy/clips-install /tmp/stage/deploy/clips-ctl
+  /tmp/stage/deploy/clips-install /tmp/stage/deploy/clips-ctl /tmp/stage/deploy/clips-upgrade /tmp/stage/deploy/clips-backup
 
 # --- 4. jlink 런타임(server·realtime이 같이 쓴다) ----------------------------------------------------------------
 jdk_tar="/work/cache/corretto-${CORRETTO_VERSION}.tar.gz"
@@ -108,6 +108,9 @@ createrepo_c --quiet "$REPO"
 # --- 6. 번들 머리 파일·SBOM·체크섬 -------------------------------------------------------------------------------
 install -m 0755 /tmp/stage/deploy/clips-install "$BUNDLE/clips-install"
 printf '%s-%s\n' "$CLIPS_VERSION" "$CLIPS_RELEASE" >"$BUNDLE/VERSION"
+# 올릴 수 있는 지금 판 무늬(clips-upgrade 사전 점검, operations.md §4.5 1단계). versions.env UPGRADE_FROM(공백으로 나눈 glob).
+# shellcheck disable=SC2086 # 무늬마다 한 줄 — 나누기가 목적이다. 무늬를 펼치지 않게 set -f.
+(set -f; printf '%s\n' ${UPGRADE_FROM:?} >"$BUNDLE/UPGRADE_FROM")
 cat >"$BUNDLE/README.txt" <<EOF
 clips 오프라인 설치 번들 ${CLIPS_VERSION}-${CLIPS_RELEASE} (RHEL 9 계열, x86_64)
 
