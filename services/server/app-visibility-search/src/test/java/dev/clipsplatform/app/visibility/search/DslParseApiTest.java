@@ -21,7 +21,8 @@ class DslParseApiTest {
     @DisplayName("DSL을 IR 필터 노드로 바꾼다 — 검색에 그 IR을 보내면 DSL 검색과 같은 행이 나온다")
     void parsesToIrUsableBySearch() {
         JsonObject response = ApiFixture.post(api, PATH, "{\"dsl\":\"action = deny\"}");
-        assertEquals("{\"filter\":{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\",\"value\":\"deny\"}}}",
+        assertEquals("{\"filter\":{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\",\"value\":\"deny\"}},"
+                + "\"bare_values\":[]}",
                 response.toJson());
         assertEquals(List.of(), spec.violations("QueryParseResponse", response));
 

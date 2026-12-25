@@ -26,7 +26,8 @@ import {
   selectPreset,
 } from './catalog.ts';
 import { HttpProblem, badRequest, notFound } from './problems.ts';
-import { parseMockDsl } from './dsl.ts';
+import { parseMockDsl, parseMockDslDetailed } from './dsl.ts';
+import { SavedSearchStore, estimateExport, suggestValues, type MockActor } from './search-convenience.ts';
 import {
   DEFAULT_ENGINE,
   REGISTERED_ENGINES,
@@ -454,6 +455,8 @@ export function createMockServer(options: MockServerOptions): Server {
   });
   const alerts = new AlertStore(startMs, () => ready.events, 'admin', () => access.currentUser(), (id) => settings.findRule(id));
   // J40: 보고서 만들기·이력·예약. 예약 쓰기·다시 보내기는 감사 목에 남는다(RP-D8). 메일 서버는 J41 채널 목의 메일 채널이다(RP-D11).
+  // J42: 저장된 검색(프로세스 메모리).
+  const saved = new SavedSearchStore();
   const reports = new ReportStore(startMs, { currentUser: () => access.currentUser(), audit: (entry) => audit.record(entry), channels: () => settings.listChannels().channels });
 
   return createServer((request, response) => {
@@ -474,7 +477,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id, saved).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -500,6 +503,7 @@ async function handle(
   j34: J34Stores,
   reports: ReportStore,
   requestId: string,
+  saved: SavedSearchStore,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const path = url.pathname;
@@ -619,6 +623,38 @@ async function handle(
     sendJson(response, 200, outcome.response, requestId);
     return;
   }
+  // --- J42: 값 자동완성·저장된 검색·내보내기 크기 어림 ---
+  if (path === '/api/v1/logs/suggest' && method === 'POST') {
+    sendJson(response, 200, suggestValues(await readBody(request), state.events), requestId);
+    return;
+  }
+  if (path === '/api/v1/logs/export/estimate' && method === 'POST') {
+    j34.access.require('export', '내보내기 크기 어림');
+    sendJson(response, 200, estimateExport(await readBody(request), state.events), requestId);
+    return;
+  }
+  if (path === '/api/v1/logs/saved-searches' || path.startsWith('/api/v1/logs/saved-searches/')) {
+    const me = j34.access.require('view', '저장된 검색');
+    const actor: MockActor = { id: me.id, displayName: me.display_name, canShare: me.kind !== 'readonly' };
+    const id = path.slice('/api/v1/logs/saved-searches/'.length);
+    if (path === '/api/v1/logs/saved-searches' && method === 'GET') {
+      sendJson(response, 200, saved.list(actor), requestId);
+      return;
+    }
+    if (path === '/api/v1/logs/saved-searches' && method === 'POST') {
+      sendJson(response, 201, saved.create(await readBody(request), actor, Date.now()), requestId);
+      return;
+    }
+    if (id !== '' && method === 'PUT') {
+      sendJson(response, 200, saved.update(id, await readBody(request), actor, Date.now()), requestId);
+      return;
+    }
+    if (id !== '' && method === 'DELETE') {
+      saved.remove(id, actor);
+      sendEmpty(response, requestId);
+      return;
+    }
+  }
   // FC1: DSL → IR 필터 노드(실행 안 함). 검색과 같은 목 파서다(server는 data-query DslParser).
   if (path === '/api/v1/query/parse' && method === 'POST') {
     const body = await readBody(request);
@@ -626,7 +662,8 @@ async function handle(
     if (record === null || typeof record['dsl'] !== 'string' || Object.keys(record).some((key) => key !== 'dsl')) {
       throw badRequest('본문은 {"dsl": 문자열}이다.', [{ pointer: '/dsl', reason: '문자열이 와야 한다' }]);
     }
-    sendJson(response, 200, { filter: parseMockDsl(record['dsl']) }, requestId);
+    const parsed = parseMockDslDetailed(record['dsl']);
+    sendJson(response, 200, { filter: parsed.filter, bare_values: parsed.bareValues }, requestId);
     return;
   }
   if (path === '/api/v1/query/compare' && method === 'POST') {

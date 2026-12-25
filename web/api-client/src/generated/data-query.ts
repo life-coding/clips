@@ -220,6 +220,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/logs/export/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 내보내기 크기 어림 (J42, SR-G4)
+         * @description 내보내기를 만들기 **전에** 화면이 "약 N MiB"를 보이도록 크기를 어림한다. 작업을 만들지 않는다.
+         *
+         *     - 어림은 `createLogExport`의 사전 검사와 **같은 계산**이다(건수 × 표본 평균 줄 바이트, H29). 그래서 여기서 `exceeds_limit: true`면
+         *       만들기도 `422 logs.export.too-large`다.
+         *     - 시간 상한은 사전 검사와 같은 **5초**다. 넘거나 엔진이 건수를 모르면 `estimated_bytes: null`(0이 아니다 — 모른다는 뜻, common.yaml §6).
+         *     - 보관 기간 밖으로 넘는 기간은 만들기와 같게 잘라 어림하고 `range_clamped`를 세운다. 기간 **전체**가 밖이면 `422 logs.export.out-of-retention`.
+         *     - 권한은 만들기와 같은 `logs:event:export`다 — 내보낼 수 없는 사람에게 단추를 보이지 않으므로 어림도 필요 없다.
+         *
+         */
+        post: operations["estimateLogExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/fields": {
         parameters: {
             query?: never;
@@ -306,6 +333,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/logs/saved-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 저장된 검색 목록 — 내 것 + 공유된 것 (J42, SS-R6)
+         * @description **내 검색 전부**(개인·공유)와 **남이 공유한 검색**을 한 목록으로 돌려준다. 정렬은 `updated_at` 내림차순. 남의 개인 검색은 보이지 않는다.
+         *     상한이 작아(§ `SavedSearchInput` 상한) 페이징하지 않는다.
+         *
+         */
+        get: operations["listSavedSearches"];
+        put?: never;
+        /**
+         * 검색 저장
+         * @description # 권한 (J42 — 읽기 관리자는 개인 검색만)
+         *
+         *     | 계정 종류 | 개인(`private`) | 공유(`shared`) |
+         *     |---|:---:|:---:|
+         *     | 최상위·일반 관리자 (`change`) | ● | ● |
+         *     | 읽기 관리자 (`view`만) | ● | – (`403 common.forbidden`) |
+         *
+         *     경로 분류는 `x-access-class: view`다 — 개인 검색은 **자기 화면 설정**이라 남이 보는 데이터를 바꾸지 않는다(읽기 관리자도 "다시 하는 데 클릭 2번"이
+         *     필요하다, SR-K4). 공유는 다른 관리자의 목록에 나타나므로 `change`이고, **처리기가 주체의 권한 집합에서 `change`를 본다**(분류 하나로 가를 수
+         *     없는 경로다 — access.md §4.5.3 "예외는 계약에 적는다").
+         *
+         *     - `dsl`은 검색과 같은 파서로 **저장할 때 해석해 본다**. 틀리면 검색과 같은 `400 data.query.dsl-parse-error`(위치 `errors[]`)다.
+         *     - 상한: 사람마다 **100개**, 테넌트의 공유 검색 **500개**. 넘으면 `422 data.query.saved-search-limit`.
+         *     - 감사는 남기지 않는다(주요 설정 변경이 아니다 — 사용자 결정 2026-12-21 "주요 설정 변경만").
+         *
+         */
+        post: operations["createSavedSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logs/saved-searches/{savedSearchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                savedSearchId: components["schemas"]["SavedSearchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 저장된 검색 고치기 (주인만)
+         * @description **주인만** 고친다. 남의 공유 검색은 `403 common.forbidden`, 남의 개인 검색·없는 ID는 `404`(있는지조차 알리지 않는다).
+         *     `visibility`를 `shared`로 바꾸려면 만들기와 같이 `change`가 있어야 한다. 본문은 만들기와 같고 **전체를 바꾼다**(부분 고침 없음).
+         *
+         */
+        put: operations["updateSavedSearch"];
+        post?: never;
+        /**
+         * 저장된 검색 지우기 (주인만)
+         * @description 고치기와 같은 주인 규칙이다(남의 공유 `403`, 남의 개인·없음 `404`). 되돌릴 수 없다.
+         */
+        delete: operations["deleteSavedSearch"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/search": {
         parameters: {
             query?: never;
@@ -344,6 +439,49 @@ export interface paths {
          *
          */
         post: operations["searchLogs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logs/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 검색창 값 자동완성 — 필드 하나의 상위 값 (J42, SS-R2)
+         * @description 검색창이 `필드 연산자 ▮`에서 값 후보를 보인다. **필드 이름** 후보는 이 경로가 아니라 `GET /api/v1/logs/fields`(이름·별칭·설명)다 —
+         *     화면이 한 번 받아 두고 거른다.
+         *
+         *     # 비용 상한 (자동완성은 입력마다 부른다 — SS-N3, C4)
+         *
+         *     | 상한 | 값 | 넘으면 |
+         *     |---|---|---|
+         *     | 시간 | **2초** (서버 설정으로 더 낮게만) | 결과 없이 `complete: false`, `reason: timeout` |
+         *     | 스캔 행 | **5,000,000행** | 결과 없이 `complete: false`, `reason: scan_limit` |
+         *     | 기간 | 요청 `time_range`의 **끝에서 최대 24시간**만 본다. 실제로 본 구간은 `covered` | 줄인 것은 실패가 아니다 |
+         *     | 후보 수 | `limit` 1~20 (기본 10) | |
+         *
+         *     상한에 닿아도 **오류(4xx·5xx)를 내지 않는다** — 자동완성이 검색창을 막으면 안 된다. 화면은 `complete: false`면 "후보를 다 못 봤다"를
+         *     흐리게 적고 입력을 그대로 받는다.
+         *
+         *     # 값을 고르는 법
+         *
+         *     - 필드 하나의 **건수 상위 값**(통계 `top_n`과 같은 집계)이다. 엔진이 롤업으로 답할 수 있으면 롤업을 쓴다(`from_rollup`).
+         *     - `dsl`이 있으면 그 조건 안에서 센다(지금 검색창의 다른 조건·범위). 해석 규칙·오류는 검색과 같다(`dsl-parse-error` 등 — 이것은 400이다).
+         *     - `prefix`: **문자열 필드**는 `starts_with`(대소문자 무시)로 서버에서 거른다. 문자열이 아닌 필드(`ip`·정수 …)는 상위 100개를 센 뒤
+         *       값의 글이 `prefix`로 시작하는 것만 남긴다 — 그래서 드문 값은 빠질 수 있고, 그때 `complete: false`, `reason: prefix_sampled`다.
+         *     - 집계할 수 없는 필드(`FieldDescriptor.aggregatable = false`)는 세지 않고 `values: []`, `reason: not_aggregatable`(SS-N5).
+         *     - 코드값 필드(사전이 있는 필드)는 `label`에 사전 라벨을 싣는다. 화면은 라벨을 보이고 **DSL에는 `value`(코드)를 넣는다**(SS-R2).
+         *
+         */
+        post: operations["suggestLogValues"];
         delete?: never;
         options?: never;
         head?: never;
@@ -460,6 +598,23 @@ export interface components {
          *
          */
         AggregationSpec: Record<string, unknown>;
+        /** 맨 값 하나의 해석 (J42, spec/dsl/README.md §11.5) */
+        BareValue: {
+            /** @description 원문(따옴표 포함) 첫 글자의 열. UTF-16 코드 단위, 1부터(§6) */
+            column: number;
+            /** @description 실제로 찾은 필드(표 순서, 지금 필드 목록에 있는 것만). 비지 않는다 */
+            fields: components["schemas"]["FieldName"][];
+            /** @description 원문(따옴표 포함) 길이. UTF-16 코드 단위 */
+            length: number;
+            line: number;
+            /**
+             * @description 값 모양(spec/dsl/bare-values.json `shapes[].shape`). `number`는 오류라 여기 오지 않는다
+             * @enum {string}
+             */
+            shape: "cidr" | "ipv4" | "ipv6" | "md5" | "sha256" | "email" | "domain" | "word";
+            /** @description 따옴표를 푼 값 글 */
+            value: string;
+        };
         /** 엔진 하나의 실행 결과 */
         CompareEngineResult: {
             engine: components["schemas"]["EngineName"];
@@ -845,6 +1000,17 @@ export interface components {
          * @enum {string}
          */
         JobState: "pending" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+        /** 내보내기 크기 어림 */
+        LogExportEstimate: {
+            /** @description 어림 바이트. 모르면(5초 상한, 엔진이 건수를 모름) `null` */
+            estimated_bytes: number | null;
+            /** @description 어림이 상한을 넘는다 — 만들면 `422 logs.export.too-large`. 어림을 모르면 `false` */
+            exceeds_limit: boolean;
+            /** @description 내보내기 크기 상한(SS-D16, 1 GiB) */
+            limit_bytes: number;
+            /** @description 보관 기간 밖 부분을 잘라 어림했다(SS-D15) */
+            range_clamped: boolean;
+        };
         /**
          * 내보내기 형식
          * @description **기본은 원본 그대로**다(SS-D13). 정규화된 칸은 선택이다.
@@ -1020,10 +1186,77 @@ export interface components {
         };
         /** DSL 해석 결과 */
         QueryParseResponse: {
+            /** @description 맨 값(필드 없이 값만 넣은 자리, spec/dsl/README.md §11 — J42)마다 어느 필드에서 찾았는지. 입력 순서다. 맨 값이 없으면 빈 배열.
+             *     화면은 이것으로 "다음 필드에서 찾음: src_ip, dst_ip …" 알약을 보이고, 하나를 고르면 `column`·`length` 자리를 `필드 = 값`으로 바꾼다.
+             *     J42부터 서버는 **늘 싣는다**. 필수로 두지 않은 이유: 같은 판(`/api/v1`) 안의 추가라 J42 전 서버 응답도 이 스키마에 맞아야 한다 —
+             *     화면은 없으면 빈 배열로 본다.
+             *      */
+            bare_values?: components["schemas"]["BareValue"][];
             /** @description IR 필터 노드(spec/ir filter.schema.json). 조건이 없으면 `null`. 서버의 정규형이다 — 스키마 기본값과 같은 칸은
              *     쓰지 않는다(검색 IR 골든과 같은 모양).
              *      */
             filter: Record<string, unknown> | null;
+        };
+        /** 저장된 검색 */
+        SavedSearch: {
+            columns: components["schemas"]["FieldName"][] | null;
+            created_at: components["schemas"]["Timestamp"];
+            dsl: string;
+            id: components["schemas"]["SavedSearchId"];
+            /** @description 요청한 사람이 주인이다(고치기·지우기 단추를 보일지) */
+            mine: boolean;
+            name: string;
+            /** @description 만든 사람. 계정 ID와 그때의 표시 이름 */
+            owner: {
+                display_name: string;
+                user_id: string;
+            };
+            time: components["schemas"]["SavedSearchTime"];
+            updated_at: components["schemas"]["Timestamp"];
+            view_state: string | null;
+            /** @enum {string} */
+            visibility: "private" | "shared";
+        };
+        /**
+         * 저장된 검색 ID
+         * Format: uuid
+         * @description 서버가 만드는 UUID(소문자).
+         */
+        SavedSearchId: string;
+        /** 저장된 검색 — 만들기·고치기 본문 */
+        SavedSearchInput: {
+            /** @description 결과 표 열. `null`·생략이면 범위 프리셋 기본 열 */
+            columns?: components["schemas"]["FieldName"][] | null;
+            /** @description 검색 조건(검색과 같은 DSL). 저장할 때 해석해 본다 */
+            dsl: string;
+            /** @description 앞뒤 공백을 지운 뒤 1~128자. 제어문자 불가. 같은 이름을 막지 않는다 */
+            name: string;
+            time: components["schemas"]["SavedSearchTime"];
+            /** @description 화면이 되살릴 나머지 상태(범위·조건 칩·히스토그램 분할 등 — 콘솔 URL 상태 글). **서버는 해석하지 않고** 길이만 본다.
+             *     없거나 화면이 못 읽으면 `dsl`·`time`·`columns`만으로 연다 — 다른 클라이언트(알람 룰 만들기 등)는 이 셋만 쓴다.
+             *      */
+            view_state?: string | null;
+            /**
+             * @description `private` = 나만, `shared` = 이 테넌트의 모든 관리자가 본다(`change` 권한이 있어야 만든다)
+             * @enum {string}
+             */
+            visibility: "private" | "shared";
+        };
+        /** 저장된 검색 목록 */
+        SavedSearchList: {
+            items: components["schemas"]["SavedSearch"][];
+        };
+        /**
+         * 저장된 검색의 기간
+         * @description 상대 기간(`relative_seconds`, "최근 1시간" = 3600) **또는** 절대 기간(`from`·`to`) 하나. 상대 기간은 **열 때의 지금**으로 푼다
+         *     (콘솔 URL 상태와 같은 규칙 — J8 결정 2026-12-06).
+         *
+         */
+        SavedSearchTime: {
+            relative_seconds: number;
+        } | {
+            from: components["schemas"]["Timestamp"];
+            to: components["schemas"]["Timestamp"];
         };
         /**
          * 검색 실행 정보
@@ -1213,6 +1446,52 @@ export interface components {
          * @example 2026-12-01T00:00:00Z
          */
         Timestamp: string;
+        /** 값 후보 하나 */
+        ValueSuggestion: {
+            /** @description `covered` 구간의 건수 */
+            count: number;
+            /** @description 사전 라벨(코드값 필드만). 화면은 이것을 보인다 */
+            label?: string;
+            /** @description DSL에 넣을 값(코드값이면 코드). 화면이 DSL 따옴표 규칙(§4.2)대로 감싼다 */
+            value: string | number | boolean;
+        };
+        /** 값 자동완성 요청 */
+        ValueSuggestRequest: {
+            /**
+             * @description 지금 검색창의 다른 조건. 빈 글은 조건 없음
+             * @default
+             */
+            dsl?: string;
+            engine?: components["schemas"]["EngineName"];
+            field: components["schemas"]["FieldName"];
+            /** @default 10 */
+            limit?: number;
+            /**
+             * @description 지금까지 친 값 글(따옴표를 푼 것). 빈 글이면 거르지 않는다
+             * @default
+             */
+            prefix?: string;
+            time_range: components["schemas"]["TimeRange"];
+        };
+        /** 값 자동완성 응답 */
+        ValueSuggestResponse: {
+            /** @description 상한에 닿지 않고 다 봤다 */
+            complete: boolean;
+            /** @description 실제로 센 구간(요청 끝에서 최대 24시간) */
+            covered: components["schemas"]["TimeRange"];
+            field: components["schemas"]["FieldName"];
+            /**
+             * @description 롤업으로 셌다
+             * @default false
+             */
+            from_rollup?: boolean;
+            /**
+             * @description `complete: false`인 이유. 다 봤으면 `null`
+             * @enum {string|null}
+             */
+            reason: "timeout" | "scan_limit" | "prefix_sampled" | "not_aggregatable" | null;
+            values: components["schemas"]["ValueSuggestion"][];
+        };
     };
     responses: {
         /** @description 요청이 명세와 맞지 않다 */
@@ -1545,6 +1824,49 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    estimateLogExport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogExportRequest"];
+            };
+        };
+        responses: {
+            /** @description 어림 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogExportEstimate"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 기간 전체가 보관 기간 밖이다(`logs.export.out-of-retention`) 또는 모르는 대상(`logs.export.unsupported-target`) */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listLogFields: {
         parameters: {
             query?: {
@@ -1625,6 +1947,154 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listSavedSearches: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 목록 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createSavedSearch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchInput"];
+            };
+        };
+        responses: {
+            /** @description 저장했다 */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            /** @description 저장 상한을 넘었다(`data.query.saved-search-limit`) */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateSavedSearch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                savedSearchId: components["schemas"]["SavedSearchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchInput"];
+            };
+        };
+        responses: {
+            /** @description 고쳤다 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            /** @description 공유로 바꾸면 테넌트 공유 상한을 넘는다(`data.query.saved-search-limit`) */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteSavedSearch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                savedSearchId: components["schemas"]["SavedSearchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지웠다 */
+            204: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     searchLogs: {
         parameters: {
             query?: never;
@@ -1657,6 +2127,40 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    suggestLogValues: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValueSuggestRequest"];
+            };
+        };
+        responses: {
+            /** @description 값 후보 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValueSuggestResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

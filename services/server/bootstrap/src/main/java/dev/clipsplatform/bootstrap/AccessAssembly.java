@@ -9,8 +9,11 @@ import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.data.alerting.Operator;
 import dev.clipsplatform.data.query.QueryCaller;
+import dev.clipsplatform.data.query.saved.SavedSearchActor;
 import dev.clipsplatform.platform.audit.AuditLog;
+import dev.clipsplatform.platform.authz.AccessClass;
 import dev.clipsplatform.platform.authz.AccessTable;
+import dev.clipsplatform.platform.authz.Authorizer;
 import dev.clipsplatform.platform.iam.IamService;
 import dev.clipsplatform.platform.iam.PasswordHasher;
 import dev.clipsplatform.platform.iam.Principal;
@@ -125,6 +128,18 @@ final class AccessAssembly {
             case READONLY -> Operator.Role.READ_ONLY;
         };
         return new Operator(who.tenantId(), who.userId(), Optional.of(who.displayName()), role);
+    }
+
+    /**
+     * 저장된 검색 API의 사람(J42). 공유 검색은 권한 집합에 {@code change}가 있어야 만든다 — 경로 분류(view)로는 가를 수 없어
+     * 처리기가 본다(data-query.yaml createSavedSearch). 개발 우회 모드면 개발용 사용자(공유 가능)다.
+     */
+    static SavedSearchActor savedSearchActor(Optional<Principal> principal) {
+        if (principal.isEmpty()) {
+            return new SavedSearchActor("development", "개발 사용자", true);
+        }
+        Principal who = principal.get();
+        return new SavedSearchActor(who.userId(), who.displayName(), Authorizer.allows(who, AccessClass.CHANGE));
     }
 
     /**
