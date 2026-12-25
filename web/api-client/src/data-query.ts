@@ -22,6 +22,8 @@ export type StatsColumn = components['schemas']['StatsColumn'];
 export type CompareRequest = components['schemas']['CompareRequest'];
 export type CompareResponse = components['schemas']['CompareResponse'];
 export type CompareEngineResult = components['schemas']['CompareEngineResult'];
+export type QueryParseRequest = components['schemas']['QueryParseRequest'];
+export type QueryParseResponse = components['schemas']['QueryParseResponse'];
 export type FieldListResponse = components['schemas']['FieldListResponse'];
 export type FieldDescriptor = components['schemas']['FieldDescriptor'];
 export type TimeRange = components['schemas']['TimeRange'];
@@ -44,6 +46,14 @@ export function searchLogs(body: SearchRequest, options?: RequestOptions): Promi
 
 export function queryStats(body: StatsRequest, options?: RequestOptions): Promise<StatsResponse> {
   return sendJson('POST', '/api/v1/stats/query', body, options);
+}
+
+/**
+ * 필터 DSL → IR 필터 노드(FC1, `parseQueryDsl`). 실행하지 않는다 — 알람 룰처럼 IR을 저장하는 화면이 쓴다.
+ * 빈 DSL이면 `filter: null`. 해석 실패는 `ApiError`(`data.query.dsl-parse-error` 등, `errors[].column`에 위치).
+ */
+export function parseQueryDsl(dsl: string, options?: RequestOptions): Promise<QueryParseResponse> {
+  return sendJson('POST', '/api/v1/query/parse', { dsl } satisfies QueryParseRequest, options);
 }
 
 /** PoC 전용. 단계 2에서 제거된다 (data-query.yaml `tags: poc`). */

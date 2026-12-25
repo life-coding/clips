@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:f22a6408d8a0c3cda6145c5e1ba1fdc6ed0ce62d55547bdcd11f939813ac67c4",
+  "pack_version": "sha256:f67561d7a927751e617c91bcfa62cf4f2aabc8ac96efff52a75ecd27cb941111",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -4863,19 +4863,16 @@
       }
     },
     "ddos.open_alerts": {
-      "$comment": "유형 탭 알람 띠(CC1): DDoS 공격 시작 룰의 열린 알람(README §4.35 V35). 공격이 끝나면 룰 clear_filter가 조건을 해소한다.",
+      "$comment": "유형 탭 알람 띠(CC1, FC1): 이 유형에 걸린 룰(기본·사용자 user.*)의 열린 알람. 알람에는 장비 유형 칸이 없어 화면이 탭 유형 코드를 device_type_code로 넣고 server가 룰 applies_to로 고른다(README §4.35 V35).",
       "version": "v0",
       "id": "ddos.open_alerts",
       "spec_ref": "CC1",
       "title": "DDoS 알람",
-      "question": "DDoS 공격 시작 알람이 열려 있나?",
+      "question": "DDoS에 걸린 알람(기본·사용자 룰)이 열려 있나?",
       "group": "device_type",
       "source": {
         "kind": "alerts",
-        "limit": 20,
-        "rule_ids": [
-          "ddos.attack_start"
-        ]
+        "limit": 20
       },
       "viz": {
         "kind": "list",
@@ -8401,19 +8398,16 @@
       }
     },
     "fw.open_alerts": {
-      "$comment": "유형 탭 알람 띠(CC1): 방화벽 기본 알람 룰의 열린 알람. 알람에는 장비 유형 칸이 없어 룰로 고른다(README §4.35 V35).",
+      "$comment": "유형 탭 알람 띠(CC1, FC1): 이 유형에 걸린 룰(기본·사용자 user.*)의 열린 알람. 알람에는 장비 유형 칸이 없어 화면이 탭 유형 코드를 device_type_code로 넣고 server가 룰 applies_to로 고른다(README §4.35 V35).",
       "version": "v0",
       "id": "fw.open_alerts",
       "spec_ref": "CC1",
       "title": "방화벽 알람",
-      "question": "방화벽 대표 위협 알람이 열려 있나?",
+      "question": "방화벽에 걸린 알람(기본·사용자 룰)이 열려 있나?",
       "group": "device_type",
       "source": {
         "kind": "alerts",
-        "limit": 20,
-        "rule_ids": [
-          "fw.mass_block_same_src"
-        ]
+        "limit": 20
       },
       "viz": {
         "kind": "list",
@@ -10429,19 +10423,16 @@
       }
     },
     "ips.open_alerts": {
-      "$comment": "유형 탭 알람 띠(CC1): IPS 기본 알람 룰의 열린 알람(README §4.35 V35).",
+      "$comment": "유형 탭 알람 띠(CC1, FC1): 이 유형에 걸린 룰(기본·사용자 user.*)의 열린 알람. 알람에는 장비 유형 칸이 없어 화면이 탭 유형 코드를 device_type_code로 넣고 server가 룰 applies_to로 고른다(README §4.35 V35).",
       "version": "v0",
       "id": "ips.open_alerts",
       "spec_ref": "CC1",
       "title": "IPS 알람",
-      "question": "IPS 대표 위협 알람이 열려 있나?",
+      "question": "IPS에 걸린 알람(기본·사용자 룰)이 열려 있나?",
       "group": "device_type",
       "source": {
         "kind": "alerts",
-        "limit": 20,
-        "rule_ids": [
-          "ips.high_severity_attack"
-        ]
+        "limit": 20
       },
       "viz": {
         "kind": "list",

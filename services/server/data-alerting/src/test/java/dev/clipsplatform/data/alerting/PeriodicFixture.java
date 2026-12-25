@@ -81,6 +81,7 @@ final class PeriodicFixture {
                 Optional.empty(), Optional.empty(), appliesTo, scope, Optional.of(DENY),
                 Optional.of(new RuleDefinition.Threshold(window, countGte)), groupBy, Optional.empty(),
                 Optional.empty(), Optional.empty(), Optional.of("10s"), Optional.empty(), Optional.empty(), suppress,
-                Wire.Severity.HIGH, false, List.of(), true, Optional.empty(), RuleDefinition.AuditStamp.NONE);
+                Wire.Severity.HIGH, false, List.of(), true, Optional.empty(), Optional.empty(),
+                RuleDefinition.AuditStamp.NONE);
     }
 }

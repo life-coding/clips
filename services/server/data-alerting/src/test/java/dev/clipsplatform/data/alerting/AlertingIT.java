@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonNull;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -343,6 +344,78 @@ class AlertingIT {
         // 만들기 2·고치기 2·덮어쓰기·되돌리기·지우기 = 7건, 동작은 계약의 x-permission 그대로(access.md §4.4.2).
         assertEquals(java.util.Collections.nCopies(7, AuditTrail.RULE_WRITE), actions);
         // 알람 처리는 감사하지 않는다(사용자 결정 2026-12-21: 주요 설정 변경만).
+    }
+
+    // ---------------------------------------------------------------- FC1: 장비 유형으로 알람 거르기·룰 기본값
+
+    @Test
+    void alertsFilterByDeviceTypeOfRule() throws Exception {
+        // IPS에 걸린 사용자 룰 + "*" 사용자 룰. 기본 룰 FW는 NGFW에 걸렸다.
+        String ips = userRule("medium", List.of());
+        assertEquals(200, call(alerting, "PUT", "/api/v1/alert-rules/" + ips,
+                ruleBody("medium", List.of()).replace("[\"NGFW\"]", "[\"IPS\"]")).status());
+        String any = userRule("low", List.of());
+        assertEquals(200, call(alerting, "PUT", "/api/v1/alert-rules/" + any,
+                ruleBody("low", List.of()).replace("[\"NGFW\"]", "\"*\"")).status());
+        int ipsVersion = Fields.integer(json(call(alerting, "GET", "/api/v1/alert-rules/" + ips, "")), "rule_version")
+                .orElseThrow().intValue();
+        int anyVersion = Fields.integer(json(call(alerting, "GET", "/api/v1/alert-rules/" + any, "")), "rule_version")
+                .orElseThrow().intValue();
+        assertEquals(List.of("opened", "opened", "opened"), outcomes(fire(alerting,
+                firing("t-1", "fire", FW, "0", "10.0.0.1", 1000, T0),
+                firing("t-2", "fire", ips, "0", "10.0.0.2", 5, T0).replace("\"rule_version\":1", "\"rule_version\":" + ipsVersion),
+                firing("t-3", "fire", any, "0", "10.0.0.3", 5, T0).replace("\"rule_version\":1", "\"rule_version\":" + anyVersion))));
+
+        assertEquals(List.of(ips), alertRules(List.of(String.valueOf(PeriodicFixture.IPS))));
+        assertEquals(List.of(FW), alertRules(List.of(String.valueOf(PeriodicFixture.NGFW))));
+        assertEquals(List.of(FW, ips).stream().sorted().toList(),
+                alertRules(List.of(String.valueOf(PeriodicFixture.NGFW), String.valueOf(PeriodicFixture.IPS))).stream()
+                        .sorted().toList());
+        // 걸린 룰이 없는 코드는 오류가 아니라 빈 목록이다. "*" 룰의 알람은 어느 유형에도 들지 않는다.
+        assertEquals(List.of(), alertRules(List.of("999")));
+        // rule_id와 함께면 둘 다 맞아야 한다.
+        AlertingApi.Response both = call(alerting, "GET", "/api/v1/alerts", Map.of("device_type_code",
+                List.of(String.valueOf(PeriodicFixture.IPS)), "rule_id", List.of(FW)), "", Operator.development());
+        assertEquals(0, Fields.array(json(both), "alerts").orElseThrow().size(), both.body());
+        // 인자 없으면 셋 다.
+        assertEquals(3, Fields.array(json(call(alerting, "GET", "/api/v1/alerts", "")), "alerts").orElseThrow().size());
+
+        for (List<String> bad : List.of(List.of("x"), List.of("0"), List.of("4294967296"),
+                java.util.Collections.nCopies(17, "1"))) {
+            AlertingApi.Response rejected = call(alerting, "GET", "/api/v1/alerts", Map.of("device_type_code", bad), "",
+                    Operator.development());
+            assertEquals(400, rejected.status(), bad + " → " + rejected.body());
+        }
+    }
+
+    @Test
+    void rulesCarryContentDefaults() throws Exception {
+        JsonObject builtin = json(call(alerting, "PUT", "/api/v1/alert-rules/" + FW + "/override",
+                "{\"suppress\":\"1h\",\"threshold\":{\"window\":\"5m\",\"count_gte\":3000}}"));
+        // 적용 값은 덮어쓴 값이고, defaults는 콘텐츠 값 그대로다 — 칸 하나만 되돌릴 수 있게.
+        assertEquals("1h", Fields.text(builtin, "suppress").orElseThrow());
+        JsonObject defaults = Fields.object(builtin, "defaults").orElseThrow();
+        assertEquals("{\"enabled\":true,\"threshold\":{\"window\":\"1m\",\"count_gte\":1000},\"suppress\":\"15m\","
+                + "\"channels\":[],\"health_params\":null,\"health_levels\":null}", defaults.toJson());
+        // 덮어쓰기를 지워도 같다.
+        JsonObject reset = json(call(alerting, "DELETE", "/api/v1/alert-rules/" + FW + "/override", ""));
+        assertEquals(defaults.toJson(), Fields.object(reset, "defaults").orElseThrow().toJson());
+        // 장애 룰은 임계가 없다. 사용자 룰은 기본값이 없다(null).
+        JsonObject health = json(call(alerting, "GET", "/api/v1/alert-rules/sys.process_down", ""));
+        JsonObject healthDefaults = Fields.object(health, "defaults").orElseThrow();
+        assertTrue(healthDefaults.find("threshold").orElseThrow() instanceof JsonNull, health.toJson());
+        String rule = userRule("medium", List.of());
+        assertTrue(json(call(alerting, "GET", "/api/v1/alert-rules/" + rule, "")).find("defaults").orElseThrow()
+                instanceof JsonNull);
+    }
+
+    /** {@code device_type_code}로 거른 알람의 룰 ID(목록 순서). */
+    private List<String> alertRules(List<String> codes) {
+        AlertingApi.Response response = call(alerting, "GET", "/api/v1/alerts", Map.of("device_type_code", codes), "",
+                Operator.development());
+        assertEquals(200, response.status(), response.body());
+        return Fields.array(json(response), "alerts").orElseThrow().items().stream()
+                .map(item -> Fields.text((JsonObject) item, "rule_id").orElseThrow()).toList();
     }
 
     @Test

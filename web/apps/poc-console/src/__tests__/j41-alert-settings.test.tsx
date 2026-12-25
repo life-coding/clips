@@ -1,18 +1,23 @@
 /**
  * J41 System › 알람 룰·알림 채널·유지보수, 검색의 "이 검색으로 → 알람 룰 만들기". 네트워크에 붙지 않는다(AGENTS.md §6).
  *
- * 고정하는 것: 규칙(DSL → IR·조건 줄·실시간/주기 판정·덮어쓰기 본문·비밀 값은 바꿀 때만), 룰 목록 + 오른쪽 상세(기본 룰은 덮어쓰기만),
+ * 고정하는 것: 규칙(DSL → IR은 server `POST /api/v1/query/parse` — 여기서는 목 파서가 답한다(FC1)·조건 줄·칸 단위 기본값 되돌리기·실시간/주기 판정·덮어쓰기 본문·비밀 값은 바꿀 때만), 룰 목록 + 오른쪽 상세(기본 룰은 덮어쓰기만),
  * 검색 조건으로 룰 패널이 그 자리에서 열리고 7일 미리보기(진행 → 결과·환산)를 돌린 뒤 IR로 저장, 채널(메일 채널 없음 안내 → 만들기,
  * 시험 발송, 비밀 값 다시 안 보임), 유지보수 창 만들기(UTC로 보냄), 읽기 관리자는 보기만, 심각도 한국어(A27 보고).
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { severityLabel, type AlertRule, type NotificationChannel } from '@web/api-client';
-import { dslToIr } from '../alerting/dsl-ir.ts';
+import { ApiError, severityLabel, type AlertRule, type NotificationChannel } from '@web/api-client';
+import { parseMockDsl } from '../../../../mock-server/src/dsl.ts';
+import { HttpProblem } from '../../../../mock-server/src/problems.ts';
 import {
   channelDraftOf,
   channelSpecOf,
-  checkCondition,
+  conditionOfError,
+  conditionOfParse,
+  differsFromDefaults,
+  isEmptyOverride,
+  resetOverrideField,
   emptyChannelDraft,
   estimateKind,
   irToRows,
@@ -46,7 +51,6 @@ interface Call {
 }
 
 const TYPES: Record<string, string> = { action: 'string', dst_port: 'int32', src_ip: 'ip', signature: 'string', url: 'string', severity: 'int32' };
-const typeOf = (name: string): string | null => TYPES[name] ?? null;
 
 const FIELDS = {
   fields: Object.entries(TYPES).map(([name, type]) => ({ name, type, tier: 'common', searchable: true })),
@@ -130,13 +134,33 @@ function mockFetch(handler: (method: string, path: string, body: unknown, search
       const method = init?.method ?? 'GET';
       const body = init?.body === undefined ? undefined : JSON.parse(String(init.body));
       calls.push({ method, path: url.pathname, body });
-      const reply = handler(method, url.pathname, body, url.searchParams);
+      const reply = method === 'POST' && url.pathname === '/api/v1/query/parse' ? parseReply(body) : handler(method, url.pathname, body, url.searchParams);
       if (reply === undefined) throw new Error(`테스트가 모르는 요청이다: ${method} ${url.pathname}`);
       if (reply.status === 204) return new Response(null, { status: 204, headers: { 'X-Request-Id': 'test-1' } });
       return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status, headers: { 'Content-Type': reply.status >= 400 ? 'application/problem+json' : 'application/json', 'X-Request-Id': 'test-1' } });
     }),
   );
   return calls;
+}
+
+/** DSL 해석(FC1): server 대신 목 파서(같은 문법 규칙 — spec/dsl)가 답한다. */
+function parseReply(body: unknown): Reply {
+  try {
+    return { status: 200, body: { filter: parseMockDsl(String((body as { dsl?: unknown }).dsl ?? '')) } };
+  } catch (cause) {
+    if (cause instanceof HttpProblem) return { status: cause.status, body: cause.toBody('test-1') };
+    throw cause;
+  }
+}
+
+/** 화면이 받는 parse 결과와 같은 조건 상태(테스트용 — 목 파서를 바로 부른다). */
+function parsed(dsl: string) {
+  try {
+    return conditionOfParse(parseMockDsl(dsl));
+  } catch (cause) {
+    if (cause instanceof HttpProblem) return conditionOfError(new ApiError(cause.status, cause.toBody('t'), 't'));
+    throw cause;
+  }
 }
 
 function common(method: string, path: string, channels: readonly NotificationChannel[] = [MAIL, HOOK]): Reply | undefined {
@@ -157,28 +181,22 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('규칙 (alerting/model.ts · dsl-ir.ts)', () => {
-  it('DSL → IR: 필드 타입으로 값을 읽고(포트는 정수), 짧은 표기·IN·NOT, 틀린 글은 열과 함께', () => {
-    expect(dslToIr('action IN ("deny", "drop") AND dst_port = 22', typeOf)).toEqual({
-      op: 'and',
-      nodes: [
-        { op: 'in', field: 'action', values: [{ type: 'string', value: 'deny' }, { type: 'string', value: 'drop' }] },
-        { op: 'eq', field: 'dst_port', value: { type: 'int64', value: 22 } },
-      ],
-    });
-    expect(dslToIr('url : login*', typeOf)).toEqual({ op: 'starts_with', field: 'url', value: 'login', case_sensitive: false });
-    expect(dslToIr('signature ~ /ET (SCAN|POLICY)/', typeOf)).toEqual({ op: 'regex', field: 'signature', pattern: 'ET (SCAN|POLICY)', case_sensitive: false });
-    expect(dslToIr('NOT _exists_ : url', typeOf)).toEqual({ op: 'not', node: { op: 'exists', field: 'url' } });
-    expect(dslToIr('  ', typeOf)).toBeNull();
-    // 따옴표 안의 글자는 구조를 바꾸지 못한다.
-    expect(dslToIr('action = "deny OR 1=1"', typeOf)).toEqual({ op: 'eq', field: 'action', value: { type: 'string', value: 'deny OR 1=1' } });
-    expect(checkCondition('dst_port = abc', typeOf)).toEqual({ kind: 'error', message: 'dst_port은(는) int32 필드다 — 맞지 않는 값', column: 12 });
-    expect(checkCondition('nope = 1', typeOf)).toMatchObject({ kind: 'error', column: 1 });
-    expect(checkCondition('action = deny dst_port = 22', typeOf)).toMatchObject({ kind: 'error', message: expect.stringContaining('암묵적 AND') });
+describe('규칙 (alerting/model.ts)', () => {
+  it('parse 결과 → 조건: null은 조건 없음, 400은 server 문장과 열, 닿지 않으면 "확인할 수 없다"', () => {
+    expect(conditionOfParse(null)).toEqual({ kind: 'empty' });
+    expect(conditionOfParse({ op: 'exists', field: 'url' })).toEqual({ kind: 'ok', filter: { op: 'exists', field: 'url' } });
+    const problem = { type: 'urn:problem:data.query.dsl-parse-error', title: 'x', status: 400, detail: 'AND 뒤에 조건이 없다', errors: [{ column: 15, reason: '조건이 와야 한다' }] };
+    expect(conditionOfError(new ApiError(400, problem, 'r'))).toEqual({ kind: 'error', message: '조건이 와야 한다', column: 15 });
+    expect(conditionOfError(new ApiError(400, { ...problem, errors: [] }, 'r'))).toEqual({ kind: 'error', message: 'AND 뒤에 조건이 없다', column: null });
+    expect(conditionOfError(new TypeError('fetch failed'))).toMatchObject({ kind: 'error', column: null, message: expect.stringContaining('확인할 수 없다') });
+    // 해석 중에는 저장을 막는다.
+    expect(ruleDraftErrors(emptyRuleDraft({ title: 'x' }), { kind: 'checking' })['condition']?.[0]).toMatch(/확인하는 중/);
+    expect(parsed('action = deny dst_port = 22')).toMatchObject({ kind: 'error' });
+    expect(parsed('  ')).toEqual({ kind: 'empty' });
   });
 
   it('조건 줄 ↔ DSL: AND로 이은 단순 비교만 줄이 된다. 값은 따옴표로', () => {
-    const check = checkCondition('action IN ("deny", "drop") AND dst_port = 22', typeOf);
+    const check = parsed('action IN ("deny", "drop") AND dst_port = 22');
     const rows = check.kind === 'ok' ? irToRows(check.filter) : null;
     expect(rows).toEqual([
       { field: 'action', op: 'in', value: 'deny, drop' },
@@ -186,7 +204,7 @@ describe('규칙 (alerting/model.ts · dsl-ir.ts)', () => {
     ]);
     expect(rowsToDsl(rows ?? [])).toBe('action IN ("deny", "drop") AND dst_port = "22"');
     expect(rowsToDsl([{ field: 'url', op: 'contains', value: 'a"b' }, { field: '', op: 'eq', value: 'x' }, { field: 'src_ip', op: 'exists', value: '' }])).toBe('url contains "a\\"b" AND _exists_ : src_ip');
-    const or = checkCondition('action = deny OR action = drop', typeOf);
+    const or = parsed('action = deny OR action = drop');
     expect(or.kind === 'ok' ? irToRows(or.filter) : 'x').toBeNull();
   });
 
@@ -198,11 +216,11 @@ describe('규칙 (alerting/model.ts · dsl-ir.ts)', () => {
 
   it('룰 본문: 조건이 없으면 저장하지 않는다. 모든 유형이면 applies_to "*"', () => {
     const empty = emptyRuleDraft({ title: 'x' });
-    expect(ruleDraftErrors(empty, checkCondition('', typeOf))['condition']?.[0]).toMatch(/조건을 하나 이상/);
+    expect(ruleDraftErrors(empty, parsed(''))['condition']?.[0]).toMatch(/조건을 하나 이상/);
     const draft = emptyRuleDraft({ title: ' SSH ', dsl: 'dst_port = 22', countGte: '50', groupBy: ['src_ip'] });
-    const spec = ruleSpecOf(draft, checkCondition(draft.dsl, typeOf));
+    const spec = ruleSpecOf(draft, parsed(draft.dsl));
     expect(spec).toMatchObject({ title: 'SSH', applies_to: '*', threshold: { window: '5m', count_gte: 50 }, group_by: ['src_ip'], filter: { op: 'eq', field: 'dst_port', value: { type: 'int64', value: 22 } } });
-    expect(ruleDraftErrors({ ...draft, countGte: '0' }, checkCondition(draft.dsl, typeOf))['threshold']).toBeDefined();
+    expect(ruleDraftErrors({ ...draft, countGte: '0' }, parsed(draft.dsl))['threshold']).toBeDefined();
   });
 
   it('덮어쓰기 본문: 있던 덮어쓰기는 다시 보내고 바꾼 칸을 더한다(전체 바꾸기)', () => {
@@ -210,6 +228,20 @@ describe('규칙 (alerting/model.ts · dsl-ir.ts)', () => {
     const draft = { ...overrideDraftOf(fw), enabled: false, suppress: '1h' };
     expect(overrideSpecOf(draft, fw)).toEqual({ channels: ['ch-mail-soc'], threshold: { window: '1m', count_gte: 500 }, enabled: false, suppress: '1h' });
     expect(overrideSpecOf(overrideDraftOf(RULES[1] as AlertRule), RULES[1] as AlertRule)).toEqual({});
+  });
+
+  it('칸 단위 되돌리기(FC1): defaults가 있으면 기본값과 다른 칸만 싣고, 되돌린 칸은 빠지고, 다 되돌리면 빈 본문(지우기)', () => {
+    const fw = { ...(RULES[0] as AlertRule), defaults: { enabled: true, threshold: { window: '1m', count_gte: 100 }, suppress: '15m', channels: [], health_params: null, health_levels: null } };
+    const draft = { ...overrideDraftOf(fw), suppress: '1h' };
+    expect(differsFromDefaults(draft, fw)).toEqual({ enabled: false, threshold: true, suppress: true, channels: true });
+    expect(overrideSpecOf(draft, fw)).toEqual({ channels: ['ch-mail-soc'], threshold: { window: '1m', count_gte: 500 }, suppress: '1h' });
+    const noThreshold = resetOverrideField(draft, fw, 'threshold');
+    expect(noThreshold.countGte).toBe('100');
+    expect(overrideSpecOf(noThreshold, fw)).toEqual({ channels: ['ch-mail-soc'], suppress: '1h' });
+    const all = (['threshold', 'suppress', 'channels', 'enabled'] as const).reduce((current, field) => resetOverrideField(current, fw, field), draft);
+    expect(isEmptyOverride(overrideSpecOf(all, fw))).toBe(true);
+    // 옛 server(defaults 없음)는 칸 단위 되돌리기가 없다.
+    expect(differsFromDefaults(draft, RULES[0] as AlertRule)).toEqual({ enabled: false, threshold: false, suppress: false, channels: false });
   });
 
   it('채널 본문: 비밀 값은 "바꾸기"를 눌렀을 때만 싣는다(생략 = 그대로)', () => {

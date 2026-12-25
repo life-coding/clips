@@ -1,17 +1,14 @@
 {
-  "$comment": "유형 탭 알람 띠(CC1): IPS 기본 알람 룰의 열린 알람(README §4.35 V35).",
+  "$comment": "유형 탭 알람 띠(CC1, FC1): 이 유형에 걸린 룰(기본·사용자 user.*)의 열린 알람. 알람에는 장비 유형 칸이 없어 화면이 탭 유형 코드를 device_type_code로 넣고 server가 룰 applies_to로 고른다(README §4.35 V35).",
   "version": "v0",
   "id": "ips.open_alerts",
   "spec_ref": "CC1",
   "title": "IPS 알람",
-  "question": "IPS 대표 위협 알람이 열려 있나?",
+  "question": "IPS에 걸린 알람(기본·사용자 룰)이 열려 있나?",
   "group": "device_type",
   "source": {
     "kind": "alerts",
-    "limit": 20,
-    "rule_ids": [
-      "ips.high_severity_attack"
-    ]
+    "limit": 20
   },
   "viz": {
     "kind": "list",
