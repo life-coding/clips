@@ -251,7 +251,8 @@ describe('로그 유형·초안·적용', () => {
 
   it('OCSF 카탈로그가 명세를 지킨다', () => {
     check('OcsfCatalog', OCSF_CATALOG);
-    expect(OCSF_CATALOG.classes.map((entry) => entry.class_uid)).toEqual([0, 4001, 2004, 3002, 6003]);
+    // 5999: 자체 확장 class(장비 지표) — 등록 카탈로그에도 담는다(J44).
+    expect(OCSF_CATALOG.classes.map((entry) => entry.class_uid)).toEqual([0, 4001, 2004, 3002, 5999, 6003]);
   });
 });
 

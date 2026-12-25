@@ -14,10 +14,10 @@ dependencies {
     "api"(project(":services:server:data-query"))
     // 콘텐츠 팩: 내장 장비 유형 사전, 내장 로그 유형(파서 정의 id), schema_version(리비전의 바닥, IC-D12).
     "implementation"(project(":schema:model"))
-    // 매핑 제안 엔진(작업 A7 dev.clipsplatform.schema.suggest, 작업 J44). 제안 엔진은 하나다(log-onboarding-ops.md LO-R7·LO-D18) —
-    // 일괄 초안 도구와 등록 화면이 같은 규칙 파일(suggest-rules.json)로 제안한다. schema/는 ADR-0001 표의 데이터 플랫폼
-    // 계층(②, "스키마")이고 생성기는 server를 모른다(Jackson만 쓴다) — data → schema 방향이라 계층 규칙에 맞는다.
-    "implementation"(project(":schema:generator"))
+    // 매핑 제안 엔진(:schema:suggest, 패키지 dev.clipsplatform.data.schema.suggest — 작업 A7 엔진을 J44에서 공유 모듈로 옮김).
+    // 제안 엔진은 하나다(log-onboarding-ops.md LO-R7·LO-D18) — 일괄 초안 도구와 등록 화면이 같은 규칙 파일로 제안한다.
+    // 데이터 계층 패키지라 data → data(ADR-0001)이고 패키지 규칙(ADR-0008)을 지킨다. 생성기는 딸려 오지 않는다.
+    "implementation"(project(":schema:suggest"))
 
     // Flyway (Apache License 2.0): device-registry와 같은 이유·버전. data 스키마의 이력 표를 따로 둔다(ADR-0005 결정 4).
     "implementation"("org.flywaydb:flyway-core:11.20.0")
@@ -39,6 +39,10 @@ tasks.named<ProcessResources>("processResources") {
     }
     into("ingest-config-content/ocsf") {
         from(schemaDir.dir("ocsf/1.10.0")) { include("snapshot.json") }
+    }
+    // 자체 확장 class(장비 지표 5999)도 등록 카탈로그에 담는다(작업 J44). 목록은 MappingContent.EXTENSION_CLASSES.
+    into("ingest-config-content/ocsf/extension") {
+        from(schemaDir.dir("ocsf/extension")) { include("dictionary.json", "events/*.json") }
     }
     into("ingest-config-content/dictionaries") {
         from(schemaDir.dir("dictionaries")) { include("action.json", "direction.json", "proto.json", "session-state.json", "severity.json") }

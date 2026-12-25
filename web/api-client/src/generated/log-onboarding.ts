@@ -331,6 +331,11 @@ export interface paths {
          *     속성은 **기존 공통·카테고리 필드 중 `ocsf_path`가 있는 것**만 담는다(ADR-0011 §9-4: 사용자는 새 공통 필드를 만들 수 없다).
          *     `flat_name`은 그 필드의 저장 이름이다(평탄화 규칙 ADR-0011 §4). OCSF 버전은 고정값 1.10.0이다(§2).
          *
+         *     **자체 확장 class도 담는다**(작업 J44, lead 결정 2026-12-25): `schema/ocsf/extension`의 확장 class(지금 장비 지표
+         *     `device_metrics`, 내부 `class_uid` **5999**, Discovery 카테고리)는 장비 상태·통계 로그를 등록할 때 고른다. 확장 class의
+         *     `class_uid`는 OCSF 레지스트리에 없는 내부 값이다(ADR-0011 §6·미결정 1) — forwarder는 이 class를 OCSF로 내보내지 않거나
+         *     `unmapped`로 내보낸다. 속성 규칙은 코어 class와 같다(그 class를 쓰는 카테고리의 기존 필드만).
+         *
          */
         get: operations["listOcsfClasses"];
         put?: never;

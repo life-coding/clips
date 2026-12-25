@@ -11,7 +11,7 @@ import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
-import dev.clipsplatform.schema.suggest.Confidence;
+import dev.clipsplatform.data.schema.suggest.Confidence;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -155,7 +155,7 @@ class MappingSuggesterTest {
     }
 
     @Test
-    void cefStandardKeysReachEngineAsHints() {
+    void cefStandardKeysAreKnownByEngineRules() {
         JsonObject suggestion = pasted("""
                 CEF:0|Example|Gateway|1.0|100|blocked|5|src=192.0.2.10 dst=198.51.100.20 spt=5000 dpt=443 act=deny
                 CEF:0|Example|Gateway|1.0|100|blocked|5|src=192.0.2.11 dst=198.51.100.21 spt=5001 dpt=80 act=allow
@@ -163,7 +163,7 @@ class MappingSuggesterTest {
         Map<String, JsonObject> fields = bySource(suggestion);
         assertEquals("src_endpoint.ip", text(fields.get("src"), "target_path"), fields.get("src").toJson());
         assertEquals("dst_endpoint.port", text(fields.get("dpt"), "target_path"));
-        assertEquals("src_ip", MappingSuggester.formatHint("src"));
+        assertEquals("", MappingSuggester.formatHint("src"), "짧은 키는 server 표가 아니라 엔진 규칙이 안다");
         assertEquals("ip", MappingSuggester.formatHint("dst.ip"));
         assertEquals("", MappingSuggester.formatHint("vendor_field"));
     }

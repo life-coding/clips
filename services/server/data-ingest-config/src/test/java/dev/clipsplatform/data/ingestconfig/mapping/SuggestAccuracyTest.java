@@ -16,7 +16,7 @@ import dev.clipsplatform.data.query.json.JsonNumber;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonParseException;
 import dev.clipsplatform.data.query.json.JsonString;
-import dev.clipsplatform.schema.SourceSchema;
+import dev.clipsplatform.data.schema.suggest.content.SourceSchema;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -40,15 +40,13 @@ class SuggestAccuracyTest {
     private static final double TARGET = 0.80;
 
     private static Path schemaDir;
-    private static MappingContent catalog;
     private static MappingSuggester suggester;
     private static SourceSchema source;
 
     @BeforeAll
     static void load() {
         schemaDir = Path.of(System.getProperty("schema.dir"));
-        catalog = MappingContent.load();
-        suggester = new MappingSuggester(catalog, SuggestEngine.load());
+        suggester = new MappingSuggester(MappingContent.load(), SuggestEngine.load());
         source = SourceSchema.load(schemaDir.resolve("log-schema.json"));
     }
 
@@ -77,7 +75,8 @@ class SuggestAccuracyTest {
     void pastedExamplesAgreeWithConfirmedMappingsAtLeastTarget() throws IOException, JsonParseException {
         Tally withName = new Tally(0, 0, 0, 0, 0, 0, 0, 0, 0);
         Tally withoutName = withName;
-        Tally inCatalog = withName;
+        Tally metrics = withName;
+        Tally others = withName;
         for (Path file : mappingFiles()) {
             JsonObject confirmed = (JsonObject) Json.parse(Files.readString(file, StandardCharsets.UTF_8));
             String module = text(confirmed, "module");
@@ -88,16 +87,18 @@ class SuggestAccuracyTest {
             Tally one = measure(confirmed, sourceModule, Optional.of(sourceModule.logName()));
             withName = withName.plus(one);
             withoutName = withoutName.plus(measure(confirmed, sourceModule, Optional.empty()));
-            // 확정 class가 등록 화면 카탈로그에 없는 모듈(지금은 확장 class 5999 장비 지표)은 카테고리 필드로 승격할 수 없다.
-            // 그 몫을 빼고도 따로 본다(결과 절의 남은 문제).
-            if (catalog.ocsfClass(classOf(confirmed)).isPresent()) {
-                inCatalog = inCatalog.plus(one);
+            // 장비 지표(metrics, 확장 class 5999) 모듈과 그 밖을 따로 본다 — 지표 로그는 칸 이름이 장비마다 제각각이라 다르게 움직인다.
+            if ("metrics".equals(text(confirmed, "category"))) {
+                metrics = metrics.plus(one);
+            } else {
+                others = others.plus(one);
             }
         }
         // 결과 절(docs/plan/tasks/J44.md)에 옮겨 적는 수. CI 로그에도 남는다.
         System.out.println("[J44 제안 일치율] " + withName.line("로그 이름 있음"));
         System.out.println("[J44 제안 일치율] " + withoutName.line("로그 이름 없음"));
-        System.out.println("[J44 제안 일치율] " + inCatalog.line("확정 class가 카탈로그에 있는 모듈(로그 이름 있음)"));
+        System.out.println("[J44 제안 일치율] " + others.line("지표 밖 모듈(로그 이름 있음)"));
+        System.out.println("[J44 제안 일치율] " + metrics.line("장비 지표 모듈, class 5999(로그 이름 있음)"));
         assertTrue(withName.modules() >= 40, "확정 매핑 표본이 너무 적다: " + withName.modules());
         assertTrue(withName.agree() >= TARGET * withName.columns(), withName.line("로그 이름 있음"));
         assertTrue(withoutName.agree() >= TARGET * withoutName.columns(), withoutName.line("로그 이름 없음"));

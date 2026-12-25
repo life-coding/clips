@@ -2,7 +2,7 @@ package dev.clipsplatform.data.ingestconfig.mapping;
 
 // POST /api/v1/ingest/suggestion·sample-suggestion: 샘플에서 매핑 제안(규칙 기반, ADR-0011 결정 9). log-onboarding.yaml MappingSuggestion.
 //
-// 칸별 제안은 **A7 제안 엔진 하나**가 낸다(SuggestEngine → dev.clipsplatform.schema.suggest, log-onboarding-ops.md LO-R7·LO-D18).
+// 칸별 제안은 **A7 제안 엔진 하나**가 낸다(SuggestEngine → :schema:suggest dev.clipsplatform.data.schema.suggest, log-onboarding-ops.md LO-R7·LO-D18).
 // 예전 v0 별칭 표(J5 목 suggest.ts 포팅)는 지웠다 — 같은 칸에 두 엔진이 다른 답을 내지 않게. 이 클래스는 엔진 입력을 샘플에서
 // 만들고(필드 모으기·값 모양·CSV 칸 이름 줄), 엔진 답을 고른 class의 카탈로그(MappingContent)에 맞춰 spec 모양으로 옮긴다:
 // 승격 대상이 그 class에 없으면 unmapped로 낮추고, dict 변환은 샘플 값이 모두 들어 있는 내장 사전 표를 고른다(LO-R7 ② 사전 값 일치).
@@ -12,12 +12,12 @@ import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.device.registry.IpAddresses;
-import dev.clipsplatform.schema.suggest.Confidence;
-import dev.clipsplatform.schema.suggest.FieldInput;
-import dev.clipsplatform.schema.suggest.FieldSuggestion;
-import dev.clipsplatform.schema.suggest.InputLimits;
-import dev.clipsplatform.schema.suggest.ModuleInput;
-import dev.clipsplatform.schema.suggest.ModuleSuggestion;
+import dev.clipsplatform.data.schema.suggest.Confidence;
+import dev.clipsplatform.data.schema.suggest.FieldInput;
+import dev.clipsplatform.data.schema.suggest.FieldSuggestion;
+import dev.clipsplatform.data.schema.suggest.InputLimits;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.ModuleSuggestion;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -42,26 +42,6 @@ public final class MappingSuggester {
     private static final String MODULE_KEY = "sample";
     /** 엔진이 고른 class가 없을 때(카테고리 근거 없음) 기본 class. 방화벽 세션 로그가 가장 흔하다(예전 v0와 같다). */
     private static final long DEFAULT_CLASS = 4001L;
-
-    /**
-     * 형식 표준이 정한 짧은 키 → 엔진이 아는 관례 이름(공통·카테고리 필드 이름). CEF(ArcSight CEF 확장 사전)와 LEEF 2.0의
-     * 미리 정한 속성 이름이다 — 장비가 아니라 형식의 지식이다(ADR-0009에 걸리지 않는다). 엔진의 판단을 바꾸지 않고
-     * CSV 칸 이름 줄처럼 searchIndex 단서로만 준다(제안 엔진은 하나, LO-D18). 예전 v0 별칭 표가 맞히던 키를 잃지 않으려는 것이다.
-     * TODO(J44): schema/model/aliases.json 또는 suggest-rules.json의 이름 규칙으로 옮긴다(흐름 A) — 옮기면 이 표를 지운다.
-     */
-    private static final Map<String, String> FORMAT_KEYS = Map.ofEntries(
-            Map.entry("src", "src_ip"), Map.entry("dst", "dst_ip"),
-            Map.entry("spt", "src_port"), Map.entry("dpt", "dst_port"),
-            Map.entry("srcport", "src_port"), Map.entry("dstport", "dst_port"),
-            Map.entry("smac", "src_mac"), Map.entry("dmac", "dst_mac"),
-            Map.entry("srcmac", "src_mac"), Map.entry("dstmac", "dst_mac"),
-            Map.entry("shost", "src_hostname"), Map.entry("dhost", "dst_hostname"),
-            Map.entry("act", "action"), Map.entry("suser", "user"), Map.entry("usrname", "user"),
-            Map.entry("rt", "event_time"), Map.entry("devtime", "event_time"), Map.entry("sev", "severity"),
-            Map.entry("in", "rx_bytes"), Map.entry("out", "tx_bytes"),
-            Map.entry("srcbytes", "tx_bytes"), Map.entry("dstbytes", "rx_bytes"),
-            Map.entry("srcpackets", "tx_pkts"), Map.entry("dstpackets", "rx_pkts"),
-            Map.entry("request", "url"), Map.entry("app", "app"));
 
     private final MappingContent content;
     private final SuggestEngine engine;
@@ -388,15 +368,13 @@ public final class MappingSuggester {
                 ? Optional.of(columnNames.get(index)) : Optional.empty();
     }
 
-    /** 이름 단서: 형식 표준 키면 그 관례 이름, 점 경로면 마지막 조각, 아니면 없음. */
+    /**
+     * 이름 단서: 점 경로(JSON·syslog)면 마지막 조각, 아니면 없음. CEF·LEEF 표준 짧은 키(src·dpt·act…)는 엔진 규칙
+     * (suggest-rules.json)이 직접 안다 — server에 따로 표를 두지 않는다(제안 엔진은 하나, LO-D18).
+     */
     static String formatHint(String name) {
         int dot = name.lastIndexOf('.');
-        String leaf = dot < 0 ? name : name.substring(dot + 1);
-        String known = FORMAT_KEYS.get(leaf.toLowerCase(Locale.ROOT));
-        if (known != null) {
-            return known;
-        }
-        return dot < 0 ? "" : leaf;
+        return dot < 0 ? "" : name.substring(dot + 1);
     }
 
     /**
@@ -521,7 +499,7 @@ public final class MappingSuggester {
 
     /**
      * 엔진 확신도(단계) → spec Confidence 숫자. spec 권장 문턱(high ≥ 0.8, medium ≥ 0.5)의 안쪽 값으로 둔다 —
-     * 단계가 같은 제안끼리 숫자로 순서를 매기지 않는다(엔진은 단계만 낸다, schema/generator Confidence).
+     * 단계가 같은 제안끼리 숫자로 순서를 매기지 않는다(엔진은 단계만 낸다, schema/suggest Confidence).
      */
     static double score(Confidence confidence) {
         return switch (confidence) {
