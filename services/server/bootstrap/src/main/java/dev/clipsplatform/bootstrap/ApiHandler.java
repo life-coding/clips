@@ -152,6 +152,11 @@ final class ApiHandler implements HttpHandler {
             sink.send(forwarding(request, principal));
             return;
         }
+        if (QueryApi.handlesSavedSearches(request.path())) {
+            // 저장된 검색(J42): 주인·공유 판단에 사람이 필요하다. 테넌트는 QueryApi가 RequestIdentity에서 따로 얻는다.
+            sink.send(api.savedSearches(request, AccessAssembly.savedSearchActor(principal)));
+            return;
+        }
         if (OpsApi.handles(request.path())) {
             // 운영 API. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
             // 끊었다)는 IOException으로 HttpServer에 올라가 연결이 닫힌다 — 끊긴 스트림을 정상 종료로 보이지 않게.

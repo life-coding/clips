@@ -398,7 +398,7 @@ describe('검색 화면 — 기본 동작 (J1에서 이어진 것)', () => {
         : undefined,
     );
     await openPage();
-    fireEvent.change(screen.getByPlaceholderText('action = deny AND dst_port = 445'), {
+    fireEvent.change(screen.getByPlaceholderText('10.1.2.3 · example.com · alice — 또는 action = deny AND dst_port = 445'), {
       target: { value: 'action = deny AND' },
     });
     const run = await screen.findByRole('button', { name: '검색' });
@@ -736,7 +736,7 @@ describe('검색 화면 — J8 (Discover 방식: 정렬·밀도·플라이아웃
 });
 
 describe('검색 탭 (J8 범위 추가 2026-12-06)', () => {
-  const PLACEHOLDER = 'action = deny AND dst_port = 445';
+  const PLACEHOLDER = '10.1.2.3 · example.com · alice — 또는 action = deny AND dst_port = 445';
   /** 보이는 탭 패널(숨은 패널은 역할 검색에서 빠진다). */
   const panel = (): HTMLElement => screen.getByRole('tabpanel');
   const tabs = (): HTMLElement[] => screen.getAllByRole('tab');
@@ -1047,5 +1047,251 @@ describe('J13 — 실행 단추는 문서 검색이 끝나면 "검색"으로 남
       run.click();
     });
     await waitFor(() => expect(searches().length).toBeGreaterThan(before));
+  });
+});
+
+// --- J42: 문법 없이 쓰는 검색 — 자동완성·맨 값 알약·검색 기록(최근·저장)·진행 표시·옆 패널 앞뒤 로그·크기 어림 ---
+
+const READONLY_SESSION = {
+  expires_at: '2026-12-31T00:00:00Z',
+  kiosk: false,
+  must_change_password: false,
+  permissions: ['view'],
+  user: { id: 'u-read', login_id: 'reader', display_name: '읽기 관리자', kind: 'readonly' },
+};
+
+const SAVED = {
+  id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+  name: '차단 많은 출발지',
+  visibility: 'shared',
+  dsl: 'action = deny',
+  time: { relative_seconds: 86_400 },
+  columns: null,
+  view_state: null,
+  owner: { user_id: 'u-admin', display_name: '관리자' },
+  mine: false,
+  created_at: '2026-12-24T00:00:00Z',
+  updated_at: '2026-12-24T00:00:00Z',
+};
+
+function j42Reply(request: Recorded): Reply {
+  if (request.method === 'GET' && request.path === '/api/v1/session') return { body: READONLY_SESSION };
+  if (request.method === 'GET' && request.path === '/api/v1/logs/saved-searches') return { body: { items: [SAVED] } };
+  if (request.method === 'POST' && request.path === '/api/v1/logs/saved-searches') {
+    return { status: 201, body: { ...SAVED, id: '1b4e28ba-2fa1-11d2-883f-0016d3cca427', name: String(request.body?.['name']), visibility: request.body?.['visibility'], mine: true } };
+  }
+  if (request.method === 'POST' && request.path === '/api/v1/logs/suggest') {
+    return {
+      body: {
+        field: request.body?.['field'],
+        values: [
+          { value: 'deny', count: 812 },
+          { value: 'drop', count: 40 },
+        ],
+        complete: true,
+        reason: null,
+        covered: { from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z' },
+        from_rollup: false,
+      },
+    };
+  }
+  if (request.method === 'POST' && request.path === '/api/v1/query/parse') {
+    const dsl = String(request.body?.['dsl'] ?? '');
+    return {
+      body: {
+        filter: null,
+        bare_values: dsl.startsWith('10.1.2.3')
+          ? [{ value: '10.1.2.3', shape: 'ipv4', line: 1, column: 1, length: 8, fields: ['src_ip', 'dst_ip'] }]
+          : [],
+      },
+    };
+  }
+  if (request.method === 'POST' && request.path === '/api/v1/logs/export/estimate') {
+    return { body: { estimated_bytes: 5 * 1024 * 1024, limit_bytes: 1024 * 1024 * 1024, exceeds_limit: false, range_clamped: false } };
+  }
+  return undefined;
+}
+
+describe('J42 검색 편의', () => {
+  const input = (): HTMLTextAreaElement =>
+    screen.getByPlaceholderText('10.1.2.3 · example.com · alice — 또는 action = deny AND dst_port = 445') as HTMLTextAreaElement;
+
+  it('필드 이름을 치면 후보가 뜨고 Tab으로 "필드 = "까지 넣는다', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      input().focus();
+      fireEvent.change(input(), { target: { value: 'sig' } });
+    });
+    const list = screen.getByRole('listbox', { name: '필드 이름 후보' });
+    expect(within(list).getByText('signature')).toBeTruthy();
+    await act(async () => {
+      fireEvent.keyDown(input(), { key: 'Tab' });
+    });
+    expect(input().value).toBe('signature = ');
+    // 칸을 떠나면 목록을 닫는다 — 결과·필터를 가리지 않게.
+    await act(async () => {
+      fireEvent.change(input(), { target: { value: 'sig' } });
+    });
+    expect(screen.getByRole('listbox', { name: '필드 이름 후보' })).toBeTruthy();
+    await act(async () => {
+      input().blur();
+    });
+    expect(screen.queryByRole('listbox', { name: '필드 이름 후보' })).toBeNull();
+  });
+
+  it('연산자 뒤에서는 그 필드의 값 후보(건수 상위)를 묻고, 고르면 값을 넣는다', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      input().focus();
+      fireEvent.change(input(), { target: { value: 'action = d' } });
+    });
+    const list = await screen.findByRole('listbox', { name: '값 후보' }, { timeout: 2000 });
+    const suggest = requests.filter((r) => r.path === '/api/v1/logs/suggest').at(-1);
+    expect(suggest?.body?.['field']).toBe('action');
+    expect(suggest?.body?.['prefix']).toBe('d');
+    expect(suggest?.body?.['limit']).toBeLessThanOrEqual(20);
+    expect(within(list).getByText('812')).toBeTruthy();
+    await act(async () => {
+      within(list).getByText('deny').closest('button')?.click();
+    });
+    expect(input().value).toBe('action = deny ');
+  });
+
+  it('필드 없이 값만 넣으면 "다음 필드에서 찾음" 알약이 뜨고, 하나를 누르면 그 필드로 고정한다', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      fireEvent.change(input(), { target: { value: '10.1.2.3' } });
+    });
+    await screen.findByText('다음 필드에서 찾음:', undefined, { timeout: 2000 });
+    await act(async () => {
+      screen.getByRole('button', { name: 'dst_ip' }).click();
+    });
+    expect(input().value).toBe('dst_ip = 10.1.2.3');
+  });
+
+  it('검색 기록: 저장된 검색을 누르면 그 조건으로 바로 검색한다(클릭 2번), 읽기 관리자는 공유를 못 고른다', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      screen.getByRole('button', { name: '검색 기록' }).click();
+    });
+    await screen.findByText('차단 많은 출발지');
+    expect((screen.getByRole('checkbox', { name: '공유' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText('읽기 관리자는 개인 검색만 저장한다(공유는 일반 관리자 이상).')).toBeTruthy();
+    const before = searches().length;
+    await act(async () => {
+      screen.getByText('차단 많은 출발지').closest('button')?.click();
+    });
+    await waitFor(() => expect(searches().length).toBeGreaterThan(before));
+    expect(lastDsl()).toBe('(action = deny)');
+  });
+
+  it('지금 검색을 저장하면 개인 검색으로, 범위·칩을 묶은 DSL과 화면 상태를 함께 보낸다', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      fireEvent.change(input(), { target: { value: 'action = deny' } });
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '검색 기록' }).click();
+    });
+    await act(async () => {
+      fireEvent.change(screen.getByRole('textbox', { name: '저장할 이름' }), { target: { value: '내 검색' } });
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '저장' }).click();
+    });
+    await screen.findByText('"내 검색"을(를) 내 검색으로 저장했다');
+    const saved = requests.filter((r) => r.method === 'POST' && r.path === '/api/v1/logs/saved-searches').at(-1);
+    expect(saved?.body?.['visibility']).toBe('private');
+    expect(saved?.body?.['dsl']).toBe('(action = deny)');
+    expect(typeof saved?.body?.['view_state']).toBe('string');
+  });
+
+  it('실행한 검색은 최근 검색에 쌓인다(브라우저)', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      fireEvent.change(input(), { target: { value: 'action = allow' } });
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '검색' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '검색 기록' }).click();
+    });
+    expect(screen.getAllByText('action = allow').length).toBeGreaterThan(0);
+  });
+
+  it('1초 넘게 도는 검색은 지난 시간과 취소를 보인다(G5 — 부분 결과는 만들지 않는다)', async () => {
+    mockApi((request) => {
+      if (request.path === '/api/v1/logs/search' && String(request.body?.['dsl'] ?? '').includes('slow')) {
+        return { body: new Promise(() => undefined) };
+      }
+      return j42Reply(request);
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (inputUrl: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(typeof inputUrl === 'string' ? inputUrl : inputUrl.toString(), 'http://localhost');
+        const body = init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as Record<string, unknown>);
+        if (url.pathname === '/api/v1/logs/search' && String(body?.['dsl'] ?? '').includes('slow')) {
+          // 끝나지 않는 검색 — 취소하면 끊긴다.
+          return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('abort', 'AbortError'))));
+        }
+        const reply = j42Reply({ method: init?.method ?? 'GET', path: url.pathname, query: url.searchParams, body }) ?? defaultReply({ method: init?.method ?? 'GET', path: url.pathname, query: url.searchParams, body });
+        if (reply === undefined) throw new Error(`모르는 요청: ${url.pathname}`);
+        return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+    await openPage();
+    await act(async () => {
+      fireEvent.change(input(), { target: { value: 'user = slow' } });
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '검색' }).click();
+    });
+    await screen.findByText(/검색 중 · 1초/, undefined, { timeout: 2500 });
+    await act(async () => {
+      within(screen.getByText(/검색 중 · 1초/).closest('.disc__progress') as HTMLElement).getByRole('button', { name: '취소' }).click();
+    });
+    expect(screen.getByText('실행을 취소했다. 받은 결과를 버렸다. 다시 보려면 검색을 누른다.')).toBeTruthy();
+  });
+
+  it('문서 상세의 "원본·앞뒤 로그"는 옆 패널에서 원본과 같은 장비 앞뒤 로그를 서버에 묻는다', async () => {
+    const withDevice = {
+      ...SEARCH_RESPONSE,
+      rows: SEARCH_RESPONSE.rows.map((row, index) => ({ fields: { ...row.fields, device_id: 11 }, raw: index === 0 ? 'deny tcp 203.0.113.45 -> 445' : null })),
+    };
+    mockApi((request) => (request.path === '/api/v1/logs/search' && request.body?.['ir'] === undefined ? { body: withDevice } : j42Reply(request)));
+    const { container } = render(<SearchPage />);
+    await waitFor(() => expect(screen.getByText('엔진 ClickHouse')).toBeTruthy());
+    await act(async () => {
+      fireEvent.click(container.querySelectorAll('.search-results tbody tr')[0] as HTMLElement);
+    });
+    const before = searches().length;
+    await act(async () => {
+      screen.getByRole('button', { name: '원본·앞뒤 로그' }).click();
+    });
+    expect(screen.getByRole('complementary', { name: '옆 패널: 원본과 앞뒤 로그' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '로그 상세' })).toBeNull();
+    expect(screen.getByText('deny tcp 203.0.113.45 -> 445')).toBeTruthy();
+    // 앞·뒤 두 번, 같은 장비(device_id = 11) 조건으로 서버에 다시 묻는다 — 받은 페이지 안 이동이 아니다.
+    await waitFor(() => expect(searches().length).toBeGreaterThanOrEqual(before + 2));
+    const around = searches().slice(before).map((r) => JSON.stringify(r.body?.['ir'] ?? r.body));
+    expect(around.every((text) => text.includes('device_id'))).toBe(true);
+  });
+
+  it('내보내기 팝오버는 시작 전에 서버 어림 크기("약 N MiB")를 보인다', async () => {
+    mockApi(j42Reply);
+    await openPage();
+    await act(async () => {
+      screen.getByRole('button', { name: '내보내기' }).click();
+    });
+    await screen.findByText('5.0 MiB');
+    expect(requests.some((r) => r.path === '/api/v1/logs/export/estimate')).toBe(true);
   });
 });

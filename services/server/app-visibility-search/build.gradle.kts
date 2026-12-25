@@ -10,6 +10,10 @@ dependencies {
     // 내보내기를 작업으로 돌린다 (SS-D17, ADR-0007).
     "implementation"(project(":services:server:platform-job"))
 
+    // SpotBugs 애너테이션 (LGPL-2.1, 컴파일 때만): 공유 저장소를 생성자로 받는 자리(EI_EXPOSE_REP2, J42 저장된 검색). data-alerting과 같은 버전.
+    "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
+    "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
+
     // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/*.yaml을 읽어 응답·오류 모양을 대조한다.
     // 제품 코드는 YAML을 읽지 않는다.
     "testImplementation"("org.yaml:snakeyaml:2.3")

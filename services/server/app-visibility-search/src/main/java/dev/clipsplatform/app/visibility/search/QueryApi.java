@@ -21,6 +21,7 @@ import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.presence.DeviceTypePresence;
+import dev.clipsplatform.data.query.suggest.ValueSuggestions;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
@@ -34,7 +35,9 @@ import java.util.Optional;
  *   <li>{@code POST /api/v1/logs/search} — 로그 검색 (S1)</li>
  *   <li>{@code POST /api/v1/stats/query} — 통계 집계 (S2)</li>
  *   <li>{@code POST /api/v1/query/compare} — 저장소 비교 (PoC 전용)</li>
- *   <li>{@code POST /api/v1/query/parse} — 필터 DSL → IR 필터 노드 (FC1, 실행하지 않는다)</li>
+ *   <li>{@code POST /api/v1/query/parse} — 필터 DSL → IR 필터 노드 (FC1, 실행하지 않는다). 맨 값 해석 {@code bare_values} (J42)</li>
+ *   <li>{@code POST /api/v1/logs/suggest} — 검색창 값 자동완성 (J42, 비용 상한 2초·500만 행·24시간)</li>
+ *   <li>{@code POST /api/v1/logs/export/estimate} — 내보내기 크기 어림 (J42)</li>
  *   <li>{@code GET /api/v1/logs/fields} — 검색에 쓸 수 있는 필드 목록</li>
  *   <li>{@code GET /api/v1/logs/presets} — 범위별 검색 프리셋 (H3)</li>
  *   <li>{@code GET /api/v1/dictionaries}, {@code GET /api/v1/dictionaries/{name}} — 코드값 사전 (H3)</li>
@@ -78,6 +81,12 @@ public final class QueryApi {
     private final DeviceTypesEndpoint deviceTypes;
     private final ContentEndpoints content;
     private final DslParse dslParse;
+    private final SuggestEndpoint suggest;
+    private final DslParser parser;
+
+    /** 저장된 검색(J42). <b>빈 값일 수 있다</b> — PostgreSQL이 없으면 저장소가 없고 503을 준다(내보내기와 같다). */
+    private final java.util.concurrent.atomic.AtomicReference<SavedSearchEndpoints> saved =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     /**
      * 내보내기·작업 엔드포인트. <b>빈 값일 수 있다</b> — PostgreSQL이 설정되지 않으면 작업 저장소가 없다.
@@ -124,8 +133,11 @@ public final class QueryApi {
         this.executor = executor;
         this.identity = identity;
         DslParser parser = new DslParser(fields, executor.limits());
+        this.parser = parser;
         this.searchRequests = new SearchRequests(parser);
         this.dslParse = new DslParse(parser);
+        this.suggest = new SuggestEndpoint(parser, new ValueSuggestions(executor.registry(), fields, executor.limits(),
+                dictionaries, ValueSuggestions.MAX_TIMEOUT));
         this.statsRequests = new StatsRequests(parser);
         this.compare = new Compare(executor, searchRequests, statsRequests);
         this.fieldList = new FieldList(fields);
@@ -145,6 +157,44 @@ public final class QueryApi {
     public void useExport(ExportEndpoints endpoints) {
         if (!export.compareAndSet(null, java.util.Objects.requireNonNull(endpoints, "endpoints"))) {
             throw new IllegalStateException("내보내기 엔드포인트가 이미 꽂혀 있다");
+        }
+    }
+
+    /**
+     * 저장된 검색 저장소를 꽂는다(J42). 조립(bootstrap)이 PostgreSQL을 확인한 뒤 한 번 부른다. 해석은 검색과 같은 파서다.
+     *
+     * @throws IllegalStateException 두 번 꽂으려 할 때
+     */
+    public void useSavedSearches(dev.clipsplatform.data.query.saved.SavedSearchStore store, java.time.Clock clock) {
+        if (!saved.compareAndSet(null, new SavedSearchEndpoints(store, parser, clock))) {
+            throw new IllegalStateException("저장된 검색 저장소가 이미 꽂혀 있다");
+        }
+    }
+
+    /** 이 경로가 저장된 검색인가 — 바인딩이 주체를 붙여 {@link #savedSearches}로 넘긴다. */
+    public static boolean handlesSavedSearches(String path) {
+        return SavedSearchEndpoints.handles(path);
+    }
+
+    /**
+     * 저장된 검색 요청(J42). 주인·공유 판단에 사람이 필요해 {@link #handle}과 따로 둔다 — 테넌트는 여전히 {@link RequestIdentity}에서만 온다.
+     * 예외를 밖으로 내지 않는다.
+     *
+     * @param actor 세션의 주체에서 만든 사람(바인딩이 만든다, 본문에서 받지 않는다)
+     */
+    public ApiResponse savedSearches(ApiRequest request,
+            dev.clipsplatform.data.query.saved.SavedSearchActor actor) {
+        String requestId = RequestIds.of(request);
+        SavedSearchEndpoints endpoints = saved.get();
+        if (endpoints == null) {
+            return ApiResponse.problem(Problems.of(ProblemTypes.SERVICE_UNAVAILABLE,
+                    "저장된 검색을 쓸 수 없다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다", requestId));
+        }
+        try {
+            return endpoints.handle(request, identity.callerOf(request, requestId), actor);
+        } catch (RuntimeException e) {
+            // 예상하지 못한 실패다. 원인을 응답에 담지 않는다(handle과 같다).
+            return ApiResponse.problem(unexpected(requestId));
         }
     }
 
@@ -270,6 +320,12 @@ public final class QueryApi {
                     "내보내기를 쓸 수 없다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다", requestId)));
             return;
         }
+        if (SavedSearchEndpoints.handles(request.path())) {
+            // 사람이 필요한 경로다. 바인딩은 savedSearches(request, actor)로 넘긴다 — 여기 오면 사람 없이 들어온 것이라 받지 않는다.
+            response.complete(ApiResponse.problem(Problems.of(ProblemTypes.NOT_FOUND,
+                    "그런 엔드포인트가 없다", requestId)));
+            return;
+        }
         if ("POST".equals(request.method())) {
             switch (request.path()) {
                 case SEARCH_PATH:
@@ -278,11 +334,17 @@ public final class QueryApi {
                 case ExportEndpoints.EXPORT_PATH:
                     response.complete(exportEndpoints().create(request, caller));
                     return;
+                case ExportEndpoints.ESTIMATE_PATH:
+                    response.complete(exportEndpoints().estimate(request, caller));
+                    return;
                 case STATS_PATH:
                     response.complete(stats(request, caller));
                     return;
                 case COMPARE_PATH:
                     response.complete(compare(request, caller));
+                    return;
+                case SuggestEndpoint.PATH:
+                    response.complete(suggest.handle(request, caller));
                     return;
                 case PARSE_PATH:
                     response.complete(ApiResponse.json(dslParse.write(JsonRequests.body(request.body())),

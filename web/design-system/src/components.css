@@ -488,6 +488,15 @@
   color: transparent;
 }
 
+/* 자동완성 목록 자리(J42): 칸 바로 아래, 칸과 같은 폭. 팝오버와 같은 층 위에 둔다. */
+.ds-queryinput__overlay {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: -1px;
+  right: -1px;
+  z-index: 200;
+}
+
 .ds-queryinput__help {
   flex: none;
   align-self: stretch;

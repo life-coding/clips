@@ -106,7 +106,8 @@ final class DslLexer {
             int column = position - lineStart + 1;
             char c = input.charAt(position++);
             if (c == quote) {
-                return new DslToken(DslTokenType.QUOTED, value.toString(), start.line(), start.column(), columns.toArray());
+                return new DslToken(DslTokenType.QUOTED, value.toString(), start.line(), start.column(), columns.toArray(),
+                        position - lineStart + 1 - start.column());
             }
             if (c == ESCAPE) {
                 if (position >= input.length()) {
@@ -140,7 +141,8 @@ final class DslLexer {
             int column = position - lineStart + 1;
             char c = input.charAt(position++);
             if (c == REGEX_DELIMITER) {
-                return new DslToken(DslTokenType.REGEX, value.toString(), start.line(), start.column(), columns.toArray());
+                return new DslToken(DslTokenType.REGEX, value.toString(), start.line(), start.column(), columns.toArray(),
+                        position - lineStart + 1 - start.column());
             }
             if (c == '\n') {
                 throw errorAt(start, "정규식 글 안에 줄바꿈을 넣지 않는다", "\\n");
