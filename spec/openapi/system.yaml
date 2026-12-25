@@ -1,0 +1,694 @@
+# 시스템 정보·설정 백업·복원 API v0 (작업 OP2 — 계약 면, operations.md 작업 후보 T3)
+#
+# 명세: docs/spec/operations.md **확정 v1** (2026-12-25) — §2 S3(설정 백업 → 새 장비에 복원), §3.1 OP-R8·R13~R17, §4.3 설정 경계,
+# §4.6 백업 형식·암호화, §4.8 시스템 상태 화면, §7 OP-Q7(파일 설정은 참고 사본만)·Q10(감사 제외)·Q11(platform-backup).
+# 구현: H(`platform-backup` + 모듈마다 내보내기 등록 + bootstrap 바인딩), J(System 상태·System › Backup 화면).
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 플랫폼 공통 — 시스템 정보·설정 백업·복원
+  version: 0.0.0
+  summary: 판·프로파일·Journal 모드·시스템 시간대·최근 백업·마지막 업그레이드, 설정 백업 만들기·목록·받기·올리기·지우기, 복원 미리 보기·실행
+  description: |
+    # 1. 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다(오류 RFC 9457, RFC 3339 UTC, `X-Request-Id`, §5 인증과 권한 판정).
+    - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다 (ADR-0008). 경로·스키마 이름에 제품명을 쓰지 않는다.
+    - `tenant_id`는 받지 않는다. 설정 백업은 **장비 전체**(모든 테넌트)를 담는다 — 온프레미스 기본 테넌트 0 하나가 MVP다(ADR-0002).
+
+    # 2. 시스템 정보 (`GET /api/v1/system/info`, OP-R17, operations.md §4.8)
+
+    System 상태 화면의 "운영 정보" 칸이다. 장비에 깔린 값(판·프로파일·Journal 모드)은 설치·업그레이드 명령이 쓴 파일에서 읽고,
+    없으면(개발 실행) `null`이다 — 화면은 "알 수 없음"으로 그린다. **시스템 시간대**(`time_zone`)는 보고서 기간·예약 시각을 세는
+    값이다(report.md RP-N9 — 설치 때 정함, 기본 `Asia/Seoul`). 화면은 브라우저 시간대와 다르면 둘 다 보여 준다.
+
+    # 3. 설정 백업 (OP-R13·R14, §4.6)
+
+    | 개념 | 뜻 |
+    |---|---|
+    | 백업 파일 | 확장자 `.cbk`. **머리(평문) + 본문(AES-256-GCM)**. 키 = PBKDF2-HMAC-SHA256(백업 암호, 솔트 16 B, 600,000회). 머리는 GCM의 추가 인증 데이터라 머리를 바꾸면 열리지 않는다 |
+    | 백업 암호 | 사용자가 만들 때 정한다(12자 이상, 128자 이하). **저장하지 않는다** — 잃으면 그 파일을 열 수 없다. 응답·로그·감사에 남기지 않는다 |
+    | 범위 | 장비·장비 유형·리스너·로그 유형·알람 룰·기본 룰 덮어쓰기·유지보수 창·알림 채널·전송 규칙·계정·보안 정책·보고서 예약(§4.6.1). **넣지 않는다:** 감사 기록(OP-Q10), 세션, 알람·통지 기록, 작업, 보고서 이력·파일, 후보 장부 |
+    | 비밀 값 | 알림 채널 비밀 값(SMTP 비밀번호·Webhook 서명 키)과 전송 TLS 클라이언트 키는 장비 키를 풀어 **평문으로 본문에** 넣는다 — 파일 전체가 백업 암호로 잠긴다. 복원은 새 장비의 키로 다시 잠근다(§4.6.3, OP-R16). 계정 비밀번호는 해시 그대로다 |
+    | 파일 설정 | 설정 파일(포트·Journal·디스크 상한 등)은 **참고 사본**으로만 넣고 복원하지 않는다(OP-Q7). 비밀 파일(`/etc/clips/secrets`)은 넣지 않는다 |
+    | 보관 | 장비에 최근 N개(기본 10, 설정 `platform.backup.keep`)를 둔다. 넘으면 가장 오래된 것부터 지운다. 올린 파일도 같은 목록에 들어간다 |
+    | 출처(`origin`) | `created` 화면·명령으로 만든 것, `uploaded` 다른 장비에서 올린 것 |
+
+    업그레이드 전 내부 백업(§4.6.3 "장비 키로 잠근 것")은 `clips-upgrade`가 장비 안에서만 쓴다 — 이 API의 목록에 나오지 않는다.
+
+    # 4. 복원 (OP-R15·R16, S3)
+
+    1. 파일을 올린다(`POST /api/v1/system/backups/uploads`, 본문 = 파일 그대로) — 또는 장비에 있는 백업을 고른다.
+    2. **미리 보기**(`mode: preview`): 암호로 연다 → 판 호환 검사 → 범위마다 건수, 참고 사본 파일 이름. 아무것도 바꾸지 않는다.
+    3. **실행**(`mode: apply`): 범위를 **통째로 바꾼다**(합치기 아님) — 한 트랜잭션. 실패하면 아무것도 바뀌지 않는다.
+       끝나면 **모든 세션이 끊긴다**(백업의 계정으로 다시 로그인) — 이 요청의 세션도 끊겨 응답 뒤 다음 요청은 401이다.
+       수신·전송·알람 룰 리비전을 올려 ingest·forwarder·realtime이 새 스냅샷을 받는다.
+
+    **판 호환(§4.6.2):** 범위(`sections[].name`)마다 백업의 스키마 판이 이 장비의 판 **이하**일 때만 복원한다(새 판이 옛 백업을 읽는다).
+    백업이 더 새 판이거나 이 장비가 모르는 범위·표·칸이 있으면 `409 platform.backup.incompatible` — 미리 보기는 200으로 주되 `compatible: false`와
+    `problems`를 채운다. 백업에 없는 새 칸은 이 장비의 기본값이 된다.
+
+    **틀린 암호와 깨진 파일을 가르지 않는다** — GCM 인증 태그가 맞지 않으면 둘 다 `422 platform.backup.wrong-password-or-corrupt`다.
+    입력은 적대적이라고 본다: 본문 풀어서 256 MiB, 표마다 행 수(§5), zip 안 경로(`..`·절대 경로) 거절.
+
+    # 5. 상한
+
+    | 항목 | 상한 | 넘으면 |
+    |---|---|---|
+    | 올리는 파일 | 64 MiB | 413 |
+    | 본문(zip) 풀어서 | 256 MiB | 422 `platform.backup.invalid-file` |
+    | zip 항목 수 | 256 | 422 `platform.backup.invalid-file` |
+    | 표 하나의 행 수 | 1,000,000 | 422 `platform.backup.invalid-file` |
+    | 머리(평문) | 4 KiB | 422 `platform.backup.invalid-file` |
+
+    # 6. 권한·감사 (OP-R8)
+
+    | 동작 | `x-permission` | 분류 | 감사 |
+    |---|---|---|---|
+    | 시스템 정보 보기 | `platform:system:read` | `view` | – |
+    | 백업 목록·상세 | `platform:backup:read` | **`account`** | – |
+    | 백업 만들기 | `platform:backup:create` | **`account`** | **남긴다**(누가·언제·백업 ID) |
+    | 백업 받기 | `platform:backup:export` | **`account`** | **남긴다** |
+    | 백업 올리기·지우기 | `platform:backup:write` | **`account`** | **남긴다** |
+    | 복원 미리 보기 | `platform:backup:preview` | **`account`** | – |
+    | 복원 실행 | `platform:backup:restore` | **`account`** | **남긴다**(원본 판·만든 시각·범위별 건수) — 감사 기록은 복원이 지우지 않는다 |
+
+    백업에는 모든 계정의 비밀번호 해시와 채널·전송 비밀 값이 들어 있다 — 그래서 목록까지 **최상위 관리자만**(`account`, access.md §4.2) 쓴다.
+
+servers:
+  - url: /
+
+security:
+  - sessionCookie: []
+
+tags:
+  - name: system
+    description: 시스템 정보·설정 백업·복원 (docs/spec/operations.md)
+
+paths:
+  /api/v1/system/info:
+    get:
+      tags: [system]
+      operationId: getSystemInfo
+      x-permission: 'platform:system:read'
+      summary: 판·프로파일·Journal 모드·시스템 시간대·최근 백업·마지막 업그레이드
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 시스템 정보
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemInfo'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/system/backups:
+    get:
+      tags: [system]
+      operationId: listBackups
+      x-permission: 'platform:backup:read'
+      x-access-class: account
+      summary: 장비에 있는 설정 백업(최근 것부터)
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 백업 목록. 보관 개수(`keep`)만큼만 있다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupListResponse'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    post:
+      tags: [system]
+      operationId: createBackup
+      x-permission: 'platform:backup:create'
+      x-access-class: account
+      summary: 설정 백업 만들기(백업 암호로 잠근다)
+      description: |
+        범위(§3)를 한 파일로 묶어 암호로 잠그고 장비에 보관한다. 받기는 `GET …/{backupId}/file`. 감사에 남긴다(암호는 남기지 않는다).
+        만드는 동안 다른 쓰기와 섞이지 않게 한 읽기 트랜잭션(스냅샷)으로 읽는다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupCreateRequest'
+      responses:
+        '201':
+          description: 만들었다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Backup'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          description: '`platform.backup.password-policy` — 백업 암호가 12자보다 짧거나 128자를 넘는다'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/system/backups/uploads:
+    post:
+      tags: [system]
+      operationId: uploadBackup
+      x-permission: 'platform:backup:write'
+      x-access-class: account
+      summary: 다른 장비의 백업 파일 올리기
+      description: |
+        본문은 `.cbk` 파일 그대로다(최대 64 MiB). 머리만 읽어 모양을 확인하고 목록에 넣는다(`origin: uploaded`) — 암호는 받지 않는다.
+        머리의 값(원본 판·장비 이름·만든 시각)은 **암호로 열기 전까지 확인되지 않은 값**이다(`verified: false`).
+        감사에 남긴다. 보관 개수를 넘으면 가장 오래된 백업을 지운다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+              maxLength: 67108864
+      responses:
+        '201':
+          description: 올렸다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Backup'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          description: '`platform.backup.invalid-file` — 백업 파일이 아니다(머리 표시·판·머리 크기)'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/system/backups/{backupId}:
+    parameters:
+      - $ref: '#/components/parameters/BackupId'
+    get:
+      tags: [system]
+      operationId: getBackup
+      x-permission: 'platform:backup:read'
+      x-access-class: account
+      summary: 백업 하나
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 백업
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Backup'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [system]
+      operationId: deleteBackup
+      x-permission: 'platform:backup:write'
+      x-access-class: account
+      summary: 백업 지우기(장비에서만 — 받은 파일은 그대로다)
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지웠다
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/system/backups/{backupId}/file:
+    parameters:
+      - $ref: '#/components/parameters/BackupId'
+    get:
+      tags: [system]
+      operationId: downloadBackup
+      x-permission: 'platform:backup:export'
+      x-access-class: account
+      summary: 백업 파일 받기
+      description: |
+        `Content-Disposition: attachment; filename="<backupId>.cbk"`. 파일은 백업 암호로 잠겨 있다 — 받는 쪽도 암호를 알아야 연다. 감사에 남긴다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 파일
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/system/restore:
+    post:
+      tags: [system]
+      operationId: restoreBackup
+      x-permission: 'platform:backup:restore'
+      x-access-class: account
+      summary: 복원 미리 보기(`preview`)·실행(`apply`)
+      description: |
+        §4. `preview`는 아무것도 바꾸지 않는다 — 판이 맞지 않아도 200(`compatible: false`). `apply`는 범위를 통째로 바꾸고(한 트랜잭션)
+        모든 세션을 끊는다. 판이 맞지 않으면 `apply`는 409이고 아무것도 바꾸지 않는다. 실행은 감사에 남긴다.
+        복원 미리 보기·실행은 **한 번에 하나**다 — 다른 복원이 돌고 있으면 409 `common.conflict`.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreRequest'
+      responses:
+        '200':
+          description: 미리 보기 결과 또는 실행 결과
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreReport'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          description: '`platform.backup.incompatible` — 판·범위가 맞지 않아 실행하지 않았다, 또는 `common.conflict` — 다른 복원이 돌고 있다'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '422':
+          description: '`platform.backup.wrong-password-or-corrupt` — 암호가 틀렸거나 파일이 깨졌다(가르지 않는다), `platform.backup.invalid-file` — 상한·모양'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  parameters:
+    BackupId:
+      name: backupId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/BackupId'
+
+  schemas:
+    BackupId:
+      description: 서버가 만든 ID. 파일 이름으로도 쓴다 — 이 무늬 밖의 값은 404다(경로 조작 방지).
+      type: string
+      pattern: '^bk-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$'
+      examples: ['bk-20261225T031500Z-1a2b3c4d']
+
+    BackupPassword:
+      description: 백업 암호(§3). 저장하지 않는다. 상한 128은 키 유도 비용 폭탄 방지다.
+      type: string
+      minLength: 12
+      maxLength: 128
+      writeOnly: true
+
+    SystemInfo:
+      type: object
+      additionalProperties: false
+      required: [version, profile, journal_mode, time_zone, server_time, last_backup, last_upgrade]
+      properties:
+        version:
+          description: 지금 판(`/opt/clips/current`가 가리키는 `releases/<판>`). 개발 실행이면 빌드 판
+          type: [string, 'null']
+          maxLength: 64
+          examples: ['0.1.0-1']
+        profile:
+          description: 장비 프로파일(operations.md §3.3). 설치 파일이 없으면 `null`
+          type: [string, 'null']
+          enum: [S, M, L, null]
+        journal_mode:
+          description: 공유 Journal 설정(`journal.json`)의 모드. 바꾸기는 명령(`clips-ctl journal set-mode`, OP-Q4)
+          type: [string, 'null']
+          enum: [performance, durable, null]
+        time_zone:
+          $ref: '#/components/schemas/SystemTimeZone'
+        server_time:
+          description: 응답을 만든 서버 시각(UTC). 화면이 브라우저 시계와 어긋남을 볼 수 있게
+          type: string
+          format: date-time
+        last_backup:
+          description: 가장 최근 설정 백업(만든 것 — 올린 것은 세지 않는다). 없으면 `null`
+          oneOf:
+            - $ref: '#/components/schemas/BackupRef'
+            - type: 'null'
+        last_upgrade:
+          description: 마지막 업그레이드·되돌림 결과(`clips-upgrade`가 쓴다). 한 번도 없으면 `null`
+          oneOf:
+            - $ref: '#/components/schemas/UpgradeResult'
+            - type: 'null'
+
+    SystemTimeZone:
+      description: 시스템 시간대(report.md RP-N9, 설정 `platform.time.zone`). 보고서 기간·예약 시각·달력 단위를 이 시간대로 센다
+      type: object
+      additionalProperties: false
+      required: [id, utc_offset]
+      properties:
+        id:
+          description: IANA 이름
+          type: string
+          maxLength: 64
+          examples: ['Asia/Seoul']
+        utc_offset:
+          description: 지금(`server_time`)의 UTC 차이. `+09:00` 꼴
+          type: string
+          pattern: '^[+-][0-9]{2}:[0-9]{2}$'
+          examples: ['+09:00']
+
+    BackupRef:
+      type: object
+      additionalProperties: false
+      required: [id, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/BackupId'
+        created_at:
+          type: string
+          format: date-time
+
+    UpgradeResult:
+      type: object
+      additionalProperties: false
+      required: [from_version, to_version, outcome, finished_at]
+      properties:
+        from_version:
+          type: string
+          maxLength: 64
+        to_version:
+          type: string
+          maxLength: 64
+        outcome:
+          description: |
+            `succeeded` 새 판으로 올렸다 · `rolled_back` 건강 확인 실패 등으로 옛 판·덤프로 되돌렸다(자동 또는 `--rollback`) ·
+            `failed` 되돌림까지 실패했다 — 사람이 복구 절차서를 본다
+          type: string
+          enum: [succeeded, rolled_back, failed]
+        reason:
+          description: 되돌린·실패한 까닭(한 줄). 비밀 값을 담지 않는다
+          type: [string, 'null']
+          maxLength: 512
+        finished_at:
+          type: string
+          format: date-time
+
+    BackupCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          $ref: '#/components/schemas/BackupPassword'
+
+    Backup:
+      type: object
+      additionalProperties: false
+      required: [id, origin, created_at, product_version, format_version, device_name, size_bytes, verified, sections]
+      properties:
+        id:
+          $ref: '#/components/schemas/BackupId'
+        origin:
+          type: string
+          enum: [created, uploaded]
+        created_at:
+          description: 만든 시각(머리). 올린 파일이면 원본 장비가 적은 값이다
+          type: string
+          format: date-time
+        stored_at:
+          description: 이 장비에 놓인 시각(만든 것은 `created_at`과 같다)
+          type: string
+          format: date-time
+        created_by:
+          description: 만든 사람(사용자 ID). 올린 파일이면 올린 사람
+          type: [string, 'null']
+          maxLength: 64
+        product_version:
+          description: 백업을 만든 제품 판
+          type: string
+          maxLength: 64
+        format_version:
+          description: 파일 형식 판. 지금 1
+          type: integer
+          minimum: 1
+        device_name:
+          description: 만든 장비 이름(호스트 이름)
+          type: string
+          maxLength: 255
+        size_bytes:
+          type: integer
+          minimum: 0
+        verified:
+          description: '`true`면 이 장비가 만들었거나 암호로 열어 머리·내용을 확인했다. 올리기만 한 파일은 `false`'
+          type: boolean
+        sections:
+          description: 범위별 건수. 이 장비가 만든 것만 안다 — 올린 파일은 미리 보기 전까지 빈 배열이다
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/BackupSection'
+
+    BackupSection:
+      type: object
+      additionalProperties: false
+      required: [name, schema_version, tables]
+      properties:
+        name:
+          description: 범위 이름. `iam`·`device`·`ingest-config`·`alerting`·`forwarding`·`report`(열거로 닫지 않는다 — 판이 오르며 는다)
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+        schema_version:
+          description: 그 범위의 스키마 판(모듈 이력 표의 마지막 판). 복원은 백업 ≤ 이 장비일 때만
+          type: integer
+          minimum: 0
+        tables:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/BackupTableCount'
+
+    BackupTableCount:
+      type: object
+      additionalProperties: false
+      required: [table, rows]
+      properties:
+        table:
+          description: '`<스키마>.<표>`'
+          type: string
+          maxLength: 128
+        rows:
+          type: integer
+          minimum: 0
+
+    BackupListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, keep]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Backup'
+        keep:
+          description: 보관 개수(설정 `platform.backup.keep`)
+          type: integer
+          minimum: 1
+
+    RestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [backup_id, password, mode]
+      properties:
+        backup_id:
+          $ref: '#/components/schemas/BackupId'
+        password:
+          $ref: '#/components/schemas/BackupPassword'
+        mode:
+          type: string
+          enum: [preview, apply]
+
+    RestoreReport:
+      type: object
+      additionalProperties: false
+      required: [mode, backup_id, product_version, created_at, device_name, compatible, problems, sections, reference_files, applied]
+      properties:
+        mode:
+          type: string
+          enum: [preview, apply]
+        backup_id:
+          $ref: '#/components/schemas/BackupId'
+        product_version:
+          description: 백업을 만든 제품 판(확인된 값)
+          type: string
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+        device_name:
+          type: string
+          maxLength: 255
+        compatible:
+          description: 이 장비가 이 백업을 복원할 수 있다(판·범위·칸이 맞다)
+          type: boolean
+        problems:
+          description: '`compatible: false`인 까닭. 사람이 읽는 한 줄씩'
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 512
+        sections:
+          description: 범위별 백업 건수와 이 장비의 지금 건수(통째로 바뀐다 — 지금 것은 없어진다)
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/RestoreSection'
+        reference_files:
+          description: 참고 사본으로 든 설정 파일 이름. 복원하지 않는다(OP-Q7) — 사람이 새 장비 파일과 비교한다
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 128
+        secrets_reencrypted:
+          description: '`apply`에서 새 장비 키로 다시 잠근 비밀 값 수'
+          type: integer
+          minimum: 0
+        secrets_missing:
+          description: 백업을 만든 장비에서 이미 풀 수 없던 비밀 값 수 — 그 채널·규칙은 비밀 값을 다시 넣어야 한다(§4.6.3)
+          type: integer
+          minimum: 0
+        applied:
+          description: '`apply`이고 커밋까지 끝났다. 이 응답 뒤 모든 세션이 끊겼다'
+          type: boolean
+
+    RestoreSection:
+      type: object
+      additionalProperties: false
+      required: [name, backup_schema_version, current_schema_version, tables]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+        backup_schema_version:
+          type: integer
+          minimum: 0
+        current_schema_version:
+          description: 이 장비의 판. 이 장비가 모르는 범위면 `-1`
+          type: integer
+          minimum: -1
+        tables:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/RestoreTableCount'
+
+    RestoreTableCount:
+      type: object
+      additionalProperties: false
+      required: [table, backup_rows, current_rows]
+      properties:
+        table:
+          type: string
+          maxLength: 128
+        backup_rows:
+          type: integer
+          minimum: 0
+        current_rows:
+          description: 이 장비의 지금 행 수. 이 장비에 없는 표면 `-1`
+          type: integer
+          minimum: -1
