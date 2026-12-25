@@ -1,6 +1,6 @@
 /**
  * 화면 보기(J16, spec/content/README.md §4.16, SC2-D15~D17) — Monitor 탭(`presentation: tabs`, `?tab=`)과
- * Dashboard 고르개(`selector`, `?view=`), 그리고 옆 패널 주소(`peek`). 순수 규칙.
+ * Dashboard 보기(`selector`, `?view=` — 그리는 모양은 J39 T1부터 같은 탭 줄), 그리고 옆 패널 주소(`peek`). 순수 규칙.
  *
  * - 보기 순서 = server가 준 `views`(order 순). 첫 보기가 통합(기본).
  * - 숨은 보기(`enabled: false`)는 탭·고르개에 그리지 않고 "＋ 다른 장비 유형"에 모은다(SC2-D16).

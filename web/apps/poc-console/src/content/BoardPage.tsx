@@ -702,9 +702,6 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       }
     >
       <PageTools>
-        {presentation === 'selector' && view !== null && (
-          <ViewBar board={board} choice={choice} mode="selector" state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
-        )}
         {description.length > 0 && <HelpTip label={`${board.title} 화면 설명`}>{description}</HelpTip>}
         <AsOf at={asOf.oldest} refreshSeconds={Number.isFinite(refresh) ? refresh : 0} />
         <BoardTools board={board} state={state} onChange={go} deviceTypes={deviceTypes} {...(preset === null ? {} : { preset })} />
@@ -728,8 +725,9 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       <div className={top === undefined ? 'cb-screen' : 'cb-screen cb-screen--peek'}>
         {route.header}
         {report && !presetPending && <ReportHead title={board.title} range={resolveRange(state.range, Date.now())} generatedAt={asOf.oldest} />}
-        {presentation === 'tabs' && view !== null && (
-          <ViewBar board={board} choice={choice} mode="tabs" state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
+        {view !== null && (
+          // T1: 보안 관제(tabs)와 Dashboard(selector)가 같은 탭 줄 — 제목 아래 왼쪽.
+          <ViewBar board={board} choice={choice} state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
         )}
         <PillBar
           ref={pillBar}
@@ -759,7 +757,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             </div>
           </div>
         ) : null}
-        <div id={panelId} {...(presentation === 'tabs' && view !== null ? { role: 'tabpanel', 'aria-label': `${view.label} 탭` } : {})}>
+        <div id={panelId} {...(view !== null ? { role: 'tabpanel', 'aria-label': `${view.label} 탭` } : {})}>
           <BoardGrid
             board={board}
             items={items}
