@@ -1,5 +1,9 @@
 package dev.clipsplatform.schema.suggest;
 
+import dev.clipsplatform.data.schema.suggest.MappingSuggester;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.SuggestionKnowledge;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;

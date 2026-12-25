@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  schema:suggest의 SpotBugs 제외 목록 (J44에서 schema:generator에서 옮긴 엔진·해석기).
+  지금은 제외할 규칙이 없다. 넣을 때는 규칙 단위로 이유를 적는다(schema/generator/spotbugs-exclude.xml과 같은 형식).
+-->
+<FindBugsFilter>
+</FindBugsFilter>

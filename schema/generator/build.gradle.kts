@@ -4,6 +4,8 @@
 // 생성 방법과 다른 흐름의 사용법은 schema/README.md에 있다.
 
 dependencies {
+    // 매핑 제안 엔진 + 콘텐츠 해석기(Content·Model·TypeTable·OcsfSchema·SourceSchema). 생성기도 같은 해석기로 콘텐츠를 읽는다(J44에서 옮김).
+    "api"(project(":schema:suggest"))
     // Jackson Databind (Apache License 2.0): 콘텐츠 JSON과 1.1MB짜리 원천 스키마를 읽는다.
     // 생성기만 쓰는 의존성이고 생성 결과물(Go·Java)에는 들어가지 않는다.
     "implementation"("com.fasterxml.jackson.core:jackson-databind:2.18.2")

@@ -1,8 +1,12 @@
 package dev.clipsplatform.schema.suggest;
 
-import dev.clipsplatform.schema.SourceSchema;
-import dev.clipsplatform.schema.StandardType;
-import dev.clipsplatform.schema.TypeTable;
+import dev.clipsplatform.data.schema.suggest.FieldInput;
+import dev.clipsplatform.data.schema.suggest.InputLimits;
+import dev.clipsplatform.data.schema.suggest.ModuleInput;
+import dev.clipsplatform.data.schema.suggest.content.SourceSchema;
+import dev.clipsplatform.data.schema.suggest.content.StandardType;
+import dev.clipsplatform.data.schema.suggest.content.TypeTable;
+
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
