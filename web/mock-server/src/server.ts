@@ -26,7 +26,7 @@ import {
   selectPreset,
 } from './catalog.ts';
 import { HttpProblem, badRequest, notFound } from './problems.ts';
-import { parseMockDsl, parseMockDslDetailed } from './dsl.ts';
+import { parseMockDslDetailed } from './dsl.ts';
 import { SavedSearchStore, estimateExport, suggestValues, type MockActor } from './search-convenience.ts';
 import {
   DEFAULT_ENGINE,
