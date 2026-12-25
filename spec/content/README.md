@@ -852,6 +852,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | `forward.hold` | `process` × 전송 규칙 | – | 보류 한도 사용률 0~1(`hold_ratio` — 시간·크기 중 큰 쪽) |
 | `forward.gap` | `process` × 전송 규칙 | – (`gaps_total`이 늘면 발동 — 잃은 구간은 지나간 일이라 `auto_resolve: false`로 둔다) | – |
 | `forward.process_stale` | `process`(forwarder) | `stale_for`(지표가 오지 않은 길이, 기본 룰 30s) | – |
+| `audit.backlog` | `process`(server) | `max_pending`(감사 아웃박스에 쌓인 수, 기본 룰 10000), `max_age`(가장 오래된 것의 나이, 기본 룰 10m) — 둘 중 하나만 넘어도 발동(access.md §4.4.3·AC-R21, P5) | – |
 | `notify.failure` | `channel` | – (재시도까지 실패하면 발동). **화면 알림으로만** 보낸다 — 덮어쓰기의 `channels`를 무시한다 | – |
 | `report.failure` | `report`(예약 ID, 예약 없는 실행이면 실행 ID) | – (보고서 생성이 다시 시도까지 실패하면 발동, 같은 예약의 다음 성공으로 해소 — RP-R9·RP-D10, reports.yaml §3). **화면 알림으로만** — 소유자 메일은 보고서 모듈이 따로 보낸다 | – |
 | `report.delivery_failure` | `report` | – (보고서 메일이 재시도까지 실패하면 발동, 같은 예약의 다음 발송 성공으로 해소). **화면 알림으로만** | – |
