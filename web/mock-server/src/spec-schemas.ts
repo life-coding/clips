@@ -27,6 +27,10 @@ export const SPEC_FILES = [
   'content.yaml',
   'alerting.yaml',
   'access.yaml',
+  // J34: 감사(CSV·무결성 검사는 jobs.yaml `Job`)·전송.
+  'jobs.yaml',
+  'audit.yaml',
+  'forwarding.yaml',
 ] as const;
 export type SpecFile = (typeof SPEC_FILES)[number];
 

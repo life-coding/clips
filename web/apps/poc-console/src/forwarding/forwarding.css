@@ -1,0 +1,248 @@
+/*
+ * System › Forwarding(J34). 색·간격은 tokens.css 값만 쓴다(새 색 없음). 이름은 `fw-`로 시작한다.
+ */
+
+.fw-measure {
+  display: contents;
+}
+
+/* 저장한 규칙 행을 2초 강조한다(⑥ 저장 뒤). */
+.fw-row--fresh td {
+  background: var(--accent-soft);
+  transition: background var(--duration-fast);
+}
+
+.fw-editor {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.fw-templates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.fw-templates--empty {
+  grid-template-columns: repeat(3, minmax(0, 200px));
+  justify-content: center;
+  margin-top: var(--space-3);
+}
+
+.fw-template {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fw-template:hover {
+  border-color: var(--border-strong);
+}
+
+.fw-template[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.fw-template span,
+.fw-template small {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.fw-step {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.fw-step__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.fw-step__n {
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-size: var(--font-size-xs);
+}
+
+.fw-step--done .fw-step__n {
+  border-color: var(--status-good);
+  background: var(--status-good);
+  color: var(--surface-1);
+}
+
+.fw-step__hint {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+}
+
+.fw-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.fw-field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.fw-field > span:first-child {
+  color: var(--text-secondary);
+}
+
+.fw-field--grow {
+  flex: 1;
+  min-width: 220px;
+}
+
+.fw-field--port {
+  width: 90px;
+}
+
+.fw-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.fw-ok {
+  color: var(--status-good);
+}
+
+.fw-bad,
+.fw-hint.fw-bad {
+  color: var(--status-critical);
+}
+
+.fw-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.fw-estimate {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.fw-tls {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.fw-preview {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.fw-samples {
+  display: grid;
+  max-height: 180px;
+  margin: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.fw-notices {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.fw-advanced summary {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.fw-advanced__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.fw-advanced__grid > .fw-hint {
+  grid-column: 1 / -1;
+}
+
+.fw-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.fw-foot__status {
+  flex: 1;
+  min-width: 200px;
+  font-size: var(--font-size-sm);
+}
+
+.fw-hold {
+  position: relative;
+  display: block;
+  height: 22px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.fw-hold__bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--status-warning);
+  opacity: 0.55;
+}
+
+.fw-hold__bar--high {
+  background: var(--status-critical);
+}
+
+.fw-hold__text {
+  position: relative;
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  line-height: 20px;
+}
