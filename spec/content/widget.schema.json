@@ -65,12 +65,13 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["stats", "search", "device_status"] }
+        "kind": { "enum": ["stats", "search", "device_status", "alerts"] }
       },
       "oneOf": [
         { "$ref": "#/$defs/StatsSource" },
         { "$ref": "#/$defs/SearchSource" },
-        { "$ref": "#/$defs/DeviceStatusSource" }
+        { "$ref": "#/$defs/DeviceStatusSource" },
+        { "$ref": "#/$defs/AlertsSource" }
       ]
     },
 
@@ -168,6 +169,69 @@
       }
     },
 
+    "AlertsSource": {
+      "title": "알람 — GET /api/v1/alerts (CC1, A27)",
+      "description": "IR이 아니다. 알람 목록 API(alerting.yaml `listAlerts`)를 **읽기만** 한다(docs/spec/type-content.md §4.7 CC1). 결과 칸은 alerting.yaml `Alert`의 홑값 속성이다(README §4.35). 화면의 장비 고르개·인자·알약·화면 `device_types`·`filter`는 적용하지 않는다(그 API에 그런 인자가 없다). 장비 유형으로는 `rule_ids`로 거른다 — 장비 유형 탭 보드에서는 필수이고 룰의 `applies_to`가 보드 `device_types`와 겹쳐야 한다(V35).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "limit"],
+      "properties": {
+        "kind": { "const": "alerts" },
+        "handling_state": {
+          "description": "alerting.yaml `HandlingState`. 생략하면 **열린 알람** = `new`·`acknowledged`·`assigned`(server가 펼칠 때 채운다).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "enum": ["new", "acknowledged", "assigned", "resolved"] }
+        },
+        "condition_state": {
+          "description": "alerting.yaml `ConditionState`. 생략하면 둘 다.",
+          "enum": ["active", "cleared"]
+        },
+        "severity": {
+          "description": "alerting.yaml `Severity`. 생략하면 모두.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": { "enum": ["informational", "low", "medium", "high", "critical", "fatal"] }
+        },
+        "rule_kind": {
+          "description": "alerting.yaml `AlertRuleKind` — API 인자 `kind`. 이름을 바꾼 것은 원천 `kind`와 겹치기 때문이다. 생략하면 모두.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "enum": ["realtime", "periodic", "health"] }
+        },
+        "rule_ids": {
+          "description": "알람 룰 ID(`schema/content/alerts/<id>.json`의 기본 룰). API 인자 `rule_id`가 하나뿐이라 **룰마다 요청 하나**를 보내고 화면이 합친다(README §4.35) — 질의 예산(V28)에 룰 수를 센다. 생략하면 룰로 거르지 않는다(요청 하나).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "$ref": "alert-rule.schema.json#/$defs/AlertRuleId" }
+        },
+        "sort": {
+          "description": "API 인자 `sort`. 기본 `severity`(심각도 내림차순 → 마지막 발생 내림차순, AL-R6).",
+          "enum": ["severity", "last_at", "first_at"],
+          "default": "severity"
+        },
+        "range": {
+          "description": "`none`(기본) = 기간을 걸지 않는다 — 열린 알람은 오래돼도 열려 있다. `board` = 화면 기간을 API 인자 `from`·`to`로 넘긴다(`last_at`에 걸린다 — 최근 알람 목록).",
+          "enum": ["none", "board"],
+          "default": "none"
+        },
+        "limit": {
+          "description": "1~1000(common.yaml `Limit` 상한). 숫자 타일·막대(`row_count`)는 받은 행을 세므로 넉넉히 둔다 — 응답 `page.has_more`면 화면은 \"N+\"로 적는다(README §4.13과 같다). 목록은 100 이하를 권한다.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+
     "Viz": {
       "title": "그리는 법",
       "description": "`kind`는 공통 부품 이름이다(J14). 목록 밖의 부품은 형식 버전을 올리지 않고 **추가만** 할 수 있다(README §8).",
@@ -213,7 +277,7 @@
       "properties": {
         "kind": { "const": "stat" },
         "value": {
-          "description": "`column`은 원천 결과 칸, `derive`가 있으면 계산한 칸(README §4.12), 장비 상태 원천이면 `row_count`(받은 행 수, README §4.13).",
+          "description": "`column`은 원천 결과 칸, `derive`가 있으면 계산한 칸(README §4.12), 장비 상태·알람 원천이면 `row_count`(받은 행 수, README §4.13·§4.35).",
           "$ref": "common.schema.json#/$defs/Measure"
         },
         "tone": {
@@ -223,7 +287,7 @@
         },
         "derive": { "$ref": "#/$defs/Derive" },
         "row_filter": {
-          "description": "장비 상태 원천(`row_count`)에만(V10). 받은 행 가운데 맞는 행만 센다(README §4.13). 뜻은 `RowFilter`와 같다.",
+          "description": "장비 상태·알람 원천(`row_count`)에만(V10). 받은 행 가운데 맞는 행만 센다(README §4.13·§4.35). 뜻은 `RowFilter`와 같다.",
           "$ref": "#/$defs/RowFilter"
         },
         "reduce": {
@@ -1249,8 +1313,8 @@
           "required": ["screen"],
           "properties": {
             "screen": {
-              "description": "콘텐츠가 아닌 내장 화면. `search` = Search(`#/search?s=`), `log_detail` = 누른 로그 한 건(검색 원천에서만), `monitor.devices` = Monitor › Devices.",
-              "enum": ["search", "log_detail", "monitor.devices"]
+              "description": "콘텐츠가 아닌 내장 화면. `search` = Search(`#/search?s=`), `log_detail` = 누른 로그 한 건(검색 원천에서만), `monitor.devices` = Monitor › Devices, `alerts` = Alerts(알람 목록 — 알람 원천에서만, README §4.35).",
+              "enum": ["search", "log_detail", "monitor.devices", "alerts"]
             }
           }
         }
