@@ -135,7 +135,7 @@ class AuditHttpIT {
         assertEquals(201, created.statusCode(), created.body());
         String viewer = loginFirstTime("viewer", text((JsonObject) Json.parse(created.body()), "temporary_" + PW));
 
-        JsonObject event = awaitEvent(superadmin, "actions=platform:user:manage&resource_type=user");
+        JsonObject event = awaitEvent(superadmin, "actions=platform:user:manage&resource_type=user", "viewer");
         assertEquals("platform:user:manage", text(event, "action"));
         JsonObject target = (JsonObject) event.find("target").orElseThrow();
         assertEquals("viewer", text(target, "name"), "대상 이름을 찍어 둔다");
@@ -217,7 +217,7 @@ class AuditHttpIT {
         HttpResponse<String> created = call("POST", "/api/v1/devices", superadmin,
                 "{\"name\":\"감사 FW-1\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.77.0.1\"]}}");
         assertEquals(201, created.statusCode(), created.body());
-        JsonObject event = awaitEvent(superadmin, "actions=devices:device:write&resource_type=device");
+        JsonObject event = awaitEvent(superadmin, "actions=devices:device:write&resource_type=device", "감사 FW-1");
         assertEquals("감사 FW-1", text((JsonObject) event.find("target").orElseThrow(), "name"));
         assertTrue(((JsonObject) event.find("change").orElseThrow()).find("after").orElseThrow() instanceof JsonObject);
 
@@ -290,18 +290,28 @@ class AuditHttpIT {
         }
     }
 
-    /** 전달기가 1초마다 돈다. 조건에 맞는 첫 이벤트가 나올 때까지 기다린다. */
-    private JsonObject awaitEvent(String session, String query) throws Exception {
+    /**
+     * 전달기가 1초마다 돈다. 대상 이름이 {@code targetName}인 이벤트가 나올 때까지 기다린다.
+     *
+     * <p>"하나라도 보이면"으로 기다리면 안 된다 — 같은 거르기에 맞는 다른 이벤트가 먼저 전달될 수 있다. 기동 때 최상위 관리자를
+     * 만든 것도 {@code platform:user:manage}(대상 {@code admin})라, 전달기가 그것만 옮긴 순간에 보면 그 이벤트를 집는다
+     * (develop CI에서 시점에 따라 갈렸다).
+     */
+    private JsonObject awaitEvent(String session, String query, String targetName) throws Exception {
         Instant deadline = Instant.now().plus(WAIT);
         while (true) {
             HttpResponse<String> response = list(session, query);
             assertEquals(200, response.statusCode(), response.body());
-            List<Json> found = events(response);
-            if (!found.isEmpty()) {
-                return (JsonObject) found.get(0);
+            for (Json item : events(response)) {
+                JsonObject event = (JsonObject) item;
+                if (event.find("target").orElseThrow() instanceof JsonObject target
+                        && target.find("name").filter(JsonString.class::isInstance)
+                                .map(name -> ((JsonString) name).value()).filter(targetName::equals).isPresent()) {
+                    return event;
+                }
             }
             if (Instant.now().isAfter(deadline)) {
-                throw new AssertionError("감사 이벤트가 나오지 않았다: " + response.body());
+                throw new AssertionError("대상 " + targetName + "의 감사 이벤트가 나오지 않았다: " + response.body());
             }
             Thread.sleep(200);
         }
