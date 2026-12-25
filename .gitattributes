@@ -15,5 +15,7 @@
 *.png binary
 *.jpg binary
 *.gz  binary
+# 보고서 PDF에 심는 한글 글꼴(H38, services/server/platform-report). 줄바꿈 변환이 글꼴을 깨뜨리지 않게.
+*.ttf binary
 # Journal 세그먼트·색인·head·offset 픽스처(C1). 텍스트처럼 보일 수 있는 짧은 파일도 있다.
 journal/testdata/** binary

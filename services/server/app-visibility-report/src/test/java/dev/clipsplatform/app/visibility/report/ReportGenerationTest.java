@@ -1,0 +1,125 @@
+package dev.clipsplatform.app.visibility.report;
+
+// 생성 e2e(작업 H38 할 일 5): 실제 보고서 화면(report.summary) + 가짜 질의 결과 → 문서 → PDF·xlsx 바이트.
+// 한글 글꼴이 들어갔나, 장비 문자열의 수식이 xlsx에서 막혔나, 항목 하나가 실패하면 그 칸만 이유로 남나, 동시 질의 4개 이하인가.
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.platform.report.PdfRenderer;
+import dev.clipsplatform.platform.report.RenderLimits;
+import dev.clipsplatform.platform.report.XlsxRenderer;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ReportGenerationTest {
+
+    private static final WidgetQuery.Range WEEK = new WidgetQuery.Range(Instant.parse("2026-12-20T15:00:00Z"),
+            Instant.parse("2026-12-27T15:00:00Z"));
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-28T00:00:05Z"), ZoneOffset.UTC);
+
+    @Test
+    @DisplayName("보안 요약 한 주: PDF에 한글이 글자로, xlsx에 수식 없이 — 한 항목 실패는 그 칸만")
+    void weeklySummary(@TempDir Path dir) throws Exception {
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger peak = new AtomicInteger();
+        ReportFixture.RecordingStats stats = new ReportFixture.RecordingStats(ir -> {
+            int now = inFlight.incrementAndGet();
+            peak.accumulateAndGet(now, Math::max);
+            try {
+                Thread.sleep(5);
+                // 상위 표적만 실패시킨다 — 이유가 그 칸에 남고 나머지는 만든다(일부 성공).
+                boolean targets = ir.toJson().contains("\"dst_ip\"");
+                return targets ? null : ReportFixture.sample(ir);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } finally {
+                inFlight.decrementAndGet();
+            }
+        });
+        ReportGenerator generator = new ReportGenerator(ReportFixture.labels(), 4, CLOCK);
+        ReportGenerator.Generated generated = generator.generate(ReportFixture.summary(), WEEK, Set.of(), stats,
+                () -> false);
+
+        assertTrue(peak.get() <= 4, "보고서 하나 안의 동시 질의 4개 이하(RP-N2): " + peak.get());
+        assertEquals(1, generated.failed(), "상위 표적 하나만 실패");
+        assertFalse(generated.allFailed());
+        ReportBuilder.ItemResult failed = generated.items().stream().filter(item -> item.view().isEmpty()).findFirst()
+                .orElseThrow();
+        assertEquals("report.top_targets", failed.widgetId());
+        assertEquals("질의 시간 초과", failed.error().orElseThrow());
+        assertTrue(generated.built().keyNumbers().get(0).startsWith("차단: 42"), generated.built().keyNumbers().toString());
+
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        new PdfRenderer(RenderLimits.defaults()).render(generated.built().pdf(), pdf);
+        try (PDDocument document = Loader.loadPDF(pdf.toByteArray())) {
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains("보안 요약"), "제목");
+            assertTrue(text.contains("기간 2026-12-21 ~ 2026-12-27 (7일) · 시간대 Asia/Seoul"), "머리 기간·시간대(RP-R10)");
+            assertTrue(text.contains("비교 기간 2026-12-14 ~ 2026-12-20"), "비교 기간");
+            assertTrue(text.contains("이 항목을 만들지 못했다 — 질의 시간 초과"), "실패한 칸의 이유");
+            assertTrue(text.contains("한글공격"), "장비 문자열은 글자 그대로");
+            assertTrue(text.contains("만들지 못한 항목 1개"));
+        }
+
+        ByteArrayOutputStream xlsx = new ByteArrayOutputStream();
+        new XlsxRenderer(RenderLimits.defaults()).render(generated.built().xlsx(), xlsx);
+        Path file = dir.resolve("r.xlsx");
+        Files.write(file, xlsx.toByteArray());
+        StringBuilder sheets = new StringBuilder();
+        try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+            for (var entry : java.util.Collections.list(zip.entries())) {
+                try (var in = zip.getInputStream(entry)) {
+                    String xml = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                    if (entry.getName().startsWith("xl/worksheets/")) {
+                        assertFalse(xml.contains("<f>") || xml.contains("<f "), entry.getName() + "에 수식");
+                    }
+                    // 글자는 시트 또는 공유 문자열 표(sharedStrings.xml)에 있다.
+                    sheets.append(xml);
+                }
+            }
+            int sheetCount = (int) java.util.Collections.list(zip.entries()).stream()
+                    .filter(entry -> entry.getName().startsWith("xl/worksheets/sheet")).count();
+            assertEquals(1 + ReportFixture.summary().widgets().size(), sheetCount, "조건 + 항목마다 시트(RP-R13)");
+        }
+        // fastexcel은 따옴표를 &quot;, '를 &apos;로 쓴다. 수식 표본이 '로 시작하는 글자로만 들어 있다.
+        String all = sheets.toString().replace("&quot;", "\"").replace("&apos;", "'");
+        assertTrue(all.contains("'=HYPERLINK("), "수식 주입 방지(RP-N4)");
+        assertFalse(all.contains(">=HYPERLINK("));
+    }
+
+    @Test
+    @DisplayName("모든 항목이 실패하면 생성 실패다")
+    void allFailed() throws Exception {
+        ReportFixture.RecordingStats stats = new ReportFixture.RecordingStats(ir -> null);
+        ReportGenerator.Generated generated = new ReportGenerator(ReportFixture.labels(), 4, CLOCK)
+                .generate(ReportFixture.summary(), WEEK, Set.of(), stats, () -> false);
+        assertTrue(generated.allFailed());
+    }
+
+    @Test
+    @DisplayName("끈 항목은 묻지도 그리지도 않는다")
+    void disabledItems() throws Exception {
+        ReportFixture.RecordingStats stats = new ReportFixture.RecordingStats(ReportFixture::sample);
+        ReportGenerator.Generated generated = new ReportGenerator(ReportFixture.labels(), 2, CLOCK)
+                .generate(ReportFixture.summary(), WEEK, Set.of("report.top_targets", "report.top_countries"), stats,
+                        () -> false);
+        assertEquals(ReportFixture.summary().widgets().size() - 2, generated.items().size());
+        assertTrue(stats.requests.stream().noneMatch(ir -> ir.toJson().contains("\"dst_ip\"")));
+    }
+}

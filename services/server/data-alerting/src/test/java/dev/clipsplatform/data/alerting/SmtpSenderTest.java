@@ -120,6 +120,60 @@ class SmtpSenderTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("보고서 메일(H38): 받는 사람을 따로 주고 첨부를 multipart로, 파일 이름은 RFC 2231 UTF-8")
+    void deliversAttachmentsToGivenRecipients() throws Exception {
+        byte[] pdf = new byte[5000];
+        for (int i = 0; i < pdf.length; i++) {
+            pdf[i] = (byte) i;
+        }
+        ChannelMail.Attachment attachment = new ChannelMail.Attachment("보안 요약/2026\r\n\".pdf", "application/pdf", pdf);
+        try (FakeRelay relay = new FakeRelay(false)) {
+            Delivery result = new SmtpSender().send(channel(relay.port(), Optional.empty()),
+                    new SmtpSender.Mail("[보안 요약] 2026-12-21 ~ 2026-12-27", "핵심 숫자", "run1initial", List.of(attachment)),
+                    List.of("lead@example.test"));
+            assertTrue(result.delivered(), () -> result.toString());
+            relay.thread.join(2000);
+            List<String> lines = new ArrayList<>(relay.lines);
+            // 채널의 받는 사람(soc·oncall)이 아니라 준 받는 사람에게만(RP-D11).
+            assertTrue(lines.contains("RCPT TO:<lead@example.test>"));
+            assertTrue(lines.stream().noneMatch(line -> line.contains("soc@example.test")));
+            String header = lines.stream().filter(line -> line.startsWith("Content-Type: multipart/mixed")).findFirst()
+                    .orElseThrow();
+            String boundary = header.substring(header.indexOf("boundary=\"") + 10, header.length() - 1);
+            assertTrue(lines.contains("--" + boundary + "--"), "닫는 경계");
+            String disposition = lines.stream().filter(line -> line.startsWith("Content-Disposition: attachment"))
+                    .findFirst().orElseThrow();
+            assertTrue(disposition.contains("filename*=UTF-8''%EB%B3%B4%EC%95%88"), disposition);
+            assertFalse(disposition.contains("/") || disposition.contains("\r"), "경로 구분자·줄바꿈을 지운다: " + disposition);
+            // 첨부 본문을 다시 풀면 원래 바이트다.
+            int start = lines.indexOf(disposition) + 2;
+            StringBuilder base64 = new StringBuilder();
+            for (int i = start; !lines.get(i).startsWith("--"); i++) {
+                base64.append(lines.get(i));
+            }
+            assertTrue(java.util.Arrays.equals(pdf, Base64.getDecoder().decode(base64.toString())));
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("DATA 시간 상한은 크기에 비례하고 60초에서 멈춘다(report.md §4.6)")
+    void dataTimeoutGrowsWithSize() {
+        assertEquals(SmtpSender.TIMEOUT, SmtpSender.dataTimeout(1000));
+        assertEquals(java.time.Duration.ofSeconds(3 + 13), SmtpSender.dataTimeout(14_000_000));
+        assertEquals(SmtpSender.DATA_TIMEOUT_MAX, SmtpSender.dataTimeout(Long.MAX_VALUE / 2));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("받는 사람 주소가 틀리면 SMTP 명령을 보내기 전에 거절한다(명령 주입 방지)")
+    void rejectsBadRecipient() {
+        Delivery result = new SmtpSender().send(channel(1, Optional.empty()), new SmtpSender.Mail("s", "b", "m"),
+                List.of("a@example.test>\r\nRCPT TO:<evil@example.test"));
+        assertFalse(result.delivered());
+        assertFalse(ChannelMail.isAddress("x@y\r\n"));
+        assertTrue(ChannelMail.isAddress("lead@example.test"));
+    }
+
+    @Test
     void rejectedRecipientIsSmtpRejected() throws Exception {
         try (FakeRelay relay = new FakeRelay(true)) {
             Delivery result = new SmtpSender().send(channel(relay.port(), Optional.empty()),

@@ -37,6 +37,8 @@ var openapiFiles = []string{
 	"forwarding.yaml",
 	// S28: 사용자·세션·보안 정책 (docs/spec/access.md 확정 v1)
 	"access.yaml",
+	// H38: 보고서 생성·이력·받기·예약 (docs/spec/report.md 확정 v1 §4.8)
+	"reports.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -76,6 +78,18 @@ var requiredPaths = map[string][]string{
 		"/api/v1/users/{userId}/sessions",
 		"/api/v1/users/{userId}/kiosk-sessions",
 		"/api/v1/settings/security",
+	},
+	// H38: docs/spec/report.md §4.8 (사용자 템플릿 경로는 다음 판)
+	"reports.yaml": {
+		"/api/v1/reports/runs",
+		"/api/v1/reports/runs/{runId}",
+		"/api/v1/reports/runs/{runId}/files/{format}",
+		"/api/v1/reports/runs/{runId}/retry",
+		"/api/v1/reports/runs/{runId}/deliveries",
+		"/api/v1/reports/schedules",
+		"/api/v1/reports/schedules/{scheduleId}",
+		"/api/v1/reports/schedules/{scheduleId}/test",
+		"/api/v1/reports/schedule-tests",
 	},
 	"ingest.yaml": {
 		"/api/v1/ingest/raw",

@@ -1,0 +1,287 @@
+{
+  "$comment": "보고서 위젯 해석 골든(docs/spec/report.md §4.3 안 A, RP-D2 — 작업 H38). 위젯을 질의로 바꾸고 결과를 칸 모양으로 맞추는 일이 웹(web/apps/poc-console/src/content: model.ts buildStatsRequest·pickInterval, useWidgetData.ts fetchStats, shape.ts shapeTimeSeries·cellOf, compute/week.ts rankChanges)과 server(app-visibility-report WidgetQuery·WidgetRunner·ItemShaper)에 두 벌 있다. 두 곳이 같은 파일로 같은 결과를 내야 한다. 입력 = 보고서 구역(menu.section = report)의 탭 보드(J39 — boards: 통합 report.summary + 장비 유형 탭 report.ddos …)에 놓인 위젯(펼친 source.request는 server 콘텐츠 API가 주는 그대로) + 기간 + 질의 결과(부른 차례). 기대 = 부른 질의의 time_range·간격(나머지 IR 칸은 request 그대로 — filter·source·aggregation의 다른 칸이 바뀌면 안 된다) + 칸 모양. 결과의 error는 그 질의가 실패했다는 뜻이다(problem type). 비교 기간은 RP-D4(달력 단위 — 하루·월요일 시작 주·달이면 바로 앞 같은 단위, 그 밖은 같은 길이 앞)다 — 웹은 J40에서 같은 규칙으로 맞춘다(월 사례 month_calendar_compare). series.lines는 계열 칸 값마다 합계가 큰 차례, nonzero는 0이 아닌 버킷만(나머지 0, open_tail이면 마지막 버킷 null). 시간대는 시스템 시간대(RP-D3).",
+  "version": "v0",
+  "time_zone": "Asia/Seoul",
+  "boards": ["report.summary", "report.ddos"],
+  "cases": [
+    {
+      "name": "stat_with_previous",
+      "widget": "report.blocked_count",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["count"], "rows": [[1200]] },
+        { "columns": ["count"], "rows": [[1000]] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": 1200, "previous": 1000 }
+      }
+    },
+    {
+      "name": "stat_previous_fails",
+      "widget": "report.threat_count",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["count"], "rows": [[0]] },
+        { "error": "urn:problem:data.query.query-timeout" }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": 0, "previous": null }
+      }
+    },
+    {
+      "name": "stat_no_rows_is_no_value",
+      "widget": "report.high_severity_count",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["count"], "rows": [] },
+        { "columns": ["count"], "rows": [[5]] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": null, "previous": 5 }
+      }
+    },
+    {
+      "name": "month_calendar_compare",
+      "widget": "report.blocked_count",
+      "range": { "from": "2026-10-31T15:00:00Z", "to": "2026-11-30T15:00:00Z" },
+      "results": [
+        { "columns": ["count"], "rows": [[300]] },
+        { "columns": ["count"], "rows": [[310]] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-10-31T15:00:00Z", "to": "2026-11-30T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-09-30T15:00:00Z", "to": "2026-10-31T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": 300, "previous": 310 }
+      }
+    },
+    {
+      "name": "stacked_bar_interval_ladder",
+      "widget": "dashboard.event_trend",
+      "range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" },
+      "results": [
+        { "error": "urn:problem:data.query.unsupported-capability" },
+        {
+          "columns": ["bucket_start", "category", "action", "count"],
+          "rows": [
+            ["2026-12-27T15:00:00Z", "threat", "block", 5],
+            ["2026-12-27T15:00:00Z", "threat", "allow", 2],
+            ["2026-12-27T15:00:00Z", "traffic", "allow", 10],
+            ["2026-12-28T03:00:00Z", "threat", "block", 1]
+          ]
+        }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" }, "interval": "15m" },
+          { "time_range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" }, "interval": "1h" }
+        ],
+        "view": {
+          "kind": "series",
+          "interval": "1h",
+          "bucket_count": 24,
+          "first_bucket": "2026-12-27T15:00:00Z",
+          "last_bucket": "2026-12-28T14:00:00Z",
+          "open_tail": false,
+          "lines": [
+            { "value": "traffic", "total": 10, "nonzero": { "2026-12-27T15:00:00Z": 10 } },
+            { "value": "threat", "total": 8, "nonzero": { "2026-12-27T15:00:00Z": 7, "2026-12-28T03:00:00Z": 1 } }
+          ]
+        }
+      }
+    },
+    {
+      "name": "top_table_rank_change",
+      "widget": "dashboard.top_attacks",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["signature", "threat_category", "count"], "rows": [["SQLi", "web", 30], ["XSS", "web", 20], ["Scan", "recon", 5]] },
+        { "columns": ["signature", "threat_category", "count"], "rows": [["XSS", "web", 40], ["SQLi", "web", 10]] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": {
+          "kind": "table",
+          "columns": ["signature", "threat_category", "count"],
+          "rows": [["SQLi", "web", 30], ["XSS", "web", 20], ["Scan", "recon", 5]],
+          "rank_changes": ["↑1", "↓1", "신규"]
+        }
+      }
+    },
+    {
+      "name": "top_attackers_same_rank",
+      "widget": "report.top_attackers",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["src_ip", "src_country", "count"], "rows": [["203.0.113.5", "CN", 50], ["198.51.100.7", "US", 10]] },
+        { "columns": ["src_ip", "src_country", "count"], "rows": [["203.0.113.5", "CN", 9]] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": {
+          "kind": "table",
+          "columns": ["src_ip", "src_country", "count"],
+          "rows": [["203.0.113.5", "CN", 50], ["198.51.100.7", "US", 10]],
+          "rank_changes": ["=", "신규"]
+        }
+      }
+    },
+    {
+      "name": "top_countries_no_previous",
+      "widget": "report.top_countries",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["src_country", "count"], "rows": [["CN", 60]] },
+        { "error": "urn:problem:data.query.query-timeout" }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "table", "columns": ["src_country", "count"], "rows": [["CN", 60]], "rank_changes": [null] }
+      }
+    },
+    {
+      "name": "top_targets_all_new",
+      "widget": "report.top_targets",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["dst_ip", "count"], "rows": [["10.0.0.5", 7]] },
+        { "columns": ["dst_ip", "count"], "rows": [] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "table", "columns": ["dst_ip", "count"], "rows": [["10.0.0.5", 7]], "rank_changes": ["신규"] }
+      }
+    },
+    {
+      "name": "attack_list_no_compare",
+      "widget": "ddos.attack_history",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        {
+          "columns": ["zone", "attack_id", "attack_state", "started_at", "last_seen", "peak_rate", "events"],
+          "rows": [["zone-a", "atk-1", "ended", "2026-12-22T01:00:00Z", "2026-12-22T01:30:00Z", 120000, 3400]]
+        }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null }
+        ],
+        "view": {
+          "kind": "table",
+          "columns": ["zone", "attack_id", "attack_state", "started_at", "last_seen", "peak_rate", "events"],
+          "rows": [["zone-a", "atk-1", "ended", "2026-12-22T01:00:00Z", "2026-12-22T01:30:00Z", 120000, 3400]],
+          "rank_changes": null
+        }
+      }
+    },
+    {
+      "name": "attack_starts_open_tail",
+      "widget": "ddos.attack_starts_trend",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        {
+          "columns": ["bucket_start", "zone", "count"],
+          "rows": [
+            ["2026-12-21T00:00:00Z", "zone-a", 2],
+            ["2026-12-21T00:00:00Z", "zone-b", 1],
+            ["2026-12-24T06:00:00Z", "zone-a", 1]
+          ]
+        }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h" }
+        ],
+        "view": {
+          "kind": "series",
+          "interval": "6h",
+          "bucket_count": 29,
+          "first_bucket": "2026-12-20T12:00:00Z",
+          "last_bucket": "2026-12-27T12:00:00Z",
+          "open_tail": true,
+          "lines": [
+            { "value": "zone-a", "total": 3, "nonzero": { "2026-12-21T00:00:00Z": 2, "2026-12-24T06:00:00Z": 1 } },
+            { "value": "zone-b", "total": 1, "nonzero": { "2026-12-21T00:00:00Z": 1 } }
+          ]
+        }
+      }
+    },
+    {
+      "name": "zone_stats_table",
+      "widget": "report.ddos_zone_stats",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "columns": ["zone", "attacks", "peak_rate", "events"], "rows": [["zone-a", 2, 120000, 3500], ["zone-b", 1, 5000, 40]] }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null }
+        ],
+        "view": {
+          "kind": "table",
+          "columns": ["zone", "attacks", "peak_rate", "events"],
+          "rows": [["zone-a", 2, 120000, 3500], ["zone-b", 1, 5000, 40]],
+          "rank_changes": null
+        }
+      }
+    },
+    {
+      "name": "device_daily_line_written_interval",
+      "widget": "report.device_daily_logs",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        {
+          "columns": ["bucket_start", "device_id", "count"],
+          "rows": [
+            ["2026-12-21T00:00:00Z", 101, 500],
+            ["2026-12-22T00:00:00Z", 101, 480],
+            ["2026-12-21T00:00:00Z", 102, 30],
+            ["2026-12-27T00:00:00Z", 102, 5]
+          ]
+        }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "1d" }
+        ],
+        "view": {
+          "kind": "series",
+          "interval": "1d",
+          "bucket_count": 8,
+          "first_bucket": "2026-12-20T00:00:00Z",
+          "last_bucket": "2026-12-27T00:00:00Z",
+          "open_tail": false,
+          "lines": [
+            { "value": 101, "total": 980, "nonzero": { "2026-12-21T00:00:00Z": 500, "2026-12-22T00:00:00Z": 480 } },
+            { "value": 102, "total": 35, "nonzero": { "2026-12-21T00:00:00Z": 30, "2026-12-27T00:00:00Z": 5 } }
+          ]
+        }
+      }
+    }
+  ]
+}

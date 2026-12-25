@@ -1,0 +1,982 @@
+# 보고서 API v0 (작업 H38 — 계약 면)
+#
+# 보고서 한 부를 만드는 일(실행)·이력·파일 받기·다시 보내기, 예약(정해진 시각에 만들어 메일로 보낸다).
+# 명세: docs/spec/report.md 확정 v1 (RP-R3~R13, RP-N1~N9, RP-D1~D11). 경로 목록은 §4.8이다.
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+#
+# 이 판에 없는 것: 사용자 템플릿(RP-R2 `/api/v1/reports/templates*`) — 작업 H38 범위 밖이라 다음 판에 더한다.
+# 그때까지 템플릿은 **기본 보고서 화면 id**(콘텐츠 `menu.section = report`인 화면, 지금 `report.summary`) + 꺼진 항목 목록이다.
+openapi: 3.1.0
+
+info:
+  title: 제품 앱 — 보고서
+  version: 0.0.0
+  summary: 보고서 생성(PDF·Excel)·이력·받기·다시 보내기, 예약 메일
+  description: |
+    # 1. 개념
+
+    | 개념 | 뜻 |
+    |---|---|
+    | 템플릿 | 보고서 콘텐츠 화면(`GET /api/v1/content/boards?section=report`의 화면 하나). 화면의 위젯 하나가 보고서 **항목** 하나다 |
+    | 실행(run) | 보고서 한 부를 만드는 일. **이력 한 줄**이다. 덮어쓰지 않는다 — 다시 시도·다시 보내기도 이력에 남는다(RP-R7) |
+    | 예약(schedule) | 템플릿 + 주기 + 형식 + 메일 채널 + 받는 사람. 정해진 시각에 실행을 만들고 메일로 보낸다(RP-R4) |
+    | 파일 | 실행이 만든 PDF·xlsx. 보관 기간(기본 1년)이 지나거나 영역 상한(기본 5 GiB)을 넘으면 지운다 — 이력 줄은 남는다(RP-D7) |
+
+    실행은 작업 실행기(`jobs.yaml`) 위의 작업이다 — 종류 `report.generate`(만들기)와 `report.deliver`(이미 만든 파일 다시 보내기),
+    **종류마다 동시에 1개**(RP-N2). 진행률은 `GET /api/v1/jobs/{jobId}`로 본다. 작업 기록은 지워지지만 이력(실행)은 따로 남는다(report.md §4.1).
+
+    # 2. 기간·시간대·비교 기간 (RP-N9, RP-D3·D4)
+
+    - 시각 계산은 **시스템 시간대 하나**(설치 때 정함, 기본 `Asia/Seoul`)로 한다. 응답의 `time_zone`이 그 값이다.
+    - 기간은 반열린 `[from, to)`. 템플릿의 `max_range`(콘텐츠 `time.max_range`)를 넘으면 422.
+    - **비교 기간(달력 단위, RP-D4):** 기간이 시스템 시간대의 **하루·월요일 시작 한 주·한 달**과 꼭 맞으면 바로 앞 같은 달력 단위
+      (어제↔그제, 지난주↔그 전 주, 지난달↔전전달 — 길이가 달라도). 그 밖의 기간은 바로 앞 같은 길이 `[from − (to − from), from)`.
+      두 기간의 날 수가 다르면 보고서 머리에 둘 다 적는다.
+    - 예약의 기간(RP-R4): 매일 → 실행 시각이 든 날의 **어제**, 매주 → **지난주(월 0시 ~ 월 0시)**, 매월 → **지난달(1일 ~ 다음 달 1일)**.
+
+    # 3. 상태
+
+    | `state` | 뜻 |
+    |---|---|
+    | `pending` | 작업을 만들었다. 실행기가 아직 집지 않았다 |
+    | `running` | 만드는 중 |
+    | `succeeded` | 모든 항목을 만들었다. 메일을 보내는 실행이면 발송까지 끝났다(받는 사람별 결과는 `deliveries`) |
+    | `partially_succeeded` | 일부 항목만 만들었다(`item_errors`) — 파일에는 그 칸에 이유가 적혀 있다. 또는 파일은 만들었는데 메일이 끝내 실패했다(`deliveries`) |
+    | `failed` | 만들지 못했다(`reason`). 예약 실행이면 5분 뒤 **한 번** 다시 한다(`retry_at`) — 그것도 실패하면 예약 소유자 메일 + 시스템 알람 `sys.report_failure`(RP-R9) |
+    | `skipped` | 예약 시각에 server가 꺼져 있었고 24시간 넘게 늦었다 — 만들지 않았다(RP-R4) |
+
+    # 4. 메일 (RP-R5, RP-D5·D11)
+
+    - 메일 서버는 **알림 채널(메일)** 하나를 고른다(`channel_id`, alerting.yaml). 채널의 받는 사람 목록은 쓰지 않는다 — 받는 사람은 예약·다시 보내기가 가진다.
+    - 제목 `[템플릿 제목] 기간`, 본문은 평문(핵심 숫자 = 템플릿의 숫자 타일과 지난 기간 대비, 콘솔 링크). HTML 메일은 보내지 않는다(RP-N4).
+    - 첨부 합계가 상한(기본 10 MiB, 원본 크기)을 넘으면 **첨부 없이 링크만** 보내고 본문에 이유를 적는다(`deliveries[].attached = false`).
+    - 실패는 알림 채널 재시도 규칙(1·5·30초, AL-R14). 끝내 실패하면 시스템 알람 `sys.report_delivery_failure`(화면으로만).
+    - 메일은 실행·받는 사람마다 **한 번만** 넘긴다 — 작업이 다시 돌아도 넘김 기록이 있으면 다시 보내지 않는다(RP-N8).
+
+    # 5. 권한·감사 (RP-R11, RP-D8)
+
+    | 동작 | `x-permission` | 분류 | 감사 |
+    |---|---|---|---|
+    | 이력·예약 보기 | `reports:report:read`, `reports:schedule:read` | `view` | – |
+    | 만들기(수시)·다시 시도 | `reports:run:create` | `change` | – |
+    | 파일 받기 | `reports:report:export` | `export` | – (AC-D4) |
+    | 다시 보내기 | `reports:delivery:send` | `change` | **남긴다**(받는 사람) |
+    | 예약 만들기·바꾸기·지우기 | `reports:schedule:write` | `change` | **남긴다**(받는 사람 포함, 바꾸기는 전후) |
+    | 지금 한 번 보내 보기 | `reports:schedule:test` | `change` | – |
+
+    **읽기 관리자는 화면에서 보기만 한다**(RP-D8 ②) — 보고서 화면은 콘텐츠 API(`view`)로 보고, 이 API로는 이력·예약 **보기**만 된다.
+    PDF·Excel 만들기·받기·예약은 일반 관리자 이상이다(AC-D1 "읽기 관리자는 내보내기 불가").
+    `tenant_id`는 받지 않는다 — server가 세션의 주체에서 주입한다(ADR-0002).
+
+    # 6. 파일 받기 (RP-N5)
+
+    저장 파일 이름은 server가 만든 ID뿐이다. 내려받을 때 보일 이름은 `Content-Disposition`의 `filename*`(UTF-8, RFC 6266·5987)로 따로 주고,
+    경로 구분자·제어 문자를 지운다. 지운 파일은 410(`app.report.file-gone`) — 같은 조건으로 다시 만들 수 있다.
+
+servers:
+  - url: /
+
+tags:
+  - name: reports
+    description: 보고서 (docs/spec/report.md)
+
+paths:
+  /api/v1/reports/runs:
+    get:
+      tags: [reports]
+      operationId: listReportRuns
+      x-permission: 'reports:report:read'
+      summary: 보고서 이력
+      description: 최근 것부터. 예약·상태로 거른다. 파일을 지운 줄도 남는다(`files[].available = false`).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - name: schedule_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ScheduleId'
+        - name: state
+          in: query
+          required: false
+          description: 상태로 거르기. 여러 번 줄 수 있다
+          schema:
+            type: array
+            maxItems: 6
+            items:
+              $ref: '#/components/schemas/RunState'
+          explode: true
+      responses:
+        '200':
+          description: 이력
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    post:
+      tags: [reports]
+      operationId: createReportRun
+      x-permission: 'reports:run:create'
+      summary: 보고서 만들기(수시 — 화면의 "PDF 받기·Excel 받기")
+      description: |
+        지금 보고 있는 템플릿·기간·켠 항목 그대로 만든다(RP-R3). 작업을 만들고 곧바로 202를 준다 — 진행률은 `job_id`로 본다.
+        끝나면 `GET /api/v1/reports/runs/{runId}/files/{format}`으로 받는다. 메일은 보내지 않는다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportRunRequest'
+      responses:
+        '202':
+          description: 작업을 만들었다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunAccepted'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          description: '`app.report.run-rejected` — 모르는 템플릿, 기간이 `max_range`를 넘거나 끝이 시작보다 앞, 모르는 항목'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [reports]
+      operationId: getReportRun
+      x-permission: 'reports:report:read'
+      summary: 이력 한 줄 — 발송 결과·항목별 실패 포함
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 실행 하나
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRun'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/runs/{runId}/files/{format}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+      - name: format
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ReportFormat'
+    get:
+      tags: [reports]
+      operationId: downloadReportFile
+      x-permission: 'reports:report:export'
+      summary: 파일 받기
+      description: |
+        `Content-Disposition: attachment; filename="report.<형식>"; filename*=UTF-8''<템플릿 제목>_<기간>.<형식>`.
+        받기 감사는 MVP 다음이다(AC-D4). 다시 계산하지 않는다 — 만든 때의 파일 그대로다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 파일
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          description: 실행이 없거나 그 형식을 만들지 않았다
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '410':
+          description: '`app.report.file-gone` — 보관 기간·영역 상한으로 지웠다. 같은 조건으로 다시 만들 수 있다'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/runs/{runId}/retry:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [reports]
+      operationId: retryReportRun
+      x-permission: 'reports:run:create'
+      summary: 실패한 실행 다시 시도
+      description: |
+        같은 조건(템플릿·기간·항목·형식)으로 **새 실행**을 만든다(이력은 덮어쓰지 않는다 — 새 줄의 `trigger.retry_of`가 원래 줄).
+        예약 실행이었으면 **예약의 받는 사람에게** 보낸다. 성공하면 그 예약의 `sys.report_failure` 알람이 해소된다(RP-R9).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '202':
+          description: 새 실행을 만들었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunAccepted'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          description: '`app.report.not-retryable` — 실패·건너뜀이 아닌 실행이다'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/runs/{runId}/deliveries:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [reports]
+      operationId: deliverReportRun
+      x-permission: 'reports:delivery:send'
+      summary: 다시 보내기 — 이미 만든 파일을 이번만 쓸 받는 사람에게
+      description: |
+        다시 계산하지 않는다. 작업 `report.deliver`를 만들고 202를 준다. 결과는 같은 실행의 `deliveries`에 **더한다**.
+        감사에 받는 사람이 남는다(RP-D8). 파일을 지웠으면 410.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryRequest'
+      responses:
+        '202':
+          description: 보내기 작업을 만들었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunAccepted'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '410':
+          description: '`app.report.file-gone`'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '422':
+          description: '`app.report.schedule-rejected` — 메일 채널이 없거나 메일이 아니다, 받는 사람 모양·개수가 틀렸다'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/schedules:
+    get:
+      tags: [reports]
+      operationId: listReportSchedules
+      x-permission: 'reports:schedule:read'
+      summary: 예약 목록 — 다음 실행 시각·마지막 결과 포함
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 예약 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportScheduleListResponse'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    post:
+      tags: [reports]
+      operationId: createReportSchedule
+      x-permission: 'reports:schedule:write'
+      summary: 예약 만들기 (감사)
+      description: 만든 사람이 **소유자**다 — 생성 실패 메일을 받는다(RP-R9). 감사에 받는 사람까지 남는다(RP-D8).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportScheduleSpec'
+      responses:
+        '201':
+          description: 만들었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportSchedule'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          description: '`app.report.schedule-rejected` — `errors[].pointer`'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/schedules/{scheduleId}:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleId'
+    get:
+      tags: [reports]
+      operationId: getReportSchedule
+      x-permission: 'reports:schedule:read'
+      summary: 예약 하나
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 예약
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportSchedule'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    put:
+      tags: [reports]
+      operationId: updateReportSchedule
+      x-permission: 'reports:schedule:write'
+      summary: 예약 바꾸기 — 켜기·끄기 포함 (감사, 전후)
+      description: 주기를 바꾸면 다음 실행 시각을 지금부터 다시 센다. 소유자는 바뀌지 않는다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportScheduleSpec'
+      responses:
+        '200':
+          description: 바꿨다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportSchedule'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '422':
+          description: '`app.report.schedule-rejected`'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [reports]
+      operationId: deleteReportSchedule
+      x-permission: 'reports:schedule:write'
+      summary: 예약 지우기 (감사) — 이력은 남는다
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지웠다
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/schedules/{scheduleId}/test:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleId'
+    post:
+      tags: [reports]
+      operationId: testReportSchedule
+      x-permission: 'reports:schedule:test'
+      summary: 지금 한 번 보내 보기 — 저장한 예약 기준, 지난 기간
+      description: 예약의 주기에 맞는 **지금 기준 지난 기간**으로 한 번 만들어 받는 사람에게 보낸다(RP-R6). 결과는 이력에 남고 `job_id`로 본다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '202':
+          description: 작업을 만들었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunAccepted'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/reports/schedule-tests:
+    post:
+      tags: [reports]
+      operationId: testUnsavedReportSchedule
+      x-permission: 'reports:schedule:test'
+      summary: 저장 전 시험 — 본문의 예약 내용으로 한 번 보내 보기
+      description: '`/schedules/{id}/test`와 같다. 예약을 저장하지 않는다 — 이력 줄의 `trigger.schedule_id`는 `null`이다(RP-R6).'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportScheduleSpec'
+      responses:
+        '202':
+          description: 작업을 만들었다
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunAccepted'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          description: '`app.report.schedule-rejected`'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  parameters:
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/RunId'
+    ScheduleId:
+      name: scheduleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ScheduleId'
+
+  schemas:
+    RunId:
+      description: 실행 ID. server가 발급한다(파일 이름에도 이것만 쓴다 — RP-N5). 불투명 문자열.
+      type: string
+      pattern: '^[a-z0-9]{1,64}$'
+
+    ScheduleId:
+      description: 예약 ID. server가 발급한다. 불투명 문자열.
+      type: string
+      pattern: '^[a-z0-9]{1,64}$'
+
+    TemplateId:
+      description: 보고서 템플릿 = 보고서 콘텐츠 화면 id(`menu.section = report`, 지금 `report.summary`).
+      type: string
+      pattern: '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$'
+      maxLength: 128
+
+    WidgetId:
+      description: 항목 = 템플릿 화면에 놓인 위젯 id.
+      type: string
+      pattern: '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$'
+      maxLength: 128
+
+    ReportFormat:
+      type: string
+      enum: [pdf, xlsx]
+
+    Formats:
+      description: 만들 형식. 겹치지 않게.
+      type: array
+      minItems: 1
+      maxItems: 2
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/ReportFormat'
+
+    DisabledItems:
+      description: 끈 항목(RP-R2 "꺼진 항목만 저장" — 템플릿에 새 항목이 생기면 켜진 채로 들어온다, RP-D9).
+      type: array
+      maxItems: 32
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/WidgetId'
+
+    EmailAddress:
+      description: 메일 주소. 모양·제어 문자 검사는 알림 채널과 같은 규칙이다(alerting.yaml `EmailChannelSettings`).
+      type: string
+      minLength: 3
+      maxLength: 254
+
+    Recipients:
+      type: array
+      minItems: 1
+      maxItems: 50
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/EmailAddress'
+
+    RunState:
+      type: string
+      enum: [pending, running, succeeded, partially_succeeded, failed, skipped]
+
+    ReportRunRequest:
+      type: object
+      additionalProperties: false
+      required: [template_id, from, to, formats]
+      properties:
+        template_id:
+          $ref: '#/components/schemas/TemplateId'
+        from:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        to:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        disabled_items:
+          $ref: '#/components/schemas/DisabledItems'
+        formats:
+          $ref: '#/components/schemas/Formats'
+
+    DeliveryRequest:
+      type: object
+      additionalProperties: false
+      required: [channel_id, recipients]
+      properties:
+        channel_id:
+          description: 알림 채널(메일) ID(alerting.yaml `ChannelId`).
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+        recipients:
+          $ref: '#/components/schemas/Recipients'
+
+    ReportRunAccepted:
+      type: object
+      additionalProperties: false
+      required: [run, job_id]
+      properties:
+        run:
+          $ref: '#/components/schemas/ReportRun'
+        job_id:
+          description: 진행률은 `GET /api/v1/jobs/{jobId}`(jobs.yaml).
+          type: string
+
+    ReportRunListResponse:
+      type: object
+      additionalProperties: false
+      required: [runs, page]
+      properties:
+        runs:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/ReportRun'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+
+    ReportRun:
+      title: 이력 한 줄 (RP-R7)
+      type: object
+      additionalProperties: false
+      required: [id, template, from, to, compare_from, compare_to, time_zone, disabled_items, formats, trigger, state,
+                 reason, item_errors, created_at, started_at, finished_at, elapsed_ms, retry_at, files, deliveries]
+      properties:
+        id:
+          $ref: '#/components/schemas/RunId'
+        template:
+          type: object
+          additionalProperties: false
+          required: [id, title, version]
+          properties:
+            id:
+              $ref: '#/components/schemas/TemplateId'
+            title:
+              type: string
+              maxLength: 200
+            version:
+              description: 만든 때의 콘텐츠 판(`version`·콘텐츠 팩 판). 템플릿이 바뀐 뒤에도 "어떤 항목이었나"를 안다(RP-D9).
+              type: string
+              maxLength: 64
+        from:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        to:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        compare_from:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        compare_to:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        time_zone:
+          description: 시스템 시간대(IANA 이름, RP-N9).
+          type: string
+          maxLength: 64
+        disabled_items:
+          $ref: '#/components/schemas/DisabledItems'
+        formats:
+          $ref: '#/components/schemas/Formats'
+        trigger:
+          type: object
+          additionalProperties: false
+          required: [kind, schedule_id, user_id, retry_of]
+          properties:
+            kind:
+              description: '`manual` 수시 · `schedule` 예약 · `test` 지금 보내 보기 · `retry` 다시 시도'
+              type: string
+              enum: [manual, schedule, test, retry]
+            schedule_id:
+              oneOf:
+                - $ref: '#/components/schemas/ScheduleId'
+                - type: 'null'
+            user_id:
+              description: 만든 사람. 예약이 만든 실행이면 `null`.
+              type: ['string', 'null']
+            retry_of:
+              oneOf:
+                - $ref: '#/components/schemas/RunId'
+                - type: 'null'
+        job_id:
+          type: ['string', 'null']
+        state:
+          $ref: '#/components/schemas/RunState'
+        reason:
+          description: 실패·건너뜀의 이유(사람이 읽는 문장). 장비 문자열을 담지 않는다.
+          type: ['string', 'null']
+          maxLength: 512
+        item_errors:
+          description: 만들지 못한 항목(RP-R9 "어느 항목이 실패했는지").
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            additionalProperties: false
+            required: [widget_id, title, reason]
+            properties:
+              widget_id:
+                $ref: '#/components/schemas/WidgetId'
+              title:
+                type: string
+                maxLength: 200
+              reason:
+                type: string
+                maxLength: 512
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        started_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        finished_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        elapsed_ms:
+          type: ['integer', 'null']
+          minimum: 0
+        retry_at:
+          description: 예약 실행이 실패했을 때 다시 할 시각(5분 뒤 한 번 — RP-R9). 다시 하지 않으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        files:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/ReportFile'
+        deliveries:
+          description: 받는 사람별 발송 결과. 다시 보내기는 여기에 더한다.
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/ReportDelivery'
+
+    ReportFile:
+      type: object
+      additionalProperties: false
+      required: [format, size_bytes, sha256, available, deleted_at]
+      properties:
+        format:
+          $ref: '#/components/schemas/ReportFormat'
+        size_bytes:
+          type: integer
+          minimum: 0
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        available:
+          description: 받을 수 있나. 거짓이면 보관 기간·영역 상한으로 지웠다(`deleted_at`).
+          type: boolean
+        deleted_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    ReportDelivery:
+      type: object
+      additionalProperties: false
+      required: [recipient, result, category, attached, attempts, at]
+      properties:
+        recipient:
+          $ref: '#/components/schemas/EmailAddress'
+        result:
+          description: '`accepted` 릴레이가 넘겨받았다(DATA 250) · `rejected` 거절 · `failed` 연결·시간 초과 등'
+          type: string
+          enum: [accepted, rejected, failed]
+        category:
+          description: 실패 분류(alerting.yaml `ChannelTestResult.category`와 같은 열린 값). 성공이면 `null`.
+          type: ['string', 'null']
+          maxLength: 32
+        attached:
+          description: 파일을 첨부했나. 거짓이면 첨부 상한을 넘어 링크만 보냈다(RP-D5).
+          type: boolean
+        attempts:
+          type: integer
+          minimum: 1
+        at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    Cadence:
+      title: 주기 (RP-R4)
+      description: |
+        시각은 시스템 시간대(RP-N9). `weekly`는 `weekday`(1 = 월요일 … 7 = 일요일, ISO 8601), `monthly`는 `day`(1~28 또는 `last` = 말일).
+        다른 종류의 칸을 주면 422다. 하루에 두 번 있는 시각(일광 절약 시간 되돌림)은 앞의 것, 없는 시각은 그 뒤 첫 시각이다.
+      type: object
+      additionalProperties: false
+      required: [kind, time]
+      properties:
+        kind:
+          type: string
+          enum: [daily, weekly, monthly]
+        time:
+          description: '`HH:mm`(24시간).'
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        weekday:
+          type: integer
+          minimum: 1
+          maximum: 7
+        day:
+          oneOf:
+            - type: integer
+              minimum: 1
+              maximum: 28
+            - type: string
+              enum: [last]
+
+    ReportScheduleSpec:
+      type: object
+      additionalProperties: false
+      required: [name, template_id, cadence, formats, channel_id, recipients, enabled]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        template_id:
+          $ref: '#/components/schemas/TemplateId'
+        disabled_items:
+          $ref: '#/components/schemas/DisabledItems'
+        cadence:
+          $ref: '#/components/schemas/Cadence'
+        formats:
+          $ref: '#/components/schemas/Formats'
+        channel_id:
+          description: 알림 채널(메일) ID. 메일이 아니거나 없으면 422(RP-R5·RP-D11).
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+        recipients:
+          $ref: '#/components/schemas/Recipients'
+        enabled:
+          type: boolean
+
+    ReportSchedule:
+      title: 예약 — 저장한 내용(`ReportScheduleSpec`의 칸 전부) + server가 정한 칸
+      type: object
+      additionalProperties: false
+      required: [id, name, template_id, disabled_items, cadence, formats, channel_id, recipients, enabled, owner, time_zone,
+                 next_run_at, last_run, created_at, updated_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/ScheduleId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        template_id:
+          $ref: '#/components/schemas/TemplateId'
+        disabled_items:
+          $ref: '#/components/schemas/DisabledItems'
+        cadence:
+          $ref: '#/components/schemas/Cadence'
+        formats:
+          $ref: '#/components/schemas/Formats'
+        channel_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+        recipients:
+          $ref: '#/components/schemas/Recipients'
+        enabled:
+          type: boolean
+        owner:
+          type: object
+          additionalProperties: false
+          required: [user_id, display_name]
+          properties:
+            user_id:
+              type: string
+            display_name:
+              type: ['string', 'null']
+        time_zone:
+          type: string
+          maxLength: 64
+        next_run_at:
+          description: 다음 실행 시각. 꺼져 있으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_run:
+          description: 마지막으로 이 예약이 만든 실행(요약). 없으면 `null`.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [id, state, finished_at]
+              properties:
+                id:
+                  $ref: '#/components/schemas/RunId'
+                state:
+                  $ref: '#/components/schemas/RunState'
+                finished_at:
+                  oneOf:
+                    - $ref: 'common.yaml#/components/schemas/Timestamp'
+                    - type: 'null'
+            - type: 'null'
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        updated_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    ReportScheduleListResponse:
+      type: object
+      additionalProperties: false
+      required: [schedules]
+      properties:
+        schedules:
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/ReportSchedule'

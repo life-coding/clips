@@ -21,6 +21,10 @@ include(
     "services:server:platform-authz",
     // 계정·비밀번호·잠금·세션·최상위 관리자(platform 스키마) — 작업 P3 (docs/spec/access.md §4.3)
     "services:server:platform-iam",
+    // 문서 모델 → PDF(PDFBox, 한글 글꼴 부분 내장)·xlsx(fastexcel). 도메인을 모르는 그리기 엔진 — 작업 H38 (docs/spec/report.md §4.4·§4.5)
+    "services:server:platform-report",
+    // 정해진 시각에 등록된 종류를 깨운다(최소판) — 작업 H38 (report.md §4.2 #1, ADR-0007 §6 "스케줄은 작업만 만든다")
+    "services:server:platform-scheduler",
     // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
     "services:server:device-registry",
     "services:server:data-ingest-config",
@@ -32,6 +36,8 @@ include(
     "services:server:data-store-clickhouse",
     "services:server:app-visibility-search",
     "services:server:app-visibility-ops",
+    // 보고서: 예약·이력 저장(visibility 스키마), 생성 작업 report.generate, 위젯 해석, API /api/v1/reports/* — 작업 H38
+    "services:server:app-visibility-report",
     "services:server:bootstrap",
 )
 

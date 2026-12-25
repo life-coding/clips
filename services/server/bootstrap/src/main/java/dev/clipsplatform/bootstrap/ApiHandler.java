@@ -6,6 +6,7 @@ package dev.clipsplatform.bootstrap;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import dev.clipsplatform.app.visibility.ops.OpsApi;
+import dev.clipsplatform.app.visibility.report.ReportApi;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.ApiResponse;
 import dev.clipsplatform.app.visibility.search.QueryApi;
@@ -57,6 +58,8 @@ final class ApiHandler implements HttpHandler {
     /** 알람 API(H30). 설정 저장소(PostgreSQL)가 없으면 비어 있고, 알람 경로는 503이다. */
     private final Optional<AlertingApi> alerting;
     private final Optional<ForwardingApi> forwarding;
+    /** 보고서 API(H38). 설정 저장소·작업 실행·알람이 없으면 비어 있고, 보고서 경로는 503이다. */
+    private final Optional<ReportApi> reports;
     /** 인증·권한 필터와 계정 API. */
     private final AccessAssembly access;
 
@@ -64,7 +67,9 @@ final class ApiHandler implements HttpHandler {
      * @param access 인증·권한 필터와 계정 API(작업 P3). 모든 요청이 본문을 읽기 전에 이 필터를 지난다
      */
     ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts,
-            Optional<AlertingApi> alerting, Optional<ForwardingApi> forwarding, AccessAssembly access) {
+            Optional<AlertingApi> alerting, Optional<ForwardingApi> forwarding, Optional<ReportApi> reports,
+            AccessAssembly access) {
+        this.reports = reports;
         this.forwarding = forwarding;
         this.access = access;
         this.alerting = alerting;
@@ -117,6 +122,10 @@ final class ApiHandler implements HttpHandler {
             sink.send(alerting(request, principal));
             return;
         }
+        if (ReportApi.handles(request.path())) {
+            reports(request, principal, sink);
+            return;
+        }
         if (ForwardingApi.handles(request.path())) {
             sink.send(forwarding(request, principal));
             return;
@@ -160,6 +169,27 @@ final class ApiHandler implements HttpHandler {
         AlertingApi.Response response = alerting.get().handle(request.method(), request.path(),
                 request.queryParameters(), requestId, request.body(), AccessAssembly.operator(principal));
         return new ApiResponse(response.status(), response.contentType(), response.headers(), response.body());
+    }
+
+    /**
+     * 보고서 API(/api/v1/reports/*, H38). 파일 받기는 파일을 그대로 흘려 보낸다 — 중간에 끊기면 연결을 닫는다(ResponseSink.sendFile).
+     */
+    private void reports(ApiRequest request, Optional<Principal> principal, ExchangeSink sink) throws IOException {
+        Optional<String> requestId = request.header(ApiRequest.REQUEST_ID_HEADER);
+        if (reports.isEmpty()) {
+            sink.send(Problems.of(503, "urn:problem:common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                    "보고서 저장소(PostgreSQL)·작업 실행이 구성되지 않았다", Problems.requestId(request)));
+            return;
+        }
+        ReportApi.Response response = reports.get().handle(request.method(), request.path(), request.queryParameters(),
+                requestId, request.body(), ReportAssembly.actor(principal));
+        if (response.file().isPresent()) {
+            sink.sendFile(response.status(), response.contentType(), response.headers(), response.file().get(),
+                    response.fileLength());
+            sink.finish();
+            return;
+        }
+        sink.send(new ApiResponse(response.status(), response.contentType(), response.headers(), response.body()));
     }
 
     /** 전송 API(/api/v1/forwarding/*, H32). 로그인한 주체로 부른다. 개발 우회 모드면 기본 테넌트의 관리자다. */

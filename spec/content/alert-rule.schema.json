@@ -152,9 +152,9 @@
 
     "AlertScopeType": {
       "title": "알람 대상 종류",
-      "description": "AL-R5: 알람이 무엇에 붙는가. 대상 값(`scope_id`)은 발동이 정한다 — `device`면 레코드의 `device_id`, `process`면 프로세스 이름(+ instance), `tenant`면 테넌트 전체. 위협 룰(`realtime`·`periodic`)은 `tenant`·`site`·`device`만 쓰고, 그 대상 **안에서** 묶음 키 값마다 센다(`device`면 장비 × 묶음 키). `channel`은 통지 실패(`notify.failure`)의 대상이다(alerting.md §4.4.1 #6 묶음 키 = 채널). 열거값 추가는 같은 버전에서 허용한다.",
+      "description": "AL-R5: 알람이 무엇에 붙는가. 대상 값(`scope_id`)은 발동이 정한다 — `device`면 레코드의 `device_id`, `process`면 프로세스 이름(+ instance), `tenant`면 테넌트 전체. 위협 룰(`realtime`·`periodic`)은 `tenant`·`site`·`device`만 쓰고, 그 대상 **안에서** 묶음 키 값마다 센다(`device`면 장비 × 묶음 키). `channel`은 통지 실패(`notify.failure`)의 대상이다(alerting.md §4.4.1 #6 묶음 키 = 채널). `report`는 보고서 생성·발송 실패(`report.failure`·`report.delivery_failure`)의 대상이다 — `scope_id`는 예약 ID, 예약 없는 실행이면 실행 ID(reports.yaml §3·§4, H38). 열거값 추가는 같은 버전에서 허용한다.",
       "type": "string",
-      "enum": ["tenant", "site", "device", "listener", "process", "log_type", "channel"]
+      "enum": ["tenant", "site", "device", "listener", "process", "log_type", "channel", "report"]
     },
 
     "Duration": {
