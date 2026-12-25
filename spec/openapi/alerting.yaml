@@ -1333,7 +1333,7 @@ components:
     AlertScopeType:
       description: spec/content alert-rule.schema.json `AlertScopeType`와 같은 값(AL-R5).
       type: string
-      enum: [tenant, site, device, listener, process, log_type, channel]
+      enum: [tenant, site, device, listener, process, log_type, channel, report]
 
     HandlingState:
       description: 처리 상태(사람) — info.description "상태 모델".
