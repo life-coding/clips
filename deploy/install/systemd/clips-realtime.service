@@ -1,0 +1,35 @@
+# realtime: Journal received를 읽어 실시간 룰을 평가한다(reader). 소비자 위치를 Journal primary에 쓰므로 Journal 두 자리 모두 쓰기다.
+# Journal 디렉터리가 준비된 뒤 읽게 ingest 뒤에 띄우고, 의존은 Wants=로 둔다 — ingest가 죽어도 남은 것을 계속 읽는다(operations.md §4.4 4단계).
+[Unit]
+Description=clips realtime (실시간 룰)
+PartOf=clips.target
+After=clips-ingest.service clips-server.service run-clips-journal.mount
+Wants=clips-ingest.service
+RequiresMountsFor=/run/clips/journal
+
+[Service]
+Type=simple
+User=clips
+Group=clips
+EnvironmentFile=/etc/clips/profile.env
+ExecStart=/opt/clips/current/runtime/bin/java $REALTIME_JAVA_OPTS -XX:+ExitOnOutOfMemoryError -cp /opt/clips/current/realtime/lib/* dev.clipsplatform.data.realtime.RealtimeMain --journal-config /etc/clips/journal.json /etc/clips/realtime.properties
+SuccessExitStatus=143
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/clips/realtime /var/lib/clips/journal /run/clips/journal /var/log/clips
+UMask=0027
+
+[Install]
+WantedBy=clips.target

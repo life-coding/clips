@@ -1,10 +1,12 @@
 /**
  * 위젯 하나의 데이터(J14). 위젯 원천(`source.kind`)에 맞는 실행 API를 **직접** 부른다(SC-D6, spec/content/README.md §6):
- * `stats` → `POST /api/v1/stats/query`, `search` → `POST /api/v1/logs/search`, `device_status` → `GET /api/v1/devices/status`.
+ * `stats` → `POST /api/v1/stats/query`, `search` → `POST /api/v1/logs/search`, `device_status` → `GET /api/v1/devices/status`,
+ * `alerts`(CC1) → `GET /api/v1/alerts`(요청마다 하나, 받은 행을 합친다 — README §4.35).
  *
  * - 질의는 화면의 줄(QueryQueue, 동시 8개·같은 질의 한 번)을 지난다(SC-N4).
  * - `auto_interval`: 기간 길이로 간격을 고르고(§4.3), 엔진이 그 간격을 거절하면(`unsupported-capability`) 사다리의 다음 칸으로 다시 보낸다.
- * - `compare: previous_period`: 같은 질의를 바로 앞 기간으로 한 번 더(§4.3). 비교 질의가 실패해도 지금 값은 보인다("비교 불가").
+ * - `compare: previous_period`: 같은 질의를 앞 기간으로 한 번 더(§4.3). 비교 질의가 실패해도 지금 값은 보인다("비교 불가").
+ *   앞 기간은 보고서 화면이면 달력 단위(RP-D4), 그 밖은 같은 길이 바로 앞이다(report.ts `compareRangeFor`, J40).
  * - 새로고침: 자리의 `refresh_s`초마다. 0이면 사용자가 누를 때만. **탭이 숨겨지면 멈추고**(SC-N3) 다시 보이면 곧바로 새로 읽는다.
  * - 막힌 위젯(화면 꺼짐·사용 불가·필수 인자 없음)은 질의하지 않는다(content.yaml "사용 가능 여부", SC-D4).
  *
@@ -14,8 +16,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ApiError,
   PROBLEM_TYPES,
+  listAlerts,
   listDeviceReceiveStatus,
   queryStats,
+  type Alert,
+  type ContentAlertsSource,
   searchLogs,
   type ContentBoard,
   type ContentWidget,
@@ -28,7 +33,6 @@ import {
   intervalMs,
   nextInterval,
   pickInterval,
-  previousRange,
   resolveRange,
   sourceInterval,
   statsRows,
@@ -39,6 +43,7 @@ import {
   type ResultRow,
 } from './model.ts';
 import { isAbortError, type QueryQueue } from './queue.ts';
+import { compareRangeFor } from './report.ts';
 import { loadBaseline, runWithInterval, type BaselineData, type QueryResult } from './execute.ts';
 import type { AnchorWindow } from './compute/phase.ts';
 import { readViz } from '@web/api-client';
@@ -86,7 +91,7 @@ export interface WidgetLoad {
   readonly loading: boolean;
 }
 
-interface Inputs {
+export interface WidgetDataInputs {
   readonly widget: ContentWidget;
   readonly board: ContentBoard;
   readonly state: BoardUrlState;
@@ -121,7 +126,7 @@ export function needsMulti(widget: ContentWidget): boolean {
   );
 }
 
-async function fetchMulti(inputs: Inputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+async function fetchMulti(inputs: WidgetDataInputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
   const { widget, board, conditions, queue, paramFields, maxBuckets, state } = inputs;
   const source = widget.source;
   if (source.kind !== 'stats') throw new Error('집계 원천이 아니다');
@@ -145,7 +150,7 @@ async function fetchMulti(inputs: Inputs, range: ResolvedRange, signal: AbortSig
   const baseline = viz === null ? null : await loadBaseline(multi, viz, result.main.interval, signal);
   let previous: ResultRow[] | null = null;
   if (source.compare === 'previous_period' && result.main.rows !== null && (source.then?.length ?? 0) === 0 && (source.bind?.length ?? 0) === 0) {
-    const before = buildStatsRequest(source, board, conditions, previousRange(range), result.main.interval, paramFields);
+    const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), result.main.interval, paramFields);
     try {
       const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
       previous = statsRows(old.result);
@@ -189,7 +194,7 @@ function isUnsupported(error: unknown): boolean {
 /** 엔진이 거절한 간격을 건너뛰며 다시 보내는 횟수 상한. 사다리 길이(6)를 넘지 않는다(무한 루프 방지). */
 const MAX_INTERVAL_RETRIES = 5;
 
-async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+async function fetchStats(inputs: WidgetDataInputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
   const { widget, board, conditions, queue, paramFields, maxBuckets } = inputs;
   if (widget.source.kind !== 'stats') throw new Error('집계 원천이 아니다');
   const source = widget.source;
@@ -204,7 +209,7 @@ async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSig
       const response = await queue.run(JSON.stringify(body), (taskSignal) => queryStats(body, { signal: taskSignal }), signal);
       let previous: ResultRow[] | null = null;
       if (source.compare === 'previous_period') {
-        const before = buildStatsRequest(source, board, conditions, previousRange(range), interval, paramFields);
+        const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), interval, paramFields);
         try {
           const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
           previous = statsRows(old.result);
@@ -229,7 +234,57 @@ async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSig
   }
 }
 
-async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
+/** 알람 심각도 순서(alerting.yaml `Severity` — OCSF severity_id 1~6). 합친 행을 API 정렬대로 다시 늘어놓을 때 쓴다. */
+const ALERT_SEVERITY_RANK: Readonly<Record<string, number>> = { informational: 1, low: 2, medium: 3, high: 4, critical: 5, fatal: 6 };
+
+/** API `sort` 순서(listAlerts): `severity` = 심각도 ↓ → `last_at` ↓, 그 밖은 그 시각 ↓. RFC 3339 UTC라 글자 비교가 시각 비교다. */
+export function compareAlerts(sort: ContentAlertsSource['sort']): (a: Alert, b: Alert) => number {
+  const byTime = (key: 'last_at' | 'first_at') => (a: Alert, b: Alert) => (a[key] < b[key] ? 1 : a[key] > b[key] ? -1 : 0);
+  if (sort !== 'severity') return byTime(sort);
+  const last = byTime('last_at');
+  return (a, b) => (ALERT_SEVERITY_RANK[b.severity] ?? 0) - (ALERT_SEVERITY_RANK[a.severity] ?? 0) || last(a, b);
+}
+
+/**
+ * 알람 원천(README §4.35): 요청(룰)마다 `GET /api/v1/alerts`를 부르고 받은 행을 합쳐 `sort` 순서로 다시 늘어놓은 뒤 `limit`까지.
+ * 화면의 장비 고르개·인자·알약은 붙이지 않는다(그 API에 그런 인자가 없다). `range: board`면 화면 기간을 `from`·`to`로.
+ * 응답 하나라도 `has_more`면 합친 결과도 잘린 것이다("N+").
+ */
+async function fetchAlerts(source: ContentAlertsSource, inputs: WidgetDataInputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+  const window = source.range === 'board' ? { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString() } : {};
+  const pages = await Promise.all(
+    source.queries.map((query) => {
+      const filter = {
+        handlingStates: query.handling_state,
+        ...(query.condition_state === undefined ? {} : { conditionState: query.condition_state }),
+        ...(query.severity === undefined ? {} : { severities: query.severity }),
+        ...(query.kind === undefined ? {} : { kinds: query.kind }),
+        ...(query.rule_id === undefined ? {} : { ruleId: query.rule_id }),
+        ...window,
+        sort: source.sort,
+        limit: source.limit,
+      };
+      return inputs.queue.run(`alerts:${JSON.stringify(filter)}`, (taskSignal) => listAlerts(filter, { signal: taskSignal }), signal);
+    }),
+  );
+  const rows = pages.flatMap((page) => page.alerts).sort(compareAlerts(source.sort)).slice(0, source.limit);
+  return {
+    rows: rows as unknown as ResultRow[],
+    previous: null,
+    interval: null,
+    range,
+    meta: null,
+    fetchedAt: Date.now(),
+    truncated: pages.some((page) => page.page.has_more),
+  };
+}
+
+/** 위젯 하나를 한 번 읽는다(훅 밖 — 보고서 골든 시험 `j40-report-goldens`가 화면과 같은 경로로 부른다). */
+export function loadWidgetData(inputs: WidgetDataInputs, signal: AbortSignal): Promise<WidgetData> {
+  return load(inputs, signal);
+}
+
+async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<WidgetData> {
   const { widget, board, conditions, queue, state, paramFields } = inputs;
   const range = resolveRange(state.range, Date.now());
   switch (widget.source.kind) {
@@ -257,6 +312,8 @@ async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
       );
       return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: response.page.has_more };
     }
+    case 'alerts':
+      return fetchAlerts(widget.source, inputs, range, signal);
     default: {
       const exhaustive: never = widget.source;
       throw new Error(`모르는 원천: ${String(exhaustive)}`);
@@ -298,7 +355,7 @@ export function forgetWidgetData(): void {
   remembered.clear();
 }
 
-export function useWidgetData(inputs: Inputs): WidgetLoad {
+export function useWidgetData(inputs: WidgetDataInputs): WidgetLoad {
   const stateKey = JSON.stringify(inputs.state);
   // 자리 조건(보기 유형·알약, J16)이 바뀌면 다시 읽는다.
   const extraKey = JSON.stringify(inputs.conditions.extra ?? []);

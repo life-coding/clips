@@ -89,6 +89,57 @@ export interface components {
     schemas: {
         /** @enum {string|null} */
         ActionKindOrNull: "filter" | "exclude" | "peek" | "search" | "open" | "time_zoom" | "expand" | null;
+        /**
+         * @description 룰 ID. 기본 룰은 콘텐츠 ID(spec/content alert-rule.schema.json `AlertRuleId`, 예: `sys.device_log_gap`), 사용자 룰은 server가 발급하는
+         *     `user.<번호>`(번호는 다시 쓰지 않는다). 지운 룰의 ID를 다른 룰이 받지 않게 — 옛 알람의 `rule_id`가 엉뚱한 룰을 가리키지 않는다.
+         *
+         * @example fw.mass_block_same_src
+         * @example user.1024
+         */
+        AlertRuleId: string;
+        /**
+         * @description spec/content alert-rule.schema.json `AlertRuleKind`와 같은 값(AL-R7·AL-D17·AL-D22).
+         * @enum {string}
+         */
+        AlertRuleKind: "realtime" | "periodic" | "health";
+        /**
+         * 알람 목록 요청 하나
+         * @description `GET /api/v1/alerts`의 질의 인자(배열은 `explode` — 값마다 한 번). `sort`·`limit`은 `AlertsWidgetSource`에 있다.
+         */
+        AlertsWidgetQuery: {
+            condition_state?: components["schemas"]["ConditionState"];
+            handling_state: components["schemas"]["HandlingState"][];
+            kind?: components["schemas"]["AlertRuleKind"][];
+            rule_id?: components["schemas"]["AlertRuleId"];
+            severity?: components["schemas"]["Severity"][];
+        };
+        /**
+         * 알람 원천(펼친 것) — CC1, A27
+         * @description `GET /api/v1/alerts`(alerting.yaml `listAlerts`)의 요청 목록. 콘텐츠 `rule_ids`가 있으면 룰마다 하나, 없으면 하나다(1~3).
+         *     server는 콘텐츠 `handling_state`가 없으면 열린 알람(`new`·`acknowledged`·`assigned`)으로 채운다. 결과 칸은 alerting.yaml `Alert`의
+         *     홑값 속성 + 숫자 타일·막대의 `row_count`(spec/content/README.md §4.35).
+         *
+         */
+        AlertsWidgetSource: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "alerts";
+            /** @description 요청마다의 `limit` 인자이자 합친 뒤 그릴 행 수 상한. 1~1000(common.yaml `Limit`). */
+            limit: number;
+            queries: components["schemas"]["AlertsWidgetQuery"][];
+            /**
+             * @description `none` = 기간 없음, `board` = 화면 기간을 `from`·`to`로(`last_at`에 걸린다).
+             * @enum {string}
+             */
+            range: "none" | "board";
+            /**
+             * @description 요청마다의 `sort` 인자이자 합친 행을 다시 늘어놓는 순서(alerting.yaml `listAlerts` — `severity`는 심각도 내림차순 → `last_at` 내림차순).
+             * @enum {string}
+             */
+            sort: "severity" | "last_at" | "first_at";
+        };
         /** 화면 하나(펼친 것) */
         Board: {
             /** @description 탭 보드의 탭 머리 상태 숫자(J39, spec/content/README.md §4.34 — 보기 `badge`와 같은 모양·뜻). 위젯은 이 보드에서 펼친 것(`widgets`에 있다).
@@ -192,6 +243,11 @@ export interface components {
             refresh_s: components["schemas"]["RefreshSeconds"];
         };
         /**
+         * @description 조건 상태(엔진). `active` 진행 중 / `cleared` 해소됨(연속 2번 평가에서 사라짐 — AL-D7, 또는 `clear_filter` — AL-D24).
+         * @enum {string}
+         */
+        ConditionState: "active" | "cleared";
+        /**
          * 화면·위젯 ID
          * @description spec/content/common.schema.json `BoardId`·`WidgetId`와 같은 규칙.
          */
@@ -256,6 +312,11 @@ export interface components {
              */
             type: "string" | "int64" | "double" | "bool" | "ip" | "country" | "timestamp";
         };
+        /**
+         * @description 처리 상태(사람) — info.description "상태 모델".
+         * @enum {string}
+         */
+        HandlingState: "new" | "acknowledged" | "assigned" | "resolved";
         Layout: {
             /** @constant */
             columns: 12;
@@ -415,6 +476,12 @@ export interface components {
              */
             request: Record<string, unknown>;
         };
+        /**
+         * @description spec/content alert-rule.schema.json `Severity`와 **같은 값**이다(spec/verify가 대조한다). OCSF `severity_id` 1~6의 이름(AL-D5).
+         *
+         * @enum {string}
+         */
+        Severity: "informational" | "low" | "medium" | "high" | "critical" | "fatal";
         StatsWidgetSource: {
             auto_interval: boolean;
             /** @description S11. 빠졌으면 빈 배열과 같다. */
@@ -594,7 +661,7 @@ export interface components {
                         view?: string;
                     } | {
                         /** @enum {string} */
-                        screen: "search" | "log_detail" | "monitor.devices";
+                        screen: "search" | "log_detail" | "monitor.devices" | "alerts";
                     };
                 }[];
                 column: string;
@@ -605,7 +672,7 @@ export interface components {
                 view?: string;
             } | {
                 /** @enum {string} */
-                screen: "search" | "log_detail" | "monitor.devices";
+                screen: "search" | "log_detail" | "monitor.devices" | "alerts";
             };
             /** @enum {string} */
             time: "board" | "clicked_bucket";
@@ -651,7 +718,7 @@ export interface components {
             };
         };
         /** 데이터 원천(펼친 것) */
-        WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"];
+        WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"] | components["schemas"]["AlertsWidgetSource"];
     };
     responses: {
         /** @description 요청이 명세와 맞지 않다 */

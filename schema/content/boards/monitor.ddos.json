@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): 보안 관제 DDoS 탭 — 옛 monitor.security 보기 'ddos'를 옮겼다.",
+  "$comment": "J39(type-tabs T3): 보안 관제 DDoS 탭 — 옛 monitor.security 보기 'ddos'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
   "version": "v0",
   "id": "monitor.ddos",
   "title": "보안 관제 — DDoS",
@@ -34,88 +34,116 @@
     "columns": 12,
     "items": [
       {
-        "widget": "ddos.attack_timeline",
+        "widget": "ddos.open_alerts",
         "x": 0,
         "y": 0,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "ddos.attack_timeline",
+        "x": 0,
+        "y": 3,
         "w": 12,
         "h": 4
       },
       {
         "widget": "ddos.attack_table",
         "x": 0,
-        "y": 4,
+        "y": 7,
         "w": 7,
         "h": 5
       },
       {
         "widget": "ddos.attack_types",
         "x": 7,
-        "y": 4,
+        "y": 7,
         "w": 5,
         "h": 5
       },
       {
         "widget": "ddos.attacks_by_zone",
         "x": 0,
-        "y": 9,
+        "y": 12,
         "w": 6,
         "h": 4
       },
       {
         "widget": "ddos.zone_detections",
         "x": 6,
-        "y": 9,
+        "y": 12,
         "w": 6,
         "h": 4
       },
       {
         "widget": "ddos.traffic_inout",
         "x": 0,
-        "y": 13,
+        "y": 16,
         "w": 12,
         "h": 4
       },
       {
         "widget": "ddos.zone_traffic",
         "x": 0,
-        "y": 17,
+        "y": 20,
         "w": 12,
         "h": 4
       },
       {
         "widget": "ddos.pass_vs_drop",
         "x": 0,
-        "y": 21,
+        "y": 24,
         "w": 8,
         "h": 4
       },
       {
         "widget": "ddos.drop_ratio",
         "x": 8,
-        "y": 21,
+        "y": 24,
         "w": 4,
         "h": 4
       },
       {
         "widget": "ddos.attack_rate_by_zone",
         "x": 0,
-        "y": 25,
+        "y": 28,
         "w": 6,
         "h": 4
       },
       {
         "widget": "ddos.device_resources",
         "x": 6,
-        "y": 25,
+        "y": 28,
         "w": 6,
         "h": 4
       },
       {
         "widget": "ddos.health_layers",
         "x": 0,
-        "y": 29,
+        "y": 32,
         "w": 12,
         "h": 5
+      },
+      {
+        "widget": "ddos.top_targets",
+        "x": 0,
+        "y": 37,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ddos.port_status",
+        "x": 6,
+        "y": 37,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ddos.drop_by_defense",
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 4
       }
     ]
   }

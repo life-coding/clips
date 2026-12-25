@@ -209,7 +209,7 @@ final class ServerApplication implements AutoCloseable {
             throw e;
         }
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
-                forwarding, reports, access);
+                forwarding, reports, access, config.staticDir());
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

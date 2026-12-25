@@ -525,3 +525,116 @@ jobs:
 
   # web 단위 테스트는 위 web-lint 잡의 "단위 테스트" 단계가 돌린다(J18 — pnpm install을 한 번만 하려고 한 잡에 합쳤다).
   # 빌드(vite build)는 아직 CI에 없다 — 타입 검사가 같은 오류를 대부분 잡고, 잡 시간 예산을 지키려고 넣지 않았다.
+
+  # 오프라인 설치 번들(작업 OP1, docs/spec/operations.md §4.1). **만드는 것까지** — 배포·업로드는 하지 않는다. 번들(약 1 GB)은
+  # 아티팩트로도 남기지 않는다(저장소 한도). 장비에 까는 시험은 deploy/packaging/test/install-test.sh를 사람이·lead가 돌린다.
+  # RPM은 rockylinux:9 컨테이너 안에서 만든다(build-bundle.sh → container-build.sh). 콘솔 vite build도 여기서 처음 CI에 돈다.
+  bundle:
+    name: 오프라인 설치 번들 생성
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PR에서 바뀐 경로를 보려면 base까지의 히스토리가 있어야 한다. 판 이름(git 커밋)에도 쓴다.
+          fetch-depth: 0
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # 번들에 들어가는 것(서비스·콘솔·schema·deploy)을 건드린 PR만 돈다. develop push는 늘 돈다.
+      - name: 돌릴지 판단 (바뀐 경로)
+        id: probe
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pattern='^(deploy/|services/|journal/|schema/|web/|tools/|\.github/workflows/ci\.yml$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle/|go\.work|mise\.toml$)'
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=번들 생성을 건너뛴다::번들에 들어가는 경로가 바뀌지 않았다."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Java·Go·Node·pnpm·shellcheck 설치 (mise.toml)
+        if: steps.probe.outputs.run == 'true'
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java go node pnpm shellcheck
+
+      - name: JAVA_HOME 설정
+        if: steps.probe.outputs.run == 'true'
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      # 설치·제어 스크립트는 장비에서 root로 돈다 — shellcheck로 먼저 본다(.github/scripts와 같은 도구·판).
+      - name: shellcheck (deploy)
+        if: steps.probe.outputs.run == 'true'
+        run: >-
+          shellcheck -x deploy/install/clips-install deploy/install/clips-ctl deploy/install/lib.sh
+          deploy/packaging/build-bundle.sh deploy/packaging/rpm/container-build.sh
+          deploy/packaging/test/install-test.sh deploy/packaging/test/in-container-check.sh
+
+      - name: Gradle 캐시 읽기
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
+            gradle-java-${{ runner.os }}-
+
+      - name: Go 캐시
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: pnpm store 캐시
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      # JDK(jlink용) 내려받기는 체크섬으로 고정돼 있어 캐시해도 안전하다(container-build.sh가 다시 검사한다).
+      - name: 번들 캐시(JDK)
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache@v6
+        with:
+          path: build/bundle-cache
+          key: bundle-cache-${{ hashFiles('deploy/packaging/versions.env') }}
+
+      - name: 번들 만들기
+        if: steps.probe.outputs.run == 'true'
+        run: deploy/packaging/build-bundle.sh
+
+      # 만든 번들이 설치 명령의 검사(체크섬·목록)를 통과하는 모양인지 본다. 설치는 하지 않는다.
+      - name: 번들 확인
+        if: steps.probe.outputs.run == 'true'
+        run: |
+          cd build/bundle/out
+          # 번들은 tar 하나로 나온다. 장비에서처럼 풀어서 본다.
+          tar -xf ./clips-bundle-*.tar
+          bundle_dir="$(find . -maxdepth 1 -type d -name 'clips-bundle-*' | head -n 1)"
+          [ -n "$bundle_dir" ]
+          (cd "$bundle_dir" && sha256sum --quiet --strict -c SHA256SUMS)
+          for package in clips-deploy clips-server clips-ingest clips-realtime clips-forwarder clips-tools \
+            clickhouse-server clickhouse-client clickhouse-common-static postgresql18-server; do
+            ls "$bundle_dir"/repo/"$package"-[0-9]*.rpm >/dev/null
+          done
+          du -sh ./*.tar

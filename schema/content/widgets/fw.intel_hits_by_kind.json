@@ -1,0 +1,73 @@
+{
+  "$comment": "F14: 방화벽이 이미 하는 위협 정보 일치(C&C·유해 사이트·DNS·웹 필터·차단 목록)의 종류별 건수와 조치. 통합 security.threat_intel_matches는 장비 전체 목록이라 묶음 기준이 다르다(type-content §4.1 F14). threat_intel_type은 공통 필드라 traffic_blacklist(traffic)와 security_*(threat)를 함께 센다. 롤업 차원이 아니라 원본.",
+  "version": "v0",
+  "id": "fw.intel_hits_by_kind",
+  "spec_ref": "F14",
+  "title": "필터 일치 종류",
+  "question": "C&C·유해 사이트·DNS·웹 필터·차단 목록 중 무엇이 얼마나 걸렸나?",
+  "group": "device_type",
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "exists",
+        "field": "threat_intel_type"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "threat_intel_type",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 64
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "bar",
+    "category": "threat_intel_type",
+    "value": {
+      "column": "count",
+      "label": "건수",
+      "unit": "count"
+    },
+    "series": "action"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "threat_intel_type",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "threat_intel_type",
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "threat_intel_type",
+        "to": "threat_intel_type"
+      }
+    ]
+  }
+}

@@ -115,6 +115,7 @@ build/install/clips-server/bin/clips-server reset-admin-password --config /etc/<
 | `data.alerting.secret_key` | (없음 → 임시 키) | 알람 채널 비밀 값(SMTP 비밀번호·Webhook 서명 키) 암호화 키, Base64 32바이트(H30, AL-N9). **환경 변수 `DATA_ALERTING_SECRET_KEY`로만.** 없으면 프로세스 동안만 쓰는 임시 키라 재기동 뒤 비밀 값을 다시 넣어야 한다(시작 경고) |
 | `data.forwarding.max_enabled_rules` | `8` | 켜진 전송 규칙 상한(1~64, FW-D4 — 모든 테넌트 합계). 넘으면 만들기·켜기가 `422 data.forwarding.rule-limit`(H32) |
 | `data.forwarding.forwarder_url` | `http://127.0.0.1:9401` | forwarder 내부 포트(`http://host:port`). 지표 1초 수집·미리 보기·테스트 전송 중계에 쓴다. 비우면 forwarder를 쓰지 않는 구성 — 미리 보기·테스트 503, 상태 `not_configured`, forwarder 멈춤 알람 없음. 전송 TLS 클라이언트 키는 `data.alerting.secret_key`로 암호화한다(FW-D9) |
+| `platform.http.static_dir` | (없음) | 콘솔 정적 파일(web `vite build` 결과) 디렉터리. 주면 `/api`·`/internal` 밖의 `GET`·`HEAD`를 이 파일로 답한다(같은 출처라 CSRF `Origin` 검사를 그대로 지난다, OP1 T9). 인증 필터보다 앞이다 — 로그인 화면 파일이라. 확장자 없는 경로는 `index.html`(화면 주소), `..`·숨김 파일·루트 밖 링크는 404. `index.html`이 없으면 기동을 거절한다. 설치물은 `/opt/clips/current/console` |
 | `platform.http.public_url` | (없음) | 콘솔 주소. 알람 통지 본문의 `console_url`(`<주소>/alerts/<id>`). 없으면 `null` — 인증 필터의 CSRF 검사도 이 출처를 받는다 |
 | `platform.iam.development_bypass` | `false` | **개발 전용** 인증 우회(작업 P3). 켜면 로그인 없이 모든 경로가 개발용 사용자로 열린다. 루프백이 아닌 `platform.http.host`와 함께 켜면 기동을 거절한다 |
 | `platform.iam.initial_password_file` | `./data/initial-admin-password` | 최상위 관리자 1회용 비밀번호 파일(access.md §4.3.5). 첫 기동(최상위 관리자가 없을 때)과 복구 명령이 0600으로 쓰고, 비밀번호를 바꾸면 지운다. 설치는 root 전용 경로로 바꾼다(D-a) |

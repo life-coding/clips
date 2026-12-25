@@ -55,7 +55,8 @@ import {
   type Pill,
 } from './pills.ts';
 import { QueryQueue } from './queue.ts';
-import { comparisonRange, describeRange, isReportBoard, parsePreset, presetRange, reportPreset, type ReportPreset } from './report.ts';
+import { comparisonRange, dayCount, describeRange, isReportBoard, matchingPreset, parsePreset, presetRange, reportPreset, systemTimeZone, type ReportPreset } from './report.ts';
+import { ReportActions } from '../report/ReportActions.tsx';
 import { ReportRange } from './ReportRange.tsx';
 import { rewriteBoardHref } from './routes.ts';
 import { ValueMenu, type ValueMenuItem } from './ValueMenu.tsx';
@@ -740,6 +741,14 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
           <Icon name="refresh-cw" size="sm" />
           <span>{Number.isFinite(refresh) ? `${refresh}초` : '수동'}</span>
         </button>
+        {report && !presetPending && (
+          // J40: 지금 보는 탭 보드·기간 그대로 server가 PDF·Excel을 만든다(RP-R3). 읽기 관리자는 보기만(RP-D8).
+          <ReportActions
+            templateId={board.id}
+            range={state.range.kind === 'absolute' ? resolveRange(state.range, Date.now()) : null}
+            preset={state.range.kind === 'absolute' ? matchingPreset(resolveRange(state.range, Date.now()), Date.now()) : null}
+          />
+        )}
         {report && (
           <button type="button" className="cb-iconbutton" onClick={() => globalThis.print()} title="인쇄(브라우저 인쇄 → PDF로 저장)">
             <Icon name="file-text" size="sm" />
@@ -965,9 +974,18 @@ function RotateControl({ setting, onChange, pausedUntil }: { readonly setting: R
 }
 
 /**
- * 보고서 머리(J24): 화면 제목·기간·비교 기간·생성 시각. 인쇄에도 남는 유일한 머리다(셸은 인쇄에서 숨는다).
+ * 보고서 머리(J24): 화면 제목·기간·비교 기간·시간대·생성 시각. 인쇄에도 남는 유일한 머리다(셸은 인쇄에서 숨는다).
+ * J40: 비교 기간은 달력 단위(RP-D4)라 길이가 다를 수 있다 — 날 수가 다르면 둘 다 적는다(reports.yaml §2). 시간대 = 시스템 시간대(RP-D3).
  * 생성 시각 = 위젯들이 가장 먼저 받은 시각(다시 읽으면 바뀐다) — 아직 없으면 "읽는 중".
  */
+/** 비교 기간 글자. 날 수가 다르면 "(30일 — 이번 31일)"을 붙인다. */
+function compareText(range: { readonly fromMs: number; readonly toMs: number }): string {
+  const compare = comparisonRange(range);
+  const days = dayCount(range);
+  const before = dayCount(compare);
+  return `${describeRange(compare)}${days === before ? '' : ` (${before}일 — 이번 ${days}일)`}`;
+}
+
 function ReportHead({ title, range, generatedAt }: { readonly title: string; readonly range: { readonly fromMs: number; readonly toMs: number }; readonly generatedAt: number | null }) {
   return (
     <header className="cb-report" aria-label="보고서 머리">
@@ -979,7 +997,11 @@ function ReportHead({ title, range, generatedAt }: { readonly title: string; rea
         </div>
         <div>
           <dt>비교</dt>
-          <dd>{describeRange(comparisonRange(range))}</dd>
+          <dd>{compareText(range)}</dd>
+        </div>
+        <div>
+          <dt>시간대</dt>
+          <dd>{systemTimeZone()}</dd>
         </div>
         <div>
           <dt>생성</dt>

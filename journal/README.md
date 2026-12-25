@@ -81,6 +81,10 @@ performance일 때 `spill_root`다(durable → performance에서 새 `spill_root
 
 ## 2. 설정 키
 
+설치물은 이 키들을 공유 파일 `/etc/clips/journal.json`(`{"settings": {...}}`, `data.journal.*`만) 하나에 두고 ingest·realtime·forwarder가
+자기 설정 파일보다 먼저 읽는다(`LoadSharedSettings`·`MergeSharedSettings`, [go/shared.go](go/shared.go), operations.md §4.4). 같은 키가 자기 파일에도
+있으면 기동을 거절한다 — 모드를 바꿀 때 값이 갈라지지 않게. 모드 바꾸기는 `clips-ctl journal set-mode`([deploy/install](../deploy/install/README.md)).
+
 **최종 키 목록은 C1이 확정한다**(segment-format.md §7.1). 이것이 그 목록이고,
 원천은 [`go/settings.go`](go/settings.go)다. 네임스페이스는 `data.journal.*` (ADR-0008).
 

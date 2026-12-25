@@ -1,0 +1,97 @@
+{
+  "$comment": "DD9(v2 BL2): 들어오는 트래픽이 평소(같은 요일·시각) 띠를 벗어났나 — 공격 알람 전 조짐. bridgePort 합계 행(summary, 모든 IP 버전)의 rx·inbound만. 카운터 롤업 차원 안이다.",
+  "version": "v0",
+  "id": "ddos.inbound_baseline",
+  "spec_ref": "DD9",
+  "title": "들어오는 트래픽 기준선",
+  "question": "들어오는 트래픽이 평소보다 큰가? (공격 알람 전 조짐)",
+  "group": "device_type",
+  "scope": {
+    "category": "metrics",
+    "module": "bridgePort",
+    "device_type": "DDOS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      {
+        "op": "eq",
+        "field": "stat_ip_version",
+        "value": {
+          "type": "string",
+          "value": "all"
+        }
+      },
+      {
+        "op": "eq",
+        "field": "outcome",
+        "value": {
+          "type": "string",
+          "value": "rx"
+        }
+      },
+      {
+        "op": "eq",
+        "field": "stat_direction",
+        "value": {
+          "type": "string",
+          "value": "inbound"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        }
+      ],
+      "limit": 1
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "sum_bytes",
+        "label": "bps",
+        "unit": "bps",
+        "rate": {
+          "multiplier": 8
+        }
+      }
+    ],
+    "delta_polarity": "up_bad",
+    "baseline": {}
+  },
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "time": "clicked_bucket"
+  }
+}

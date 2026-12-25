@@ -1,5 +1,5 @@
 /**
- * J24 Report: 달력 프리셋(어제·지난주·지난달, 브라우저 시간대), 주소의 절대 from·to, 머리(기간·비교·생성), 수동 새로고침, 표 펼침,
+ * J24 Report: 달력 프리셋(어제·지난주·지난달, 시스템 시간대 — J40 RP-D3), 주소의 절대 from·to, 머리(기간·비교·생성), 수동 새로고침, 표 펼침,
  * 인쇄 단추·인쇄 표시, `#/report` → 첫 보고서. fetch 대역(AGENTS.md §6).
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -7,13 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentBoard, ContentWidget } from '@web/api-client';
 import { BoardPage } from '../content/BoardPage.tsx';
 import { ContentEnvContext, EMPTY_ENV } from '../content/environment.tsx';
-import { comparisonRange, customRange, describeRange, isPreset, isReportBoard, lastDayInput, matchingPreset, parsePreset, presetRange, reportPreset } from '../content/report.ts';
+import { comparisonRange, customRange, describeRange, isPreset, isReportBoard, lastDayInput, matchingPreset, parsePreset, presetRange, reportPreset, zonedMs } from '../content/report.ts';
 import { ReportScreen } from '../content/screens.tsx';
 import { forgetWidgetData } from '../content/useWidgetData.ts';
 
-const local = (y: number, m: number, d: number, h = 0, min = 0): number => new Date(y, m - 1, d, h, min).getTime();
+/** 시스템 시간대(기본 Asia/Seoul)의 벽시계 시각 — 브라우저(테스트 기계) 시간대와 상관없다(J40 RP-D3). */
+const local = (y: number, m: number, d: number, h = 0, min = 0): number => zonedMs(y, m, d, h, min);
 
-describe('달력 프리셋 (브라우저 시간대)', () => {
+describe('달력 프리셋 (시스템 시간대)', () => {
   it('어제 = 어제 0시~오늘 0시, 지난주 = 지난 월~이번 월(일요일·월요일에도), 지난달 = 지난달 1일~이번 달 1일(1월이면 작년 12월)', () => {
     // 2026-12-10(목) 15:30
     const now = local(2026, 12, 10, 15, 30);
@@ -27,7 +28,7 @@ describe('달력 프리셋 (브라우저 시간대)', () => {
     expect(presetRange('last_month', local(2027, 1, 5))).toEqual({ fromMs: local(2026, 12, 1), toMs: local(2027, 1, 1) });
   });
 
-  it('화면 기본 기간 → 프리셋, 보고서 = 메뉴 구역 report, 비교 = 같은 길이 바로 앞, 머리 글자(날 경계면 날짜만)', () => {
+  it('화면 기본 기간 → 프리셋, 보고서 = 메뉴 구역 report, 비교 = 달력 단위(하루면 그 전날, J40), 머리 글자(날 경계면 날짜만)', () => {
     expect(reportPreset({ time: { default_range: '24h', ranges: [], max_range: null } })).toBe('yesterday');
     expect(reportPreset({ time: { default_range: '7d', ranges: [], max_range: null } })).toBe('last_week');
     expect(reportPreset({ time: { default_range: '30d', ranges: [], max_range: null } })).toBe('last_month');
@@ -234,8 +235,8 @@ describe('보고서 화면 (J24)', () => {
     act(() => {
       apply.click();
     });
-    await waitFor(() => expect(Date.parse(hashQuery().get('from') ?? '')).toBe(new Date(2026, 11, 1).getTime()));
-    expect(Date.parse(hashQuery().get('to') ?? '')).toBe(new Date(2026, 11, 4).getTime());
+    await waitFor(() => expect(Date.parse(hashQuery().get('from') ?? '')).toBe(local(2026, 12, 1)));
+    expect(Date.parse(hashQuery().get('to') ?? '')).toBe(local(2026, 12, 4));
     expect(screen.getByRole('button', { name: '직접 지정' }).getAttribute('aria-pressed')).toBe('true');
     // 이 화면의 max_range는 7d — 10일은 막는다.
     const again = screen.getByRole('form', { name: '직접 지정 기간' });

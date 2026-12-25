@@ -507,7 +507,7 @@ export interface components {
              * @enum {unknown}
              */
             reduce?: "sum" | "max" | "last";
-            /** @description 장비 상태 원천(`row_count`)에만(V10). 받은 행 가운데 맞는 행만 센다(README §4.13). 뜻은 `RowFilter`와 같다. */
+            /** @description 장비 상태·알람 원천(`row_count`)에만(V10). 받은 행 가운데 맞는 행만 센다(README §4.13·§4.35). 뜻은 `RowFilter`와 같다. */
             row_filter?: components["schemas"]["RowFilter"];
             /**
              * @description S11: 타일 아래 작은 추이(짝 문서 §6). 시계열 원천(`reduce`)의 버킷을 그대로 그린다 — 질의를 더하지 않는다.
@@ -520,7 +520,7 @@ export interface components {
              * @enum {unknown}
              */
             tone?: "neutral" | "warn_when_nonzero";
-            /** @description `column`은 원천 결과 칸, `derive`가 있으면 계산한 칸(README §4.12), 장비 상태 원천이면 `row_count`(받은 행 수, README §4.13). */
+            /** @description `column`은 원천 결과 칸, `derive`가 있으면 계산한 칸(README §4.12), 장비 상태·알람 원천이면 `row_count`(받은 행 수, README §4.13·§4.35). */
             value: components["schemas"]["Measure"];
         };
         /** 표의 칸 하나 */

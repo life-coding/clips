@@ -1,0 +1,120 @@
+{
+  "$comment": "DD18(TC-D3): 포트 링크가 내려갔나, Bypass로 바뀌었나 — DDoS 장비가 스스로 빠진 상태. nif_status·bypass·rx_error_pkts·rx_drop_pkts는 physicalPort의 장비 고유 필드라 원본만(TC-D3이 Monitor 원본 조회를 허용 — 포트 수가 적다). 포트 × 상태마다 마지막 본 시각이라 상태가 바뀐 포트는 두 줄이다. MP1(카테고리 필드·롤업)은 뒤따른다.",
+  "version": "v0",
+  "id": "ddos.port_status",
+  "spec_ref": "DD18",
+  "title": "포트 링크·Bypass 상태",
+  "question": "포트 링크가 내려갔나, Bypass로 바뀌었나?",
+  "group": "device_type",
+  "scope": {
+    "category": "metrics",
+    "module": "physicalPort",
+    "device_type": "DDOS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "device_id",
+        "interface_name",
+        "nif_status",
+        "bypass"
+      ],
+      "metrics": [
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        },
+        {
+          "op": "sum",
+          "field": "rx_error_pkts",
+          "alias": "rx_errors"
+        },
+        {
+          "op": "sum",
+          "field": "rx_drop_pkts",
+          "alias": "rx_drops"
+        }
+      ],
+      "sort": [
+        {
+          "key": "last_seen",
+          "order": "desc"
+        }
+      ],
+      "limit": 64
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "device_id",
+        "label": "장비"
+      },
+      {
+        "column": "interface_name",
+        "label": "포트"
+      },
+      {
+        "column": "nif_status",
+        "label": "링크(1 = on)"
+      },
+      {
+        "column": "bypass",
+        "label": "Bypass(1 = 켜짐)"
+      },
+      {
+        "column": "rx_errors",
+        "label": "RX 오류",
+        "unit": "count"
+      },
+      {
+        "column": "rx_drops",
+        "label": "RX 버림",
+        "unit": "count"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      }
+    ]
+  },
+  "refresh_s": 30,
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "device_id",
+          "interface_name"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "interface_name"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "device_id"
+      },
+      {
+        "kind": "open",
+        "label": "장비 수신 상태(Devices)"
+      }
+    ],
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}
