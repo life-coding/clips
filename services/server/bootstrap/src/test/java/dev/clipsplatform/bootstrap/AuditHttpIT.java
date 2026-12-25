@@ -241,6 +241,62 @@ class AuditHttpIT {
         assertTrue(devices.body().contains("감사 FW-1"));
     }
 
+    // 로그 유형 변경(작업 J44 후속): 만들기·초안 저장이 전후와 함께 같은 트랜잭션의 감사로 남고, 감사를 못 쓰면 변경하지 않는다.
+    @Test
+    void logTypeChangesAreAuditedOrRefused() throws Exception {
+        String superadmin = loginFirstTime("admin", Files.readString(dir.resolve("initial-admin-password")).strip());
+        // 매핑 문서는 붙여넣은 샘플의 제안으로 만든다(같은 입구 — 화면이 하는 대로).
+        HttpResponse<String> suggestion = call("POST", "/api/v1/ingest/sample-suggestion", superadmin,
+                "{\"text\":\"src_ip,dst_ip,dst_port\\n192.0.2.10,198.51.100.20,443\\n192.0.2.11,198.51.100.21,80\","
+                        + "\"listener\":{\"protocol\":\"udp\",\"port\":514}}");
+        assertEquals(200, suggestion.statusCode(), suggestion.body());
+        String mapping = ((JsonObject) ((JsonObject) Json.parse(suggestion.body())).find("suggestion").orElseThrow())
+                .find("mapping").orElseThrow().toJson();
+
+        HttpResponse<String> created = call("POST", "/api/v1/ingest/log-types", superadmin,
+                "{\"display_name\":\"감사 로그유형-1\",\"mapping\":" + mapping + ",\"samples\":[]}");
+        assertEquals(201, created.statusCode(), created.body());
+        JsonObject detail = (JsonObject) Json.parse(created.body());
+        String id = text((JsonObject) detail.find("log_type").orElseThrow(), "id");
+        long revision = ((JsonNumber) ((JsonObject) detail.find("draft").orElseThrow()).find("revision").orElseThrow())
+                .longValue();
+        String query = "actions=ingest:config:write&resource_type=log_type";
+        JsonObject made = awaitEvent(superadmin, query, "감사 로그유형-1");
+        assertEquals(id, text((JsonObject) made.find("target").orElseThrow(), "resource_id"));
+        JsonObject madeChange = (JsonObject) made.find("change").orElseThrow();
+        assertTrue(madeChange.find("after").orElseThrow() instanceof JsonObject, madeChange.toJson());
+        assertFalse(madeChange.toJson().contains("192.0.2.10"), "감사에 원본 로그(샘플)를 넣지 않는다");
+
+        // 고치기(초안 저장): 전후가 둘 다 남는다.
+        HttpResponse<String> saved = call("PUT", "/api/v1/ingest/log-types/" + id + "/draft", superadmin,
+                "{\"base_revision\":" + revision + ",\"mapping\":" + mapping + ",\"samples\":[],\"comment\":\"감사 시험\"}");
+        assertEquals(200, saved.statusCode(), saved.body());
+        JsonObject edited = awaitEvent(superadmin, query, "감사 로그유형-1", event -> {
+            JsonObject change = (JsonObject) event.find("change").orElseThrow();
+            return change.find("before").filter(JsonObject.class::isInstance).isPresent();
+        });
+        assertTrue(((JsonObject) edited.find("change").orElseThrow()).find("after").orElseThrow() instanceof JsonObject);
+
+        // 아웃박스를 못 쓰게 만든다 → 만들기가 503으로 거절되고 로그 유형이 생기지 않는다.
+        try (Connection connection = dataSource().getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE platform.audit_outbox RENAME TO audit_outbox_away");
+        }
+        try {
+            HttpResponse<String> refused = call("POST", "/api/v1/ingest/log-types", superadmin,
+                    "{\"display_name\":\"감사 로그유형-2\",\"mapping\":" + mapping + ",\"samples\":[]}");
+            assertEquals(503, refused.statusCode(), refused.body());
+        } finally {
+            try (Connection connection = dataSource().getConnection();
+                    Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE platform.audit_outbox_away RENAME TO audit_outbox");
+            }
+        }
+        HttpResponse<String> listed = call("GET", "/api/v1/ingest/log-types", superadmin, "");
+        assertEquals(200, listed.statusCode(), listed.body());
+        assertFalse(listed.body().contains("감사 로그유형-2"), "감사가 없으면 변경도 없다");
+        assertTrue(listed.body().contains("감사 로그유형-1"));
+    }
+
     // 전용 계정이 지울 수 있으면 추가만 하는 계정이 아니다 — 그 확인이 실제 ClickHouse 권한에서 맞다.
     @Test
     void wideGrantsAreReported() throws Exception {
@@ -298,6 +354,12 @@ class AuditHttpIT {
      * (develop CI에서 시점에 따라 갈렸다).
      */
     private JsonObject awaitEvent(String session, String query, String targetName) throws Exception {
+        return awaitEvent(session, query, targetName, event -> true);
+    }
+
+    /** 대상 이름이 같고 {@code also}에도 맞는 이벤트(같은 대상의 여러 변경 중 하나를 고를 때). */
+    private JsonObject awaitEvent(String session, String query, String targetName,
+            java.util.function.Predicate<JsonObject> also) throws Exception {
         Instant deadline = Instant.now().plus(WAIT);
         while (true) {
             HttpResponse<String> response = list(session, query);
@@ -306,7 +368,8 @@ class AuditHttpIT {
                 JsonObject event = (JsonObject) item;
                 if (event.find("target").orElseThrow() instanceof JsonObject target
                         && target.find("name").filter(JsonString.class::isInstance)
-                                .map(name -> ((JsonString) name).value()).filter(targetName::equals).isPresent()) {
+                                .map(name -> ((JsonString) name).value()).filter(targetName::equals).isPresent()
+                        && also.test(event)) {
                     return event;
                 }
             }
