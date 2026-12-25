@@ -75,6 +75,7 @@
 | 5 | 검색·통계 (근사 표시, 자동완성, 누르기 모델, 전역 컨텍스트, 통계 빌더) | [search-stats.md](search-stats.md) | `SS` | **확정 v1** (2026-12-19) + **v2 개정** (2026-12-21, MVP 정렬) |
 | 6 | 보안 콘텐츠 (Dashboard·Monitor·Analysis·Report 위젯, 데이터 공백) | [security-content.md](security-content.md) | `SC` | **확정 v1** (2026-12-09, SC-Q10 한 줄 제외) + **v1.2 개정** (2026-12-21, MVP 정렬). 구현: S6·S7·B5·A12 → A11·D5·A13·H14 → F11·J14 |
 | 6b | 보안 콘텐츠 v2 (심화 분석·모니터링, 통합·유형별 정보 구조, 제자리 거르기·옆 패널) — 화면 쪽 짝 문서 [ui/security-boards-design.md](../ui/security-boards-design.md) | [security-content-v2.md](security-content-v2.md) | `SC2` | **확정 v1** (2026-12-09, SC2-D1~D21 모두 추천대로) + **v2 개정** (2026-12-21, MVP 정렬). 구현: J14 수정·A17a·B6 → S11-IA → H16·A18·J16 → S11 → J15·A17b → S12 → F13·H15·A17c |
+| 6c | 장비 유형별 콘텐츠 목록 (방화벽·IPS·DDoS × Dashboard·Monitor·Analysis·Report 질문, 근거 필드 확인, 통합 탭 공통 위젯, MVP 필수, 계약 변경 제안) — 탭 구조 [ui/type-tabs.md](../ui/type-tabs.md) | [type-content.md](type-content.md) | `TC` | **확정 v1** (2026-12-25, lead — 사용자 위임, TC-D1~D4). 구현: J39 → A27(CC1 spec PR 먼저) |
 | 7 | 로그 등록 운영 (등록한 뒤: 회귀 테스트, 커버리지·unmapped, 사전 라벨 오버라이드, 칸 표 편집, 팩, 후보 묶기) | [log-onboarding-ops.md](log-onboarding-ops.md) | `LO` | **확정 v1** (2026-12-19) + **v2 개정** (2026-12-21, MVP 정렬) |
 | 8 | 모니터링 (장비 묶음 트리·상태 롤업, 로그 누락 판정, 평소 대비, 장애 진입, 벽걸이) | [monitoring.md](monitoring.md) | `MO` | **확정 v1** (2026-12-19) |
 | 9 | 알람·인시던트 — MVP 구현 범위(실시간·장애 5초, 기본 알람, 메일·Webhook, 처리) | [alerting.md](alerting.md) | `AL` | **확정 v2** (2026-12-21, AL-D19~D26 추천대로) |

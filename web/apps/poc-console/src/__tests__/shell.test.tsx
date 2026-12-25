@@ -89,7 +89,7 @@ describe('메뉴 구조(nav.ts, J10)', () => {
     ]);
   });
 
-  it('Monitor는 보안 관제 · 알람(J31) · Devices · System(J16), System은 Ingestion 묶음(Listeners·Log types·Status) · Devices다(Health 없음)', () => {
+  it('Monitor는 보안 관제 · 알람(J31) · Devices · System(J16), System은 Ingestion 묶음 · Devices · Forwarding · Access 묶음(J34)이다(Health 없음)', () => {
     const monitor = NAV_SECTIONS.find((section) => section.id === 'monitor');
     expect(monitor?.screens.map((screen) => [screen.label, screen.path])).toEqual([
       ['보안 관제', '/monitor/security'],
@@ -102,7 +102,15 @@ describe('메뉴 구조(nav.ts, J10)', () => {
     const blocks = navBlocks(system as NavSection).map((block) =>
       block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label,
     );
-    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices']);
+    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices', 'Forwarding', 'Access: Users, 보안 정책, Audit']);
+    // 최상위 관리자가 아니면 Users·보안 정책은 메뉴에 없다(AF-D1). Audit은 세 종류 모두 본다.
+    const limited = buildNavSections({ loggenUrl: null, accountAdmin: false }).find((section) => section.id === 'system') as NavSection;
+    expect(navBlocks(limited).map((block) => (block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label))).toEqual([
+      'Ingestion: Listeners, Log types, Status',
+      'Devices',
+      'Forwarding',
+      'Access: Audit',
+    ]);
   });
 
   it('Log generator는 주소가 있을 때만 System › Tools에 있고, 경로로는 열리지 않는다', () => {

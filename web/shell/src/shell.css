@@ -722,3 +722,87 @@
 .shell__lnbitem--dimmed .ds-icon {
   opacity: 0.6;
 }
+
+/* ---------------------------------------------------------------- 내 계정 메뉴 (J34, AF-D10) */
+
+.shell__account {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--gnb-control);
+  max-width: 240px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--gnb-fg);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.shell__account:hover,
+.shell__account[aria-expanded='true'] {
+  background: var(--surface-raised);
+  color: var(--gnb-fg-active);
+}
+
+.shell__account:focus-visible {
+  outline: 2px solid var(--gnb-fg-active);
+  outline-offset: 1px;
+}
+
+.shell__account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell__account-kind {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.shell__account-menu {
+  min-width: 200px;
+  padding: var(--space-1) 0;
+}
+
+.shell__account-head {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: var(--font-size-sm);
+}
+
+.shell__account-head span {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.shell__account-item {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.shell__account-item:hover,
+.shell__account-item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+@media (max-width: 1100px) {
+  .shell__account-kind {
+    display: none;
+  }
+}

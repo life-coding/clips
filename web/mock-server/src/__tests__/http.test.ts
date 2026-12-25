@@ -21,6 +21,16 @@ afterAll(async () => {
   await server.close();
 });
 
+describe('기본 세션 (J34, lead 결정 2026-12-25)', () => {
+  it('시나리오를 주지 않으면 최상위 관리자로 로그인돼 있다 — 개발 중 모든 화면을 입력 없이 본다', async () => {
+    const response = await fetch(`${base}/api/v1/session`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { user: { kind: string }; permissions: string[] };
+    expect(body.user.kind).toBe('superadmin');
+    expect(body.permissions).toContain('account');
+  });
+});
+
 describe('요청 추적 (common.yaml §4)', () => {
   it('보낸 X-Request-Id를 그대로 돌려준다', async () => {
     const response = await fetch(`${base}/api/v1/ops/pipeline`, {
