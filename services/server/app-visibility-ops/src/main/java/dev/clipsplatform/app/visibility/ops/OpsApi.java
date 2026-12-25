@@ -68,6 +68,10 @@ public final class OpsApi implements AutoCloseable {
     /** 비어 있으면 이 server에 설정 저장소(PostgreSQL)가 없다. */
     private final Optional<ConfigApis> configApis;
     private final RequestIdentity identity = RequestIdentity.development();
+    /** 일별 저장 사용량 원천(H39, ST-K6). 조립이 저장소에 맞는 것을 꽂는다. 없으면 그 경로가 503이다. */
+    private final java.util.concurrent.atomic.AtomicReference<Optional<StorageUsage>> storageUsage =
+            new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+    private final Clock clock;
     /** 상태 평가기 입력 옮기기(H32). 평가 스레드 하나만 쓴다. */
     private final HealthInputs healthInputs;
 
@@ -96,6 +100,7 @@ public final class OpsApi implements AutoCloseable {
 
     private OpsApi(OpsSettings settings, Supplier<String> selfMetrics, Clock clock, Optional<ConfigWiring> wiring) {
         this.settings = settings;
+        this.clock = clock;
         this.healthInputs = new HealthInputs(clock);
         this.http = new BoundedHttp(settings.scrapeTimeout());
         this.streams = new SnapshotStreams(settings.streamMaxClients(), settings.streamKeepAlive(),
@@ -181,6 +186,26 @@ public final class OpsApi implements AutoCloseable {
                 collector.latest().map(healthInputs::processes),
                 configApis.flatMap(apis -> healthInputs.devices(apis.tables().latest(), apis.config().registry())),
                 Optional.empty());
+    }
+
+    /**
+     * 저장 지연: 최근 수집 회차에서 store 소비자 지연({@code consumers[].lag_seconds})의 최대. 통계 meta {@code data_as_of}(H39)와
+     * 주기 룰 구간 끝이 쓴다. 아무도 내지 않거나 수집 전이면 빈 값. 하루를 넘는 값은 하루로 자른다(시계가 틀린 원천 대비).
+     *
+     * <p>스레드: 여러 스레드가 함께 불러도 된다 — {@link #healthReading()}과 달리 지난 회차 상태를 고치지 않는다.
+     */
+    public Optional<java.time.Duration> storeLag() {
+        return collector.latest().flatMap(HealthInputs::storeLagSeconds)
+                .map(seconds -> java.time.Duration.ofMillis(Math.round(Math.min(seconds, 86_400.0) * 1000.0)));
+    }
+
+    /**
+     * 일별 저장 사용량 원천을 꽂는다(H39). 조립이 저장소(ClickHouse)를 연 뒤 한 번 부른다.
+     *
+     * @param usage 여러 요청 스레드가 함께 부른다 — 스레드 안전해야 한다
+     */
+    public void useStorageUsage(StorageUsage usage) {
+        storageUsage.set(Optional.of(java.util.Objects.requireNonNull(usage, "usage")));
     }
 
     /** 지금 한 번 수집한다(테스트). */
@@ -299,6 +324,9 @@ public final class OpsApi implements AutoCloseable {
                     .map(snapshot -> OpsProblems.json(200, snapshot.json(), requestId))
                     .orElseGet(() -> OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE,
                             "아직 첫 수집 전이다. 잠시 뒤 다시 부른다", requestId));
+        }
+        if (StorageDailyEndpoint.PATH.equals(path) && "GET".equals(method)) {
+            return StorageDailyEndpoint.handle(request, storageUsage.get(), clock, requestId);
         }
         if (LISTENERS_PATH.equals(path) || path.startsWith(LISTENER_PREFIX)) {
             return listeners(request, requestId);

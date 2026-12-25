@@ -28,6 +28,8 @@ final class ReportBuilder {
     private static final DateTimeFormatter DAY_LABEL = DateTimeFormatter.ofPattern("MM-dd");
     private static final DateTimeFormatter TIME_LABEL = DateTimeFormatter.ofPattern("MM-dd HH:mm");
     private static final DateTimeFormatter SECOND = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    /** 자료 기준 시각(H39) — RP-R10 문구 "롤업 기준 hh:mm". 날이 바뀐 보고서도 있어 날짜를 함께 적는다. */
+    private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     /**
      * 항목 하나의 결과.
@@ -44,9 +46,18 @@ final class ReportBuilder {
      * 보고서 한 부의 머리 사정.
      *
      * @param templateVersion 콘텐츠 팩 판
+     * @param dataAsOf 자료 기준 시각(생성 시각 − store 소비자 지연, H39). 모르면 빈 값
+     * @param outages 기간 안 장비 끊김 합계(H39, RP-R10). 기록을 못 읽으면 빈 값
      */
     record Header(String title, String templateId, String templateVersion, WidgetQuery.Range range,
-            WidgetQuery.Range compare, Instant generatedAt) {
+            WidgetQuery.Range compare, Instant generatedAt, Optional<Instant> dataAsOf,
+            Optional<dev.clipsplatform.device.registry.DeviceOutages.Totals> outages) {
+
+        /** 자료 기준 시각·끊김을 모르는 머리. */
+        Header(String title, String templateId, String templateVersion, WidgetQuery.Range range,
+                WidgetQuery.Range compare, Instant generatedAt) {
+            this(title, templateId, templateVersion, range, compare, generatedAt, Optional.empty(), Optional.empty());
+        }
     }
 
     /** 만든 두 문서와 메일 본문의 핵심 숫자 줄. */
@@ -110,12 +121,60 @@ final class ReportBuilder {
                 + " — 지난 기간 대비 숫자의 기준");
         lines.add("생성 " + SECOND.format(header.generatedAt().atZone(labels.zone())) + " · 템플릿 " + header.templateId()
                 + " 판 " + header.templateVersion());
+        lines.add(freshness(header, labels));
+        lines.add(outages(header, labels));
         lines.add("숫자는 만든 때의 저장소 기준이다. 늦게 들어온 로그나 보관 기간이 지난 원본 때문에 다시 만들면 달라질 수 있다.");
-        long failed = items.stream().filter(item -> item.view().isEmpty()).count();
+        // "쓸 수 없는" 항목(필요한 기능·기록이 없는 구성)은 만들다 실패한 것이 아니다 — 생성기의 실패 수와 같게 센다.
+        long failed = items.stream().filter(item -> item.view().isEmpty()
+                && !item.error().filter(ReportGenerator.UNAVAILABLE::equals).isPresent()).count();
         if (failed > 0) {
             lines.add("만들지 못한 항목 " + failed + "개 — 그 칸에 이유를 적었다.");
         }
         return lines;
+    }
+
+    /**
+     * 자료 기준 줄(RP-R10, MG PA-5): 롤업은 원본 INSERT 때 함께 채워지므로 롤업·원본 모두 "생성 시각 − 저장 지연"까지 반영돼 있다.
+     * 기간 끝이 그보다 이르면 기간 전체가 저장된 뒤 만든 것이다.
+     */
+    static String freshness(Header header, Labels labels) {
+        if (header.dataAsOf().isEmpty()) {
+            return "자료 기준 시각을 모른다(저장 지연 지표가 없다) — 기간 끝 무렵 숫자는 모자랄 수 있다.";
+        }
+        Instant asOf = header.dataAsOf().get();
+        String at = MINUTE.format(asOf.atZone(labels.zone()));
+        if (!header.range().to().isAfter(asOf)) {
+            return "자료 기준 " + at + " — 기간 끝까지 저장된 뒤 만들었다.";
+        }
+        long seconds = Math.max(0, Duration.between(asOf, header.generatedAt()).toSeconds());
+        String delay = seconds < 60 ? "1분 안" : "최대 " + ((seconds + 59) / 60) + "분";
+        return "롤업 기준 " + at + "(" + delay + " 지연) — 그 뒤 로그는 숫자에 없다.";
+    }
+
+    /**
+     * 수신 끊김 줄(RP-R10): "기간 안 n대 수신 끊김(합계 h시간)". 기록을 시작하기 전 구간이 기간에 있으면 그렇다고 적는다 — 그 앞은
+     * 모른다(device-registry.yaml recorded_since).
+     */
+    static String outages(Header header, Labels labels) {
+        if (header.outages().isEmpty()) {
+            return "수신 끊김 기록을 읽지 못했다.";
+        }
+        var totals = header.outages().get();
+        String since = totals.recordedSince().filter(at -> at.isAfter(header.range().from()))
+                .map(at -> " — 끊김 기록은 " + MINUTE.format(at.atZone(labels.zone())) + "부터다").orElse("");
+        if (totals.deviceCount() == 0) {
+            return "기간 안 수신 끊김 없음" + since + ".";
+        }
+        return "기간 안 " + totals.deviceCount() + "대 수신 끊김(합계 " + duration(totals.totalSeconds()) + ")" + since + ".";
+    }
+
+    /** 끊긴 시간: 1시간 미만은 분, 그 위는 시간(소수 한 자리). */
+    static String duration(long seconds) {
+        if (seconds < 3600) {
+            return Math.max(1, (seconds + 59) / 60) + "분";
+        }
+        long tenths = Math.round(seconds / 360.0); // 0.1시간 단위
+        return (tenths % 10 == 0 ? String.valueOf(tenths / 10) : (tenths / 10) + "." + (tenths % 10)) + "시간";
     }
 
     private static String days(WidgetQuery.Range range, Labels labels) {
@@ -131,6 +190,9 @@ final class ReportBuilder {
         facts.add(new Fact("비교 기간 [시작, 끝)", labels.time(header.compare().from()) + " ~ "
                 + labels.time(header.compare().to())));
         facts.add(new Fact("생성 시각", SECOND.format(header.generatedAt().atZone(labels.zone()))));
+        facts.add(new Fact("수신 끊김", outages(header, labels)));
+        facts.add(new Fact("자료 기준 시각", header.dataAsOf()
+                .map(at -> SECOND.format(at.atZone(labels.zone()))).orElse("모른다")));
         for (ItemResult item : items) {
             facts.add(new Fact("항목: " + item.title(), String.join(" · ", notes(item))
                     + item.error().map(reason -> " · 만들지 못함 — " + reason).orElse("")));

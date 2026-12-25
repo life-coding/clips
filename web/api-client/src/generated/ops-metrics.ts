@@ -231,6 +231,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ops/storage/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 일별 저장 사용량 (ST-K6, H39)
+         * @description Monitor › System의 "일별 저장 사용량"(최근 30일 막대 + 하루 평균·최대). 지금 사용량·남은 일수(`IoMetrics`)만으로는
+         *     "하루에 얼마씩 쌓이는가"의 이력을 모른다 — 그 이력이다.
+         *
+         *     값 = 원본 테이블의 **일 파티션 크기 합**(ClickHouse `system.parts` 활성 part의 `bytes_on_disk`, 파티션 = `event_time`의 UTC
+         *     날). 그 날 발생한 로그가 **지금** 차지하는 디스크다(압축·병합 뒤). 롤업·상태 표(연 단위 파티션)는 날로 나눌 수 없어
+         *     `rollup_bytes`로 따로 준다. 보관 기간·디스크 상한으로 지운 날은 0이다.
+         *
+         *     평균·최대는 창 안의 **끝난 날**(오늘 UTC 제외)만으로 낸다 — 오늘은 아직 쌓이는 중이다. 저장소가 ClickHouse가 아니면 503.
+         *
+         */
+        get: operations["getStorageDailyUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/listeners": {
         parameters: {
             query?: never;
@@ -777,6 +805,15 @@ export interface components {
             store_merges_running?: components["schemas"]["Count"];
             /** @description 근실시간 저장소의 검색기 새로 고침이 실패한 누적 횟수(S18). 늘고 있으면 검색 결과가 멈춰 있을 수 있다. 해당 없으면 `null`. */
             store_refresh_failures_total?: components["schemas"]["Count"];
+            /** @description 롤업(Materialized View)이 오류를 내 **롤업에 반영되지 않은** 원본 INSERT 수(누적, 이 프로세스 기동 뒤 — H39 PA-4).
+             *     원본 저장은 멈추지 않는다: 저장 소비자는 `materialized_views_ignore_errors=1`로 INSERT하고 원본은 그대로 들어간다.
+             *     ClickHouse `system.query_views_log`에서 이 DB의 오류 행을 센다(1분마다). 늘었으면 그 시각 무렵의 롤업 숫자가 모자라다 —
+             *     `clips-ctl rollup recompute`로 원본에서 다시 만든다. 기동 직후 첫 확인 전이거나 그 표를 읽을 수 없으면(롤업이 없는
+             *     저장소 포함) `null`이다. 판정 `store.rollup_error`의 입력이다.
+             *      */
+            store_rollup_errors_total?: components["schemas"]["Count"];
+            /** @description 마지막으로 오류를 낸 롤업 MV 이름(예 `mv_stats_1m_traffic`, 알람 상세용). 오류가 없었거나 모르면 `null`. */
+            store_rollup_last_error_view?: string | null;
             store_write_bytes_per_sec?: components["schemas"]["Rate"];
             tmpfs_total_bytes?: components["schemas"]["Bytes"];
             tmpfs_used_bytes?: components["schemas"]["Bytes"];
@@ -1460,6 +1497,33 @@ export interface components {
              */
             stage: "recv" | "parse" | "journal_append" | "store_insert";
         };
+        /** 일별 저장 사용량 (ST-K6) */
+        StorageDailyUsage: {
+            /** @description 끝난 날(오늘 제외)의 평균. 끝난 날이 없으면 `null`. */
+            average_bytes: number | null;
+            /** @description 창의 날마다 한 줄, 오래된 날부터. 데이터가 없는 날도 0으로 담는다(막대 자리를 비우지 않는다). */
+            days: {
+                /** @description 그 날 원본 일 파티션 크기 합(디스크 바이트). */
+                bytes: number;
+                /**
+                 * Format: date
+                 * @description UTC 날짜(`YYYY-MM-DD`).
+                 */
+                day: string;
+                /** @description 그 날 원본 행 수. */
+                rows: number;
+            }[];
+            /** @description 끝난 날 중 최대. 없으면 `null`. */
+            max_bytes: number | null;
+            /**
+             * Format: date
+             * @description 최대인 날. 없으면 `null`.
+             */
+            max_day: string | null;
+            measured_at: components["schemas"]["Timestamp"];
+            /** @description 롤업·상태 표(날로 나눌 수 없는 연 단위 파티션)의 지금 크기 합. */
+            rollup_bytes: number;
+        };
         /** 테스트 로그 시작 */
         TestLogsAccepted: {
             count: number;
@@ -1950,6 +2014,38 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getStorageDailyUsage: {
+        parameters: {
+            query?: {
+                /** @description 창 길이(일, 오늘 포함). 기본 30. */
+                days?: number;
+            };
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 일별 사용량 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageDailyUsage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

@@ -12,6 +12,7 @@ import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.device.registry.Device;
+import dev.clipsplatform.device.registry.DeviceOutages;
 import dev.clipsplatform.device.registry.DeviceChange;
 import dev.clipsplatform.device.registry.DevicePage;
 import dev.clipsplatform.device.registry.DeviceQuery;
@@ -40,6 +41,8 @@ final class DeviceEndpoints {
 
     static final String PREFIX = "/api/v1/devices";
     static final String UNREGISTERED_PATH = PREFIX + "/unregistered";
+    /** 기간 안 장비별 끊긴 시간(H39, device-registry.yaml listDeviceOutages). */
+    static final String OUTAGES_PATH = PREFIX + "/outages";
     static final String STATUS_PATH = PREFIX + "/status";
 
     /** spec DeviceId: 1 ~ 2^53 − 1. */
@@ -106,6 +109,9 @@ final class DeviceEndpoints {
         }
         if (STATUS_PATH.equals(path) && "GET".equals(method)) {
             return Optional.of(status(request, caller));
+        }
+        if (OUTAGES_PATH.equals(path) && "GET".equals(method)) {
+            return Optional.of(outages(request, caller));
         }
         String[] parts = path.substring(PREFIX.length() + 1).split("/", -1);
         Optional<Long> id = deviceId(parts[0]);
@@ -402,6 +408,45 @@ final class DeviceEndpoints {
                 .put("history_available", dates.isPresent())
                 .put("devices", new JsonArray(new ArrayList<>(rows.subList(from, to))))
                 .put("page", Parameters.page(next))
+                .build().toJson(), caller.requestId());
+    }
+
+    /** {@code GET /api/v1/devices/outages}: 끊김 기록(OutageRecorder)의 기간 합계. 요약은 limit과 무관하게 모든 장비를 센다. */
+    private ApiResponse outages(ApiRequest request, Caller caller) {
+        List<String> problems = new ArrayList<>();
+        Optional<Instant> from = Parameters.requiredTime(request, "from", problems);
+        Optional<Instant> to = Parameters.requiredTime(request, "to", problems);
+        int limit = Parameters.limit(request, problems);
+        Set<Long> types = Parameters.integers(request, "device_type_code", 1, 4_294_967_295L, MAX_STATUS_TYPES,
+                problems);
+        if (from.isPresent() && to.isPresent() && from.get().isAfter(to.get())) {
+            problems.add("from");
+        }
+        if (!problems.isEmpty()) {
+            return Parameters.badRequest(problems, caller.requestId());
+        }
+        DeviceOutages.Totals totals = config.registry().outages().totals(caller.tenantId(), from.get(), to.get(), types,
+                clock.instant());
+        List<Json> rows = new ArrayList<>();
+        for (DeviceOutages.DeviceTotal device : totals.devices().subList(0, Math.min(limit, totals.devices().size()))) {
+            rows.add(JsonObject.builder()
+                    .put("device_id", device.deviceId())
+                    .put("name", device.name())
+                    .put("device_type_code", device.deviceTypeCode())
+                    .put("outage_seconds", device.outageSeconds())
+                    .put("outages", device.outages())
+                    .put("open", device.open())
+                    .build());
+        }
+        return OpsProblems.json(200, JsonObject.builder()
+                .put("from", from.get().toString())
+                .put("to", to.get().toString())
+                .put("stale_after_seconds", Math.max(1, staleAfter.toSeconds()))
+                .put("recorded_since", ConfigJson.time(totals.recordedSince()))
+                .put("summary", JsonObject.builder().put("devices", totals.deviceCount())
+                        .put("total_seconds", totals.totalSeconds()).build())
+                .put("devices", new JsonArray(rows))
+                .put("has_more", totals.devices().size() > limit)
                 .build().toJson(), caller.requestId());
     }
 

@@ -208,7 +208,10 @@ afterEach(() => {
 describe('보고서 위젯 해석 골든 (server와 같은 파일)', () => {
   it('보고서 탭 보드의 모든 위젯에 골든 사례가 있다', () => {
     const covered = new Set(goldens.cases.map((golden) => golden.widget));
-    const widgets = boards.flatMap((board) => board.layout.items.map((item) => item.widget));
+    // 골든은 통계 질의 해석을 고정한다 — IR이 아닌 원천(H39 장비 끊긴 시간)은 질의를 해석하지 않아 사례가 없다(server ReportGoldenTest와 같다).
+    const widgets = boards.flatMap((board) =>
+      board.layout.items.map((item) => item.widget).filter((id) => board.widgets[id]?.source.kind === 'stats'),
+    );
     expect(widgets.filter((widget) => !covered.has(widget))).toEqual([]);
   });
 

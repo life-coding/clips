@@ -13,6 +13,8 @@ dependencies {
     // 알림 채널 메일(ChannelMail)과 보고서 시스템 알람(RP-D10·D11). 같은 프로젝트의 아래 계층이다 — 새 외부 의존성이 아니다.
     "implementation"(project(":services:server:data-alerting"))
     "implementation"(project(":services:server:platform-job"))
+    // 장비 끊김 기록(H39, RP-R10): 보고서 머리 "n대 수신 끊김"과 device_outages 항목. 아래 계층(device-*)이다(ADR-0001).
+    "implementation"(project(":services:server:device-registry"))
     // 공개 면에 나온다(ReportSettings의 RenderLimits, Reports.scheduledWork의 ScheduledWork) — 조립이 같은 타입을 본다.
     "api"(project(":services:server:platform-scheduler"))
     "api"(project(":services:server:platform-report"))

@@ -66,10 +66,13 @@ class AlertRulesTest {
     }
 
     @Test
-    @DisplayName("실제 기본 알람 16개(시스템 6 + 위협 3 + 전송 4 + 보고서 2 + 감사 1)가 통과한다")
+    @DisplayName("실제 기본 알람 17개(시스템 6 + 위협 3 + 전송 4 + 보고서 2 + 감사 1 + 롤업 1)가 통과한다")
     void realContentPasses() {
         AlertRules rules = AlertRules.load(contentDir(), TestSchema.registry(), index());
-        assertEquals(16, rules.size());
+        assertEquals(17, rules.size());
+        // H39(PA-4): 롤업 오류 — 대상 process(ingest), 지나간 일이라 자동 해결하지 않는다.
+        assertEquals("store.rollup_error", rules.rules().get("sys.rollup_error").path("health").path("check").asText());
+        assertEquals(false, rules.rules().get("sys.rollup_error").path("auto_resolve").asBoolean(true));
         // A27(H38 후속): 보고서 생성·발송 실패 — 대상 report, 판정 report.failure·report.delivery_failure(README §4.33).
         for (String id : List.of("sys.report_failure", "sys.report_delivery_failure")) {
             assertEquals("report", rules.rules().get(id).path("scope").asText(), id);

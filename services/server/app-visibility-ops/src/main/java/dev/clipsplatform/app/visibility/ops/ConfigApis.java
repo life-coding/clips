@@ -32,6 +32,8 @@ final class ConfigApis implements AutoCloseable {
     private final CandidateEndpoints candidates;
     private final LogTypeEndpoints logTypes;
     private final UnmatchedStream unmatched;
+    /** 장비 끊김 기록(H39). settler 스레드 하나에서만 돈다. */
+    private final OutageRecorder outages;
     private final Supplier<Optional<CollectedSnapshot>> latest;
     /** 로그 유형 적용 결과 반영(settle) 주기 실행. 화면이 묻지 않아도 실패한 묶음을 되돌리게 한다. */
     private final ScheduledExecutorService settler = Executors.newSingleThreadScheduledExecutor(
@@ -54,6 +56,7 @@ final class ConfigApis implements AutoCloseable {
         this.testLogs = new TestLogSender(config, latest, audit, clock);
         this.listeners = new ListenerEndpoints(config, latest, changes, testLogs);
         this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, changes, clock);
+        this.outages = new OutageRecorder(OutageRecorder.Store.of(config.registry()), tables::latest, deviceStaleAfter, clock);
         this.deviceTypes = new DeviceTypeEndpoints(config, changes);
         this.candidates = new CandidateEndpoints(config, tables, audit, clock);
         this.logTypes = new LogTypeEndpoints(config, changes, clock);
@@ -68,6 +71,9 @@ final class ConfigApis implements AutoCloseable {
         tables.start();
         unmatched.start();
         settler.scheduleWithFixedDelay(this::settleQuietly, SETTLE_INTERVAL.toMillis(), SETTLE_INTERVAL.toMillis(),
+                TimeUnit.MILLISECONDS);
+        // 끊김 기록은 장비별 수신 표 주기(5초)와 같은 간격이면 충분하다 — 표가 그보다 자주 바뀌지 않는다.
+        settler.scheduleWithFixedDelay(this::recordOutagesQuietly, SETTLE_INTERVAL.toMillis(), SETTLE_INTERVAL.toMillis(),
                 TimeUnit.MILLISECONDS);
     }
 
@@ -88,6 +94,15 @@ final class ConfigApis implements AutoCloseable {
         } catch (RuntimeException e) {
             // 주기 실행이 예외로 끝나면 다시 돌지 않는다(ScheduledExecutorService). 남기고 다음 주기에 다시 한다.
             LOG.log(System.Logger.Level.WARNING, "로그 유형 적용 결과를 반영하지 못했다: {0}", e.getClass().getName());
+        }
+    }
+
+    private void recordOutagesQuietly() {
+        try {
+            outages.tick();
+        } catch (RuntimeException e) {
+            // 주기 실행이 예외로 끝나면 다시 돌지 않는다. 남기고 다음 주기에 다시 한다.
+            LOG.log(System.Logger.Level.WARNING, "장비 끊김 기록 회차가 실패했다: {0}", e.getClass().getName());
         }
     }
 

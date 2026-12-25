@@ -98,6 +98,8 @@ public final class ContentBoards {
 
     /** 알람 원천의 종류 이름(widget.schema.json {@code AlertsSource}, README §4.35). */
     private static final String ALERTS = "alerts";
+    /** 장비 끊긴 시간 원천(H39, spec/content/widget.schema.json DeviceOutagesSource). */
+    private static final String DEVICE_OUTAGES = "device_outages";
 
     /** 알람 원천 {@code handling_state}를 생략했을 때 = 열린 알람(alerting.yaml {@code HandlingState} 중 해결 전, README §4.35). */
     private static final JsonArray OPEN_ALERT_STATES = JsonArray.of(
@@ -958,6 +960,12 @@ public final class ContentBoards {
                 src.find("state").ifPresent(state -> query.put("state", state));
                 query.put("limit", number(src, "limit", where + ".source"));
                 expanded = JsonObject.builder().put("kind", kind).put("query", query.build()).build();
+                basis = Optional.empty();
+                main = Query.deviceStatus();
+            } else if (kind.equals(DEVICE_OUTAGES)) {
+                // H39: 장비 끊긴 시간 원천(content.yaml DeviceOutagesWidgetSource) — IR이 아니다. 화면이 기간·보기의 유형을 더한다.
+                JsonObject query = JsonObject.builder().put("limit", number(src, "limit", where + ".source")).build();
+                expanded = JsonObject.builder().put("kind", kind).put("query", query).build();
                 basis = Optional.empty();
                 main = Query.deviceStatus();
             } else if (kind.equals(ALERTS)) {

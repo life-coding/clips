@@ -44,6 +44,7 @@ public final class DeviceRegistry {
     private final Clock clock;
     private final int maxDevices;
     private final DeviceTokens tokens = new DeviceTokens();
+    private final DeviceOutages outages;
 
     /**
      * @param dataSource device 스키마가 있는 DB. 마이그레이션은 {@link DeviceSchema#migrate}로 먼저 한다
@@ -63,6 +64,12 @@ public final class DeviceRegistry {
         this.references = references;
         this.clock = clock;
         this.maxDevices = maxDevices;
+        this.outages = new DeviceOutages(dataSource);
+    }
+
+    /** 장비 수신 끊김 기록(H39, RP-R10). 같은 DB의 device 스키마다. */
+    public DeviceOutages outages() {
+        return outages;
     }
 
     /**

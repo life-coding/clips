@@ -80,7 +80,9 @@ function filterColumns(action: ContentAction, target: ClickTarget, context: Plan
 }
 
 function peekPlan(action: ContentAction, target: ClickTarget, context: PlanContext): PlannedAction | null {
-  const column = action.column ?? target.column ?? Object.keys(target.row).find((name) => context.fields.get(name)?.entity != null) ?? null;
+  // 누른 칸이 필드 칸이 아니면(건수 같은 수 칸) 그 행의 첫 개체 칸 — 표의 수를 눌러도 그 행의 개체가 열린다.
+  const clicked = target.column !== null && context.fields.has(target.column) ? target.column : null;
+  const column = action.column ?? clicked ?? Object.keys(target.row).find((name) => context.fields.get(name)?.entity != null) ?? null;
   if (column === null) return null;
   const entity = action.entity ?? context.fields.get(column)?.entity ?? null;
   if (entity === null) return null;
@@ -181,7 +183,18 @@ function tilePills(ref: string | null, filter: Record<string, unknown>): PillDra
 export function defaultPlan(target: ClickTarget, context: PlanContext, plans: readonly PlannedAction[] = planActions(target, context)): PlannedAction | null {
   const kind = context.widget.interaction?.defaults[target.place] ?? null;
   if (kind === null) return null;
+  if (kind === 'peek' && target.place === 'value' && isCategoryColumn(target.column, context)) {
+    // README §4.18(G7·SS-D22): 개체 값은 옆 패널, 범주 값(장비 유형·심각도·국가)은 거르기. 콘텐츠는 위젯마다 기본 하나라 칸 구분은 화면이 한다.
+    return plans.find((plan) => plan.kind === 'filter') ?? null;
+  }
   return plans.find((plan) => plan.kind === kind) ?? null;
+}
+
+/** 범주 칸: 알약이 되는 필드 칸인데 개체 사전에 없는 것(장비 유형·심각도·국가·조치). 칸을 모르면(막대 조각 등) 범주로 보지 않는다. */
+export function isCategoryColumn(column: string | null, context: Pick<PlanContext, 'fields'>): boolean {
+  if (column === null) return false;
+  const field = context.fields.get(column);
+  return field !== undefined && field.entity == null;
 }
 
 /** 이동하는 동작(새 탭으로 열 수 있는 것) 중 첫 것: `open` → `search` 순(Ctrl/가운데 누르기). */

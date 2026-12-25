@@ -147,6 +147,23 @@ public final class QueryApi {
     }
 
     /**
+     * 자료 기준 시각(통계 meta {@code data_as_of}, H39 PA-5). 응답마다 부른다 — 이미 모아 둔 값을 옮기기만 해야 한다. 기본은
+     * "모른다"(운영 수집기가 없는 구성·시험).
+     */
+    private final java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<Optional<java.time.Instant>>>
+            dataAsOf = new java.util.concurrent.atomic.AtomicReference<>(Optional::empty);
+
+    /**
+     * 자료 기준 시각 공급자를 꽂는다. 조립(bootstrap)이 운영 수집기(store 소비자 지연)를 연 뒤 한 번 부른다 — 수집기는 이 API보다
+     * 늦게 서므로 생성자로 받지 않는다.
+     *
+     * @param supplier 지금 시각 − store 소비자 지연. 모르면 빈 값. 여러 요청 스레드가 함께 부른다 — 스레드 안전해야 한다
+     */
+    public void useDataFreshness(java.util.function.Supplier<Optional<java.time.Instant>> supplier) {
+        dataAsOf.set(java.util.Objects.requireNonNull(supplier, "supplier"));
+    }
+
+    /**
      * 내보내기·작업 엔드포인트를 꽂는다. 조립(bootstrap)이 PostgreSQL을 확인한 뒤 한 번 부른다.
      *
      * <p>왜 생성자가 아닌가: 작업 저장소는 PostgreSQL이 있어야 만들 수 있고, 그 판단은 조립이 한다.
@@ -449,7 +466,7 @@ public final class QueryApi {
         StringBuilder out = new StringBuilder(RESPONSE_BUFFER_HINT);
         StatsResponseWriter.write(out,
                 executor.aggregate(parsed.query(), caller, ExecutionOptions.ofEngine(parsed.engine())),
-                caller.requestId());
+                caller.requestId(), dataAsOf.get().get());
         return ApiResponse.json(out.toString(), caller.requestId());
     }
 

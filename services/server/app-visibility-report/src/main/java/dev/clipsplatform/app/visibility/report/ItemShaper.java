@@ -39,7 +39,8 @@ final class ItemShaper {
                 .filter("previous_period"::equals).isPresent();
         return switch (kind) {
             case "stat" -> stat(widget, viz, data, comparing);
-            case "top_table" -> table(viz, data);
+            // 목록(list)은 칸 목록이 순위 표와 같은 모양이다 — 보고서에서는 같은 표로 그린다(H39 장비 끊긴 시간).
+            case "top_table", "list" -> table(viz, data);
             case "line", "stacked_bar" -> series(kind, viz, data);
             default -> throw new WidgetRunner.UnsupportedWidget("보고서는 아직 이 그리는 법(" + kind + ")을 그리지 못한다");
         };

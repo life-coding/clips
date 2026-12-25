@@ -30,7 +30,7 @@ const MAX_SHARE = 0.4;
 export const MAX_DRAWER_STACK = 5;
 
 export interface DrawerEntry extends PeekRef {
-  /** 누른 칸의 필드(“이 값만 보기”에 쓴다). 주소에서 다시 열면 모른다. */
+  /** 누른 칸의 필드(“이 값으로 거르기”에 쓴다). 주소에서 다시 열면 모른다. */
   readonly field?: string;
   /** 표의 `↑` `↓`로 넘어온 개체(J17) — 초점은 표에 남긴다(패널 제목으로 옮기면 다음 `↓`가 표에 닿지 않는다). */
   readonly stepped?: boolean;
@@ -51,7 +51,7 @@ export interface EntityDrawerProps {
   readonly entity: ContentEntity;
   readonly depth: number;
   readonly parentRange: BoardRange;
-  /** 보던 화면이 알약으로 쓸 수 있는 필드(“이 값만 보기” 단추·패널 안 거르기를 켤지). */
+  /** 보던 화면이 알약으로 쓸 수 있는 필드(“이 값으로 거르기” 단추·패널 안 거르기를 켤지). */
   readonly parentFields: ReadonlySet<string>;
   readonly labeler: Labeler;
   readonly boardTitles: ReadonlyMap<string, string>;
@@ -123,7 +123,7 @@ export function EntityDrawer(props: EntityDrawerProps) {
   const index = entry.index ?? -1;
   const stepping = props.onStep !== undefined && siblingCount > 1 && index >= 0;
 
-  // “이 값만 보기”: 누른 칸의 필드, 모르면 개체 필드 중 보던 화면이 쓸 수 있는 첫 것. 넓히지 않는다(§4.20).
+  // “이 값으로 거르기”: 누른 칸의 필드, 모르면 개체 필드 중 보던 화면이 쓸 수 있는 첫 것. 넓히지 않는다(§4.20).
   const filterField = entry.field !== undefined && parentFields.has(entry.field) ? entry.field : entity.fields.find((field) => parentFields.has(field)) ?? null;
   const literal = toLiteral(entity.type, entry.value);
   const searchLink = useMemo(() => {
@@ -200,6 +200,18 @@ export function EntityDrawer(props: EntityDrawerProps) {
             </button>
           </span>
         )}
+        {/* J46(G7): 값 누르기의 기본이 옆 패널이 되어도 예전 기본(보던 화면 거르기)이 한 번에 되게 머리에 둔다. 보던 화면이 못 거르는 필드면 숨긴다. */}
+        {filterField !== null && (
+          <button
+            type="button"
+            className="cb-iconbutton cb-drawer__filter"
+            title={`보던 화면을 ${entry.value}(으)로 거른다 — 알약으로 더한다`}
+            onClick={() => onFilter(filterField, entry.value, 'eq')}
+          >
+            <Icon name="filter" size="sm" />
+            <span>이 값으로 거르기</span>
+          </button>
+        )}
         <button type="button" className="cb-iconbutton" onClick={onClose} aria-label="옆 패널 닫기 (Esc)" title="닫기 (Esc)">
           <Icon name="x" size="sm" />
         </button>
@@ -223,15 +235,6 @@ export function EntityDrawer(props: EntityDrawerProps) {
         )}
       </div>
       <footer className="cb-drawer__foot">
-        <button
-          type="button"
-          className="ds-button ds-button--secondary"
-          disabled={filterField === null}
-          title={filterField === null ? '보던 화면이 이 개체의 필드로 거르지 못한다' : `보던 화면을 ${entry.value}로 거른다`}
-          onClick={() => filterField !== null && onFilter(filterField, entry.value, 'eq')}
-        >
-          이 값만 보기
-        </button>
         {searchLink !== null && (
           <a className="ds-button ds-button--secondary" href={searchLink}>
             검색에서 열기

@@ -20,8 +20,11 @@ import java.util.List;
  */
 public final class AttackSource {
 
-    /** 원천 레코드의 카테고리(sources.json {@code record_category}). */
-    public static final String RECORD_CATEGORY = "ddos";
+    /**
+     * 원천 레코드의 카테고리. spec/ir/sources.json {@code attacks.record_category}에서 읽는다(AN-K3 — 장비 지식을 코드에 두지 않는다,
+     * H39). 지금 값은 {@code ddos}다.
+     */
+    public static final String RECORD_CATEGORY = SourceDefaults.attackRecordCategory();
     /** 연결된 탐지 레코드의 카테고리(README §3.3 "연결된 탐지 레코드", S9). */
     public static final String LINKED_CATEGORY = "threat";
 

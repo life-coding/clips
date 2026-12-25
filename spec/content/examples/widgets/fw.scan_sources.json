@@ -64,10 +64,11 @@
     "row_filter": { "column": "scan_kind", "in": ["port_scan", "host_sweep", "wide_probe"] }
   },
   "drilldown": {
-    "default": "filter",
+    "default": "peek",
     "actions": [
       { "kind": "filter", "columns": ["src_ip"] },
       { "kind": "exclude", "columns": ["src_ip"] },
+      { "kind": "peek", "column": "src_ip" },
       { "kind": "search" }
     ],
     "target": { "screen": "search" },

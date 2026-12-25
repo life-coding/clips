@@ -87,8 +87,10 @@ record ResponseMeta(
      *
      * @param fromRollup 롤업에서 답했는지. 롤업 개념이 없는 엔진은 비어 있고 {@code null}로 나간다
      * @param rollupInterval 쓴 롤업 단위. 안 썼으면 비어 있다
+     * @param dataAsOf 자료 기준 시각(응답 시각 − store 소비자 지연, H39). 모르면 비어 있고 응답에서 생략한다 — 0 지연으로 보이지 않게
      */
-    void writeStatsTo(JsonWriter writer, Optional<Boolean> fromRollup, Optional<String> rollupInterval) {
+    void writeStatsTo(JsonWriter writer, Optional<Boolean> fromRollup, Optional<String> rollupInterval,
+            Optional<java.time.Instant> dataAsOf) {
         writer.beginObject();
         writeMembers(writer);
         if (fromRollup.isPresent()) {
@@ -100,6 +102,9 @@ record ResponseMeta(
             writer.name("rollup_interval").writeString(rollupInterval.get());
         } else {
             writer.name("rollup_interval").writeNull();
+        }
+        if (dataAsOf.isPresent()) {
+            writer.name("data_as_of").writeString(IrWriter.format(dataAsOf.get()));
         }
         writer.endObject();
     }

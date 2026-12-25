@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:a1d52179dc40842444361d8def779e7a4752786f92dd2803a1763d4e262457c9",
+  "pack_version": "sha256:f10d58781f607cab2b66a17ec3ee358a858133df8cec555841eb1378fe9c7120",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -359,7 +359,7 @@
       },
       "refresh_s": 0,
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -856,7 +856,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -947,7 +947,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -1416,7 +1416,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -1720,7 +1720,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -2514,7 +2514,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -2637,7 +2637,7 @@
         "rank_change": true
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -2859,7 +2859,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -3335,7 +3335,7 @@
         "series": "threat_zone"
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "time_zoom"
@@ -3492,6 +3492,10 @@
             "columns": [
               "zone"
             ]
+          },
+          {
+            "kind": "peek",
+            "column": "zone"
           },
           {
             "kind": "search"
@@ -3999,7 +4003,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -4075,7 +4079,7 @@
         "series": "proto"
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -4150,7 +4154,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -4261,7 +4265,7 @@
         "series": "device_id"
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "time_zoom"
@@ -5154,7 +5158,7 @@
       },
       "refresh_s": 30,
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -5261,7 +5265,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -5471,7 +5475,7 @@
         "series": "action"
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -5596,7 +5600,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "time_zoom"
@@ -6309,7 +6313,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -6391,7 +6395,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -6723,7 +6727,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -7474,7 +7478,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -7743,7 +7747,7 @@
         "series": "device_id"
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "time_zoom"
@@ -7973,7 +7977,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -8352,7 +8356,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -8569,7 +8573,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -8717,7 +8721,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -8907,7 +8911,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -9067,7 +9071,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -9593,7 +9597,7 @@
         "series": "device_id"
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "time_zoom"
@@ -9867,7 +9871,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -10389,7 +10393,7 @@
         }
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -10557,7 +10561,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -10639,7 +10643,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -10762,7 +10766,7 @@
         "rank_change": true
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -10846,7 +10850,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -11341,7 +11345,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -11498,7 +11502,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -11588,6 +11592,51 @@
             "kind": "peek",
             "column": "device_id"
           },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
+        "target": {
+          "screen": "monitor.devices"
+        }
+      }
+    },
+    "report.device_outages": {
+      "$comment": "보고서 장비 가용성(작업 H39, docs/spec/report.md RP-R10): 기간 안 장비별 수신 끊긴 시간. IR이 아니라 끊김 기록 API(device-registry.yaml listDeviceOutages)다 — 화면 기간을 from·to로, 보기의 장비 유형을 device_type_code로 넘긴다(README §4.2). 보고서 머리의 'n대 수신 끊김(합계 h시간)'과 같은 값이다(RP-R12). 끊김 = 마지막 수신 뒤 stale_after(기본 300초)가 지난 구간.",
+      "version": "v0",
+      "id": "report.device_outages",
+      "spec_ref": "RP-R10",
+      "title": "장비별 수신 끊긴 시간",
+      "question": "기간 안에 로그가 끊긴 장비는? 얼마나 오래?",
+      "group": "any",
+      "source": {
+        "kind": "device_outages",
+        "limit": 20
+      },
+      "viz": {
+        "kind": "list",
+        "columns": [
+          {
+            "column": "name",
+            "label": "장비"
+          },
+          {
+            "column": "outage_seconds",
+            "label": "끊긴 시간",
+            "unit": "seconds",
+            "bar": true
+          },
+          {
+            "column": "outages",
+            "label": "끊김 수",
+            "unit": "count"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "open",
+        "actions": [
           {
             "kind": "open",
             "label": "장비 수신 상태(Devices)"
@@ -12006,7 +12055,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -12360,7 +12409,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -12506,7 +12555,7 @@
         "rank_change": true
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -12660,7 +12709,7 @@
         "rank_change": true
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -12782,7 +12831,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -13031,7 +13080,7 @@
         ]
       },
       "drilldown": {
-        "default": "filter",
+        "default": "peek",
         "actions": [
           {
             "kind": "filter",
@@ -15589,6 +15638,13 @@
             "widget": "report.device_daily_logs",
             "x": 0,
             "y": 16,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "report.device_outages",
+            "x": 0,
+            "y": 20,
             "w": 12,
             "h": 4
           }

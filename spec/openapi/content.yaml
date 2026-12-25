@@ -44,6 +44,7 @@ info:
     | `search` | `POST /api/v1/logs/search` (data-query.yaml) |
     | `device_status` | `GET /api/v1/devices/status` (device-registry.yaml) |
     | `alerts` | `GET /api/v1/alerts` (alerting.yaml `listAlerts` — CC1, A27). 요청 = `queries`마다 하나(룰마다 하나) |
+    | `device_outages` | `GET /api/v1/devices/outages` (device-registry.yaml `listDeviceOutages` — H39). 화면 기간을 `from`·`to`로, 보기의 유형을 `device_type_code`로 |
 
     이유는 spec/content/README.md §6에 있다. 요약: 사용자 결정 SC-D6, 실행 경로가 하나라서 권한·상한·측정값
     (`meta.took_ms`·`from_rollup`)·엔진 비교가 그대로 따라온다, 위젯 실행 경로는 결국 `stats/query`를
@@ -1107,6 +1108,7 @@ components:
         - $ref: '#/components/schemas/SearchWidgetSource'
         - $ref: '#/components/schemas/DeviceStatusWidgetSource'
         - $ref: '#/components/schemas/AlertsWidgetSource'
+        - $ref: '#/components/schemas/DeviceOutagesWidgetSource'
       discriminator:
         propertyName: kind
         mapping:
@@ -1114,6 +1116,7 @@ components:
           search: '#/components/schemas/SearchWidgetSource'
           device_status: '#/components/schemas/DeviceStatusWidgetSource'
           alerts: '#/components/schemas/AlertsWidgetSource'
+          device_outages: '#/components/schemas/DeviceOutagesWidgetSource'
 
     StatsWidgetSource:
       type: object
@@ -1192,6 +1195,28 @@ components:
               enum: [receiving, stale, never, unknown]
             limit:
               description: 1~1000(device-registry.yaml 상한, spec/content/README.md §4.13 — 숫자 타일이 건수를 센다). 목록은 100 이하를 권한다. S11-IA에서 100 → 1000으로 콘텐츠 형식과 맞췄다(J14가 찾은 어긋남).
+              type: integer
+              minimum: 1
+              maximum: 1000
+
+    DeviceOutagesWidgetSource:
+      title: 장비 끊긴 시간 원천(펼친 것) — H39, RP-R10
+      description: |
+        `GET /api/v1/devices/outages`(device-registry.yaml `listDeviceOutages`)의 질의 인자. 화면 기간을 `from`·`to`로 더하고, 장비 유형
+        보기의 `global`이 아닌 자리에서는 보기의 유형을 `device_type_code`로 넣는다(`device_status`와 같다). 결과 칸은 `DeviceOutage`의 속성이다.
+      type: object
+      additionalProperties: false
+      required: [kind, query]
+      properties:
+        kind:
+          type: string
+          const: device_outages
+        query:
+          type: object
+          additionalProperties: false
+          required: [limit]
+          properties:
+            limit:
               type: integer
               minimum: 1
               maximum: 1000

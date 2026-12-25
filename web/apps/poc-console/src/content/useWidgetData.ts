@@ -17,6 +17,7 @@ import {
   ApiError,
   PROBLEM_TYPES,
   listAlerts,
+  listDeviceOutages,
   listDeviceReceiveStatus,
   queryStats,
   type Alert,
@@ -318,6 +319,13 @@ async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<Widg
     }
     case 'alerts':
       return fetchAlerts(widget.source, inputs, range, signal);
+    case 'device_outages': {
+      // H39: 화면 기간을 from·to로, 보기의 유형(§4.2 7번)을 device_type_code로. 다른 조건은 그 API에 없다.
+      const codes = inputs.slot?.typeCodes ?? [];
+      const filter = { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString(), limit: widget.source.query.limit, ...(codes.length === 0 ? {} : { deviceTypeCodes: codes }) };
+      const response = await queue.run(`device_outages:${JSON.stringify(filter)}`, (taskSignal) => listDeviceOutages(filter, { signal: taskSignal }), signal);
+      return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: response.has_more };
+    }
     default: {
       const exhaustive: never = widget.source;
       throw new Error(`모르는 원천: ${String(exhaustive)}`);

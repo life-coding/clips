@@ -69,6 +69,16 @@ final class ReportAssembly implements AutoCloseable {
         return reports.api();
     }
 
+    /** 보고서 머리의 수신 끊김·device_outages 항목(H39, RP-R10) — 장비 대장의 끊김 기록. */
+    void useDeviceOutages(dev.clipsplatform.device.registry.DeviceOutages outages) {
+        reports.useDeviceOutages(outages);
+    }
+
+    /** 보고서 머리의 자료 기준 시각(H39) — store 소비자 지연. 운영 수집기(OpsApi.storeLag)를 넘긴다. */
+    void useDataFreshness(java.util.function.Supplier<java.util.Optional<Duration>> storeLag) {
+        reports.useDataFreshness(storeLag);
+    }
+
     /**
      * 보고서 API의 사용자. 로그인한 주체가 있으면 그 사람, 없으면(개발 우회) 기본 테넌트의 관리자(알람 Operator.development와 같다).
      * 읽기 관리자는 바꾸지 못한다(RP-D8 — 필터가 이미 막았다, 모듈이 한 번 더 본다).

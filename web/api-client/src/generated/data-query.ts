@@ -1369,6 +1369,13 @@ export interface components {
          *
          */
         StatsMeta: components["schemas"]["ExecutionMetaBase"] & {
+            /** @description **자료 기준 시각**(선택, H39 — MG PA-5·P4). 이 응답의 숫자가 반영한 저장 자료의 끝이다: 응답 시각 − 저장 소비자(`store`)
+             *     지연(ops-metrics.yaml `ConsumerLag.lag_seconds`의 최대). 이보다 늦게 발생한 로그는 아직 저장되지 않아 숫자에 없다.
+             *     롤업은 원본 INSERT와 함께 채워지므로(MV) 롤업·원본 모두 같은 값이다 — 롤업 숫자의 **최대 지연** = 응답 시각 − 이 값.
+             *     요청 범위의 끝이 이 시각보다 이르면 그 범위는 다 저장된 것이다. 지연을 모르면(운영 수집기가 없거나 store 소비자 지표가
+             *     없다) `null`이거나 생략한다 — 0 지연으로 보지 않는다. 롤업 오류(`store.rollup_error`)로 빠진 구간은 이 값이 알려 주지 않는다.
+             *      */
+            data_as_of?: components["schemas"]["Timestamp"] | null;
             /** @description 롤업(Materialized View)에서 답했으면 `true`, 원본 테이블을 훑었으면 `false`.
              *     알 수 없으면 `null` (Lucene처럼 롤업 개념이 없는 엔진).
              *      */

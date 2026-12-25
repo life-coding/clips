@@ -7,6 +7,7 @@ package dev.clipsplatform.app.visibility.report;
 import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.device.registry.DeviceOutages;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -45,10 +46,36 @@ final class ReportGenerator {
     private final int parallel;
     private final Clock clock;
 
+    /** store 소비자 지연. 머리의 자료 기준 시각(= 생성 시각 − 지연)을 만든다(H39, RP-R10). */
+    private final java.util.function.Supplier<Optional<java.time.Duration>> storeLag;
+
     ReportGenerator(Labels labels, int parallel, Clock clock) {
+        this(labels, parallel, clock, Optional::empty);
+    }
+
+    /** 기간 → 장비 끊김 합계(H39, RP-R10). 기록이 없는 구성(PostgreSQL 없음·시험)은 빈 값을 돌려준다. */
+    @FunctionalInterface
+    interface Outages {
+        Optional<DeviceOutages.Totals> totals(WidgetQuery.Range range);
+    }
+
+    private final Outages outages;
+
+    ReportGenerator(Labels labels, int parallel, Clock clock,
+            java.util.function.Supplier<Optional<java.time.Duration>> storeLag) {
+        this(labels, parallel, clock, storeLag, NO_OUTAGES);
+    }
+
+    /** 끊김 기록이 없는 구성(PostgreSQL 없음·시험). 그 항목은 실패가 아니라 "쓸 수 없음"이다. */
+    static final Outages NO_OUTAGES = range -> Optional.empty();
+
+    ReportGenerator(Labels labels, int parallel, Clock clock,
+            java.util.function.Supplier<Optional<java.time.Duration>> storeLag, Outages outages) {
         this.labels = labels;
         this.parallel = parallel;
         this.clock = clock;
+        this.storeLag = storeLag;
+        this.outages = outages;
     }
 
     /**
@@ -60,6 +87,10 @@ final class ReportGenerator {
             WidgetRunner.Stats stats, java.util.function.BooleanSupplier cancelled) throws InterruptedException {
         WidgetQuery.Range compare = ReportPeriods.compare(range, labels.zone());
         Instant generatedAt = clock.instant();
+        // 질의 전에 잰다 — 항목들이 읽는 자료는 적어도 이 시각까지 저장된 것이다(질의 중에 더 들어올 수 있어 보수적이다).
+        Optional<Instant> dataAsOf = storeLag.get().map(generatedAt::minus);
+        // 끊김 합계는 보고서 하나에 한 번 묻는다 — 머리와 device_outages 항목이 같은 값을 쓴다(RP-R12).
+        Optional<DeviceOutages.Totals> outageTotals = outageTotals(range);
         List<JsonObject> widgets = template.widgets().stream()
                 .filter(widget -> !disabled.contains(Js.text(widget, "id").orElse(""))).toList();
         List<Future<ReportBuilder.ItemResult>> futures = new ArrayList<>();
@@ -68,7 +99,7 @@ final class ReportGenerator {
         try {
             for (JsonObject widget : widgets) {
                 futures.add(pool.submit(() -> cancelled.getAsBoolean() ? skipped(widget)
-                        : item(widget, range, compare, stats)));
+                        : item(widget, range, compare, stats, outageTotals)));
             }
             List<ReportBuilder.ItemResult> items = new ArrayList<>();
             for (Future<ReportBuilder.ItemResult> future : futures) {
@@ -87,7 +118,7 @@ final class ReportGenerator {
             int failed = (int) items.stream().filter(item -> item.view().isEmpty()
                     && !item.error().filter(UNAVAILABLE::equals).isPresent()).count();
             ReportBuilder.Header header = new ReportBuilder.Header(template.title(), template.id(), template.version(),
-                    range, compare, generatedAt);
+                    range, compare, generatedAt, dataAsOf, outageTotals);
             return new Generated(ReportBuilder.build(header, items, labels), items, attempted, failed);
         } finally {
             pool.shutdownNow();
@@ -97,8 +128,18 @@ final class ReportGenerator {
     /** 쓸 수 없는 항목(콘텐츠 availability unavailable)의 이유. 생성 실패로 세지 않는다. */
     static final String UNAVAILABLE = "이 항목은 지금 쓸 수 없다(필요한 필드·기능이 없다)";
 
+    private Optional<DeviceOutages.Totals> outageTotals(WidgetQuery.Range range) {
+        try {
+            return outages.totals(range);
+        } catch (dev.clipsplatform.device.registry.RegistryStorageException e) {
+            // 끊김 기록을 못 읽어도 보고서는 만든다 — 머리에 "모른다"로 적고 그 항목만 실패로 둔다.
+            LOG.log(System.Logger.Level.WARNING, "장비 끊김 기록을 읽지 못했다: {0}", e.getClass().getName());
+            return Optional.empty();
+        }
+    }
+
     private ReportBuilder.ItemResult item(JsonObject widget, WidgetQuery.Range range, WidgetQuery.Range compare,
-            WidgetRunner.Stats stats) {
+            WidgetRunner.Stats stats, Optional<DeviceOutages.Totals> outageTotals) {
         String id = Js.text(widget, "id").orElse("unknown");
         String title = Js.text(widget, "title").orElse(id);
         String question = Js.text(widget, "question").orElse("");
@@ -109,8 +150,13 @@ final class ReportGenerator {
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.empty(), Optional.of(UNAVAILABLE),
                     Optional.empty(), false);
         }
+        if (isOutages(widget) && outages == NO_OUTAGES) {
+            return new ReportBuilder.ItemResult(id, title, question, basis, Optional.empty(), Optional.of(UNAVAILABLE),
+                    Optional.empty(), false);
+        }
         try {
-            WidgetData data = WidgetRunner.run(widget, range, compare, stats);
+            WidgetData data = isOutages(widget) ? outageData(widget, range, outageTotals)
+                    : WidgetRunner.run(widget, range, compare, stats);
             ItemView view = ItemShaper.shape(widget, data);
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.of(view), Optional.empty(),
                     data.rollupInterval(), data.truncated());
@@ -122,6 +168,41 @@ final class ReportGenerator {
                     Optional.of(e.getMessage()), Optional.empty(), false);
         }
     }
+
+    private static boolean isOutages(JsonObject widget) {
+        return Js.optionalObject(widget, "source").flatMap(source -> Js.text(source, "kind"))
+                .filter(DEVICE_OUTAGES::equals).isPresent();
+    }
+
+    /** 원천 device_outages(content.yaml DeviceOutagesWidgetSource) → 표 행. 칸 이름은 device-registry.yaml DeviceOutage. */
+    private static WidgetData outageData(JsonObject widget, WidgetQuery.Range range,
+            Optional<DeviceOutages.Totals> totals) throws WidgetRunner.UnsupportedWidget {
+        if (totals.isEmpty()) {
+            throw new WidgetRunner.UnsupportedWidget("장비 끊김 기록을 읽을 수 없다");
+        }
+        long limit = Js.optionalObject(widget, "source").flatMap(source -> Js.optionalObject(source, "query"))
+                .flatMap(query -> query.find("limit")).filter(dev.clipsplatform.data.query.json.JsonNumber.class::isInstance)
+                .map(value -> ((dev.clipsplatform.data.query.json.JsonNumber) value).longValue()).orElse(100L);
+        List<java.util.Map<String, Object>> rows = new ArrayList<>();
+        for (DeviceOutages.DeviceTotal device : totals.get().devices()) {
+            if (rows.size() >= limit) {
+                break;
+            }
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("device_id", device.deviceId());
+            row.put("name", device.name());
+            row.put("device_type_code", device.deviceTypeCode());
+            row.put("outage_seconds", device.outageSeconds());
+            row.put("outages", (long) device.outages());
+            row.put("open", device.open());
+            rows.add(row);
+        }
+        return new WidgetData(rows, Optional.empty(), Optional.empty(), range,
+                totals.get().devices().size() > limit, Optional.empty());
+    }
+
+    /** 장비 끊긴 시간 원천 이름(spec/content/widget.schema.json DeviceOutagesSource). */
+    static final String DEVICE_OUTAGES = "device_outages";
 
     private static ReportBuilder.ItemResult skipped(JsonObject widget) {
         String id = Js.text(widget, "id").orElse("unknown");

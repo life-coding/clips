@@ -65,13 +65,14 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["stats", "search", "device_status", "alerts"] }
+        "kind": { "enum": ["stats", "search", "device_status", "alerts", "device_outages"] }
       },
       "oneOf": [
         { "$ref": "#/$defs/StatsSource" },
         { "$ref": "#/$defs/SearchSource" },
         { "$ref": "#/$defs/DeviceStatusSource" },
-        { "$ref": "#/$defs/AlertsSource" }
+        { "$ref": "#/$defs/AlertsSource" },
+        { "$ref": "#/$defs/DeviceOutagesSource" }
       ]
     },
 
@@ -225,6 +226,23 @@
         },
         "limit": {
           "description": "1~1000(common.yaml `Limit` 상한). 숫자 타일·막대(`row_count`)는 받은 행을 세므로 넉넉히 둔다 — 응답 `page.has_more`면 화면은 \"N+\"로 적는다(README §4.13과 같다). 목록은 100 이하를 권한다.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+
+    "DeviceOutagesSource": {
+      "title": "장비 끊긴 시간 — GET /api/v1/devices/outages (H39, RP-R10)",
+      "description": "IR이 아니다. 기간 안 장비별 수신 끊긴 시간(device-registry.yaml `listDeviceOutages`)을 읽는다. **화면 기간**을 API 인자 `from`·`to`로 넘기고, 보기의 장비 유형(README §4.2 7번)을 `device_type_code`로 넘긴다. 장비 고르개·인자·알약·`filter`는 적용하지 않는다(그 API에 그런 인자가 없다). 결과 칸은 `DeviceOutage`의 속성(`device_id`·`name`·`device_type_code`·`outage_seconds`·`outages`·`open`)이다. 목록(`list`)·막대(`bar`)로 그린다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "limit"],
+      "properties": {
+        "kind": { "const": "device_outages" },
+        "limit": {
+          "description": "1~1000. 끊긴 시간이 긴 장비부터.",
           "type": "integer",
           "minimum": 1,
           "maximum": 1000

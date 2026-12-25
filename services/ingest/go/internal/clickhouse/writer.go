@@ -239,13 +239,7 @@ func (w *Writer) Info() store.Info {
 // EnsureSchema는 create.sql을 문 하나씩 적용한다(모두 IF NOT EXISTS라 매번 돌려도 된다).
 // 문 나누기 규칙은 README §2: '--'로 시작하는 줄을 버리고 ";\n"으로 가른다.
 func (w *Writer) EnsureSchema(ctx context.Context, ddl string) error {
-	var kept []string
-	for _, line := range strings.Split(strings.ReplaceAll(ddl, "\r\n", "\n"), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-			kept = append(kept, line)
-		}
-	}
-	for _, stmt := range strings.Split(strings.Join(kept, "\n"), ";\n") {
+	for _, stmt := range splitStatements(ddl) {
 		if strings.TrimSpace(stmt) == "" {
 			continue
 		}
@@ -525,6 +519,11 @@ func (w *Writer) insert(ctx context.Context, t *table, stream, gen string, body 
 	// 옛 Journal의 경계·건수가 같은 배치로 걸러지지 않는다(store-writer.md §4.7, C7).
 	q.Set("insert_deduplication_token", fmt.Sprintf("%s:%s:%s:%d:%d:%d", stream, gen, t.name, w.firstOff[t], w.lastOff[t], n))
 	q.Set("deduplicate_blocks_in_dependent_materialized_views", "1")
+	// 원본 저장이 롤업보다 우선이다(H39 PA-4, lead 결정 2026-12-26). 기본값에서는 MV 하나의 오류(형 변환 실패 등)가 INSERT를
+	// 실패시키고, 같은 배치를 되풀이해 보내도 같은 오류가 나 저장 소비자가 멈춘다 — 원본 저장까지 선다(공유 ClickHouse 26.10에서
+	// 시험해 확인). 오류를 무시하면 원본과 다른 MV는 들어가고 그 MV의 그 블록만 빠진다. 빠진 것은 RollupWatch가 세어
+	// 지표·알람(store.rollup_error)으로 알리고, 롤업 재계산(Recompute)으로 원본에서 다시 만든다.
+	q.Set("materialized_views_ignore_errors", "1")
 	start := time.Now()
 	_, err := w.do(ctx, q, bytes.NewReader(body))
 	if w.cfg.ObserveInsert != nil {

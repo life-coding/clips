@@ -16,6 +16,7 @@ package dev.clipsplatform.data.alerting;
 // | forward.disconnected  | 끊긴 지 for가 지났다(exclude_udp면 UDP 제외)                                      | process × rule_id         |
 // | forward.hold          | hold_ratio가 levels의 gte 이상                                                     | process × rule_id         |
 // | forward.gap           | gaps_total이 늘었다(첫 관측·되감김은 기준만 잡는다)                                | process × rule_id         |
+// | store.rollup_error    | io.store_rollup_errors_total이 늘었다(첫 관측·되감김은 기준만 잡는다, H39 PA-4)      | process(ingest)           |
 // | audit.backlog         | 감사 아웃박스 적체 ≥ max_pending, 또는 가장 오래된 것이 max_age보다 오래됐다(AC-R21) | process(server)           |
 // notify.failure는 여기서 판정하지 않는다 — 통지 발송기가 실패한 그 자리에서 낸다(Alerting.notifyFailure).
 //
@@ -69,6 +70,7 @@ public final class HealthEvaluator implements AutoCloseable {
     static final String FORWARD_HOLD = "forward.hold";
     static final String FORWARD_GAP = "forward.gap";
     static final String AUDIT_BACKLOG = "audit.backlog";
+    static final String STORE_ROLLUP_ERROR = "store.rollup_error";
 
     /** 감사 적체 알람의 대상 이름. 감사 아웃박스는 server 프로세스의 것이다(ops-metrics.yaml ProcessName). */
     static final String AUDIT_SCOPE = "server";
@@ -115,7 +117,7 @@ public final class HealthEvaluator implements AutoCloseable {
     private final Map<Key, Instant> heldSince = new HashMap<>();
     /** 프로세스 → 연속 수집 실패 수. */
     private final Map<String, Integer> failures = new HashMap<>();
-    /** (테넌트, 규칙) → 마지막으로 알린 gaps_total. */
+    /** (테넌트, 규칙) → 마지막으로 알린 누적 수(forward.gap의 gaps_total, store.rollup_error의 store_rollup_errors_total). */
     private final Map<Key, Long> gapBaseline = new HashMap<>();
     private final Map<Long, CachedRules> ruleCache = new HashMap<>();
     private long lastSequence = Long.MIN_VALUE;
@@ -209,6 +211,7 @@ public final class HealthEvaluator implements AutoCloseable {
         Optional<RuleDefinition> disk = Optional.ofNullable(system.get(DISK_USAGE));
         Optional<RuleDefinition> backlog = Optional.ofNullable(system.get(INGEST_BACKLOG));
         Optional<RuleDefinition> realtime = Optional.ofNullable(system.get(REALTIME_LAG));
+        Optional<RuleDefinition> rollupError = Optional.ofNullable(system.get(STORE_ROLLUP_ERROR));
         for (HealthReading.ProcessReading process : round.processes()) {
             String label = process.label();
             int failed = process.failed() ? failures.merge(label, 1, Integer::sum) : 0;
@@ -227,6 +230,9 @@ public final class HealthEvaluator implements AutoCloseable {
                         level.isPresent(), level, 1, now, changes);
             }));
             backlog.ifPresent(rule -> backlog(rule, process, now, changes));
+            // 롤업 오류(H39): 원본은 저장됐고 롤업만 빠졌다 — 지나간 일이라 늘어난 만큼 발동만 한다(콘텐츠 auto_resolve false).
+            rollupError.ifPresent(rule -> process.rollupErrorsTotal().ifPresent(total ->
+                    increased(rule, SYSTEM_TENANT, label, "", List.of(), total, now, changes)));
             realtime.ifPresent(rule -> process.realtimeLagSeconds().ifPresent(lag -> {
                 Key key = key(rule, SYSTEM_TENANT, label, List.of());
                 boolean held = held(key, lag > number(rule, "lag_seconds", 2), duration(rule, "for", "3s"), now);
@@ -321,35 +327,36 @@ public final class HealthEvaluator implements AutoCloseable {
             }
             RuleDefinition gap = tenantRules.get(FORWARD_GAP);
             if (gap != null && rule.gapsTotal().isPresent()) {
-                gap(gap, rule, forwarder.label(), group, now, changes);
+                increased(gap, rule.tenantId(), forwarder.label(), Long.toString(rule.ruleId()), group,
+                        rule.gapsTotal().getAsLong(), now, changes);
             }
         }
     }
 
     /**
-     * 잃은 구간: 누적 수가 늘었으면 그만큼을 건수로 발동한다(열린 알람이면 묶인다). 첫 관측과 되감김(forwarder 재시작으로 0부터)은
-     * 기준만 잡는다 — server가 뜨기 전에 생긴 구간은 이미 알렸는지 알 수 없어서다.
+     * 누적 수 판정(잃은 구간 forward.gap, 롤업 오류 store.rollup_error): 누적 수가 늘었으면 그만큼을 건수로 발동한다(열린 알람이면
+     * 묶인다). 첫 관측과 되감김(원천 프로세스 재시작으로 0부터)은 기준만 잡는다 — server가 뜨기 전에 생긴 것은 이미 알렸는지 알 수
+     * 없어서다.
      */
-    private void gap(RuleDefinition rule, HealthReading.ForwardRuleReading reading, String label,
-            List<Firing.GroupValue> group, Instant now, List<Change> changes) {
-        Key baseKey = new Key(rule.id(), reading.tenantId(), label, Long.toString(reading.ruleId()));
-        long total = reading.gapsTotal().getAsLong();
+    private void increased(RuleDefinition rule, long tenantId, String label, String baseId, List<Firing.GroupValue> group,
+            long total, Instant now, List<Change> changes) {
+        Key baseKey = new Key(rule.id(), tenantId, label, baseId);
         Long base = gapBaseline.get(baseKey);
         if (base == null || total < base) {
             gapBaseline.put(baseKey, total);
-            observe(rule, reading.tenantId(), label, group, false, Optional.empty(), 0, now, changes);
+            observe(rule, tenantId, label, group, false, Optional.empty(), 0, now, changes);
             return;
         }
         long added = total - base;
         if (added == 0) {
-            observe(rule, reading.tenantId(), label, group, false, Optional.empty(), 0, now, changes);
+            observe(rule, tenantId, label, group, false, Optional.empty(), 0, now, changes);
             return;
         }
-        Key key = key(rule, reading.tenantId(), label, group);
+        Key key = key(rule, tenantId, label, group);
         Condition condition = conditions.computeIfAbsent(key, ignored -> new Condition());
         condition.clearStreak = 0;
         Wire.Severity severity = rule.severity();
-        changes.add(new Change(firing(Firing.Kind.FIRE, rule, reading.tenantId(), label, group, added, now,
+        changes.add(new Change(firing(Firing.Kind.FIRE, rule, tenantId, label, group, added, now,
                 Optional.of(severity)), () -> {
                     condition.active = true;
                     condition.severity = Optional.of(severity);
