@@ -69,7 +69,7 @@
     ]
   },
   "drilldown": {
-    "default": "filter",
+    "default": "peek",
     "actions": [
       {
         "kind": "filter",

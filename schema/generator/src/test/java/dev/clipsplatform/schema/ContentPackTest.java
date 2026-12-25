@@ -698,6 +698,34 @@ class ContentPackTest {
     }
 
     @Test
+    @DisplayName("V18 개체 칸(G7·SS-D22, J46): 개체 칸이 있으면 peek이 있고 기본이 거르기가 아니다 — 새 위젯이 어기면 실패")
+    void entityColumnsDefaultToPeek() {
+        // 개체 칸(src_ip)이 있는 표의 기본을 거르기로 두면 실패.
+        String msg = rejected(p -> drill(p, "fw.top_blocked_sources").put("default", "filter"));
+        assertTrue(msg.contains("V18") && msg.contains("G7") && msg.contains("src_ip"), msg);
+        msg = rejected(p -> drill(p, "fw.top_blocked_sources").put("default", "exclude"));
+        assertTrue(msg.contains("G7") && msg.contains("exclude"), msg);
+        // default를 빼면 §4.18 표로 filter가 되므로 실패.
+        msg = rejected(p -> drill(p, "fw.top_blocked_sources").remove("default"));
+        assertTrue(msg.contains("G7") && msg.contains("filter"), msg);
+        // 개체 칸이 있는데 peek 동작이 없으면 실패.
+        msg = rejected(p -> {
+            drill(p, "fw.top_blocked_sources").put("default", "open");
+            ((com.fasterxml.jackson.databind.node.ArrayNode) drill(p, "fw.top_blocked_sources").get("actions")).remove(2);
+        });
+        assertTrue(msg.contains("G7") && msg.contains("peek 동작이 없다"), msg);
+        // 행 기본(expand)·이동(open)은 된다 — 거르기만 막는다.
+        Pack ok = pack();
+        drill(ok, "ips.high_severity_feed").put("default", "expand");
+        drill(ok, "fw.top_blocked_sources").put("default", "open");
+        assertDoesNotThrow(ok::build);
+        // 개체 칸이 없는 위젯(범주 칸만)은 거르기가 기본이어도 된다.
+        Pack category = pack();
+        drill(category, "fw.allow_deny_trend").put("default", "filter");
+        assertDoesNotThrow(category::build);
+    }
+
+    @Test
     @DisplayName("V19: 필드는 종류 하나에, 색인·원천 칸에 있고 타입이 맞는다, drawer·page 화면의 모양과 인자")
     void entities() {
         String msg = rejected(p -> ((ObjectNode) p.constants().get("entities")).set("ip2",

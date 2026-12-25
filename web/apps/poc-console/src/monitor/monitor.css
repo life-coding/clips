@@ -152,6 +152,16 @@
   column-gap: var(--space-5);
 }
 
+/* J46(ST-K3·ST-K7): Journal 모드의 유실 가능 범위 한 줄. 지표 격자 아래 전체 폭 — 줄 하나에 담기엔 길다. 긴 설명은 ⓘ. */
+.mon-journal-loss {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
 /* ---- J43 장비 상세 옆 패널(Monitor › Devices). 칸마다 작은 제목 + 내용, 촘촘하게. ---- */
 
 .mon-dp__title {

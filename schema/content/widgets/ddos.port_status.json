@@ -89,7 +89,7 @@
   },
   "refresh_s": 30,
   "drilldown": {
-    "default": "filter",
+    "default": "peek",
     "actions": [
       {
         "kind": "filter",

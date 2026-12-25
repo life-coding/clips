@@ -52,7 +52,7 @@
   },
   "refresh_s": 0,
   "drilldown": {
-    "default": "filter",
+    "default": "peek",
     "actions": [
       {
         "kind": "filter",

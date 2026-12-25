@@ -1296,3 +1296,66 @@ tr:focus .cb-cellacts,
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
+
+/* --- J46: 제목 아래 한 줄(G8)·0건 이유·옆 패널 거르기 ------------------------------------------------------------- */
+.cb-about {
+  margin: 0 0 var(--space-2);
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cb-widget__question {
+  flex: none;
+  margin: 0;
+  padding: 2px var(--panel-pad-x) 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cb-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: 4px var(--space-2);
+}
+
+.cb-empty a,
+.cb-empty summary {
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cb-empty__cond {
+  display: inline;
+}
+
+.cb-empty__cond[open] {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.cb-empty__cond code {
+  max-width: 100%;
+  max-height: 6em;
+  overflow: auto;
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.cb-drawer__filter {
+  flex: none;
+}

@@ -8,7 +8,12 @@
  * - 로그 값이 HTML로 해석되지 않는다.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type * as ToolsModule from '../tools.ts';
+
+// 엔진 고르기·비교는 측정 플래그(VITE_ENGINE_TOOLS=1)에서만 보인다(J46, SS-D24). 비교 시험만 켠다.
+const engineFlag = vi.hoisted(() => ({ on: false }));
+vi.mock('../tools.ts', async (original) => ({ ...(await original<typeof ToolsModule>()), engineToolsEnabled: () => engineFlag.on }));
 import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
 import { BLOCKED_SNAPSHOT, DEVICE_TYPES, LISTENERS, REVISION, SNAPSHOT, STATS_RESPONSE } from './fixtures.ts';
@@ -205,6 +210,11 @@ describe('통계 화면', () => {
   });
 
   it('한쪽 엔진이 없으면 "비교 불가"로 알린다 (불일치와 다르다)', async () => {
+    // 엔진 고르기·비교는 측정 플래그에서만 보인다(J46, SS-D24).
+    engineFlag.on = true;
+    onTestFinished(() => {
+      engineFlag.on = false;
+    });
     mockFetch(handlers);
     render(<StatsPage />);
     await act(async () => {

@@ -187,7 +187,7 @@ export interface components {
             id: components["schemas"]["BackupId"];
         };
         BackupSection: {
-            /** @description 범위 이름. `iam`·`device`·`ingest-config`·`alerting`·`forwarding`·`report`(열거로 닫지 않는다 — 판이 오르며 는다) */
+            /** @description 범위 이름. `iam`·`device`·`ingest-config`·`alerting`·`forwarding`·`saved-search`·`report`(열거로 닫지 않는다 — 판이 오르며 는다) */
             name: string;
             /** @description 그 범위의 스키마 판(모듈 이력 표의 마지막 판). 복원은 백업 ≤ 이 장비일 때만 */
             schema_version: number;
