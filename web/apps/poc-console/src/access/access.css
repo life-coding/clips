@@ -1,0 +1,453 @@
+/*
+ * 로그인·비밀번호 변경·계정·보안 정책·감사(J34). 색·간격은 tokens.css 값만 쓴다(새 색 없음). 이름은 `auth-`·`acc-`로 시작한다.
+ */
+
+/* ---------------------------------------------------------------- 로그인 · 비밀번호 변경 (셸 없음) */
+
+.auth-screen {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: var(--space-6);
+  background: var(--surface-page);
+  color: var(--text-primary);
+}
+
+.auth-wait {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.auth-card {
+  display: grid;
+  gap: var(--space-4);
+  width: min(380px, 100%);
+  padding: var(--space-6);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+}
+
+.auth-card--wide {
+  width: min(460px, 100%);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.auth-brand h1 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.auth-form {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auth-form label {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.auth-form .ds-button {
+  margin-top: var(--space-3);
+  justify-content: center;
+}
+
+.auth-msg {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-size: var(--font-size-sm);
+}
+
+.auth-msg--error,
+.auth-msg--locked {
+  border-left-color: var(--status-critical);
+  background: var(--status-critical-soft);
+}
+
+.auth-msg--warn {
+  border-left-color: var(--status-warning);
+}
+
+.auth-msg--info {
+  border-left-color: var(--accent);
+}
+
+.auth-note {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.auth-policy {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-size: var(--font-size-xs);
+  list-style: none;
+}
+
+.auth-policy .is-ok {
+  color: var(--status-good);
+}
+
+.auth-policy .is-bad {
+  color: var(--text-muted);
+}
+
+.auth-policy .is-unknown {
+  color: var(--text-secondary);
+}
+
+.auth-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.auth-foot p {
+  margin: 0;
+}
+
+.auth-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+/* 세션 만료 창 뒤 화면은 흐리게 가린다(AF-D7). */
+.auth-expired {
+  backdrop-filter: blur(2px);
+}
+
+/* ---------------------------------------------------------------- 계정·정책·감사 공통 */
+
+.acc-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-size: var(--font-size-sm);
+}
+
+.acc-banner--good {
+  border-left-color: var(--status-good);
+}
+
+.acc-banner--warn {
+  border-left-color: var(--status-warning);
+}
+
+.acc-banner--bad {
+  border-left-color: var(--status-critical);
+}
+
+.acc-banner .ds-button {
+  margin-left: auto;
+}
+
+.acc-denied {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: 560px;
+  margin: var(--space-6) auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+}
+
+.acc-denied h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.acc-readonly {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* 1회용 값(임시 비밀번호·벽걸이 코드) 상자 — 한 번만 보인다. */
+.acc-secret {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--status-warning);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.acc-secret__row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.acc-secret__row .ds-input {
+  flex: 1;
+  font-family: var(--font-mono);
+}
+
+.acc-confirm {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--status-critical-border);
+  border-radius: var(--radius-md);
+  background: var(--status-critical-soft);
+  font-size: var(--font-size-sm);
+}
+
+.acc-confirm__actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.acc-kinds {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.acc-kind {
+  flex: 1;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.acc-kind[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.acc-kind small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.acc-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.acc-form > div > label,
+.acc-form label > span:first-child {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.acc-form .ds-input {
+  width: 100%;
+}
+
+.acc-field-msg {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+}
+
+.acc-field-msg--bad {
+  color: var(--status-critical);
+}
+
+.acc-field-msg--ok {
+  color: var(--status-good);
+}
+
+/* ---------------------------------------------------------------- 보안 정책 */
+
+.acc-policy {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--panel-gap);
+}
+
+@media (max-width: 1200px) {
+  .acc-policy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.acc-policy__rows {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.acc-policy__row {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 12em) 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.acc-policy__row .ds-input {
+  width: 100%;
+}
+
+.acc-policy__row--changed .ds-input,
+.acc-policy__row--changed .ds-select {
+  border-color: var(--accent);
+}
+
+.acc-policy__row--bad .ds-input {
+  border-color: var(--status-critical);
+}
+
+.acc-policy__range {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.acc-policy__fixed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acc-policy__fixed li {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.acc-savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--panel-gap);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-sm);
+}
+
+.acc-savebar__summary {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- 감사 */
+
+.acc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.acc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.acc-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.acc-chip__count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.acc-diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.acc-diff th,
+.acc-diff td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-hairline);
+  text-align: left;
+  vertical-align: top;
+  word-break: break-all;
+}
+
+.acc-diff th {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.acc-diff__changed td:first-child::before {
+  content: '● ';
+  color: var(--accent);
+}
+
+.acc-diff__masked {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.acc-mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
