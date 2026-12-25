@@ -100,6 +100,16 @@ public final class Reports {
                 jobService, audit, settings, clock);
     }
 
+    /**
+     * 자료 기준 시각 공급자를 꽂는다(H39, RP-R10 "롤업 숫자의 최대 지연"). 조립이 운영 수집기를 연 뒤 부른다. 꽂지 않으면 보고서
+     * 머리에 "모른다"로 적는다.
+     *
+     * @param storeLag store 소비자 지연(OpsApi.storeLag). 생성 작업 스레드가 부른다 — 스레드 안전해야 한다
+     */
+    public void useDataFreshness(java.util.function.Supplier<Optional<Duration>> storeLag) {
+        jobs.useDataFreshness(storeLag);
+    }
+
     /** API(/api/v1/reports/*). HTTP 바인딩은 bootstrap이 한다. */
     @edu.umd.cs.findbugs.annotations.SuppressFBWarnings(value = "EI_EXPOSE_REP",
             justification = "API는 이 모듈이 만든 공유 서비스 객체다 — 바인딩이 같은 객체를 불러야 한다(상태 없음, 스레드 안전)")

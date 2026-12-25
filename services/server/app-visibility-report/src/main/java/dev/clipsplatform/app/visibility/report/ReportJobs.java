@@ -91,6 +91,14 @@ final class ReportJobs {
         this.clock = clock;
     }
 
+    /** store 소비자 지연(H39). 기본은 "모른다". 조립이 운영 수집기를 연 뒤 바꾼다 — 생성 작업 스레드가 읽는다. */
+    private final java.util.concurrent.atomic.AtomicReference<java.util.function.Supplier<Optional<Duration>>> storeLag =
+            new java.util.concurrent.atomic.AtomicReference<>(Optional::empty);
+
+    void useDataFreshness(java.util.function.Supplier<Optional<Duration>> supplier) {
+        storeLag.set(java.util.Objects.requireNonNull(supplier, "supplier"));
+    }
+
     /** 실행 계층 질의(QueryStats)로 만든다. */
     static WidgetStatsFactory executorStats(QueryExecutor executor, Duration timeout) {
         return (tenantId, runId) -> new QueryStats(executor, tenantId, "report-" + runId, timeout);
@@ -169,7 +177,7 @@ final class ReportJobs {
         context.reportProgress(new JobProgress(0, OptionalLong.of(total + run.formats().size()),
                 JobProgress.Unit.TARGETS));
         ReportGenerator generator = new ReportGenerator(labels.withZone(ZoneId.of(run.timeZone())),
-                settings.maxParallelQueries(), clock);
+                settings.maxParallelQueries(), clock, storeLag.get());
         ReportGenerator.Generated generated = generator.generate(template.get(), range,
                 new HashSet<>(run.disabledItems()), stats.forRun(tenantId, runId),
                 () -> context.cancelRequested() || clock.instant().isAfter(deadline));

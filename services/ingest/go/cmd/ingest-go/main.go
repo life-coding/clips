@@ -1,6 +1,7 @@
 // ingest-go는 Go/Java 언어 스파이크(D1)의 Go 쪽 수신 프로세스다.
 //
 //	ingest-go -config ingest.json [-journal-config /etc/clips/journal.json]
+//	ingest-go rollup-recompute -config ingest.json -from YYYY-MM-DD -to YYYY-MM-DD [-table …] [-yes]
 //
 // SIGINT·SIGTERM을 받으면 정상 종료한다: 리스너를 닫고, 받은 메시지를 Journal에 다 쓰고,
 // Journal을 닫는다(마지막 commit). 종료 오류가 있으면 0이 아닌 코드로 끝난다.
@@ -18,6 +19,7 @@ import (
 
 	"github.com/life-coding/clips/services/ingest/go/internal/app"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
+	"github.com/life-coding/clips/services/ingest/go/internal/rollupcmd"
 )
 
 func main() {
@@ -25,6 +27,12 @@ func main() {
 }
 
 func run() int {
+	// 하위 명령: 롤업 재계산(H39). 수신 프로세스를 띄우지 않고 한 번 돌고 끝난다.
+	if len(os.Args) > 1 && os.Args[1] == rollupcmd.Name {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return rollupcmd.Run(ctx, os.Args[2:], os.Stdout, os.Stderr)
+	}
 	configPath := flag.String("config", "", "설정 파일(JSON) 경로. 형식은 internal/config 패키지 주석")
 	sharedJournal := flag.String("journal-config", "", "공유 Journal 설정 파일(JSON, data.journal.*만). 주면 설정 파일보다 먼저 읽는다(operations.md §4.4)")
 	logLevel := flag.String("log-level", "info", "debug | info | warn | error")

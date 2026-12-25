@@ -10,6 +10,7 @@ package dev.clipsplatform.app.visibility.ops;
 // | 디스크 사용률 | io.disk_used_bytes / io.disk_total_bytes → 파티션 "disk", io.tmpfs_used_ratio → "tmpfs" |
 // | store·realtime 지연 | consumers[] 중 consumer = store·realtime 행의 lag_seconds |
 // | 역압·UDP 버림 | stages[].backpressure, ingest.listeners[].udp_dropped_total의 합이 지난 회차보다 늘었나 |
+// | 롤업 오류 누적 | io.store_rollup_errors_total(H39 PA-4). null이면 모른다 |
 // | 장비 마지막 수신 | IngestTables(5초 주기, 신선한 표만) — 여러 ingest면 늦은 쪽 |
 
 import dev.clipsplatform.data.alerting.HealthReading;
@@ -72,9 +73,29 @@ final class HealthInputs {
                     metrics.map(HealthInputs::disks).orElse(Map.of()),
                     metrics.map(m -> consumerLag(m, "store")).orElse(OptionalDouble.empty()),
                     metrics.flatMap(m -> dropping(target.label(), m)),
-                    metrics.map(m -> consumerLag(m, "realtime")).orElse(OptionalDouble.empty())));
+                    metrics.map(m -> consumerLag(m, "realtime")).orElse(OptionalDouble.empty()),
+                    metrics.flatMap(m -> object(m, "io")).map(io -> count(io, "store_rollup_errors_total"))
+                            .orElse(OptionalLong.empty())));
         }
         return new HealthReading.ProcessRound(snapshot.sequence(), out);
+    }
+
+    /**
+     * 회차 안 store 소비자 지연의 최대(초). 상태를 고치지 않아 어느 스레드에서 불러도 된다(OpsApi.storeLag). 수집 실패·server 자신은
+     * 뺀다. 아무도 내지 않으면 빈 값.
+     */
+    static Optional<Double> storeLagSeconds(CollectedSnapshot snapshot) {
+        double worst = -1;
+        for (Scrape scrape : snapshot.scrapes()) {
+            if (ScrapeTarget.SERVER_PROCESS.equals(scrape.target().process()) || !scrape.usable()) {
+                continue;
+            }
+            OptionalDouble lag = scrape.metrics().map(m -> consumerLag(m, "store")).orElse(OptionalDouble.empty());
+            if (lag.isPresent() && Double.isFinite(lag.getAsDouble())) {
+                worst = Math.max(worst, lag.getAsDouble());
+            }
+        }
+        return worst < 0 ? Optional.empty() : Optional.of(worst);
     }
 
     /**

@@ -183,6 +183,9 @@ public final class ClickHouseStoreWriter implements StoreWriter {
                     "insert_deduplication_token", stream + ":" + generation + ":" + encoder.tableName() + ":" + encoder.firstOffset
                             + ":" + encoder.lastOffset + ":" + encoder.rowCount,
                     "deduplicate_blocks_in_dependent_materialized_views", "1",
+                    // 원본 저장이 롤업보다 우선이다(H39 PA-4): MV 오류가 INSERT를 실패시키면 같은 배치가 계속 RETRY라 원본 저장이
+                    // 멈춘다. 무시하면 그 MV의 그 블록만 빠진다 — Go writer와 같다(services/ingest/go/internal/clickhouse/writer.go).
+                    "materialized_views_ignore_errors", "1",
                     "max_partitions_per_insert_block", MAX_PARTITIONS_PER_INSERT,
                     "async_insert", "0");
             long started = System.nanoTime();

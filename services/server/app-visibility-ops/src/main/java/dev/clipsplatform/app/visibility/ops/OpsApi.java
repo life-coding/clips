@@ -183,6 +183,17 @@ public final class OpsApi implements AutoCloseable {
                 Optional.empty());
     }
 
+    /**
+     * 저장 지연: 최근 수집 회차에서 store 소비자 지연({@code consumers[].lag_seconds})의 최대. 통계 meta {@code data_as_of}(H39)와
+     * 주기 룰 구간 끝이 쓴다. 아무도 내지 않거나 수집 전이면 빈 값. 하루를 넘는 값은 하루로 자른다(시계가 틀린 원천 대비).
+     *
+     * <p>스레드: 여러 스레드가 함께 불러도 된다 — {@link #healthReading()}과 달리 지난 회차 상태를 고치지 않는다.
+     */
+    public Optional<java.time.Duration> storeLag() {
+        return collector.latest().flatMap(HealthInputs::storeLagSeconds)
+                .map(seconds -> java.time.Duration.ofMillis(Math.round(Math.min(seconds, 86_400.0) * 1000.0)));
+    }
+
     /** 지금 한 번 수집한다(테스트). */
     CollectedSnapshot collectNow() {
         return collector.collectOnce();

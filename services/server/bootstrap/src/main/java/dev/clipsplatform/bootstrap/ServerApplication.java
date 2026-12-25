@@ -197,6 +197,8 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        // 자료 기준 시각(H39 PA-5): 통계 응답 meta.data_as_of = 지금 − store 소비자 지연. 롤업도 원본 INSERT 때 MV가 채우므로 같은 값이다.
+        api.useDataFreshness(() -> ops.storeLag().map(lag -> clock.instant().minus(lag)));
         // 상태 평가기(H32, alerting.md §5.2 #5): 운영 수집기(프로세스·장비)와 전송 상태를 1초마다 읽어 장애 알람을 판정한다.
         // 감사 적체(작업 P5, AC-R21)는 감사 조립이 뒤에 서므로 자리를 먼저 만들고 나중에 채운다. 채우기 전 회차는 "모른다"다.
         java.util.concurrent.atomic.AtomicReference<Optional<AuditAssembly>> auditHolder =
@@ -210,7 +212,7 @@ final class ServerApplication implements AutoCloseable {
         }));
         // 주기 룰·7일 미리보기(H33, alerting.md §5.2 #9·§4.7): 작업 실행 위에서 ClickHouse에 묻는다. 구간 끝은 store 소비자 지연만큼 당긴다.
         alerting.ifPresent(assembly -> jobs.ifPresent(assembled -> assembly.startJobs(assembled, executor,
-                () -> storeLag(ops.healthReading()))));
+                ops::storeLag)));
         // 보고서(H38): 예약·이력·생성 작업·메일. 작업 실행·알람(메일 채널·시스템 알람)·설정 저장소가 다 있어야 연다 — 없으면 보고서 API가 503이다.
         Optional<ReportAssembly> reports;
         try {
@@ -225,6 +227,7 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        reports.ifPresent(assembly -> assembly.useDataFreshness(ops::storeLag));
         // 설정 백업(OP2): 모든 모듈의 이관이 끝난 뒤(표가 있어야 한다)에 연다. 비밀 값 상자는 알람 모듈의 것(채널·전송이 같은 키).
         Optional<Backups> backups;
         try {
@@ -276,17 +279,6 @@ final class ServerApplication implements AutoCloseable {
             }
             return Optional.of(codes);
         };
-    }
-
-    /** 저장 지연: 수집 대상 중 store 소비자 지연의 최대(alerting.yaml "주기 룰 실행"). 아무도 내지 않으면 빈 값. */
-    private static Optional<java.time.Duration> storeLag(HealthReading reading) {
-        return reading.processes().flatMap(round -> round.processes().stream()
-                .map(HealthReading.ProcessReading::storeLagSeconds)
-                .filter(java.util.OptionalDouble::isPresent)
-                .map(java.util.OptionalDouble::getAsDouble)
-                .filter(seconds -> seconds >= 0 && Double.isFinite(seconds))
-                .max(Double::compare))
-                .map(seconds -> java.time.Duration.ofMillis(Math.round(Math.min(seconds, 86_400.0) * 1000.0)));
     }
 
     /** 실제로 바인딩한 포트. */
