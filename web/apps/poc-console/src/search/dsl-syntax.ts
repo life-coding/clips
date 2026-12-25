@@ -152,6 +152,11 @@ export function highlightDsl(text: string): DslSpan[] {
           expect = PATTERN_OPS.has(lower) ? 'pattern' : 'value';
           return emit(raw, 'operator');
         }
+        // 맨 값(§11, J42) 뒤의 묶음 키워드: `alice AND …`의 AND는 키워드다.
+        if (raw.kind === 'term' && KEYWORDS.has(upper)) {
+          expect = 'field';
+          return emit(raw, 'keyword');
+        }
         expect = 'field';
         return emit(raw, raw.kind === 'quoted' ? 'string' : 'value');
       }

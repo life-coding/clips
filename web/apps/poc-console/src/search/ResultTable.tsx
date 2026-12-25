@@ -14,7 +14,7 @@
  */
 import { useState } from 'react';
 import { formatDateTime, type FieldDescriptor, type LogRow } from '@web/api-client';
-import { Flyout, Icon, MenuList, Popover, Tabs, sanitizeCell, usePopover, type MenuItem } from '@web/design-system';
+import { Button, Flyout, Icon, MenuList, Popover, Tabs, sanitizeCell, usePopover, type MenuItem } from '@web/design-system';
 import { severityTone, type DictionaryMap } from './catalog.ts';
 import { FieldValue } from './FieldValue.tsx';
 import type { ChipValue } from './query.ts';
@@ -202,6 +202,8 @@ export interface DetailPanelProps {
   readonly onToggleColumn: (name: string) => void;
   readonly onAdd: (field: string, value: ChipValue, exclude: boolean) => void;
   readonly onClose: () => void;
+  /** 원본 + 같은 장비 앞뒤 로그를 옆 패널로(J42, SR-G3). 없으면 단추를 두지 않는다. */
+  readonly onOpenContext?: () => void;
 }
 
 type Tier = 'common' | 'category' | 'device';
@@ -242,6 +244,7 @@ export function DetailPanel({
   onToggleColumn,
   onAdd,
   onClose,
+  onOpenContext,
 }: DetailPanelProps) {
   const [tab, setTab] = useState<'table' | 'json'>('table');
   const [filter, setFilter] = useState('');
@@ -287,6 +290,11 @@ export function DetailPanel({
             <span className="disc-docnav__time" title={rawTime ?? undefined}>
               event_time {time}
             </span>
+          )}
+          {onOpenContext !== undefined && (
+            <Button variant="secondary" onClick={onOpenContext} title="원본과 같은 장비의 앞뒤 로그를 옆 패널로 연다(서버에서 다시 찾는다)">
+              원본·앞뒤 로그
+            </Button>
           )}
         </>
       }

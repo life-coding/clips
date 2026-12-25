@@ -34,10 +34,10 @@ describe('POST /api/v1/query/parse', () => {
   it('DSL을 IR 필터 노드로, 빈 DSL은 null로', async () => {
     const ok = await post('/api/v1/query/parse', { dsl: 'action = deny' });
     expect(ok.status).toBe(200);
-    expect(ok.body).toEqual({ filter: { op: 'eq', field: 'action', value: { type: 'string', value: 'deny' } } });
+    expect(ok.body).toEqual({ filter: { op: 'eq', field: 'action', value: { type: 'string', value: 'deny' } }, bare_values: [] });
     const validate = spec.validator('data-query.yaml', 'QueryParseResponse');
     expect(validate(ok.body), spec.explain(validate)).toBe(true);
-    expect((await post('/api/v1/query/parse', { dsl: '  ' })).body).toEqual({ filter: null });
+    expect((await post('/api/v1/query/parse', { dsl: '  ' })).body).toEqual({ filter: null, bare_values: [] });
   });
 
   it('파싱 오류는 400 dsl-parse-error와 열 번호, 모양이 틀리면 bad-request', async () => {

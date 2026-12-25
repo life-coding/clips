@@ -43,6 +43,8 @@ import java.util.regex.Pattern;
  *
  * <p>오류는 {@link DslParseException}이고 열 번호를 담는다. 메시지에는 입력에서 온 발췌만 넣는다.
  *
+ * <p>필드 없이 값만 넣은 자리(맨 값, spec/dsl/README.md §11 — J42)는 값 모양으로 후보 필드를 골라 or 묶음으로 바꾼다({@link BareValueRules}).
+ *
  * <p>불변이므로 스레드 안전하다.
  */
 public final class DslParser {
@@ -96,6 +98,44 @@ public final class DslParser {
      * @throws DslParseException 해석할 수 없다. {@code errors[]}에 줄·열 번호가 있다
      */
     public Optional<FilterNode> parse(String dsl) throws DslParseException {
+        return parseDetailed(dsl).filter();
+    }
+
+    /**
+     * 해석 결과와 맨 값(spec/dsl/README.md §11)의 해석. {@code POST /api/v1/query/parse}가 쓴다.
+     *
+     * @param filter 필터. 조건이 없으면 빈 값
+     * @param bareValues 맨 값마다 어느 필드에서 찾았는지(입력 순서). 없으면 빈 목록
+     */
+    public record Parsed(Optional<FilterNode> filter, List<BareValue> bareValues) {
+        public Parsed {
+            bareValues = List.copyOf(bareValues);
+        }
+    }
+
+    /**
+     * 맨 값 하나 (data-query.yaml {@code BareValue}).
+     *
+     * @param value 따옴표를 푼 값 글
+     * @param shape 모양
+     * @param line 줄(1부터)
+     * @param column 원문 첫 글자의 열(UTF-16, 1부터, 따옴표 포함)
+     * @param length 원문 길이(UTF-16, 따옴표 포함)
+     * @param fields 실제로 찾은 필드(표 순서)
+     */
+    public record BareValue(String value, BareValueRules.Shape shape, int line, int column, int length,
+            List<String> fields) {
+        public BareValue {
+            fields = List.copyOf(fields);
+        }
+    }
+
+    /**
+     * {@link #parse(String)}와 같고 맨 값의 해석을 함께 돌려준다.
+     *
+     * @throws DslParseException 해석할 수 없다
+     */
+    public Parsed parseDetailed(String dsl) throws DslParseException {
         if (dsl.length() > limits.maxDslLength()) {
             throw new DslParseException(ProblemTypes.DSL_PARSE_ERROR,
                     "DSL이 너무 길다",
@@ -105,14 +145,17 @@ public final class DslParser {
         List<DslToken> tokens = new DslLexer(dsl).tokenize();
         Cursor cursor = new Cursor(tokens);
         if (cursor.peek().type() == DslTokenType.END) {
-            return Optional.empty();
+            return new Parsed(Optional.empty(), List.of());
         }
         FilterNode node = parseOr(cursor, 1);
         DslToken trailing = cursor.peek();
         if (trailing.type() != DslTokenType.END) {
-            throw error(trailing, "조건이 끝난 뒤에 내용이 더 있다. AND 또는 OR가 와야 한다");
+            // 맨 값 바로 뒤라면 사용자는 필드 조건을 쓰려다 연산자를 틀렸을 수도 있다(`action like deny`). 두 갈래를 다 알린다.
+            throw error(trailing, cursor.endedWithBare()
+                    ? "조건이 끝난 뒤에 내용이 더 있다. AND 또는 OR가 와야 한다 — 필드 조건이면 비교 연산자가 와야 한다 (" + OPERATORS + ")"
+                    : "조건이 끝난 뒤에 내용이 더 있다. AND 또는 OR가 와야 한다");
         }
-        return Optional.of(node);
+        return new Parsed(Optional.of(node), cursor.bareValues());
     }
 
     private FilterNode parseOr(Cursor cursor, int depth) throws DslParseException {
@@ -165,6 +208,9 @@ public final class DslParser {
     }
 
     private FilterNode parsePredicate(Cursor cursor) throws DslParseException {
+        if (isBare(cursor)) {
+            return parseBare(cursor);
+        }
         DslToken name = cursor.next();
         if (name.type() != DslTokenType.TERM) {
             throw error(name, name.type() == DslTokenType.END
@@ -190,6 +236,85 @@ public final class DslParser {
             case TERM -> parseWordOperator(cursor, field, operator);
             case TILDE -> parseRegexLiteral(cursor, field, operator);
             default -> throw error(operator, "비교 연산자가 와야 한다 (" + OPERATORS + ")");
+        };
+    }
+
+    /**
+     * 지금 자리가 맨 값인가(§11.1): 따옴표 글이거나, 낱말 뒤에 연산자가 오지 않는다. {@code _exists_}와 묶음 키워드는 맨 값이 아니다.
+     */
+    private static boolean isBare(Cursor cursor) {
+        DslToken token = cursor.peek();
+        if (token.type() == DslTokenType.QUOTED) {
+            return true;
+        }
+        if (token.type() != DslTokenType.TERM || token.text().equals(EXISTS_FUNCTION)
+                || token.text().equalsIgnoreCase(KEYWORD_AND) || token.text().equalsIgnoreCase(KEYWORD_OR)
+                || token.text().equalsIgnoreCase(KEYWORD_NOT)) {
+            return false;
+        }
+        return !startsOperator(cursor.peekAhead(1));
+    }
+
+    private static boolean startsOperator(DslToken token) {
+        return switch (token.type()) {
+            case COLON, EQUAL, NOT_EQUAL, LESS, LESS_OR_EQUAL, GREATER, GREATER_OR_EQUAL, TILDE -> true;
+            case TERM -> {
+                String word = token.text().toUpperCase(Locale.ROOT);
+                yield word.equals(KEYWORD_IN) || word.equals(KEYWORD_CONTAINS) || word.equals(KEYWORD_STARTS_WITH)
+                        || word.equals(KEYWORD_ENDS_WITH) || word.equals(KEYWORD_WILDCARD) || word.equals(KEYWORD_REGEX);
+            }
+            default -> false;
+        };
+    }
+
+    /**
+     * 맨 값 하나를 후보 필드의 or 묶음으로 바꾼다(§11.3). 모양은 하나만 쓰고, 지금 필드 목록에 없는 후보는 건너뛴다.
+     */
+    private FilterNode parseBare(Cursor cursor) throws DslParseException {
+        DslToken token = cursor.next();
+        String value = token.text();
+        if (token.type() == DslTokenType.TERM && (value.indexOf('*') >= 0 || value.indexOf('?') >= 0)) {
+            throw error(token, "필드 없는 값에는 무늬(*, ?)를 쓸 수 없다. 'url : login*'처럼 필드를 적거나, 글자 그대로면 따옴표로 감싼다");
+        }
+        if (value.isEmpty() || value.length() > BareValueRules.MAX_VALUE_LENGTH) {
+            throw error(token, "필드 없는 값의 길이는 1~" + BareValueRules.MAX_VALUE_LENGTH + "자다");
+        }
+        BareValueRules.Shape shape = BareValueRules.classify(value);
+        if (shape.candidates().isEmpty()) {
+            throw error(token, shape.reason());
+        }
+        List<FilterNode> nodes = new ArrayList<>();
+        List<String> used = new ArrayList<>();
+        for (BareValueRules.Candidate candidate : shape.candidates()) {
+            Optional<FieldDefinition> field = fields.find(candidate.field());
+            if (field.isEmpty()) {
+                continue;
+            }
+            cursor.countNode(limits, token);
+            nodes.add(bareNode(field.get(), candidate.match(), token));
+            used.add(field.get().name());
+        }
+        if (nodes.isEmpty()) {
+            throw error(token, "이 값(" + shape.label() + ")을 찾을 필드가 지금 필드 목록에 없다. 필드를 적는다");
+        }
+        cursor.addBare(new BareValue(value, shape, token.line(), token.column(), token.sourceLength(), used));
+        if (nodes.size() == 1) {
+            return nodes.get(0);
+        }
+        cursor.countNode(limits, token);
+        return new FilterNode.Or(nodes);
+    }
+
+    private FilterNode bareNode(FieldDefinition field, BareValueRules.Match match, DslToken token)
+            throws DslParseException {
+        return switch (match) {
+            case EQ -> new FilterNode.Compare(CompareOp.EQ, field.name(), literal(field, token));
+            case CONTAINS -> match(field, MatchOp.CONTAINS, token, token);
+            case CIDR_RANGE -> {
+                IpAddress[] bounds = BareValueRules.cidrBounds(token.text());
+                yield new FilterNode.Range(field.name(), Optional.of(Literal.ofIp(bounds[0])),
+                        Optional.of(Literal.ofIp(bounds[1])), true, true);
+            }
         };
     }
 
@@ -565,9 +690,30 @@ public final class DslParser {
         private int index;
         private int nodes;
         private int patterns;
+        /** 맨 값 해석(§11.5). 노드 수 상한이 개수를 막는다(맨 값 하나가 노드 하나 이상). */
+        private final List<BareValue> bare = new ArrayList<>();
+        /** 마지막으로 읽은 조건이 맨 값이었던 토큰 위치. 뒤따른 군더더기 오류의 안내에 쓴다. */
+        private int lastBareEnd = -1;
 
         Cursor(List<DslToken> tokens) {
             this.tokens = tokens;
+        }
+
+        DslToken peekAhead(int offset) {
+            return tokens.get(Math.min(index + offset, tokens.size() - 1));
+        }
+
+        void addBare(BareValue value) {
+            bare.add(value);
+            lastBareEnd = index;
+        }
+
+        List<BareValue> bareValues() {
+            return bare;
+        }
+
+        boolean endedWithBare() {
+            return lastBareEnd == index;
         }
 
         DslToken peek() {
