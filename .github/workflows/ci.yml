@@ -628,7 +628,10 @@ jobs:
         if: steps.probe.outputs.run == 'true'
         run: |
           cd build/bundle/out
+          # 번들은 tar 하나로 나온다. 장비에서처럼 풀어서 본다.
+          tar -xf ./clips-bundle-*.tar
           bundle_dir="$(find . -maxdepth 1 -type d -name 'clips-bundle-*' | head -n 1)"
+          [ -n "$bundle_dir" ]
           (cd "$bundle_dir" && sha256sum --quiet --strict -c SHA256SUMS)
           for package in clips-deploy clips-server clips-ingest clips-realtime clips-forwarder clips-tools \
             clickhouse-server clickhouse-client clickhouse-common-static postgresql18-server; do
