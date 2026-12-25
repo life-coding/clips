@@ -1,8 +1,9 @@
 package dev.clipsplatform.app.visibility.report;
 
 // 위젯 결과 → ItemView (규칙은 ItemView 머리 주석 — 화면 WidgetView.tsx tileFor·shape.ts shapeTimeSeries·compute/week.ts rankChanges와 같다).
-// 보고서가 그리는 viz는 stat·top_table·line·stacked_bar뿐이다(report.md §4.3 안 A). 계산 칸(derive)·점수·기준선·행 거르기가 있는 위젯은
-// 아직 옮기지 않았다 — 그 칸만 이유와 함께 실패로 둔다(조용히 다른 숫자를 내지 않게).
+// 보고서가 그리는 viz는 stat·top_table·line·stacked_bar뿐이다(report.md §4.3 안 A). 계산 칸(derive)은 숫자 타일의 비율만 옮겼다
+// (R2 — 차단율 타일, 화면 model.ts applyDerive). 점수·기준선·행 거르기·꼬리표가 있는 위젯과 시계열·표의 derive는 아직 옮기지 않았다 —
+// 그 칸만 이유와 함께 실패로 둔다(조용히 다른 숫자를 내지 않게).
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonNumber;
@@ -25,12 +26,15 @@ final class ItemShaper {
 
     static ItemView shape(JsonObject widget, WidgetData data) throws WidgetRunner.UnsupportedWidget {
         JsonObject viz = Js.object(widget, "viz");
-        for (String unsupported : List.of("derive", "score", "baseline", "row_filter", "tags")) {
+        for (String unsupported : List.of("score", "baseline", "row_filter", "tags")) {
             if (viz.has(unsupported)) {
                 throw new WidgetRunner.UnsupportedWidget("보고서는 아직 이 그리는 법(" + unsupported + ")을 옮기지 않았다");
             }
         }
         String kind = Js.text(viz, "kind").orElse("");
+        if (viz.has("derive") && !"stat".equals(kind)) {
+            throw new WidgetRunner.UnsupportedWidget("보고서는 숫자 타일 밖의 계산 칸(derive)을 아직 옮기지 않았다");
+        }
         boolean comparing = Js.optionalObject(widget, "source").flatMap(source -> Js.text(source, "compare"))
                 .filter("previous_period"::equals).isPresent();
         return switch (kind) {
@@ -50,9 +54,101 @@ final class ItemShaper {
         String label = Js.text(measure, "label").orElse(Js.text(widget, "title").orElse(column));
         Optional<JsonObject> rate = Js.optionalObject(measure, "rate");
         long spanMs = data.range().spanMs();
-        Optional<Double> value = read(data.rows(), column, rate, spanMs);
-        Optional<Double> previous = data.previous().flatMap(rows -> read(rows, column, rate, spanMs));
+        Optional<JsonObject> derive = Js.optionalObject(viz, "derive");
+        Optional<Double> value = read(derived(data.rows(), derive), column, rate, spanMs);
+        Optional<Double> previous = data.previous()
+                .flatMap(rows -> read(derived(rows, derive), column, rate, spanMs));
         return new ItemView.Stat(label, unit, value, previous, comparing);
+    }
+
+    private static List<Map<String, Object>> derived(List<Map<String, Object>> rows, Optional<JsonObject> derive) {
+        return derive.isEmpty() ? rows : applyDerive(rows, derive.get());
+    }
+
+    /**
+     * 화면 model.ts applyDerive(숫자 타일 — timeSeries 거짓): 받은 행을 {@code per} 칸(없으면 하나)으로 묶어 계산한 칸을 만든다.
+     * {@code ratio} = Σ분자 ÷ Σ분모 × scale. 분모 합이 0이거나 분모에 맞는 행이 없으면 null(0·무한대로 그리지 않는다). 분자에 맞는
+     * 행이 없으면 0. 결과 행 = per 칸 + 계산한 칸, 묶음 순서는 처음 나온 순서. {@code where}는 server가 상수 참조를
+     * {@code {column, in}}으로 풀어 준다(ContentBoards) — 풀리지 않은 상수 참조는 맞는 행 없음으로 본다(화면과 같다).
+     */
+    static List<Map<String, Object>> applyDerive(List<Map<String, Object>> rows, JsonObject derive) {
+        List<String> per = Js.texts(derive, "per");
+        Map<String, List<Map<String, Object>>> groups = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            StringBuilder key = new StringBuilder();
+            for (String column : per) {
+                key.append(Js.scalar(row.get(column)).toJson()).append('\u0000');
+            }
+            groups.computeIfAbsent(key.toString(), ignored -> new ArrayList<>()).add(row);
+        }
+        if (groups.isEmpty() && per.isEmpty()) {
+            groups.put("", List.of());
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (List<Map<String, Object>> group : groups.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (String column : per) {
+                row.put(column, group.isEmpty() ? null : group.get(0).get(column));
+            }
+            for (Json item : Js.array(derive, "columns")) {
+                if (!(item instanceof JsonObject column)) {
+                    continue;
+                }
+                double scale = column.find("scale").filter(JsonNumber.class::isInstance)
+                        .map(number -> ((JsonNumber) number).doubleValue()).orElse(1.0);
+                double[] numerator = termSum(group, Js.object(column, "numerator"));
+                double[] denominator = termSum(group, Js.object(column, "denominator"));
+                // 계약(content.yaml Derive.op)은 ratio 하나뿐이다.
+                row.put(Js.text(column, "name").orElseThrow(), denominator[1] == 0 || denominator[0] == 0 ? null
+                        : numerator[0] / denominator[0] * scale);
+            }
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** {합, 맞은 행 수}. */
+    private static double[] termSum(List<Map<String, Object>> rows, JsonObject term) {
+        String column = Js.text(term, "column").orElseThrow();
+        Optional<JsonObject> where = Js.optionalObject(term, "where");
+        double sum = 0;
+        int matched = 0;
+        for (Map<String, Object> row : rows) {
+            if (where.isPresent() && !matches(row, where.get())) {
+                continue;
+            }
+            matched++;
+            Optional<Double> value = numeric(row.get(column));
+            if (value.isPresent()) {
+                sum += value.get();
+            }
+        }
+        return new double[] {sum, matched};
+    }
+
+    /** 화면 applyRowFilter의 equals·in(수는 수로, 글자는 글자로). 값이 없는 행·풀리지 않은 상수 참조는 맞지 않는다. */
+    private static boolean matches(Map<String, Object> row, JsonObject where) {
+        if (where.has("const_ref")) {
+            return false;
+        }
+        List<Json> wanted = new ArrayList<>(Js.array(where, "in"));
+        where.find("equals").ifPresent(wanted::add);
+        if (wanted.isEmpty()) {
+            // 화면 applyRowFilter: 비교할 값이 없으면 거르지 않는다.
+            return true;
+        }
+        Object value = row.get(Js.text(where, "column").orElse(""));
+        if (value == null) {
+            return false;
+        }
+        return wanted.stream().anyMatch(candidate -> sameScalar(value, Js.value(candidate)));
+    }
+
+    private static boolean sameScalar(Object left, Object right) {
+        if (right instanceof Number number) {
+            return left instanceof Number other && other.doubleValue() == number.doubleValue();
+        }
+        return right instanceof String text && left instanceof String other && other.equals(text);
     }
 
     /** 화면 tileFor의 read: 시계열 원천이면 버킷 합, 아니면 첫 행. rate면 값 × 배수 ÷ 구간 초. */
@@ -162,6 +258,9 @@ final class ItemShaper {
         String label = Js.text(measure, "label").orElse(column);
         Optional<String> seriesColumn = Js.text(viz, "series");
         long step = WidgetQuery.intervalMs(data.interval().get());
+        // 화면 shapeTimeSeries: rate면 버킷마다 값 × 배수 ÷ 버킷 초(예: 바이트 합 → bps).
+        Optional<Double> rate = Js.optionalObject(measure, "rate").map(object -> object.find("multiplier")
+                .filter(JsonNumber.class::isInstance).map(number -> ((JsonNumber) number).doubleValue()).orElse(1.0));
         List<Instant> buckets = WidgetQuery.bucketStarts(data.range(), step);
         Map<Long, Integer> index = new HashMap<>();
         for (int i = 0; i < buckets.size(); i++) {
@@ -177,7 +276,8 @@ final class ItemShaper {
                 continue;
             }
             filled[at] = true;
-            Optional<Double> value = numeric(row.get(column));
+            Optional<Double> value = numeric(row.get(column)).map(raw -> rate.isEmpty() ? raw
+                    : raw * rate.get() / (step / 1000.0));
             if (value.isEmpty()) {
                 continue;
             }

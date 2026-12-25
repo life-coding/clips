@@ -1,0 +1,107 @@
+{
+  "$comment": "R2 IPS 보고(I5): 고위험인데 막지 않은(action allow·detect — ips.high_sev_allowed와 같은 조건) 탐지를 공격명·표적별로 묶은 표. 보고서 해석기는 검색 원천(최신순 목록)을 그리지 않아 통계 표로 바꿨다. 표적 IP 차원이라 원본을 훑는다.",
+  "version": "v0",
+  "id": "report.ips_unblocked_high",
+  "spec_ref": "I5",
+  "title": "막지 못한 고위험 탐지",
+  "question": "고위험인데 허용되거나 탐지만 된 공격은 무엇이고 어디를 노렸나?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      },
+      {
+        "op": "in",
+        "field": "action",
+        "values": [
+          {
+            "type": "string",
+            "value": "allow"
+          },
+          {
+            "type": "string",
+            "value": "detect"
+          }
+        ]
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "dst_ip",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "dst_ip",
+        "label": "표적"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  }
+}

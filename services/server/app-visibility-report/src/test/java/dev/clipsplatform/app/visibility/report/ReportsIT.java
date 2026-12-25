@@ -3,7 +3,7 @@ package dev.clipsplatform.app.visibility.report;
 // 보고서 통합 테스트(작업 H38 할 일 5): 공유 PostgreSQL(deploy/compose)의 clips_h38 — visibility(보고서)·platform(작업·감사)·
 // data(알람) 스키마를 지우고 만든다. 실제 작업 실행기·실제 알람 모듈(시스템 알람 sys.report_failure)·가짜 질의(테스트 결과)·
 // 가짜 채널 메일(보낸 것 기록)로 끝에서 끝을 본다:
-//  ① 수시 생성 → PDF·xlsx 파일 → 받기(Content-Disposition) — 읽기 관리자는 만들기·받기 403(RP-D8)
+//  ① 수시 생성 → PDF·xlsx 파일 → 받기(Content-Disposition) — 읽기 관리자는 만들기·받기 403(RP-D8). R2: 장비 유형 탭 보고서도
 //  ② 예약 실행: 때가 되면 한 번만(멱등), 메일 첨부, 다음 실행 시각, 감사(RP-D8)
 //  ③ 놓친 실행 24시간 넘김 → 건너뜀
 //  ④ 실패 → 5분 뒤 한 번 다시 → 끝내 실패: 소유자 메일 + 시스템 알람(RP-R9), 다음 성공에 알람 해소
@@ -183,6 +183,36 @@ class ReportsIT {
         ReportApi.Response bad = call("POST", "/api/v1/reports/runs", body.replace("2026-12-20", "2026-08-01"), ADMIN);
         assertEquals(422, bad.status(), "max_range(90d)를 넘는다");
         assertTrue(bad.body().contains("app.report.run-rejected"));
+    }
+
+    @Test
+    @DisplayName("장비 유형 탭 보고서(R2: 방화벽·IPS·DDoS)도 수시 생성 → 모든 항목 성공 → PDF·xlsx 받기")
+    void manualRunTypeTabs() throws Exception {
+        for (String templateId : List.of("report.firewall", "report.ips", "report.ddos")) {
+            String body = "{\"template_id\":\"" + templateId + "\",\"from\":\"2026-12-20T15:00:00Z\","
+                    + "\"to\":\"2026-12-27T15:00:00Z\",\"formats\":[\"pdf\",\"xlsx\"]}";
+            ReportApi.Response created = call("POST", "/api/v1/reports/runs", body, ADMIN);
+            assertEquals(202, created.status(), templateId + ": " + created.body());
+            String runId = Js.text(Js.object(json(created), "run"), "id").orElseThrow();
+            JsonObject run = waitDone(runId);
+            // partially_succeeded가 아니다 — 보고서 해석기가 탭의 모든 위젯을 그렸다.
+            assertEquals("succeeded", Js.text(run, "state").orElseThrow(), templateId + ": " + run.toJson());
+            ReportTemplates.Template template = ReportFixture.templates().find(templateId, ReportFixture.TENANT)
+                    .orElseThrow();
+            ReportApi.Response pdf = call("GET", "/api/v1/reports/runs/" + runId + "/files/pdf", "", ADMIN);
+            assertEquals(200, pdf.status());
+            try (PDDocument document = Loader.loadPDF(Files.readAllBytes(pdf.file().orElseThrow()))) {
+                String text = new PDFTextStripper().getText(document);
+                assertTrue(text.contains(template.title()), templateId + " 제목");
+            }
+            ReportApi.Response xlsx = call("GET", "/api/v1/reports/runs/" + runId + "/files/xlsx", "", ADMIN);
+            assertEquals(200, xlsx.status());
+            try (var zip = new java.util.zip.ZipFile(xlsx.file().orElseThrow().toFile())) {
+                long sheets = java.util.Collections.list(zip.entries()).stream()
+                        .filter(entry -> entry.getName().startsWith("xl/worksheets/sheet")).count();
+                assertEquals(1 + template.widgets().size(), sheets, templateId + ": 조건 + 항목마다 시트");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ ②③

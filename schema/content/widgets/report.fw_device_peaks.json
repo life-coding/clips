@@ -1,0 +1,104 @@
+{
+  "$comment": "R2 FR6: 장비별 자원 최고치(기간 안 CPU·메모리 최고, 세션 수 최고). 방화벽 자원은 stat_system만 매핑돼 있다(fw.device_resources와 같은 범위). 관제의 장비 자원 선 그래프는 값 칸이 넷이라 보고서(첫 값만 그린다)에는 표로 바꿨다. requires store.category.metrics.",
+  "version": "v0",
+  "id": "report.fw_device_peaks",
+  "spec_ref": "FR6",
+  "title": "장비 자원 최고치",
+  "question": "기간 동안 장비가 가장 바빴을 때 얼마나 찼나?",
+  "group": "device_type",
+  "scope": {
+    "category": "metrics",
+    "module": "stat_system",
+    "device_type": "NGFW"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "device_id"
+      ],
+      "metrics": [
+        {
+          "op": "max",
+          "field": "cpu_usage",
+          "alias": "cpu_max"
+        },
+        {
+          "op": "max",
+          "field": "memory_usage",
+          "alias": "memory_max"
+        },
+        {
+          "op": "max",
+          "field": "session_count",
+          "alias": "session_max"
+        }
+      ],
+      "sort": [
+        {
+          "key": "cpu_max",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "device_id",
+        "label": "장비"
+      },
+      {
+        "column": "cpu_max",
+        "label": "CPU 최고",
+        "unit": "percent",
+        "bar": true
+      },
+      {
+        "column": "memory_max",
+        "label": "메모리 최고",
+        "unit": "percent"
+      },
+      {
+        "column": "session_max",
+        "label": "세션 최고",
+        "unit": "count"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "device_id"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "device_id"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "device_id"
+      },
+      {
+        "kind": "open",
+        "label": "장비 수신 상태(Devices)"
+      }
+    ],
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

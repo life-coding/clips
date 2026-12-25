@@ -1,6 +1,6 @@
 package dev.clipsplatform.app.visibility.report;
 
-// 생성 e2e(작업 H38 할 일 5): 실제 보고서 화면(report.summary) + 가짜 질의 결과 → 문서 → PDF·xlsx 바이트.
+// 생성 e2e(작업 H38 할 일 5): 실제 보고서 화면(report.summary, R2: 장비 유형 탭 보고서) + 가짜 질의 결과 → 문서 → PDF·xlsx 바이트.
 // 한글 글꼴이 들어갔나, 장비 문자열의 수식이 xlsx에서 막혔나, 항목 하나가 실패하면 그 칸만 이유로 남나, 동시 질의 4개 이하인가.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,6 +25,8 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ReportGenerationTest {
 
@@ -101,6 +103,38 @@ class ReportGenerationTest {
         String all = sheets.toString().replace("&quot;", "\"").replace("&apos;", "'");
         assertTrue(all.contains("'=HYPERLINK("), "수식 주입 방지(RP-N4)");
         assertFalse(all.contains(">=HYPERLINK("));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"report.firewall", "report.ips", "report.ddos"})
+    @DisplayName("장비 유형 탭 보고서(R2): 모든 항목을 보고서 해석기가 그리고 PDF·xlsx로 나온다")
+    void typeTabReport(String templateId, @TempDir Path dir) throws Exception {
+        ReportTemplates.Template template = ReportFixture.templates().find(templateId, ReportFixture.TENANT)
+                .orElseThrow();
+        ReportFixture.RecordingStats stats = new ReportFixture.RecordingStats(ReportFixture::sample);
+        ReportGenerator.Generated generated = new ReportGenerator(ReportFixture.labels(), 4, CLOCK)
+                .generate(template, WEEK, Set.of(), stats, () -> false);
+        // 그리지 못하는 위젯(UnsupportedWidget)도 실패 칸으로 센다 — 0이면 탭의 모든 위젯 형태를 보고서가 지원한다.
+        assertEquals(0, generated.failed(), generated.items().stream().filter(item -> item.view().isEmpty())
+                .map(item -> item.widgetId() + ": " + item.error().orElse("")).toList().toString());
+        assertEquals(template.widgets().size(), generated.items().size());
+
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        new PdfRenderer(RenderLimits.defaults()).render(generated.built().pdf(), pdf);
+        try (PDDocument document = Loader.loadPDF(pdf.toByteArray())) {
+            String text = new PDFTextStripper().getText(document);
+            assertTrue(text.contains(template.title()), "제목: " + template.title());
+            assertFalse(text.contains("이 항목을 만들지 못했다"), "실패 칸 없음");
+        }
+        ByteArrayOutputStream xlsx = new ByteArrayOutputStream();
+        new XlsxRenderer(RenderLimits.defaults()).render(generated.built().xlsx(), xlsx);
+        Path file = dir.resolve("r.xlsx");
+        Files.write(file, xlsx.toByteArray());
+        try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+            long sheetCount = java.util.Collections.list(zip.entries()).stream()
+                    .filter(entry -> entry.getName().startsWith("xl/worksheets/sheet")).count();
+            assertEquals(1 + template.widgets().size(), sheetCount, "조건 + 항목마다 시트(RP-R13)");
+        }
     }
 
     @Test

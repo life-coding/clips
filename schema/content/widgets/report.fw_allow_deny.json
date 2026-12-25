@@ -1,0 +1,67 @@
+{
+  "$comment": "R2 FR1: 허용·차단 추이(조치별 쌓은 막대). 관제의 fw.allow_deny_trend는 기준선 띠(baseline)가 있어 보고서 해석기가 그리지 않는다 — 보고서는 기간 요약이라 기준선 없이 조치별 건수만. auto_interval(막대 96 버킷 이하).",
+  "version": "v0",
+  "id": "report.fw_allow_deny",
+  "spec_ref": "FR1",
+  "title": "허용·차단 추이",
+  "question": "허용과 차단이 기간 동안 어떻게 움직였나?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "action"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "action"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    }
+  }
+}

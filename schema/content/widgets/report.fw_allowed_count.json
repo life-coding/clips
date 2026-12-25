@@ -1,0 +1,87 @@
+{
+  "$comment": "R2 FR1: 방화벽 보고 기간의 허용 건수 + 바로 앞 같은 단위 기간 대비(RP-D4). 트래픽 로그의 action 정규 라벨 allow(장비를 가리지 않는다). 탭 보드 device_types가 방화벽 장비로 좁힌다. 롤업(1h·1d)으로 답한다.",
+  "version": "v0",
+  "id": "report.fw_allowed_count",
+  "spec_ref": "FR1",
+  "title": "허용",
+  "question": "이 기간에 얼마나 허용했나? 이전 기간보다 늘었나?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "action",
+        "value": {
+          "type": "string",
+          "value": "allow"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "action",
+        "value": {
+          "type": "string",
+          "value": "allow"
+        }
+      },
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "traffic"
+        }
+      }
+    ]
+  }
+}

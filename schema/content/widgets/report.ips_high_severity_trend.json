@@ -1,0 +1,66 @@
+{
+  "$comment": "R2 IPS 보고(I2): 고위험 탐지 추이를 위험도(high·critical·fatal)별로 쌓았다. auto_interval(막대 96 버킷 이하).",
+  "version": "v0",
+  "id": "report.ips_high_severity_trend",
+  "spec_ref": "I2",
+  "title": "고위험 탐지 추이",
+  "question": "고위험 공격이 기간 동안 늘었나 줄었나?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "severity"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "severity"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "severity"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    }
+  }
+}

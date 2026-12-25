@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:12c5d89b77aaa908dc7202681deff8feb4dd53558bbf6eea39bce4385c05a516",
+  "pack_version": "sha256:f22a6408d8a0c3cda6145c5e1ba1fdc6ed0ce62d55547bdcd11f939813ac67c4",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -10748,12 +10748,12 @@
         "kind": "top_table",
         "columns": [
           {
-            "column": "severity",
-            "label": "위험도"
-          },
-          {
             "column": "signature",
             "label": "공격명"
+          },
+          {
+            "column": "severity",
+            "label": "위험도"
           },
           {
             "column": "count",
@@ -10805,7 +10805,7 @@
           }
         ]
       },
-      "$comment": "VA4: 상위 공격명 + 행 추이(보조 질의 trend, 상위 10개만 then) + 지난 기간 대비 순위 변화. 질의 3."
+      "$comment": "VA4: 상위 공격명 + 행 추이(보조 질의 trend, 상위 10개만 then) + 지난 기간 대비 순위 변화. 질의 3. R2: 순위 변화(rank_change)는 첫 칸을 열쇠로 견준다(README §4.26, 화면 S11Views·보고서 ItemShaper) — 첫 칸이 위험도면 위험도끼리 순위를 견줘 뜻이 없어 공격명을 첫 칸으로 옮겼다."
     },
     "ips.top_targets": {
       "version": "v0",
@@ -11607,6 +11607,442 @@
         }
       }
     },
+    "report.fw_allow_deny": {
+      "$comment": "R2 FR1: 허용·차단 추이(조치별 쌓은 막대). 관제의 fw.allow_deny_trend는 기준선 띠(baseline)가 있어 보고서 해석기가 그리지 않는다 — 보고서는 기간 요약이라 기준선 없이 조치별 건수만. auto_interval(막대 96 버킷 이하).",
+      "version": "v0",
+      "id": "report.fw_allow_deny",
+      "spec_ref": "FR1",
+      "title": "허용·차단 추이",
+      "question": "허용과 차단이 기간 동안 어떻게 움직였나?",
+      "group": "device_type",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "action"
+          ],
+          "limit": 8
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stacked_bar",
+        "measures": [
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count"
+          }
+        ],
+        "series": "action"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        }
+      }
+    },
+    "report.fw_allowed_count": {
+      "$comment": "R2 FR1: 방화벽 보고 기간의 허용 건수 + 바로 앞 같은 단위 기간 대비(RP-D4). 트래픽 로그의 action 정규 라벨 allow(장비를 가리지 않는다). 탭 보드 device_types가 방화벽 장비로 좁힌다. 롤업(1h·1d)으로 답한다.",
+      "version": "v0",
+      "id": "report.fw_allowed_count",
+      "spec_ref": "FR1",
+      "title": "허용",
+      "question": "이 기간에 얼마나 허용했나? 이전 기간보다 늘었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "action",
+                "value": {
+                  "type": "string",
+                  "value": "allow"
+                }
+              },
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "traffic"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          }
+        ]
+      }
+    },
+    "report.fw_blocked_count": {
+      "$comment": "R2 FR1: 방화벽 보고 기간의 차단 건수 + 이전 기간 대비. 막은 조치 정의는 통합 보고서 숫자(report.blocked_count)와 같은 상수 blocked_action — 이 위젯은 트래픽 로그만 센다(통합 숫자는 위협 차단도 포함).",
+      "version": "v0",
+      "id": "report.fw_blocked_count",
+      "spec_ref": "FR1",
+      "title": "차단",
+      "question": "이 기간에 방화벽이 얼마나 막았나? 이전 기간보다 늘었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "blocked_action"
+              },
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "traffic"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          }
+        ]
+      }
+    },
+    "report.fw_config_changes": {
+      "$comment": "R2 FR5: 설정 변경(system + class_uid 3004, audit.config_changes와 같은 조건)을 관리자·설정 종류·대상별로 묶은 표. 보고서 해석기는 검색 원천(목록)을 그리지 않아 통계 표로 바꿨다 — 변경 건수와 마지막 시각. 변경 내용 원문은 Analysis › VPN·관리자 감사의 설정 변경 목록.",
+      "version": "v0",
+      "id": "report.fw_config_changes",
+      "spec_ref": "FR5",
+      "title": "설정 변경",
+      "question": "누가 어떤 설정을 몇 번 바꿨나?",
+      "group": "device_type",
+      "scope": {
+        "category": "system"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "class_uid",
+            "value": {
+              "type": "int64",
+              "value": 3004
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "user",
+            "entity_type",
+            "entity_name"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "user",
+            "label": "관리자"
+          },
+          {
+            "column": "entity_type",
+            "label": "설정 종류"
+          },
+          {
+            "column": "entity_name",
+            "label": "대상"
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "user",
+              "entity_type",
+              "entity_name"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "user",
+              "entity_type",
+              "entity_name"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "user",
+            "to": "user"
+          }
+        ]
+      }
+    },
+    "report.fw_device_peaks": {
+      "$comment": "R2 FR6: 장비별 자원 최고치(기간 안 CPU·메모리 최고, 세션 수 최고). 방화벽 자원은 stat_system만 매핑돼 있다(fw.device_resources와 같은 범위). 관제의 장비 자원 선 그래프는 값 칸이 넷이라 보고서(첫 값만 그린다)에는 표로 바꿨다. requires store.category.metrics.",
+      "version": "v0",
+      "id": "report.fw_device_peaks",
+      "spec_ref": "FR6",
+      "title": "장비 자원 최고치",
+      "question": "기간 동안 장비가 가장 바빴을 때 얼마나 찼나?",
+      "group": "device_type",
+      "scope": {
+        "category": "metrics",
+        "module": "stat_system",
+        "device_type": "NGFW"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "device_id"
+          ],
+          "metrics": [
+            {
+              "op": "max",
+              "field": "cpu_usage",
+              "alias": "cpu_max"
+            },
+            {
+              "op": "max",
+              "field": "memory_usage",
+              "alias": "memory_max"
+            },
+            {
+              "op": "max",
+              "field": "session_count",
+              "alias": "session_max"
+            }
+          ],
+          "sort": [
+            {
+              "key": "cpu_max",
+              "order": "desc"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "device_id",
+            "label": "장비"
+          },
+          {
+            "column": "cpu_max",
+            "label": "CPU 최고",
+            "unit": "percent",
+            "bar": true
+          },
+          {
+            "column": "memory_max",
+            "label": "메모리 최고",
+            "unit": "percent"
+          },
+          {
+            "column": "session_max",
+            "label": "세션 최고",
+            "unit": "count"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
+        "target": {
+          "screen": "monitor.devices"
+        }
+      }
+    },
     "report.high_severity_count": {
       "$comment": "Report 공통 숫자 타일: 보고 기간 값 + **이전 같은 길이 기간** 대비(compare previous_period). 일일 보고서면 전날, 주간이면 지난주, 월간이면 지난달이다(화면 기간 그대로). 롤업(1h·1d)으로 답한다. Dashboard 타일(기준선 띠)과 달리 보고서는 '지난 기간 대비'를 보인다(v1 §4.5).",
       "version": "v0",
@@ -11657,6 +12093,313 @@
         "filter": [
           {
             "const_ref": "high_severity"
+          }
+        ]
+      }
+    },
+    "report.ips_detect_count": {
+      "$comment": "R2 IPS 보고(I1·I4): 보고 기간의 탐지 건수 + 이전 기간 대비. 탭 보드 device_types(IPS·방화벽 IPS 모듈, TC-D1)가 장비를 좁힌다.",
+      "version": "v0",
+      "id": "report.ips_detect_count",
+      "spec_ref": "I1",
+      "title": "탐지",
+      "question": "이 기간에 공격 탐지가 얼마나 있었나? 이전 기간보다 늘었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      }
+    },
+    "report.ips_high_severity_count": {
+      "$comment": "R2 IPS 보고(I2): 고위험(상수 high_severity) 탐지 건수 + 이전 기간 대비. 관제 ips.high_severity_count는 비교가 없어 보고서용을 따로 둔다.",
+      "version": "v0",
+      "id": "report.ips_high_severity_count",
+      "spec_ref": "I2",
+      "title": "고위험 탐지",
+      "question": "이 기간에 고위험 공격이 몇 건이었나? 이전 기간보다 늘었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "high_severity"
+              },
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      }
+    },
+    "report.ips_high_severity_trend": {
+      "$comment": "R2 IPS 보고(I2): 고위험 탐지 추이를 위험도(high·critical·fatal)별로 쌓았다. auto_interval(막대 96 버킷 이하).",
+      "version": "v0",
+      "id": "report.ips_high_severity_trend",
+      "spec_ref": "I2",
+      "title": "고위험 탐지 추이",
+      "question": "고위험 공격이 기간 동안 늘었나 줄었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          }
+        ],
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "severity"
+          ],
+          "limit": 8
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stacked_bar",
+        "measures": [
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count"
+          }
+        ],
+        "series": "severity"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "severity"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        }
+      }
+    },
+    "report.ips_unblocked_high": {
+      "$comment": "R2 IPS 보고(I5): 고위험인데 막지 않은(action allow·detect — ips.high_sev_allowed와 같은 조건) 탐지를 공격명·표적별로 묶은 표. 보고서 해석기는 검색 원천(최신순 목록)을 그리지 않아 통계 표로 바꿨다. 표적 IP 차원이라 원본을 훑는다.",
+      "version": "v0",
+      "id": "report.ips_unblocked_high",
+      "spec_ref": "I5",
+      "title": "막지 못한 고위험 탐지",
+      "question": "고위험인데 허용되거나 탐지만 된 공격은 무엇이고 어디를 노렸나?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          },
+          {
+            "op": "in",
+            "field": "action",
+            "values": [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "string",
+                "value": "detect"
+              }
+            ]
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "signature",
+            "dst_ip",
+            "action"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "signature",
+            "label": "공격명"
+          },
+          {
+            "column": "dst_ip",
+            "label": "표적"
+          },
+          {
+            "column": "action",
+            "label": "조치"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "signature",
+            "to": "signature"
           }
         ]
       }
@@ -14491,12 +15234,12 @@
       }
     },
     "report.ddos": {
-      "$comment": "J39(type-tabs T2·T3): 보고서 DDoS 탭 — 옛 report.summary의 DDoS 구역(공격 목록·시작 추이·존별 통계)을 옮겼다. 통합 보고서에는 장비를 가로지르는 것만 남는다.",
+      "$comment": "J39(type-tabs T2·T3): 보고서 DDoS 탭 — 옛 report.summary의 DDoS 구역(공격 목록·시작 추이·존별 통계)을 옮겼다. 통합 보고서에는 장비를 가로지르는 것만 남는다. R2: 방어 기능별 차단량(DD7 ddos.drop_by_defense — 방어 기능 상태 11개, 원본)을 더했다.",
       "version": "v0",
       "id": "report.ddos",
       "spec_ref": "R-D1",
       "title": "DDoS 보고서",
-      "description": "고른 기간의 DDoS 공격 목록, 시작한 공격 추이, 존별 통계.",
+      "description": "고른 기간의 DDoS 공격 목록, 시작한 공격 추이, 존별 통계, 방어 기능별 차단량.",
       "menu": {
         "section": "report",
         "order": 40,
@@ -14539,6 +15282,229 @@
             "widget": "ddos.attack_history",
             "x": 0,
             "y": 4,
+            "w": 12,
+            "h": 5
+          },
+          {
+            "widget": "ddos.drop_by_defense",
+            "x": 0,
+            "y": 9,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "report.firewall": {
+      "$comment": "R2(type-content §4.1 정기 보고 FR1·2·4·5·6, A27 보드 구성안): 보고서 방화벽 탭. 보고서 해석기(server app-visibility-report·web 보고서 받기)가 그리는 형태(stat·top_table·line·stacked_bar, derive 비율)만 둔다 — 기준선이 있는 허용·차단 추이는 보고서용 report.fw_allow_deny, 목록(검색 원천)인 설정 변경 목록은 묶은 표 report.fw_config_changes, 값 칸이 넷인 자원 선은 최고치 표 report.fw_device_peaks로 바꿨다. 정책 적중 상위(FR3 앞쪽)는 fw.top_policies. 적중 0 정책(F5)은 위젯이 없다(P2). 국가(FR2)는 차단 출발지 표의 국가 칸.",
+      "version": "v0",
+      "id": "report.firewall",
+      "spec_ref": "FR1",
+      "title": "방화벽 보고서",
+      "description": "고른 기간의 허용·차단 건수와 차단율을 바로 앞 같은 단위 기간과 비교하고, 상위 차단 출발지·포트·정책, VPN 실패, 설정 변경, 장비 자원 최고치를 보인다.",
+      "menu": {
+        "section": "report",
+        "order": 20,
+        "label": "방화벽",
+        "tab": "firewall",
+        "tab_label": "방화벽"
+      },
+      "device_types": [
+        "NGFW"
+      ],
+      "time": {
+        "default_range": "7d",
+        "ranges": [
+          "24h",
+          "7d",
+          "30d",
+          "90d"
+        ],
+        "max_range": "90d"
+      },
+      "refresh_s": 0,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "report.fw_allowed_count",
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "report.fw_blocked_count",
+            "x": 4,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "fw.block_ratio",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "audit.vpn_auth_fail_count",
+            "x": 0,
+            "y": 2,
+            "w": 6,
+            "h": 2
+          },
+          {
+            "widget": "audit.config_change_count",
+            "x": 6,
+            "y": 2,
+            "w": 6,
+            "h": 2
+          },
+          {
+            "widget": "report.fw_allow_deny",
+            "x": 0,
+            "y": 4,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "fw.top_blocked_sources",
+            "x": 0,
+            "y": 8,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.top_blocked_ports",
+            "x": 6,
+            "y": 8,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.top_policies",
+            "x": 0,
+            "y": 13,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.vpn_fail_users",
+            "x": 6,
+            "y": 13,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.vpn_tunnel_failures",
+            "x": 0,
+            "y": 18,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.fw_config_changes",
+            "x": 6,
+            "y": 18,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.fw_device_peaks",
+            "x": 0,
+            "y": 23,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "report.ips": {
+      "$comment": "R2(type-content §4.2 정기 보고 I2·I3·I4·I5·I7, A27 보드 구성안): 보고서 IPS 탭. 방화벽의 IPS 모듈도 이 탭이다(TC-D1 — device_types IPS·NGFW). 막지 못한 고위험(I5)은 관제 목록(검색 원천) 대신 묶은 표 report.ips_unblocked_high. 신규 공격명(I9 ips.new_signatures)은 기준 시각 질의(source.time)와 행 거르기(row_filter)가 있어 보고서 해석기가 아직 그리지 않는다 — 보류(R2 결과). CVE 상위(I10)는 위젯이 없다(P2).",
+      "version": "v0",
+      "id": "report.ips",
+      "spec_ref": "I2",
+      "title": "IPS 보고서",
+      "description": "고른 기간의 탐지·고위험 건수와 차단율을 바로 앞 같은 단위 기간과 비교하고, 공격 유형·고위험 추이, 상위 공격명(순위 변화)·표적, 막지 못한 고위험 탐지를 보인다.",
+      "menu": {
+        "section": "report",
+        "order": 30,
+        "label": "IPS",
+        "tab": "ips",
+        "tab_label": "IPS"
+      },
+      "device_types": [
+        "IPS",
+        "NGFW"
+      ],
+      "time": {
+        "default_range": "7d",
+        "ranges": [
+          "24h",
+          "7d",
+          "30d",
+          "90d"
+        ],
+        "max_range": "90d"
+      },
+      "refresh_s": 0,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "report.ips_detect_count",
+            "x": 0,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "report.ips_high_severity_count",
+            "x": 4,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "ips.block_ratio",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 2
+          },
+          {
+            "widget": "ips.category_trend",
+            "x": 0,
+            "y": 2,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "report.ips_high_severity_trend",
+            "x": 6,
+            "y": 2,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ips.top_signatures",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ips.top_targets",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.ips_unblocked_high",
+            "x": 0,
+            "y": 11,
             "w": 12,
             "h": 5
           }
