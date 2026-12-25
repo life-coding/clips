@@ -77,6 +77,18 @@ describe('알람 목록·상세 (alerting.yaml)', () => {
     expect(mine.every((alert) => alert.assignee?.id === 'u-101')).toBe(true);
   });
 
+  it('대상 거르기(scope_type·scope_id, J43 장비 상세의 최근 알람)', () => {
+    const alerts = store();
+    const all = alerts.list(new URLSearchParams(), NOW_MS).alerts;
+    const target = all.find((alert) => alert.scope_type === 'device');
+    expect(target).toBeDefined();
+    const one = alerts.list(new URLSearchParams(`scope_type=device&scope_id=${target?.scope_id ?? ''}`), NOW_MS).alerts;
+    expect(one.length).toBeGreaterThan(0);
+    expect(one.every((alert) => alert.scope_type === 'device' && alert.scope_id === target?.scope_id)).toBe(true);
+    expect(alerts.list(new URLSearchParams('scope_type=device&scope_id=999999'), NOW_MS).alerts).toEqual([]);
+    expect(() => alerts.list(new URLSearchParams('scope_type=planet'), NOW_MS)).toThrow(/scope_type/);
+  });
+
   it('새 알람은 목이 뜨고 조금 뒤에 나타난다(맨 위 삽입을 보이려고)', () => {
     const alerts = new AlertStore(NOW_MS, () => events);
     expect(alerts.list(new URLSearchParams(), NOW_MS).alerts.some((alert) => alert.id === 'A-1044')).toBe(false);

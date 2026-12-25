@@ -26,7 +26,7 @@
     ],
     "max_range": "24h"
   },
-  "refresh_s": 30,
+  "refresh_s": 10,
   "badge": {
     "widget": "dashboard.disconnected_count",
     "tone": "warning"

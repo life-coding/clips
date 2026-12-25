@@ -6,7 +6,7 @@
  * | `{board}` | `#/board/<id>?range|from,to&p.<to>=<값>` — 누른 칸 값을 대상 화면의 인자로 |
  * | `search` | `#/search?s=` — `pass`는 `field = 값` 조건 칩, `drilldown.filter`(펼친 IR)는 DSL로 적어 함께 |
  * | `log_detail` | 화면 안에서 누른 로그 한 건을 연다(주소 없음) |
- * | `monitor.devices` | `#/monitor/devices` |
+ * | `monitor.devices` | `#/monitor/devices`(누른 행에 장비 번호 `device_id`가 있으면 `?device=<번호>` — 그 장비의 옆 패널, J43 MO-K3) |
  * | `alerts` | `#/monitor/alerts`(누른 행이 알람이면 `?alert=<id>`, README §4.35) |
  *
  * 기간: `time: board`면 지금 화면 기간(상대면 상대 그대로), `clicked_bucket`이면 누른 버킷 `[시작, 시작 + 간격)`.
@@ -190,8 +190,12 @@ export function drillAction(chosen: ContentDrilldown | null, row: ResultRow, con
       return { kind: 'href', href: searchHref(drilldown, row, context).href };
     case 'log_detail':
       return { kind: 'log', row };
-    case 'monitor.devices':
-      return { kind: 'href', href: `#${PATHS.monitorDevices}` };
+    case 'monitor.devices': {
+      // 장비 행(끊긴 장비 목록·장비 건강 표)이면 그 장비의 옆 패널을 바로 연다 — 통합 화면에서 원인까지 클릭 2번(MO-K3).
+      const id = scalar(row['device_id']);
+      const device = typeof id === 'number' ? id : typeof id === 'string' && /^[0-9]{1,18}$/.test(id) ? Number(id) : null;
+      return { kind: 'href', href: `#${PATHS.monitorDevices}${device !== null && Number.isSafeInteger(device) ? `?device=${device}` : ''}` };
+    }
     case 'alerts': {
       // 알람 원천(README §4.35): 누른 행이 알람이면 그 알람의 옆 패널(`?alert=`)로, 숫자·막대면 목록으로.
       const id = row['id'];
