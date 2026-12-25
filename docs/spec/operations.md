@@ -268,6 +268,7 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | 통지 채널 | `data.notification_channel` | SMTP 비밀번호·Webhook 서명 키(SecretBox) → 풀어서 넣음 |
 | 전송 규칙 | `data-forwarding` 표 | 전송 TLS 클라이언트 개인 키(SecretBox, FW-D9) → 풀어서 넣음 |
 | 계정·보안 정책 | `platform.user_account`·`password_history`·`security_settings` | 비밀번호는 **해시 그대로**(PBKDF2, 풀 수 없다) |
+| 저장된 검색(개인·공유) — 범위 `saved-search` | `data.saved_search` | – (2026-12-26 J42 후속, lead 결정. 이 범위가 없는 옛 백업을 복원하면 저장된 검색은 그대로 둔다 — 백업에 든 범위만 바꾼다) |
 
 | 넣지 않는다 | 이유 |
 |---|---|

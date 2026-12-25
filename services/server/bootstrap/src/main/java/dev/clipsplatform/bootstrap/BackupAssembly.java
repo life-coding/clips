@@ -10,6 +10,7 @@ import dev.clipsplatform.data.alerting.AlertingBackupSection;
 import dev.clipsplatform.data.alerting.SecretBox;
 import dev.clipsplatform.data.forwarding.ForwardingBackupSection;
 import dev.clipsplatform.data.ingestconfig.IngestConfigBackupSection;
+import dev.clipsplatform.data.query.saved.SavedSearchBackupSection;
 import dev.clipsplatform.device.registry.DeviceBackupSection;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.backup.BackupSection;
@@ -43,7 +44,8 @@ final class BackupAssembly {
      */
     static List<BackupSection> sections(Clock clock) {
         return List.of(new IamBackupSection(), new DeviceBackupSection(), new IngestConfigBackupSection(clock),
-                new AlertingBackupSection(), new ForwardingBackupSection(), new ReportBackupSection());
+                new AlertingBackupSection(), new ForwardingBackupSection(), new SavedSearchBackupSection(),
+                new ReportBackupSection());
     }
 
     /**

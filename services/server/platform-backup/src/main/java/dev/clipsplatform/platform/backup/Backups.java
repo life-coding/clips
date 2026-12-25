@@ -388,7 +388,43 @@ public final class Backups {
         return archive;
     }
 
+    /** PostgreSQL 교착 희생자(트랜잭션 전체가 되돌려졌다). */
+    static final String DEADLOCK_DETECTED = "40P01";
+
+    /** 교착으로 되돌려진 복원을 다시 해 볼 횟수(처음 포함). */
+    static final int RESTORE_ATTEMPTS = 3;
+
+    /**
+     * 복원 한 번. 교착 희생자가 되면 다시 한다 — 복원은 표를 하나씩 배타 잠금하는데, 그 사이 백그라운드 작업(보고서 예약·알람 평가 등)이
+     * 다른 순서로 표를 읽으면 PostgreSQL이 한쪽을 되돌린다(40P01, CI에서 J42 후속 때 봤다). 되돌려진 트랜잭션은 아무것도 남기지 않으므로
+     * 처음부터 다시 해도 같다. 다른 실패는 다시 하지 않는다.
+     */
     private RestoreReport restore(String id, BackupArchive archive, boolean apply, Actor actor) {
+        for (int attempt = 1;; attempt++) {
+            try {
+                return restoreOnce(id, archive, apply, actor);
+            } catch (BackupException e) {
+                if (!retryable(e) || attempt >= RESTORE_ATTEMPTS) {
+                    throw e;
+                }
+                LOG.log(System.Logger.Level.WARNING, "복원이 교착으로 되돌려졌다 — 다시 한다({0}/{1})", attempt + 1, RESTORE_ATTEMPTS);
+                try {
+                    Thread.sleep(100L * attempt);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** 다시 해도 되는 실패인가: DB 교착 희생자만. */
+    static boolean retryable(BackupException failure) {
+        return failure.kind() == BackupException.Kind.STORAGE && failure.getCause() instanceof SQLException sql
+                && DEADLOCK_DETECTED.equals(sql.getSQLState());
+    }
+
+    private RestoreReport restoreOnce(String id, BackupArchive archive, boolean apply, Actor actor) {
         BackupArchive.Manifest manifest = archive.manifest();
         try (Connection tx = dataSource.getConnection()) {
             tx.setAutoCommit(false);
