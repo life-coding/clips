@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:f67561d7a927751e617c91bcfa62cf4f2aabc8ac96efff52a75ecd27cb941111",
+  "pack_version": "sha256:a1d52179dc40842444361d8def779e7a4752786f92dd2803a1763d4e262457c9",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -15157,7 +15157,7 @@
         ],
         "max_range": "24h"
       },
-      "refresh_s": 30,
+      "refresh_s": 10,
       "badge": {
         "widget": "dashboard.disconnected_count",
         "tone": "warning"

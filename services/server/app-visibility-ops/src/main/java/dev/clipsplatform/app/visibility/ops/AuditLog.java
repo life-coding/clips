@@ -2,9 +2,9 @@ package dev.clipsplatform.app.visibility.ops;
 
 // 수신 설정 변경·격리분 조회의 감사 이벤트 (ADR-0006, docs/spec/ingest-config.md IC-N6·N13).
 //
-// 감사 저장소(platform 감사 아웃박스, ADR-0005 표의 platform 스키마)가 아직 없다. 그때까지 전용 로거 이름("audit")으로
-// 한 줄 JSON을 남긴다 — 운영에서 이 로거만 따로 모을 수 있다. 저장소가 생기면 이 인터페이스의 구현만 바꾼다
-// (TODO(H9-후속): platform 감사 모듈이 생기면 그 아웃박스로 보낸다).
+// 리스너·장비·장비 유형 변경은 P5부터 감사 아웃박스에 변경과 같은 트랜잭션으로 들어간다(ChangeAudit). 이 로거(이름 "audit", 한 줄 JSON)에
+// 남는 것은 MVP 감사 대상이 아닌 것들이다 — 격리분 조회·재처리, 실시간 원본 스트림, 시험 로그 보내기(access.md §4.4.2 "MVP에서 남기지
+// 않는 것"), 그리고 로그 유형 변경(LogTypeEndpoints — 작업 J44가 고치는 중이라 그 작업 뒤에 ChangeAudit으로 옮긴다).
 //
 // 넣지 않는 것: 토큰 원문(발급 응답 하나 외에는 어디에도 없다), 격리 원본 로그(IC-N13 "원본 내용은 감사에 넣지 않는다").
 

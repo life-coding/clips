@@ -56,12 +56,24 @@ final class AuditAssembly implements AutoCloseable {
     private final Optional<ClickHouseAuditStore> store;
     private final AuditApi api;
     private final Optional<ScheduledExecutorService> scheduler;
+    /** 전달 주기가 마지막으로 본 적체. 상태 평가기(1초)가 매번 DB를 읽지 않게 전달 주기의 값을 넘긴다. 처음엔 비어 있다. */
+    private final java.util.concurrent.atomic.AtomicReference<Optional<AuditLog.Backlog>> backlog;
 
     private AuditAssembly(Optional<ClickHouseAuditStore> store, AuditApi api,
-            Optional<ScheduledExecutorService> scheduler) {
+            Optional<ScheduledExecutorService> scheduler,
+            java.util.concurrent.atomic.AtomicReference<Optional<AuditLog.Backlog>> backlog) {
         this.store = store;
         this.api = api;
         this.scheduler = scheduler;
+        this.backlog = backlog;
+    }
+
+    /**
+     * 감사 적체(작업 P5, AC-R21 기본 알람의 입력). 본체가 없는 조립(ClickHouse 미구성)이면 빈 값 — 그 구성은 전달기가 없어 늘 쌓이므로
+     * 알람이 의미가 없고, 기동 로그가 이미 알린다.
+     */
+    Optional<AuditLog.Backlog> backlog() {
+        return backlog.get();
     }
 
     /** HTTP 바인딩. */
@@ -91,7 +103,8 @@ final class AuditAssembly implements AutoCloseable {
         if (store.isEmpty()) {
             LOG.log(System.Logger.Level.WARNING, "감사 본체를 켜지 않았다 — ClickHouse 저장소({0}database)가 없다. 감사는 "
                     + "아웃박스에 쌓이고 감사 API는 503이다", ClickHouseStoreSettings.PREFIX);
-            return new AuditAssembly(store, api, Optional.empty());
+            return new AuditAssembly(store, api, Optional.empty(),
+                    new java.util.concurrent.atomic.AtomicReference<>(Optional.empty()));
         }
         ClickHouseAuditStore audit = store.get();
         boolean dedicated = config.audit().user().isPresent();
@@ -106,14 +119,17 @@ final class AuditAssembly implements AutoCloseable {
 
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().name("audit-delivery").daemon(true).factory());
-        Delivery delivery = new Delivery(new AuditDeliverer(dataSource, audit), new AuditLog(dataSource), scheduler);
+        java.util.concurrent.atomic.AtomicReference<Optional<AuditLog.Backlog>> backlog =
+                new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+        Delivery delivery = new Delivery(new AuditDeliverer(dataSource, audit), new AuditLog(dataSource), scheduler,
+                backlog);
         scheduler.schedule(delivery, 0, TimeUnit.MILLISECONDS);
         scheduler.scheduleWithFixedDelay(() -> upkeep(audit, dedicated, checkpoints, retentionDays, exportRoot, clock),
                 0, UPKEEP_INTERVAL.toSeconds(), TimeUnit.SECONDS);
         LOG.log(System.Logger.Level.INFO, "감사 본체를 켰다: 전달 {0}초마다, 계정 {1}, 관리 계정 {2}",
                 String.valueOf(DELIVERY_INTERVAL.toSeconds()), dedicated ? "전용(추가만)" : "저장소 계정",
                 audit.hasAdmin() ? "있음" : "없음");
-        return new AuditAssembly(store, api, Optional.of(scheduler));
+        return new AuditAssembly(store, api, Optional.of(scheduler), backlog);
     }
 
     /** 설정 → 연결. 저장소 엔진이 ClickHouse가 아니면 빈 값. */
@@ -217,10 +233,13 @@ final class AuditAssembly implements AutoCloseable {
         private final AuditDeliverer deliverer;
         private final AuditLog outbox;
         private final ScheduledExecutorService scheduler;
+        private final java.util.concurrent.atomic.AtomicReference<Optional<AuditLog.Backlog>> backlog;
         private Duration delay = DELIVERY_INTERVAL;
         private Instant lastBacklogWarning = Instant.EPOCH;
 
-        Delivery(AuditDeliverer deliverer, AuditLog outbox, ScheduledExecutorService scheduler) {
+        Delivery(AuditDeliverer deliverer, AuditLog outbox, ScheduledExecutorService scheduler,
+                java.util.concurrent.atomic.AtomicReference<Optional<AuditLog.Backlog>> backlog) {
+            this.backlog = backlog;
             this.deliverer = deliverer;
             this.outbox = outbox;
             this.scheduler = scheduler;
@@ -237,10 +256,11 @@ final class AuditAssembly implements AutoCloseable {
                         break;
                     }
                 }
-                long backlog = outbox.backlog();
+                AuditLog.Backlog status = outbox.backlogStatus();
+                backlog.set(Optional.of(status));
                 // 보낸 것이 없는데 남은 것이 있으면 본체 쓰기가 실패했다(AuditDeliverer가 경고를 남겼다). 간격을 늘린다.
-                delay = moved == 0 && backlog > 0 ? min(delay.multipliedBy(2), MAX_BACKOFF) : DELIVERY_INTERVAL;
-                warnIfBacklogged(backlog);
+                delay = moved == 0 && status.pending() > 0 ? min(delay.multipliedBy(2), MAX_BACKOFF) : DELIVERY_INTERVAL;
+                warnIfBacklogged(status.pending());
             } catch (AuditStorageException e) {
                 // 아웃박스(PostgreSQL)를 못 읽었다. 설정 변경도 못 하는 상태다 — 간격을 늘려 다시 본다.
                 delay = min(delay.multipliedBy(2), MAX_BACKOFF);

@@ -16,6 +16,7 @@ package dev.clipsplatform.data.alerting;
 // | forward.disconnected  | 끊긴 지 for가 지났다(exclude_udp면 UDP 제외)                                      | process × rule_id         |
 // | forward.hold          | hold_ratio가 levels의 gte 이상                                                     | process × rule_id         |
 // | forward.gap           | gaps_total이 늘었다(첫 관측·되감김은 기준만 잡는다)                                | process × rule_id         |
+// | audit.backlog         | 감사 아웃박스 적체 ≥ max_pending, 또는 가장 오래된 것이 max_age보다 오래됐다(AC-R21) | process(server)           |
 // notify.failure는 여기서 판정하지 않는다 — 통지 발송기가 실패한 그 자리에서 낸다(Alerting.notifyFailure).
 //
 // 해소: 조건이 연속 2번 평가에서 사라지면 clear(AL-D7). 수집 회차 기반 판정(process.*·disk·backlog·realtime)은 수집 순번이
@@ -67,6 +68,10 @@ public final class HealthEvaluator implements AutoCloseable {
     static final String FORWARD_DISCONNECTED = "forward.disconnected";
     static final String FORWARD_HOLD = "forward.hold";
     static final String FORWARD_GAP = "forward.gap";
+    static final String AUDIT_BACKLOG = "audit.backlog";
+
+    /** 감사 적체 알람의 대상 이름. 감사 아웃박스는 server 프로세스의 것이다(ops-metrics.yaml ProcessName). */
+    static final String AUDIT_SCOPE = "server";
 
     /** 묶음 키 필드 이름(alert-rule.schema.json README §4.33 "process × 파티션", 전송 "process × rule_id"). */
     static final String PARTITION_FIELD = "partition";
@@ -181,6 +186,7 @@ public final class HealthEvaluator implements AutoCloseable {
         });
         reading.devices().ifPresent(devices -> deviceChecks(devices, now, byTenant, changes));
         reading.forwarder().ifPresent(forwarder -> forwardChecks(forwarder, system, now, byTenant, changes));
+        reading.audit().ifPresent(audit -> auditChecks(audit, system, now, changes));
         if (changes.isEmpty()) {
             return List.of();
         }
@@ -263,6 +269,25 @@ public final class HealthEvaluator implements AutoCloseable {
             observe(rule, device.tenantId(), Long.toString(device.deviceId()), List.of(), gap, Optional.empty(), 1,
                     now, changes);
         }
+    }
+
+    // ---------------------------------------------------------------- 감사 적체 (AC-R21)
+
+    /**
+     * 감사가 본체에 못 들어가고 쌓인다. 건수 기준과 나이 기준 중 하나만 넘어도 알린다(access.md §4.4.3 "10,000건 또는 10분") — 설정 변경이
+     * 드문 장비에서는 건수가 안 쌓여도 전달이 멈춘 것을 나이로 안다.
+     */
+    private void auditChecks(HealthReading.AuditReading audit, Map<String, RuleDefinition> system, Instant now,
+            List<Change> changes) {
+        RuleDefinition rule = system.get(AUDIT_BACKLOG);
+        if (rule == null) {
+            return;
+        }
+        boolean many = audit.pending() >= number(rule, "max_pending", 10_000);
+        boolean old = audit.oldestPendingAt()
+                .filter(at -> Duration.between(at, now).compareTo(duration(rule, "max_age", "10m")) >= 0).isPresent();
+        observe(rule, SYSTEM_TENANT, AUDIT_SCOPE, List.of(), many || old, Optional.empty(), Math.max(1, audit.pending()),
+                now, changes);
     }
 
     // ---------------------------------------------------------------- 전송 (FW-D11)

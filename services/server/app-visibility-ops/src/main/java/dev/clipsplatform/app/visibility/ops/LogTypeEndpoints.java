@@ -2,7 +2,9 @@ package dev.clipsplatform.app.visibility.ops;
 
 // 로그 유형 등록 (log-onboarding.yaml, 작업 H11): log-types·draft·versions·activations, mapping-preview, suggestion,
 // sample-suggestion(붙여넣은 샘플, 작업 J44), ocsf/classes. 후보(candidates*)는 CandidateEndpoints다. 저장·검증·변환은 data-ingest-config(LogTypes·mapping 패키지)가
-// 하고, 여기서는 JSON 모양(400·413), 응답, 감사를 맡는다. 상태 흐름은 J5 목 서버(web/mock-server/src/onboarding)와 같다.
+// 하고, 여기서는 JSON 모양(400·413), 응답, 감사를 맡는다. 감사는 변경과 같은 트랜잭션의 아웃박스다(ChangeAudit, P5 틀 —
+// access.md §4.4.2 "수신 설정: 리스너·로그 유형·매핑 변경과 적용", 동작 ingest:config:write, 대상 종류 log_type, 전후). 감사를 못
+// 쓰면 변경이 되돌아가고 OpsApi가 503으로 바꾼다(AC-N10·AC-D13). 상태 흐름은 J5 목 서버(web/mock-server/src/onboarding)와 같다.
 
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.ApiResponse;
@@ -55,10 +57,10 @@ final class LogTypeEndpoints {
     private final LogTypes logTypes;
     private final MappingPreview preview;
     private final MappingSuggester suggester;
-    private final AuditLog audit;
+    private final ChangeAudit audit;
     private final Clock clock;
 
-    LogTypeEndpoints(IngestConfig config, AuditLog audit, Clock clock) {
+    LogTypeEndpoints(IngestConfig config, ChangeAudit audit, Clock clock) {
         this.logTypes = config.logTypes();
         this.preview = new MappingPreview(logTypes.content());
         // 제안 엔진은 하나다(LO-R7·LO-D18). 시작할 때 한 번 띄우고 두 제안 경로가 함께 쓴다.
@@ -171,12 +173,12 @@ final class LogTypeEndpoints {
             return docs.rejected().get();
         }
         try {
-            JsonObject created = logTypes.create(name.get(), candidate, docs.mapping().orElseThrow(), docs.samples(),
-                    comment, caller.actor());
-            JsonObject logType = (JsonObject) created.find("log_type").orElseThrow();
-            String id = ((dev.clipsplatform.data.query.json.JsonString) logType.find("id").orElseThrow()).value();
-            audit.record("ingest.log-type.create", "log-type/" + id, caller.actor(), caller.requestId(),
-                    Optional.empty(), Optional.of(withoutSamples(created)));
+            JsonObject created = audit.change(who(caller), JsonObject.class,
+                    detail -> Optional.of(entry("ingest.log-type.create", idOf(detail), displayName(detail), Optional.empty(),
+                            Optional.of(withoutSamples(detail)))),
+                    () -> logTypes.create(name.get(), candidate, docs.mapping().orElseThrow(), docs.samples(), comment,
+                            caller.actor()));
+            String id = idOf(created);
             Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
             headers.put("Location", LOG_TYPES + "/" + id);
             return new ApiResponse(201, ApiResponse.JSON, headers, created.toJson());
@@ -207,10 +209,16 @@ final class LogTypeEndpoints {
             return docs.rejected().get();
         }
         try {
-            JsonObject saved = logTypes.saveDraft(id, base.map(Long::intValue), basedOn.map(Long::intValue),
-                    docs.mapping().orElseThrow(), docs.samples(), comment, caller.actor());
-            audit.record("ingest.log-type.draft.save", "log-type/" + id, caller.actor(), caller.requestId(),
-                    Optional.empty(), Optional.of(withoutSamples(saved)));
+            // 전: 지금 초안(없으면 활성판). 트랜잭션 밖에서 읽지만, 초안이 있으면 base_revision 검사(409)가 그 사이 바뀐 초안을
+            // 막으므로 저장이 성공했다면 이 값이 바로 앞 판이다.
+            Optional<JsonObject> current = logTypes.detail(id);
+            Optional<Json> before = current.flatMap(LogTypeEndpoints::editedVersion).map(LogTypeEndpoints::withoutSamples);
+            Optional<String> displayName = current.flatMap(LogTypeEndpoints::displayName);
+            JsonObject saved = audit.change(who(caller), JsonObject.class,
+                    version -> Optional.of(entry("ingest.log-type.draft.save", id, displayName, before,
+                            Optional.of(withoutSamples(version)))),
+                    () -> logTypes.saveDraft(id, base.map(Long::intValue), basedOn.map(Long::intValue),
+                            docs.mapping().orElseThrow(), docs.samples(), comment, caller.actor()));
             return json(saved, caller);
         } catch (ConfigRejection e) {
             return ConfigProblems.of(e, caller.requestId());
@@ -219,9 +227,18 @@ final class LogTypeEndpoints {
 
     private ApiResponse discardDraft(String id, Caller caller) {
         try {
-            logTypes.discardDraft(id);
-            audit.record("ingest.log-type.draft.discard", "log-type/" + id, caller.actor(), caller.requestId(),
-                    Optional.empty(), Optional.empty());
+            // 버리기는 멱등이다 — 초안이 없었으면 바뀐 것이 없어 감사하지 않는다.
+            Optional<JsonObject> current = logTypes.detail(id);
+            Optional<Json> draft = current.flatMap(d -> d.find("draft")).filter(JsonObject.class::isInstance)
+                    .map(v -> withoutSamples((JsonObject) v));
+            Optional<String> displayName = current.flatMap(LogTypeEndpoints::displayName);
+            audit.change(who(caller), Boolean.class,
+                    done -> draft.map(before -> entry("ingest.log-type.draft.discard", id, displayName, Optional.of(before),
+                            Optional.empty())),
+                    () -> {
+                        logTypes.discardDraft(id);
+                        return Boolean.TRUE;
+                    });
             return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
         } catch (ConfigRejection e) {
             return ConfigProblems.of(e, caller.requestId());
@@ -241,9 +258,11 @@ final class LogTypeEndpoints {
             return rejected.get();
         }
         try {
-            JsonObject activation = logTypes.activate(id, version.orElseThrow().intValue(), comment, caller.actor());
-            audit.record("ingest.log-type.activate", "log-type/" + id, caller.actor(), caller.requestId(),
-                    Optional.empty(), Optional.of(activation));
+            Optional<String> displayName = logTypes.detail(id).flatMap(LogTypeEndpoints::displayName);
+            JsonObject activation = audit.change(who(caller), JsonObject.class,
+                    row -> Optional.of(entry("ingest.log-type.activate", id, displayName,
+                            Optional.of(activeVersion(row.find("previous_version"))), Optional.of(row))),
+                    () -> logTypes.activate(id, version.orElseThrow().intValue(), comment, caller.actor()));
             return new ApiResponse(202, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()),
                     activation.toJson());
         } catch (ConfigRejection e) {
@@ -383,6 +402,41 @@ final class LogTypeEndpoints {
             return Documents.reject(badRequest(e.pointer(), e.getMessage(), caller));
         }
         return new Documents(Optional.of(mapping), samples, Optional.empty());
+    }
+
+    private static ChangeAudit.Who who(Caller caller) {
+        return new ChangeAudit.Who(caller.tenantId(), caller.actor(), caller.requestId());
+    }
+
+    /** 로그 유형 감사 한 건. 동작은 계약의 x-permission(ingest:config:write), 대상 종류는 log_type(장비 유형 device_type과 같은 꼴). */
+    private static ChangeAudit.Entry entry(String legacy, String id, Optional<String> name, Optional<Json> before,
+            Optional<Json> after) {
+        return new ChangeAudit.Entry(ChangeAudit.INGEST_WRITE, "log_type", id, name, before, after, legacy);
+    }
+
+    /** {@code LogTypeDetail.log_type.id}. */
+    private static String idOf(JsonObject detail) {
+        return ((dev.clipsplatform.data.query.json.JsonString) ((JsonObject) detail.find("log_type").orElseThrow())
+                .find("id").orElseThrow()).value();
+    }
+
+    /** {@code LogTypeDetail.log_type.display_name}. */
+    private static Optional<String> displayName(JsonObject detail) {
+        return detail.find("log_type").filter(JsonObject.class::isInstance)
+                .flatMap(t -> ((JsonObject) t).find("display_name"))
+                .filter(dev.clipsplatform.data.query.json.JsonString.class::isInstance)
+                .map(v -> ((dev.clipsplatform.data.query.json.JsonString) v).value());
+    }
+
+    /** 초안 저장의 "전": 지금 초안, 없으면 활성판(초안은 활성판에서 시작한다). 둘 다 없으면 빈 값. */
+    private static Optional<JsonObject> editedVersion(JsonObject detail) {
+        return detail.find("draft").filter(JsonObject.class::isInstance).map(JsonObject.class::cast)
+                .or(() -> detail.find("active").filter(JsonObject.class::isInstance).map(JsonObject.class::cast));
+    }
+
+    /** 적용의 "전": 앞 활성 버전({@code Activation.previous_version}, 없으면 null). */
+    private static Json activeVersion(Optional<Json> previous) {
+        return JsonObject.builder().put("active_version", previous.orElse(Json.ofNull())).build();
     }
 
     /** 감사에는 원본 로그(샘플)를 넣지 않는다(IC-N13과 같은 이유 — 원본에 개인정보가 있을 수 있다). */
