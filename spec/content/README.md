@@ -860,7 +860,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | 규칙 | 내용 |
 |---|---|
 | 탭 보드 | `menu.tab`이 있는 보드. `presentation`은 `page`(또는 없음) — 보기(`views`)를 두지 않는다(스키마). 이름은 `<구역>.overview`(통합)·`<구역>.<유형 키>`를 권한다(작성 규칙 — 엔진·화면은 이름을 해석하지 않는다) |
-| 탭 줄 | 한 구역의 탭 보드를 `menu.tab`으로 묶는다. 첫 탭 = `overview`(통합, 글자는 화면이 "통합"), 그다음 장비 유형 탭을 각 탭 첫 보드의 `menu.order` 순으로, 끝에 "＋ 다른 장비 유형"(SC2-D16). 장비 유형 탭 글자 = `menu.tab_label` |
+| 탭 줄 | 한 구역의 탭 보드를 `menu.tab`으로 묶는다. 첫 탭 = `overview`(통합, 글자는 화면이 "통합" — 구역에 통합 탭 보드가 없으면 화면이 그 구역의 내장 통합 화면을 통합 탭으로 쓴다: Analysis = 조사, T5·navigation.md), 그다음 장비 유형 탭을 각 탭 첫 보드의 `menu.order` 순으로, 끝에 "＋ 다른 장비 유형"(SC2-D16). 장비 유형 탭 글자 = `menu.tab_label` |
 | 한 탭에 보드 여럿 | 같은 `section`·`tab`의 보드는 `order` 순이고 첫 보드가 기본. 화면은 탭 안에서 `menu.label`(없으면 `title`)로 고르게 하고 주소 `board=`에 남긴다(§4.4). 같은 탭의 보드는 `tab_label`·`device_types`가 같다(V34) |
 | 장비 유형 탭 | `tab` ≠ `overview`. 보드 `device_types`(필수, 스키마)가 §4.2 1번으로 모든 위젯에 붙고, 장비 상태 위젯에는 `device_type_code`로 붙는다(§4.2). `global` 자리 없음(V34). `group: integrated` 위젯을 두지 않는다(§4.17 — 유형으로 거르면 뜻이 없다) |
 | 통합 탭 | `tab` = `overview`. 장비를 가로지르는 공통 질문만(T2) — `group: device_type` 위젯을 두지 않는다(V34). 유형 전용 정보는 그 유형 탭의 머리 숫자(`badge`)가 "숫자 + 링크" 몫을 한다 |
@@ -927,7 +927,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 
 | V33 | 알람 룰(§4.33): 파일 이름 = `<id>.json`, `id`가 `user.`로 시작하지 않는다(사용자 룰 자리), 종류별 칸 조합·`auto_resolve`·위협 룰 `scope`·realtime `group_by` ≤ 2(스키마). `realtime`이면 `threshold.window` ≤ 15분이고 `filter`·`clear_filter`가 alerting.md §4.3.2 범위(정규식 없음 — AL-D21, `wildcard`는 앞 고정 + `*` 하나, 집계 없음). `applies_to`가 사전에 있다. 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법). `health.check`가 server가 아는 판정이다. `caution`(S30): 로그 룰에만(스키마), `filter` 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법, realtime 범위 제한은 받지 않는다 — server가 실행한다), `text`의 자리표시가 `{count}`뿐이다. 골든: 룰마다 걸리는·안 걸리는 표본 로그(`log-schema.json` `example`) | Go(스키마·예제 — `s24_contract_test.go`) + 생성기(**A 후속**, alerting.md §5.2 #3) |
 
-| V34 | 탭 보드(§4.34): 모양(`page`만·장비 유형 탭은 `device_types`·`tab_label` 필수·통합 탭은 `tab_label` 없음·`badge`는 탭 보드에만)은 스키마. 같은 `section`·`tab`의 보드끼리 `tab_label`·`device_types`가 같다, 한 탭에 `badge` 하나, `badge.widget`이 있고 `stat`(V16과 같다), 장비 유형 탭에 `global` 자리·`group: integrated` 위젯 없음, 통합 탭에 `group: device_type` 위젯 없음, 구역에 탭 보드가 있으면 `menu`가 있는 콘텐츠 보드는 모두 탭 보드이고 보기 화면(`tabs`·`selector`)이 없다, 통합 탭(`overview`)이 있다 | Go(스키마 — `tabboards_contract_test.go`) + 생성기(J39 3단계) |
+| V34 | 탭 보드(§4.34): 모양(`page`만·장비 유형 탭은 `device_types`·`tab_label` 필수·통합 탭은 `tab_label` 없음·`badge`는 탭 보드에만)은 스키마. 같은 `section`·`tab`의 보드끼리 `tab_label`·`device_types`가 같다, 한 탭에 `badge` 하나, `badge.widget`이 있고 `stat`(V16과 같다), 장비 유형 탭에 `global` 자리·`group: integrated` 위젯 없음, 통합 탭에 `group: device_type` 위젯 없음, 구역에 탭 보드가 있으면 `menu`가 있는 콘텐츠 보드는 모두 탭 보드이고 보기 화면(`tabs`·`selector`)이 없다 | Go(스키마 — `tabboards_contract_test.go`) + 생성기(J39 3단계) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
