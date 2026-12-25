@@ -123,6 +123,12 @@ public final class ServerConfig {
     static final String HTTP_PUBLIC_URL = "platform.http.public_url";
 
     /**
+     * 콘솔 정적 파일(web 빌드 결과) 디렉터리(operations.md §5 T9). 주면 API와 같은 포트·출처로 화면을 내준다 — 설치물은
+     * {@code /opt/clips/current/console}. 없으면 내주지 않는다(개발은 vite 개발 서버가 /api를 이 server로 넘긴다).
+     */
+    static final String HTTP_STATIC_DIR = "platform.http.static_dir";
+
+    /**
      * 개발 편의용 인증 우회(작업 P3). {@code true}면 로그인 없이 모든 경로를 개발용 사용자로 연다. <b>기본은 꺼짐</b>이고,
      * 루프백이 아닌 주소에 바인딩하면서 켜면 기동을 거절한다 — 같은 망의 누구나 모든 것을 하게 되므로.
      */
@@ -156,7 +162,7 @@ public final class ServerConfig {
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
             SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL, IAM_DEVELOPMENT_NO_AUTH,
             IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL,
-            REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE);
+            REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE, HTTP_STATIC_DIR);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -215,11 +221,13 @@ public final class ServerConfig {
     private final IamSettings iam;
     private final ForwardingSettings forwarding;
     private final ReportConfig report;
+    private final Optional<Path> staticDir;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
             Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding,
-            ReportConfig report) {
+            ReportConfig report, Optional<Path> staticDir) {
+        this.staticDir = staticDir;
         this.report = report;
         this.forwarding = forwarding;
         this.iam = iam;
@@ -313,7 +321,8 @@ public final class ServerConfig {
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
                 limits, store, ops(merged), database(merged),
                 Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http),
-                forwarding(merged), report(merged));
+                forwarding(merged), report(merged), Optional.ofNullable(merged.get(HTTP_STATIC_DIR))
+                        .filter(text -> !text.isEmpty()).map(Path::of));
     }
 
     /**
@@ -583,7 +592,8 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding, report);
+                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding, report,
+                staticDir);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
@@ -604,6 +614,11 @@ public final class ServerConfig {
     /** 원격 Lucene 어댑터 주소. 검증은 엔진 조립이 한다 — 틀려도 그 엔진만 빠진다. */
     public String luceneUrl() {
         return luceneUrl;
+    }
+
+    /** 콘솔 정적 파일 디렉터리({@value #HTTP_STATIC_DIR}). 없으면 화면을 내주지 않는다. */
+    public Optional<Path> staticDir() {
+        return staticDir;
     }
 
     /**
@@ -653,6 +668,7 @@ public final class ServerConfig {
                 + ", postgresql=" + (database.isPresent() ? "구성됨, 내부 포트 " + database.get().internalPort()
                         : "(미구성 — 수신 설정 API 503)")
                 + ", iam=" + (iam.developmentBypass() ? "개발 우회(인증 없음)" : "세션 인증")
+                + ", console=" + staticDir.map(Path::toString).orElse("(내주지 않음)")
                 + ", forwarding=[max-enabled=" + forwarding.maxEnabledRules() + ", forwarder="
                         + forwarding.forwarderUrl().map(URI::toString).orElse("(미구성)") + "]"
                 + ", report=[dir=" + report.dir() + ", time-zone=" + report.zone().getId() + "]";

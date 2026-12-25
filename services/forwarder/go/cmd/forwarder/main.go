@@ -1,6 +1,6 @@
 // forwarder는 Journal을 읽어 전송 규칙대로 외부(SIEM 등)에 로그를 보내는 프로세스다(docs/spec/forwarding.md, 작업 K1).
 //
-//	forwarder -config /etc/forwarder/forwarder.json
+//	forwarder -config /etc/forwarder/forwarder.json [-journal-config /etc/clips/journal.json]
 //
 // 설정 파일은 부트스트랩 값만 가진다(server 주소·내부 포트·Journal 위치). 규칙은 server에서 스냅샷으로 받는다(§4.9).
 // SIGINT·SIGTERM이면 러너를 멈추고 끝낸다. 확정하지 않은 구간은 다음 기동 때 다시 보낸다(최소 1회, FW-N10).
@@ -38,10 +38,11 @@ func main() {
 func run(args []string) error {
 	fs := flag.NewFlagSet("forwarder", flag.ContinueOnError)
 	path := fs.String("config", "forwarder.json", "설정 파일(JSON)")
+	sharedJournal := fs.String("journal-config", "", "공유 Journal 설정 파일(JSON, data.journal.*만). 주면 자기 설정 파일보다 먼저 읽는다(operations.md §4.4)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg, err := config.Load(*path)
+	cfg, err := config.LoadWithShared(*path, *sharedJournal)
 	if err != nil {
 		return err
 	}

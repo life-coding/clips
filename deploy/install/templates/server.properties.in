@@ -1,0 +1,25 @@
+# server 설정 — clips-install이 처음 한 번 만든다(다시 실행해도 덮지 않는다). 키 표: services/server/bootstrap/README.md §2.
+# 비밀 값(DB 비밀번호·알람 키)은 여기 두지 않는다 — /etc/clips/secrets/server.env(0600)를 systemd가 환경 변수로 넘긴다.
+
+# 콘솔과 API를 같은 포트·출처로 연다(T9). HTTP 평문이다 — 관리망에서만 연다(access.md §4.7, AC-D11).
+platform.http.host=0.0.0.0
+platform.http.port=@HTTP_PORT@
+platform.http.static_dir=/opt/clips/current/console
+platform.http.public_url=@PUBLIC_URL@
+platform.http.internal_port=8081
+
+data.query.engines=clickhouse
+data.query.export.dir=/var/lib/clips/server/export
+
+data.store.clickhouse.url=http://127.0.0.1:8123
+data.store.clickhouse.database=@CH_DATABASE@
+data.store.clickhouse.user=@CH_USER@
+
+platform.db.postgresql.url=jdbc:postgresql://127.0.0.1:5432/@PG_DATABASE@
+platform.db.postgresql.user=@PG_USER@
+
+# 최상위 관리자 1회용 비밀번호(AC-D10). clips 계정 0700 디렉터리 안 0600 파일(OP-Q8 결정 ①).
+platform.iam.initial_password_file=/var/lib/clips/server/initial-admin-password
+
+# 운영 지표 수집 대상. forwarder는 data.forwarding.forwarder_url(기본 127.0.0.1:9401)로 따로 모은다.
+app.visibility.ops.targets=ingest=http://127.0.0.1:9101,realtime=http://127.0.0.1:9301

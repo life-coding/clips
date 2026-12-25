@@ -1,6 +1,6 @@
 // ingest-go는 Go/Java 언어 스파이크(D1)의 Go 쪽 수신 프로세스다.
 //
-//	ingest-go -config ingest.json
+//	ingest-go -config ingest.json [-journal-config /etc/clips/journal.json]
 //
 // SIGINT·SIGTERM을 받으면 정상 종료한다: 리스너를 닫고, 받은 메시지를 Journal에 다 쓰고,
 // Journal을 닫는다(마지막 commit). 종료 오류가 있으면 0이 아닌 코드로 끝난다.
@@ -26,6 +26,7 @@ func main() {
 
 func run() int {
 	configPath := flag.String("config", "", "설정 파일(JSON) 경로. 형식은 internal/config 패키지 주석")
+	sharedJournal := flag.String("journal-config", "", "공유 Journal 설정 파일(JSON, data.journal.*만). 주면 설정 파일보다 먼저 읽는다(operations.md §4.4)")
 	logLevel := flag.String("log-level", "info", "debug | info | warn | error")
 	crashLog := flag.String("crash-log", "", "잡지 못한 panic·런타임 치명 오류의 스택을 덧붙일 파일. 표준 오류를 모으지 않는 실행(서비스·작업 스케줄러)에서 쓴다")
 	flag.Parse()
@@ -62,7 +63,7 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "-config가 필요하다")
 		return 2
 	}
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.LoadWithShared(*configPath, *sharedJournal)
 	if err != nil {
 		log.Error("설정 오류", "err", err)
 		return 2

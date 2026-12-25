@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!--
+  ClickHouse 서비스 계정 — clips-install이 만든다(operations.md §4.7). 비밀번호 원문은 /etc/clips/secrets에만 있고
+  여기에는 SHA-256 해시만 둔다. 비밀번호 없는 default 사용자는 지운다(deploy/compose의 공식 이미지 엔트리포인트와 같은 처리).
+  루프백에서만 접속한다 — 같은 장비의 server·ingest만 쓴다.
+-->
+<clickhouse>
+    <users>
+        <default remove="remove"/>
+        <@CH_USER@>
+            <password_sha256_hex>@CH_PASSWORD_SHA256@</password_sha256_hex>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT ALL ON @CH_DATABASE@.*</query>
+                <query>GRANT SELECT ON system.*</query>
+            </grants>
+        </@CH_USER@>
+    </users>
+</clickhouse>

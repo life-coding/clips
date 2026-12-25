@@ -2,7 +2,7 @@
 
 - 흐름: deploy (+ H·C·D 설정 로더 한 부분)
 - 브랜치: `feat/deploy-install-bundle`
-- 상태: 대기
+- 상태: **검토 대기**(PR, 2026-12-25)
 - 입력: [operations.md](../../spec/operations.md) **확정 v1**(2026-12-25, lead — 사용자 위임) §4.1~§4.3·§5 작업 후보 **T1·T2·T8·T9**, 디렉터리 배치(`/opt/clips/releases/<판>` + `current`, `/etc/clips`, `/etc/clips/secrets` 0600, `/var/lib/clips`, 전용 tmpfs), 실행 계정 `clips`, systemd + cgroup 상한(forwarder 포함), 첫 관리자 1회용 비밀번호(AC-D10), 기준 OS RHEL 9 계열(Rocky·Alma), 폐쇄망
 - 후행: OP2(업그레이드·되돌리기·백업·복원·상태 화면 보강), T10 어플라이언스 설치 측정(사람)
 
@@ -20,9 +20,22 @@
 
 ## 완료 기준
 
-- [ ] 컨테이너 설치 시험 통과, 해당 모듈 build·test, CI 통과
-- [ ] 새 의존성·외부 RPM의 라이선스와 버전 고정을 PR에
+- [x] 컨테이너 설치 시험 통과, 해당 모듈 build·test (CI는 PR에서 확인)
+- [x] 새 의존성·외부 RPM의 라이선스와 버전 고정을 PR에
 
 ## 결과 (작업자가 작성)
 
--
+| 할 일 | 결과 |
+|---|---|
+| 1 T1·T2 | `deploy/packaging/build-bundle.sh` → `rockylinux:9`에서 rpmbuild·jlink·3rd-party 내려받기·createrepo·SBOM·SHA256SUMS. 우리 RPM 6개 + ClickHouse 26.10.2.103·PostgreSQL 18.7 + OS 의존성 = RPM 33개, 번들 약 370 MB. CI `bundle` 잡(만들기·체크섬 확인만) |
+| 2 clips-install | 번들 검사(서명·체크섬·목록) → 로컬 저장소만으로 dnf → 계정·디렉터리·프로파일(S/M/L 추천)·비밀 값 생성(0600, 출력 없음)·설정·cgroup drop-in·전용 tmpfs·PostgreSQL(`config`/`config_svc`)·ClickHouse(`logs`/`logs_svc`, default 제거)·`current` 링크·방화벽·자가 점검·HTTP 경고. 다시 실행해도 안전 |
+| 3 T8 | `journal/go/shared.go`(`LoadSharedSettings`·`MergeSharedSettings`), ingest·forwarder `-journal-config`, realtime `--journal-config`(`SharedJournalSettings`). 같은 키가 두 파일에 있으면 기동 거절. `clips-ctl journal set-mode` |
+| 4 T9 | server `platform.http.static_dir` — `StaticFiles`가 인증 필터 앞에서 `/api`·`/internal` 밖 GET·HEAD를 같은 포트로(SPA 주소는 index.html, 경로 조작 404) |
+| 5 시험 | `deploy/packaging/test/install-test.sh`: systemd PID 1 컨테이너, **네트워크 끊고** 설치 27~32초 → 6개 프로세스·지표 포트·UDP/TCP 514 → 1회용 비밀번호 로그인 200·`must_change_password`·다른 Origin 403 → 비밀 값이 로그·저널·설정에 없음 → cgroup·계정·tmpfs → UDP 수신 → 모드 전환 왕복 → 재실행 멱등. 모두 통과 |
+
+남은 문제:
+- 번들 서명: 검증(`--trusted-key`, 없으면 `--allow-unsigned` 필요)은 있으나 서명 키 관리가 정해지지 않아 빌드는 서명하지 않는다.
+- OP-Q9(②: tar + clips-deploy만 RPM)와 이 작업 문서(서비스별 RPM)가 어긋난다 — 서비스별 RPM으로 만들었다. 판 나란히 두기는 OP2에서 정한다.
+- 컨테이너 시험은 SELinux·firewalld·RAID HDD·재부팅이 없다. 30분 측정·실제 OS 판은 T10.
+- 로그 상한: 우리 프로세스는 journald(기본 상한)로 간다. OP-N6의 프로세스당 100 MB × 5는 journald 설정으로 따로 정해야 한다.
+- 번들의 OS 의존성은 빌드 때 Rocky 9 최신 마이너 기준이다. 오래된 마이너 OS에서의 설치는 T10에서 본다.

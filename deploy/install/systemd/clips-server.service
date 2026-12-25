@@ -1,0 +1,37 @@
+# server: API·콘솔 정적 파일·설정 저장소(Flyway 이관은 기동 때). 첫 기동이 최상위 관리자 1회용 비밀번호 파일을 쓴다(AC-D10).
+# 힙(-Xmx)과 MemoryMax·CPUWeight는 프로파일(/etc/clips/profile.env, drop-in)이 정한다. -cp의 *는 java가 펼친다(셸을 거치지 않는다).
+[Unit]
+Description=clips server (API·콘솔)
+PartOf=clips.target
+After=network-online.target postgresql-18.service clickhouse-server.service
+Wants=network-online.target postgresql-18.service clickhouse-server.service
+
+[Service]
+Type=simple
+User=clips
+Group=clips
+EnvironmentFile=/etc/clips/profile.env
+EnvironmentFile=/etc/clips/secrets/server.env
+WorkingDirectory=/var/lib/clips/server
+ExecStart=/opt/clips/current/runtime/bin/java $SERVER_JAVA_OPTS -XX:+ExitOnOutOfMemoryError -cp /opt/clips/current/server/lib/* dev.clipsplatform.bootstrap.ServerMain --config /etc/clips/server.properties
+# JVM은 SIGTERM에 143으로 끝난다. 정상 종료로 본다.
+SuccessExitStatus=143
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/clips/server /var/log/clips
+UMask=0077
+
+[Install]
+WantedBy=clips.target

@@ -1,0 +1,18 @@
+# Journal 메모리 영역 — 전용 tmpfs(OP-Q2 결정 ①). /dev/shm(RAM 절반)을 쓰지 않고 크기를 고정해 ClickHouse 메모리와 다투지 않게 하고,
+# 전원 장애 때 잃는 상한도 작게 둔다(docs/poc/journal-mode-compare.md §4.2).
+# 이 파일의 옵션은 안전한 기본값(root 전용)이다. clips-install이 프로파일 크기와 clips 계정 번호를 drop-in
+# (/etc/systemd/system/run-clips-journal.mount.d/50-profile.conf)으로 덮는다 — tmpfs의 uid=는 숫자만 받는다.
+[Unit]
+Description=clips Journal 메모리 영역 (tmpfs)
+DefaultDependencies=no
+Conflicts=umount.target
+Before=local-fs.target umount.target
+
+[Mount]
+What=tmpfs
+Where=/run/clips/journal
+Type=tmpfs
+Options=mode=0700,size=1G,nosuid,nodev,noexec
+
+[Install]
+WantedBy=local-fs.target

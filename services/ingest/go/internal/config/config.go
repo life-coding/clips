@@ -31,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	journal "github.com/life-coding/clips/journal/go"
 )
 
 // 설정 키 (ADR-0008). 기본값은 spec/openapi/ingest.yaml "상한" 표와 docs/architecture.md §4.1.
@@ -215,6 +217,24 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("설정 파일이 상한 %d바이트를 넘는다", maxConfigBytes)
 	}
 	return Parse(data)
+}
+
+// LoadWithShared는 공유 Journal 설정 파일(sharedJournalPath, 비면 쓰지 않는다)을 먼저 읽고 설정 파일을 합쳐 검증한다
+// (docs/spec/operations.md §4.4: ingest·realtime·forwarder가 같은 Journal 설정을 읽는다). 같은 data.journal.* 키가 두 파일에
+// 함께 있으면 오류다 — 두 값이 갈라지지 않게.
+func LoadWithShared(path, sharedJournalPath string) (*Config, error) {
+	cfg, err := Load(path)
+	if err != nil || sharedJournalPath == "" {
+		return cfg, err
+	}
+	shared, err := journal.LoadSharedSettings(sharedJournalPath)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Raw, err = journal.MergeSharedSettings(shared, cfg.Raw); err != nil {
+		return nil, err
+	}
+	return cfg, nil
 }
 
 // Parse는 설정 JSON을 해석하고 검증한다. 모르는 최상위 칸은 오류다(오타를 조용히 넘기지 않는다).

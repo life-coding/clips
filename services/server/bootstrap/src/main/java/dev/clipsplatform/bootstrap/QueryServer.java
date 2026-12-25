@@ -1,14 +1,16 @@
 package dev.clipsplatform.bootstrap;
 
-// HTTP 서버 하나: QueryApi + OpsApi(/api/v1/ops) + /internal/metrics. 기동과 정상 종료를 맡는다.
+// HTTP 서버 하나: QueryApi + OpsApi(/api/v1/ops) + /internal/metrics + (설정하면) 콘솔 정적 파일. 기동과 정상 종료를 맡는다.
 // JDK 내장 HttpServer + 가상 스레드(H4 결정). 요청 하나가 엔진 응답을 기다리며 블록해도 플랫폼 스레드를 잡지 않는다.
 
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
@@ -80,15 +82,24 @@ final class QueryServer implements AutoCloseable {
      * @param forwarding 전송 모듈. 설정 저장소보다 먼저 닫는다
      * @param reports 보고서 모듈. 작업 실행기보다 먼저 닫는다
      * @param access 인증·권한 필터와 계정 API(작업 P3)
+     * @param staticDir 콘솔 정적 파일 디렉터리(작업 OP1 T9). 비면 화면을 내주지 않는다
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
-     * @throws IOException 바인딩할 수 없다(포트 사용 중 등)
+     * @throws IOException 바인딩할 수 없다(포트 사용 중 등), 또는 정적 파일 디렉터리에 index.html이 없다
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts, Optional<ConfigStore> afterClose, Optional<JobAssembly> jobs,
             Optional<AlertingAssembly> alerting, Optional<ForwardingAssembly> forwarding,
-            Optional<ReportAssembly> reports, AccessAssembly access) throws IOException {
+            Optional<ReportAssembly> reports, AccessAssembly access, Optional<Path> staticDir) throws IOException {
         HttpServer server;
+        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
+                alerting.map(AlertingAssembly::api), forwarding.map(assembly -> assembly.forwarding().api()),
+                reports.map(ReportAssembly::api), access);
+        HttpHandler root = apiHandler;
         try {
+            if (staticDir.isPresent()) {
+                // 인증 필터(ApiHandler 안)보다 앞이다 — 로그인 화면 파일은 로그인 전에 받아야 한다(StaticFiles 주석).
+                root = StaticFiles.open(staticDir.get(), apiHandler);
+            }
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
         } catch (IOException | RuntimeException e) {
             reports.ifPresent(ReportAssembly::close);
@@ -99,10 +110,7 @@ final class QueryServer implements AutoCloseable {
             closeQuietly(afterClose);
             throw e;
         }
-        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts,
-                alerting.map(AlertingAssembly::api), forwarding.map(assembly -> assembly.forwarding().api()),
-                reports.map(ReportAssembly::api), access);
-        server.createContext("/", apiHandler);
+        server.createContext("/", root);
         server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, metrics));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);

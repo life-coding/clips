@@ -4,6 +4,7 @@ Go로 만든 수신 프로세스다(언어 스파이크 D). 구성은 [doc.go](d
 
 ```bash
 go run ./services/ingest/go/cmd/ingest-go -config services/ingest/go/ingest.example.json
+# 설치물: -journal-config /etc/clips/journal.json — 공유 Journal 설정(data.journal.*)을 먼저 읽는다. 같은 키가 -config 파일에도 있으면 기동 거절(operations.md §4.4)
 ```
 
 ## Journal 저장 모드
