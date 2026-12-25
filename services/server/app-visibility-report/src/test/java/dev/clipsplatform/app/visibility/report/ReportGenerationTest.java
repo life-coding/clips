@@ -117,7 +117,7 @@ class ReportGenerationTest {
     void disabledItems() throws Exception {
         ReportFixture.RecordingStats stats = new ReportFixture.RecordingStats(ReportFixture::sample);
         ReportGenerator.Generated generated = new ReportGenerator(ReportFixture.labels(), 2, CLOCK)
-                .generate(ReportFixture.summary(), WEEK, Set.of("report.top_targets", "ddos.attack_history"), stats,
+                .generate(ReportFixture.summary(), WEEK, Set.of("report.top_targets", "report.top_countries"), stats,
                         () -> false);
         assertEquals(ReportFixture.summary().widgets().size() - 2, generated.items().size());
         assertTrue(stats.requests.stream().noneMatch(ir -> ir.toJson().contains("\"dst_ip\"")));

@@ -38,9 +38,32 @@ final class ReportFixture {
         return templates().find("report.summary", TENANT).orElseThrow();
     }
 
+    /** 콘텐츠 화면 ID(구역을 주면 그 구역만). */
+    static List<String> boardIds(Optional<String> section) {
+        List<String> ids = new ArrayList<>();
+        for (var item : Js.array(BOARDS.list(section, TENANT), "items")) {
+            Js.text((JsonObject) item, "id").ifPresent(ids::add);
+        }
+        return ids;
+    }
+
+    /** 보고서 구역의 탭 보드들(J39 — report.summary 통합 탭 + 장비 유형 탭). */
+    static List<ReportTemplates.Template> reportTemplates() {
+        return boardIds(Optional.of("report")).stream().map(id -> templates().find(id, TENANT).orElseThrow()).toList();
+    }
+
+    /** 위젯 하나를 펼친 모양: 보고서 탭 보드에서 먼저, 없으면(보고서에서 빠진 위젯) 아무 화면에서. */
     static JsonObject widget(String id) {
-        return summary().widgets().stream().filter(widget -> Js.text(widget, "id").filter(id::equals).isPresent())
-                .findFirst().orElseThrow(() -> new AssertionError("report.summary에 위젯이 없다: " + id));
+        List<String> order = new ArrayList<>(boardIds(Optional.of("report")));
+        order.addAll(boardIds(Optional.empty()));
+        for (String board : order) {
+            Optional<JsonObject> found = BOARDS.board(board, TENANT).flatMap(b -> Js.optionalObject(b, "widgets"))
+                    .flatMap(widgets -> Js.optionalObject(widgets, id));
+            if (found.isPresent()) {
+                return found.get();
+            }
+        }
+        throw new AssertionError("어느 화면에도 위젯이 없다: " + id);
     }
 
     static Labels labels() {

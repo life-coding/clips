@@ -40,9 +40,15 @@ class ReportGoldenTest {
         for (Json item : Js.array(goldens(), "cases")) {
             covered.add(Js.text((JsonObject) item, "widget").orElseThrow());
         }
+        // 보고서 구역의 모든 탭 보드(J39: report.summary 통합 + report.ddos …)의 위젯마다 사례가 있다. 보고서에서 빠진 위젯의
+        // 사례(예: J39 뒤 대시보드로 간 dashboard.ddos_attack_count)는 남아 있어도 된다 — 같은 규칙을 계속 본다.
         Set<String> widgets = new HashSet<>();
-        ReportFixture.summary().widgets().forEach(widget -> widgets.add(Js.text(widget, "id").orElseThrow()));
-        assertEquals(widgets, covered, "report.summary의 위젯마다 골든 사례가 하나 이상 있다(RP-D2)");
+        for (ReportTemplates.Template template : ReportFixture.reportTemplates()) {
+            template.widgets().forEach(widget -> widgets.add(Js.text(widget, "id").orElseThrow()));
+        }
+        Set<String> missing = new HashSet<>(widgets);
+        missing.removeAll(covered);
+        assertTrue(missing.isEmpty(), "골든 사례가 없는 보고서 위젯(RP-D2): " + missing);
     }
 
     @TestFactory
