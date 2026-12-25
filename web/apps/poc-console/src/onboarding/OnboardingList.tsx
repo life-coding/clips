@@ -148,11 +148,15 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
               </span>
             )}
           </ToolbarSlot>
-          {candidates.data !== null && (
-            <ToolbarSlot end>
-              <span className="ds-text-muted ob-meta">카운터 시작 {formatTimestamp(candidates.data.counters.since)}</span>
-            </ToolbarSlot>
-          )}
+          <ToolbarSlot end>
+            {candidates.data !== null && <span className="ds-text-muted ob-meta">카운터 시작 {formatTimestamp(candidates.data.counters.since)}</span>}
+            {canChange && (
+              // J44: 장비 로그 몇 줄을 붙여넣어 새 형식을 정의한다(미등록 후보가 없어도 시작할 수 있다).
+              <a className="ds-button" href={viewHref({ kind: 'paste' })} title="장비 로그 몇 줄을 붙여넣으면 칸을 나누고 매핑을 제안한다">
+                새 형식
+              </a>
+            )}
+          </ToolbarSlot>
         </>
       }
     >

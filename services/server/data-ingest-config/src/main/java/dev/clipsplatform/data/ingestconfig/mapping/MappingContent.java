@@ -44,6 +44,13 @@ public final class MappingContent {
             "device_type", "module_id");
     static final Set<String> CLASSIFICATION = Set.of("class_uid", "category_uid", "activity_id", "type_uid",
             "status_id", "action_id", "disposition_id");
+    /**
+     * 자체 OCSF 확장 class(schema/ocsf/extension/events, ADR-0011 §6). 장비 지표 로그(metrics 카테고리)를 등록할 때 고른다
+     * (작업 J44, lead 결정 2026-12-25). 파일 이름은 고정 목록이다 — 외부 입력으로 리소스 이름을 만들지 않는다. 확장 class가
+     * 늘면 여기와 build.gradle.kts를 함께 고친다(MappingContentExtensionTest가 빠진 파일을 알린다).
+     */
+    static final List<String> EXTENSION_CLASSES = List.of("device_metrics.json");
+
     private static final List<String> DICTIONARIES = List.of("action.json", "direction.json", "proto.json",
             "session-state.json", "severity.json");
 
@@ -100,7 +107,8 @@ public final class MappingContent {
             Map<Long, Map<String, String>> classAttributeTypes) {
         this.classes = Map.copyOf(classes);
         this.timeFormats = Set.copyOf(timeFormats);
-        this.dictionaryTargets = Map.copyOf(dictionaryTargets);
+        // 순서를 지킨다: dictionaryTablesFor가 사전 파일 순서로 돌려줘야 제안이 결정적이다.
+        this.dictionaryTargets = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(dictionaryTargets));
         this.dictionaryValues = Map.copyOf(dictionaryValues);
         this.objects = Map.copyOf(objects);
         this.classAttributeTypes = Map.copyOf(classAttributeTypes);
@@ -146,6 +154,7 @@ public final class MappingContent {
             snapshotClasses.put(number(c, "uid"), c);
             classAttributeTypes.put(number(c, "uid"), stringMap(c, "attributes"));
         }
+        addExtensionClasses(snapshot, snapshotClasses, classAttributeTypes);
         Map<String, Map<String, String>> objectTypes = new LinkedHashMap<>();
         for (JsonObject o : objects(snapshot, "objects")) {
             objectTypes.put(text(o, "name"), stringMap(o, "attributes"));
@@ -243,6 +252,17 @@ public final class MappingContent {
         return Optional.ofNullable(dictionaryTargets.get(table));
     }
 
+    /** 그 필드를 대상으로 하는 내장 사전 표 이름(사전 파일 순서). 제안의 "사전 값 일치"(LO-R7 ②)가 쓴다. */
+    public List<String> dictionaryTablesFor(String targetField) {
+        List<String> out = new ArrayList<>();
+        dictionaryTargets.forEach((table, target) -> {
+            if (target.equals(targetField)) {
+                out.add(table);
+            }
+        });
+        return out;
+    }
+
     /** 내장 사전 표의 값(미리보기가 쓴다). */
     public Map<String, String> dictionaryValues(String table) {
         return dictionaryValues.getOrDefault(table, Map.of());
@@ -291,6 +311,58 @@ public final class MappingContent {
                     .put("activities", new JsonArray(activities)).put("attributes", new JsonArray(attributes)).build());
         }
         return JsonObject.builder().put("ocsf_version", OCSF_VERSION).put("classes", new JsonArray(items)).build();
+    }
+
+    /**
+     * 확장 class를 스냅샷 class와 같은 모양으로 더한다: uid = internal_class_uid(내부 값, OCSF 레지스트리에 없다), 카테고리는
+     * 스냅샷 카테고리 이름으로 찾고, 속성은 base_event 속성 + 확장 사전(dictionary.json)의 속성, activity는 class의 enum이다.
+     * 코어 class와 uid가 겹치면 넣지 않는다(생성기도 겹치면 실패한다 — OcsfSchema).
+     */
+    private static void addExtensionClasses(JsonObject snapshot, Map<Long, JsonObject> classes,
+            Map<Long, Map<String, String>> attributeTypes) {
+        JsonObject dictionary = resource("ocsf/extension/dictionary.json");
+        Map<String, String> extensionTypes = new LinkedHashMap<>();
+        dictionary.find("attributes").filter(JsonObject.class::isInstance).ifPresent(a -> ((JsonObject) a).members()
+                .forEach((name, body) -> {
+                    if (!name.startsWith("$") && body instanceof JsonObject o) {
+                        extensionTypes.put(name, text(o, "type"));
+                    }
+                }));
+        Map<String, String> baseTypes = snapshot.find("base_event").filter(JsonObject.class::isInstance)
+                .map(b -> stringMap((JsonObject) b, "attributes")).orElse(Map.of());
+        Map<String, Long> categoryByName = new LinkedHashMap<>();
+        for (JsonObject category : objects(snapshot, "categories")) {
+            categoryByName.put(text(category, "name"), number(category, "uid"));
+        }
+        for (String file : EXTENSION_CLASSES) {
+            JsonObject event = resource("ocsf/extension/events/" + file);
+            long uid = number(event, "internal_class_uid");
+            Long categoryUid = categoryByName.get(text(event, "category"));
+            if (classes.containsKey(uid) || categoryUid == null) {
+                continue;
+            }
+            Map<String, String> types = new LinkedHashMap<>(baseTypes);
+            JsonObject activityEnum = JsonObject.builder().build();
+            JsonObject attributes = event.find("attributes").filter(JsonObject.class::isInstance)
+                    .map(JsonObject.class::cast).orElse(JsonObject.builder().build());
+            for (Map.Entry<String, Json> attribute : attributes.members().entrySet()) {
+                if ("activity_id".equals(attribute.getKey()) && attribute.getValue() instanceof JsonObject a) {
+                    JsonObject.Builder labels = JsonObject.builder();
+                    a.find("enum").filter(JsonObject.class::isInstance).ifPresent(e -> ((JsonObject) e).members()
+                            .forEach((id, body) -> labels.put(id, body instanceof JsonObject o ? text(o, "caption") : id)));
+                    activityEnum = labels.build();
+                } else if (extensionTypes.containsKey(attribute.getKey())) {
+                    types.put(attribute.getKey(), extensionTypes.get(attribute.getKey()));
+                }
+            }
+            JsonObject.Builder typeJson = JsonObject.builder();
+            types.forEach(typeJson::put);
+            classes.put(uid, JsonObject.builder().put("uid", uid).put("name", text(event, "name"))
+                    .put("caption", text(event, "caption")).put("category_uid", categoryUid)
+                    .put("attributes", typeJson.build())
+                    .put("enums", JsonObject.builder().put("activity_id", activityEnum).build()).build());
+            attributeTypes.put(uid, types);
+        }
     }
 
     private static JsonObject resource(String path) {

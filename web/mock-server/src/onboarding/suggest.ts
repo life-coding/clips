@@ -372,6 +372,12 @@ export interface SuggestInput {
   readonly suggestedName: string | null;
   /** 관리자가 먼저 고른 class. 없으면 점수로 고른다. */
   readonly classUid?: number;
+  /** 붙여넣은 CSV의 칸 이름 줄(J44): `col_N` → 이름. 이름으로 별칭을 찾고 `from`은 칸 번호로 둔다. */
+  readonly labels?: ReadonlyMap<string, string>;
+  /** CSV 구분자(붙여넣기에서 고른 것). 없으면 쉼표. */
+  readonly csvDelimiter?: string;
+  /** 관리자가 붙인 로그 이름. */
+  readonly logName?: string | null;
 }
 
 export function suggest(input: SuggestInput): MappingSuggestion {
@@ -380,7 +386,9 @@ export function suggest(input: SuggestInput): MappingSuggestion {
   const taken = new Set<string>();
   const byName = new Map<string, Proposal>();
   for (const field of sourceFields) {
-    const proposal = proposeByName(field);
+    const label = input.labels?.get(field.name);
+    const named = label === undefined ? proposeByName(field) : proposeByName({ ...field, name: label });
+    const proposal = named === null ? null : { ...named, suggestion: { ...named.suggestion, source: field.name } };
     if (proposal === null || proposal.suggestion.target_path === null) continue;
     if (taken.has(proposal.suggestion.target_path)) continue; // 먼저 온 것이 이긴다. 둘째는 unmapped로.
     taken.add(proposal.suggestion.target_path);
@@ -411,6 +419,8 @@ export function suggest(input: SuggestInput): MappingSuggestion {
             reasons: [...proposal.suggestion.reasons, { kind: 'name_alias', detail: `${path}는 고른 class에 없다` }],
           }
         : { ...proposal.suggestion, flat_name: attribute?.flat_name ?? null };
+    suggestion.disposition = suggestion.target_path === null ? 'unmapped' : 'promote';
+    suggestion.source_label = input.labels?.get(suggestion.source) ?? null;
     fieldSuggestions.push(suggestion);
     fieldMappings.push(toFieldMapping(suggestion, proposal));
   }
@@ -428,14 +438,14 @@ export function suggest(input: SuggestInput): MappingSuggestion {
     source: {
       vendor_name: vendorField?.sample_values[0] ?? '확인 필요',
       product_name: productField?.sample_values[0] ?? input.suggestedName ?? '확인 필요',
-      log_name: null,
+      log_name: input.logName ?? null,
       event_code_from: eventCodeField?.name ?? null,
     },
     event_class: { class_uid: chosenUid, activity: activityFromField(chosenUid, sourceFields) },
     fields: fieldMappings,
     unlisted_fields: 'unmapped',
   };
-  if (input.format === 'csv') mapping.format_options = { csv_delimiter: ',', csv_has_header: false };
+  if (input.format === 'csv') mapping.format_options = { csv_delimiter: input.csvDelimiter ?? ',', csv_has_header: false };
 
   return {
     candidate_id: input.candidateId,
