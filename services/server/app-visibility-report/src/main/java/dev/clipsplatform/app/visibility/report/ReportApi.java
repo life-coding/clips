@@ -2,7 +2,7 @@ package dev.clipsplatform.app.visibility.report;
 
 // 보고서 API /api/v1/reports/* (spec/openapi/reports.yaml v0, report.md §4.8). HTTP 프레임워크를 모른다 — 바인딩은 bootstrap이 한다.
 //
-// 권한: 경로 필터가 계약의 x-permission으로 굵은 판정을 이미 했다(common.yaml §5 — 보기 view, 만들기·예약 change, 받기 export).
+// 권한: 경로 필터가 계약의 x-permission으로 굵은 판정을 이미 했다(common.yaml §5 — 보기·만들어진 파일 받기 view, 만들기·예약 change).
 // 여기서는 읽기 관리자가 바꾸는 경로를 한 번 더 막는다(RP-D8 ② — 필터 설정이 틀려도 새지 않게).
 // 감사(RP-D8 ①): 예약 만들기·바꾸기(전후)·지우기와 다시 보내기(받는 사람)를 변경과 같은 트랜잭션에 남긴다(ADR-0006).
 // 입력은 적대적이다: 본문 모양을 닫힌 스키마로 보고(모르는 칸 거절), 길이·개수 상한, 주소 모양, ID 무늬를 본다.
@@ -336,8 +336,7 @@ public final class ReportApi {
     }
 
     private Response download(ReportActor actor, String runId, String format, String rid) throws Rejection {
-        // 받기는 export 분류다(필터가 막는다). 읽기 관리자는 받지 못한다(RP-D8 ②) — 여기서도 한 번 더.
-        requireChange(actor);
+        // 만들어진 보고서 받기는 view 분류다(access.md §4.2 — 집계 문서라 보기로 둔다). 읽기 관리자도 받는다. 테넌트는 run()이 가린다.
         if (!ReportFiles.FORMATS.contains(format)) {
             throw Rejection.badRequest("형식은 pdf·xlsx다");
         }

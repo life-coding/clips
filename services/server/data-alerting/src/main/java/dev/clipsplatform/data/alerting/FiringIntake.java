@@ -156,10 +156,19 @@ final class FiringIntake {
     }
 
     private static void lockKey(Connection tx, Firing firing, RuleDefinition rule) throws SQLException {
+        lockKey(tx, firing.tenantId(), rule.id(), rule.scope(), firing.scopeId(), firing.groupKey());
+    }
+
+    /**
+     * 묶음 키 하나의 트랜잭션 권고 잠금. 열린 알람을 만들거나 다시 여는 쪽(발동 받기, 사람의 reopen)이 모두 이것을 먼저 잡아 한 줄로 선다 —
+     * 열린 알람 부분 유일 색인을 경쟁으로 어기지 않게. 행 잠금보다 먼저 잡는다(순서가 같아야 교착이 없다).
+     */
+    static void lockKey(Connection tx, long tenantId, String ruleId, String scopeType, String scopeId, String groupKey)
+            throws SQLException {
         try (PreparedStatement statement = tx.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))")) {
             // 구분자는 단위 구분 문자(U+001F)다. PostgreSQL text는 NUL을 받지 않는다. 해시 충돌은 잠금을 넓힐 뿐 틀리게 하지 않는다.
-            statement.setString(1, firing.tenantId() + "\u001f" + rule.id() + "\u001f" + rule.scope() + "\u001f"
-                    + firing.scopeId() + "\u001f" + firing.groupKey());
+            statement.setString(1, tenantId + "\u001f" + ruleId + "\u001f" + scopeType + "\u001f" + scopeId + "\u001f"
+                    + groupKey);
             statement.execute();
         }
     }

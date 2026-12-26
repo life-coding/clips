@@ -59,6 +59,18 @@ class ServerConfigTest {
     }
 
     @Test
+    @DisplayName("감사 관리 계정(보관 기간·표 만들기)은 server가 받지 않는다 — 파일 키도 환경 변수도 거절한다(FX5)")
+    void auditAdminAccountIsRefused() {
+        IllegalArgumentException fromFile = assertThrows(IllegalArgumentException.class, () -> ServerConfig.from(
+                Map.of("platform.audit.clickhouse.admin_user", "audit_admin"), Map.of()));
+        assertTrue(fromFile.getMessage().contains("clips-audit-upkeep"), fromFile.getMessage());
+        IllegalArgumentException fromEnv = assertThrows(IllegalArgumentException.class, () -> ServerConfig.from(
+                Map.of(), Map.of("PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD", FAKE_PASSWORD)));
+        assertFalse(fromEnv.getMessage().contains(FAKE_PASSWORD));
+        assertTrue(fromEnv.getMessage().contains("clips-audit-upkeep"), fromEnv.getMessage());
+    }
+
+    @Test
     @DisplayName("알람 비밀 값 키(H30)는 환경 변수로만, 32바이트 Base64만 받고 메시지에 키를 넣지 않는다")
     void alertingSecretKey() {
         String key = java.util.Base64.getEncoder().encodeToString(new byte[32]);

@@ -29,6 +29,18 @@ class RuleSpecTest {
     }
 
     @Test
+    void refusesLinkLocalAndUnspecifiedTargets() throws Exception {
+        // 링크 로컬(메타데이터 주소)·미지정 주소는 대상이 될 수 없다. 루프백은 같은 장비의 수집기라 받는다.
+        for (String host : new String[] {"169.254.169.254", "0.0.0.0", "fe80::1", "[fe80::1]", "::"}) {
+            ForwardRejection rejected = reject("{\"dest\":{\"host\":\"" + host + "\"}}");
+            assertEquals("data.forwarding.rule-rejected", rejected.type(), host);
+            assertEquals("/dest/host", rejected.items().get(0).pointer(), host);
+        }
+        parse("{\"dest\":{\"host\":\"127.0.0.1\"}}");
+        parse("{\"dest\":{\"host\":\"10.20.30.40\"}}");
+    }
+
+    @Test
     void fillsDefaultsForTcp() throws Exception {
         RuleSpec spec = parse("{\"dest\":{\"host\":\"siem.example.test\"}}");
         assertEquals("siem.example.test 전송", spec.name());

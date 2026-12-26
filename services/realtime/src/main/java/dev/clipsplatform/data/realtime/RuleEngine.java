@@ -105,6 +105,8 @@ final class RuleEngine {
             }
             if (carried != null) {
                 carried.rule = rule;
+                // 룰 판·창이 같아도 스냅샷의 키 상한은 바뀔 수 있다 — 옛 상한을 계속 쓰지 않게.
+                carried.table.keyLimit(set.keyLimit());
                 next.add(carried);
             } else {
                 next.add(new RuleState(rule, new KeyTable(rule.windowSeconds, set.keyLimit(), budget)));

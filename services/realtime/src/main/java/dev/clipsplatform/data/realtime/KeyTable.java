@@ -21,7 +21,8 @@ final class KeyTable {
     private static final int ENTRY_OVERHEAD_BYTES = 96;
 
     private final int windowSeconds;
-    private final int maxKeys;
+    /** 키 상한(스냅샷 key_limit). 룰을 이어 쓸 때 새 스냅샷의 값으로 바뀐다({@link #keyLimit}). */
+    private int maxKeys;
     private final MemoryBudget budget;
 
     /** 열린 주소 색인: 값은 항목 번호 + 1, 0이면 빈 칸. 길이는 2의 거듭제곱, 항목 수의 두 배 이상. */
@@ -62,9 +63,18 @@ final class KeyTable {
         this.windowSeconds = windowSeconds;
         this.maxKeys = maxKeys;
         this.budget = budget;
-        allocate(INITIAL_ENTRIES, 4 * INITIAL_ENTRIES, 64 * INITIAL_ENTRIES);
-        reservedBytes = bytesFor(INITIAL_ENTRIES, 4 * INITIAL_ENTRIES, 64 * INITIAL_ENTRIES);
-        budget.forceReserve(reservedBytes);
+        // 첫 키가 올 때 예산 안에서 잡는다(ensureRoom). 처음부터 16칸 고리를 잡으면 15분 창 룰 하나가 약 60 KB를 예산 밖에서 쥐어,
+        // 룰이 아주 많으면 예산을 넘는다. 빈 표는 색인 두 칸뿐이다.
+        allocate(0, 2, 0);
+        reservedBytes = 0;
+    }
+
+    /**
+     * 키 상한을 바꾼다(같은 판의 룰을 이어 쓰는데 스냅샷의 key_limit이 바뀌었을 때). 내리면 이미 있는 키는 그대로 두고 새 키만 막는다 —
+     * 창 안 건수를 버리지 않게. 죽은 키를 치우면(compact) 상한 아래로 내려온다.
+     */
+    void keyLimit(int limit) {
+        this.maxKeys = limit;
     }
 
     int size() {
@@ -176,13 +186,13 @@ final class KeyTable {
         int indexSize = index.length;
         int arenaSize = arena.length;
         if (size + 1 > entries) {
-            entries = Math.min(entries * 2, Math.max(maxKeys, INITIAL_ENTRIES));
+            entries = Math.min(Math.max(entries * 2, INITIAL_ENTRIES), Math.max(maxKeys, INITIAL_ENTRIES));
         }
-        if ((size + 1) * 2 > indexSize) {
+        while ((size + 1) * 2 > indexSize) {
             indexSize = indexSize * 2;
         }
         while (arenaUsed + keyBytes > arenaSize) {
-            arenaSize = arenaSize * 2;
+            arenaSize = Math.max(arenaSize * 2, 64 * INITIAL_ENTRIES);
         }
         if (entries == hashes.length && indexSize == index.length && arenaSize == arena.length) {
             return true;

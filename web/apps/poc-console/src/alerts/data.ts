@@ -48,6 +48,22 @@ export interface AlertFeed {
   readonly refresh: () => void;
   /** 처리 응답으로 받은 알람을 목록에 바로 반영한다(다음 폴링을 기다리지 않게). */
   readonly patch: (alert: Alert) => void;
+  /**
+   * 알람 엔진(server 장애 판정)의 마지막 판정 — 목록 응답의 `engine`(alerting.yaml AlertEngineStatus). 옛 server면 `null`이다.
+   * 멈췄으면(`stale`) 화면이 경고한다 — 알람이 없다고 평온한 것이 아닐 수 있다.
+   */
+  readonly engine: AlertEngine | null;
+}
+
+/** 목록 응답의 알람 엔진 상태(필요한 칸만). */
+export interface AlertEngine {
+  readonly evaluatedAt: string | null;
+  readonly stale: boolean;
+}
+
+function engineOf(response: { readonly engine?: { readonly evaluated_at: string | null; readonly stale: boolean } }): AlertEngine | null {
+  const engine = response.engine;
+  return engine === undefined ? null : { evaluatedAt: engine.evaluated_at, stale: engine.stale };
 }
 
 function statusOfError(cause: unknown): FeedStatus | null {
@@ -57,7 +73,7 @@ function statusOfError(cause: unknown): FeedStatus | null {
 }
 
 /** 열린 알람 전부 + 오늘 해결된 알람. 두 질의를 합친다(같은 ID면 앞의 것). */
-async function loadFeed(signal: AbortSignal): Promise<readonly Alert[]> {
+async function loadFeed(signal: AbortSignal): Promise<{ readonly alerts: readonly Alert[]; readonly engine: AlertEngine | null }> {
   const options = { signal, headers: BACKGROUND_HEADERS };
   const [open, resolved] = await Promise.all([
     listAlerts({ handlingStates: ['new', 'acknowledged', 'assigned'], limit: OPEN_LIMIT }, options),
@@ -70,7 +86,7 @@ async function loadFeed(signal: AbortSignal): Promise<readonly Alert[]> {
     seen.add(alert.id);
     out.push(alert);
   }
-  return out;
+  return { alerts: out, engine: engineOf(open) };
 }
 
 export function useAlertFeed(enabled = true): AlertFeed {
@@ -79,6 +95,7 @@ export function useAlertFeed(enabled = true): AlertFeed {
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
+  const [engine, setEngine] = useState<AlertEngine | null>(null);
   const [tick, setTick] = useState(0);
   const known = useRef<ReadonlySet<string> | null>(null);
 
@@ -92,8 +109,10 @@ export function useAlertFeed(enabled = true): AlertFeed {
         return;
       }
       try {
-        const next = await loadFeed(controller.signal);
+        const loaded = await loadFeed(controller.signal);
         if (controller.signal.aborted) return;
+        const next = loaded.alerts;
+        setEngine(loaded.engine);
         const added = freshIds(known.current, next);
         known.current = new Set(next.map((alert) => alert.id));
         setAlerts(next);
@@ -128,7 +147,7 @@ export function useAlertFeed(enabled = true): AlertFeed {
   const patch = useCallback((alert: Alert) => {
     setAlerts((current) => current.map((candidate) => (candidate.id === alert.id ? alert : candidate)));
   }, []);
-  return { alerts, status, loadedAt, error, fresh, refresh, patch };
+  return { alerts, status, loadedAt, error, fresh, refresh, patch, engine };
 }
 
 // ---------------------------------------------------------------- 세션

@@ -31,10 +31,18 @@ readonly CH_DATABASE=logs
 readonly CH_USER=logs_svc
 readonly CH_HTTP=http://127.0.0.1:8123
 # 감사 본체(작업 P5, access.md §4.4.4 "권한"): 로그 DB와 **다른 DB**다 — 서비스 계정(logs_svc)의 GRANT ALL ON logs.*가 닿지 않게.
-# 일반 계정(server가 씀)은 audit_event의 INSERT·SELECT만, 관리 계정은 DB·표 만들기와 보관 기간(TTL)만.
+# 일반 계정(server가 씀)은 감사 표의 INSERT·SELECT만, 관리 계정은 DB·표 만들기와 보관 기간(TTL)만 — 관리 계정은 root만 쓴다(FX5).
 readonly CH_AUDIT_DATABASE=audit
 readonly CH_AUDIT_USER=audit_writer
 readonly CH_AUDIT_ADMIN=audit_admin
+# 감사 본체 표(FX5: MergeTree). 앞 판 표(ReplacingMergeTree)는 clips-upgrade가 기록을 옮기고 남겨 둔다 — 옛 판으로 되돌리면 그 표를 쓴다.
+readonly CH_AUDIT_TABLE=audit_event_v2
+readonly CH_AUDIT_OLD_TABLE=audit_event
+# 감사 관리 계정 비밀번호(root 0600). server.env에 두지 않는다 — server가 뚫려도 보관 기간을 줄여 감사를 지우지 못하게.
+readonly CLIPS_AUDIT_ADMIN_ENV=/etc/clips/secrets/audit-admin.env
+# 감사 보관 일수 범위(access.md AC-R20). 하한은 root 쪽에서 강제한다 — 설정 값(PostgreSQL)은 server가 쓸 수 있는 자리라서.
+readonly AUDIT_RETENTION_MIN=183
+readonly AUDIT_RETENTION_MAX=3650
 
 # 콘솔 HTTP 포트(server platform.http.port). 514는 ingest 기본 리스너(server DefaultListeners).
 readonly HTTP_PORT=8080
@@ -184,31 +192,45 @@ installed_releases() {
 # 감사 계정·비밀번호·설정을 갖게. 모두 "없는 것만 만들고, 있으면 그대로"다. 비밀 값은 printf(내장)로 파일·헤더에만 쓴다.
 # ---------------------------------------------------------------------------------------------------------------
 
-# 감사 본체 계정의 비밀번호(작업 P5). 이 판 전에 설치한 장비의 server.env에는 없다 — 없을 때만 만들어 덧붙인다(있는 값은 그대로).
+# 감사 본체 계정의 비밀번호(작업 P5·FX5). 일반 계정 것은 server.env, 관리 계정 것은 root 전용 audit-admin.env에 둔다. 앞 판은 관리
+# 계정 것도 server.env에 두었다 — 있으면 **같은 값으로** 옮기고 server.env에서 지운다(ClickHouse 계정 파일의 해시가 그대로 맞게).
+# 없을 때만 새로 만든다. 값은 printf(내장)로 파일에만 쓴다.
 ensure_audit_secrets() {
-  local added=""
+  local added="" body
   if [ -z "${PLATFORM_AUDIT_CLICKHOUSE_PASSWORD:-}" ]; then
     PLATFORM_AUDIT_CLICKHOUSE_PASSWORD="$(random_hex 16)"
     added+="PLATFORM_AUDIT_CLICKHOUSE_PASSWORD=$PLATFORM_AUDIT_CLICKHOUSE_PASSWORD"$'\n'
   fi
+  if [ -f "$CLIPS_AUDIT_ADMIN_ENV" ]; then
+    load_env_file "$CLIPS_AUDIT_ADMIN_ENV"
+  fi
   if [ -z "${PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD:-}" ]; then
     PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD="$(random_hex 16)"
-    added+="PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=$PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD"$'\n'
   fi
-  if [ -n "$added" ]; then
-    # 원래 줄 + 새 줄을 한 번에 바꿔 쓴다(0600 root). 값은 printf(내장)로만 — argv에 나가지 않는다.
-    { cat "$CLIPS_SECRETS/server.env"; printf '%s' "$added"; } | install_atomic root:root 0600 "$CLIPS_SECRETS/server.env"
-    log "감사 계정 비밀 값을 만들었다: $CLIPS_SECRETS/server.env (0600, 값은 출력하지 않는다)"
+  if [ ! -f "$CLIPS_AUDIT_ADMIN_ENV" ] || ! grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' "$CLIPS_AUDIT_ADMIN_ENV"; then
+    printf 'PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=%s\n' "$PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD" \
+      | install_atomic root:root 0600 "$CLIPS_AUDIT_ADMIN_ENV"
+    log "감사 관리 계정 비밀 값을 root 전용 파일에 두었다: $CLIPS_AUDIT_ADMIN_ENV (0600, 값은 출력하지 않는다)"
+  fi
+  if [ -n "$added" ] || grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' "$CLIPS_SECRETS/server.env"; then
+    # 원래 줄(관리 계정 줄은 뺀다) + 새 줄을 한 번에 바꿔 쓴다(0600 root). server는 관리 계정 줄이 있으면 기동을 거절한다.
+    body="$(grep -v '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' "$CLIPS_SECRETS/server.env" || true)"
+    { [ -z "$body" ] || printf '%s\n' "$body"; printf '%s' "$added"; } | install_atomic root:root 0600 "$CLIPS_SECRETS/server.env"
+    log "감사 계정 비밀 값을 맞췄다: $CLIPS_SECRETS/server.env (0600, 관리 계정 값은 두지 않는다)"
   fi
 }
 
-# 감사 관리 계정으로 문 하나(작업 P5). ch_query와 같이 자격 증명은 헤더 파일로만.
+# 감사 관리 계정으로 문 하나(작업 P5). ch_query와 같이 자격 증명은 헤더 파일로만. 비밀번호는 audit-admin.env에서 읽는다.
 ch_audit_admin_query() {
   local headers status
+  if [ -z "${PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD:-}" ]; then
+    load_env_file "$CLIPS_AUDIT_ADMIN_ENV"
+  fi
   headers="$(mktemp /run/clips-install.XXXXXX)"
   printf 'X-ClickHouse-User: %s\nX-ClickHouse-Key: %s\n' "$CH_AUDIT_ADMIN" "$PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD" >"$headers"
   status=0
-  curl -fsS --max-time 30 -H @"$headers" --data-binary "$1" "$CH_HTTP/" || status=$?
+  # 기본 DB는 감사 DB다. DB를 만들 때만 CH_AUDIT_DB_ARG=''로 뺀다(없는 DB를 기본으로 줄 수 없다).
+  curl -fsS --max-time 60 -H @"$headers" --data-binary "$1" "$CH_HTTP/${CH_AUDIT_DB_ARG-?database=$CH_AUDIT_DATABASE}"     || status=$?
   rm -f "$headers"
   return "$status"
 }
@@ -222,8 +244,7 @@ ensure_audit_keys() {
   {
     cat "$file"
     printf '\n# 감사 본체(작업 P5, access.md §4.4.4): 로그 DB와 다른 DB, 일반 계정은 INSERT·SELECT만. 비밀번호는 secrets/server.env.\n'
-    printf 'platform.audit.clickhouse.database=%s\nplatform.audit.clickhouse.user=%s\nplatform.audit.clickhouse.admin_user=%s\n' \
-      "$CH_AUDIT_DATABASE" "$CH_AUDIT_USER" "$CH_AUDIT_ADMIN"
+    printf 'platform.audit.clickhouse.database=%s\nplatform.audit.clickhouse.user=%s\n' "$CH_AUDIT_DATABASE" "$CH_AUDIT_USER"
   } | install_atomic root:"$CLIPS_USER" 0640 "$file"
   log "감사 계정 설정을 더했다: $file"
 }
@@ -233,13 +254,15 @@ render_audit_users() {
   local audit_hash audit_admin_hash
   audit_hash="$(printf '%s' "$PLATFORM_AUDIT_CLICKHOUSE_PASSWORD" | sha256sum | cut -d' ' -f1)"
   audit_admin_hash="$(printf '%s' "$PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD" | sha256sum | cut -d' ' -f1)"
-  sed -e "s|@CH_AUDIT_DATABASE@|$CH_AUDIT_DATABASE|g" -e "s|@CH_AUDIT_USER@|$CH_AUDIT_USER|g"     -e "s|@CH_AUDIT_ADMIN@|$CH_AUDIT_ADMIN|g" -e "s|@CH_USER@|$CH_USER|g"     -e "s|@CH_AUDIT_PASSWORD_SHA256@|$audit_hash|g" -e "s|@CH_AUDIT_ADMIN_PASSWORD_SHA256@|$audit_admin_hash|g"     "$CLIPS_SHARE/clickhouse/11-audit-users.xml.in"
+  sed -e "s|@CH_AUDIT_DATABASE@|$CH_AUDIT_DATABASE|g" -e "s|@CH_AUDIT_USER@|$CH_AUDIT_USER|g" \
+    -e "s|@CH_AUDIT_ADMIN@|$CH_AUDIT_ADMIN|g" -e "s|@CH_USER@|$CH_USER|g" -e "s|@CH_AUDIT_TABLE@|$CH_AUDIT_TABLE|g" \
+    -e "s|@CH_AUDIT_OLD_TABLE@|$CH_AUDIT_OLD_TABLE|g" -e "s|@CH_AUDIT_PASSWORD_SHA256@|$audit_hash|g" -e "s|@CH_AUDIT_ADMIN_PASSWORD_SHA256@|$audit_admin_hash|g"     "$CLIPS_SHARE/clickhouse/11-audit-users.xml.in"
 }
 
 # 감사 DB를 관리 계정으로 만든다. 계정 파일을 막 바꿨으면 ClickHouse가 다시 읽을 때까지(몇 초) 기다린다.
 ensure_audit_database() {
   local waited=0
-  until ch_audit_admin_query "CREATE DATABASE IF NOT EXISTS $CH_AUDIT_DATABASE" >/dev/null 2>&1; do
+  until CH_AUDIT_DB_ARG='' ch_audit_admin_query "CREATE DATABASE IF NOT EXISTS $CH_AUDIT_DATABASE" >/dev/null 2>&1; do
     [ "$waited" -lt 60 ] || die "ClickHouse 감사 DB를 만들지 못했다(감사 관리 계정 $CH_AUDIT_ADMIN, journalctl -u clickhouse-server)"
     sleep 2
     waited=$((waited + 2))
@@ -264,4 +287,71 @@ ensure_audit_accounts() {
   fi
   ensure_audit_database
   ensure_audit_keys
+}
+
+# 감사 표 DDL(지금 판 schema). 없으면 이 판은 감사 표를 server가 다룬다(FX5 앞 판) — 빈 문자열.
+audit_ddl_file() {
+  local file="$CLIPS_OPT/current/schema/ddl/clickhouse/audit/$CH_AUDIT_TABLE.sql"
+  [ -f "$file" ] && printf '%s' "$file"
+}
+
+# 감사 표를 만든다(IF NOT EXISTS, 관리 계정). README §2 규칙: '--' 줄을 버리고 끝 세미콜론을 뗀다.
+ensure_audit_table() {
+  local file sql
+  file="$(audit_ddl_file)" || { log "지금 판에 $CH_AUDIT_TABLE DDL이 없다 — 감사 표는 그 판의 server가 다룬다"; return 0; }
+  sql="$(grep -v '^[[:space:]]*--' "$file" | sed '$ s/;[[:space:]]*$//')"
+  ch_audit_admin_query "$sql" >/dev/null || die "감사 표($CH_AUDIT_DATABASE.$CH_AUDIT_TABLE)를 만들지 못했다(감사 관리 계정 $CH_AUDIT_ADMIN)"
+}
+
+# 앞 판 감사 표(ReplacingMergeTree)의 기록을 새 표로 옮긴다(FX5). clips-upgrade가 서비스를 멈춘 동안 부른다.
+# 다시 해도 같다: 새 표에 없는 (순번, 해시)만 넣는다 — 중간에 끊겼으면 다시 부르면 남은 것만 옮긴다. 옮긴 뒤 빠진 것이 없는지 센다.
+# 앞 판 표는 지우지 않는다(옛 판으로 되돌릴 때 그 판 server가 쓴다. 보관 기간이 지나면 TTL이 비운다).
+migrate_audit_table() {
+  local exists left columns
+  exists="$(ch_audit_admin_query "EXISTS TABLE $CH_AUDIT_OLD_TABLE")" || die "앞 판 감사 표를 확인하지 못했다"
+  if [ "$exists" != 1 ]; then
+    return 0
+  fi
+  columns='seq, event_id, occurred_at, tenant_id, site_id, actor_type, actor_id, on_behalf_of, source_ip, auth_method, action,'
+  columns+=' resource_type, resource_id, resource_name, outcome, reason, change_before, change_after, masked_fields, request_id,'
+  columns+=' job_id, prev_hash, hash'
+  ch_audit_admin_query "INSERT INTO $CH_AUDIT_TABLE ($columns) SELECT $columns FROM $CH_AUDIT_OLD_TABLE
+    WHERE (seq, hash) NOT IN (SELECT seq, hash FROM $CH_AUDIT_TABLE) ORDER BY seq LIMIT 1 BY seq, hash" >/dev/null \
+    || die "앞 판 감사 기록을 옮기지 못했다 — 다시 실행하면 남은 것부터 옮긴다"
+  left="$(ch_audit_admin_query "SELECT count() FROM $CH_AUDIT_OLD_TABLE WHERE (seq, hash) NOT IN (SELECT seq, hash FROM $CH_AUDIT_TABLE)")" \
+    || die "옮긴 감사 기록을 세지 못했다"
+  [ "$left" = 0 ] || die "앞 판 감사 기록 ${left}건이 새 표에 없다 — 다시 실행한다"
+  log "앞 판 감사 기록을 옮겼다: $CH_AUDIT_OLD_TABLE → $CH_AUDIT_TABLE (앞 판 표는 되돌림용으로 남긴다)"
+}
+
+# 보관 일수(보안 설정, PostgreSQL)를 감사 표 TTL에 맞춘다(FX5 — server는 관리 계정이 없다). 하한 183·상한 3650을 여기서 강제한다.
+# 설정 표가 아직 없으면(첫 기동 전) 표 정의의 기본값(365)을 둔다. PostgreSQL·ClickHouse에 닿지 못하면 실패로 끝낸다(타이머가 다시 한다).
+apply_audit_retention() {
+  local file days current wanted
+  file="$(audit_ddl_file)" || { log "지금 판에 $CH_AUDIT_TABLE DDL이 없다 — 보관 기간은 그 판의 server가 맞춘다"; return 0; }
+  days="$(runuser -u postgres -- "$PG_BIN/psql" -X -qtA -v ON_ERROR_STOP=1 -d "$PG_DATABASE" -c \
+    "SELECT CASE WHEN to_regclass('platform.security_settings') IS NULL THEN '' ELSE
+       (SELECT audit_retention_days::text FROM platform.security_settings WHERE id = true) END")" \
+    || die "보관 일수를 PostgreSQL에서 읽지 못했다($PG_SERVICE)"
+  if [ -z "$days" ]; then
+    log "보안 설정이 아직 없다 — 감사 보관 기간은 표 정의의 기본값이다"
+    return 0
+  fi
+  [[ "$days" =~ ^[0-9]{1,5}$ ]] || die "보관 일수를 읽을 수 없다"
+  wanted="$days"
+  if [ "$wanted" -lt "$AUDIT_RETENTION_MIN" ]; then
+    warn "보안 설정의 감사 보관 일수 ${days}일이 하한보다 짧다 — ${AUDIT_RETENTION_MIN}일로 둔다"
+    wanted="$AUDIT_RETENTION_MIN"
+  elif [ "$wanted" -gt "$AUDIT_RETENTION_MAX" ]; then
+    wanted="$AUDIT_RETENTION_MAX"
+  fi
+  current="$(ch_audit_admin_query "SELECT create_table_query FROM system.tables WHERE database = '$CH_AUDIT_DATABASE' AND name = '$CH_AUDIT_TABLE'" \
+    | grep -oE 'toIntervalDay\([0-9]+\)|INTERVAL [0-9]+ DAY' | grep -oE '[0-9]+' | head -n 1)" \
+    || die "감사 표의 보관 기간을 읽지 못했다(ClickHouse)"
+  [ -n "$current" ] || die "감사 표의 보관 기간을 읽지 못했다(표가 없거나 TTL이 없다)"
+  if [ "$current" != "$wanted" ]; then
+    ch_audit_admin_query "ALTER TABLE $CH_AUDIT_TABLE MODIFY TTL toDateTime(occurred_at) + INTERVAL $wanted DAY" >/dev/null \
+      || die "감사 보관 기간을 바꾸지 못했다"
+    log "감사 보관 기간을 ${current}일 → ${wanted}일로 맞췄다"
+  fi
 }

@@ -175,8 +175,8 @@ class ReportsIT {
         assertEquals("2026-12-13T15:00:00Z", Js.text(run, "compare_from").orElseThrow(), "달력 주 비교(RP-D4)");
         assertEquals(2, Js.array(run, "files").size());
 
-        assertEquals(403, call("GET", "/api/v1/reports/runs/" + runId + "/files/pdf", "", READER).status(),
-                "읽기 관리자는 받지 못한다");
+        assertEquals(200, call("GET", "/api/v1/reports/runs/" + runId + "/files/pdf", "", READER).status(),
+                "읽기 관리자도 만들어진 보고서를 받는다(access.md §4.2 view)");
         assertEquals(200, call("GET", "/api/v1/reports/runs", "", READER).status(), "이력 보기는 된다");
         ReportApi.Response file = call("GET", "/api/v1/reports/runs/" + runId + "/files/pdf", "", ADMIN);
         assertEquals(200, file.status());

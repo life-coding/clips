@@ -4,7 +4,7 @@
  * - 받기 = 지금 보는 탭 보드(템플릿)·기간 그대로 server가 파일을 만든다(`POST /api/v1/reports/runs` → 작업 → 진행 → 받기). 끝나면 브라우저가
  *   파일을 직접 받는다(링크 — 메모리에 올리지 않는다). 결과는 이력에 남는다(같은 줄로 다시 받을 수 있다).
  * - 예약 = Report › 예약의 새 예약 패널을 이 템플릿·이 기간의 주기(지난주 → 매주 월 09:00)로 채워 연다.
- * - **읽기 관리자는 보기만**(RP-D8 ②): 받기·예약을 숨기고 "보기만"을 적는다. 숨김은 편의이고 막는 것은 server다.
+ * - **읽기 관리자는 보기·받기만**(access.md §4.2): 새로 만들기·예약을 숨기고 "보기만"을 적는다. 만들어진 파일은 이력에서 받는다. 숨김은 편의이고 막는 것은 server다.
  */
 import { useEffect, useRef } from 'react';
 import { apiUrl, availableReportFiles, createReportRun, reportFileUrl, type ReportFormat, type ReportRun } from '@web/api-client';
@@ -17,13 +17,14 @@ import { progressText, useReportJob } from './useReportJob.ts';
 import './report.css';
 
 /**
- * 보고서 권한(reports.yaml §5). 만들기는 `change`, 파일 받기는 `export`, 예약 쓰기·다시 보내기는 `change`.
+ * 보고서 권한(reports.yaml §5). 만들기(머리의 PDF·Excel 받기 = 새로 만든다)는 `change`, 만들어진 파일 받기는 `view`(access.md §4.2 —
+ * 집계 문서라 보기로 둔다), 예약 쓰기·다시 보내기는 `change`.
  * 세션이 없으면(로그인 문 밖 — 시험·개발 우회 없음) 연다 — 다른 화면(전송 규칙)과 같은 규칙이고, 막는 것은 server다.
  */
 export function useReportRights(): { readonly canDownload: boolean; readonly canChange: boolean } {
   const auth = useAuth();
   if (auth === null) return { canDownload: true, canChange: true };
-  return { canDownload: has(auth.session, 'change') && has(auth.session, 'export'), canChange: has(auth.session, 'change') };
+  return { canDownload: has(auth.session, 'view'), canChange: has(auth.session, 'change') };
 }
 
 /** 브라우저가 파일을 받게 한다(링크를 눌러 준다). 팝업 차단과 상관없이 같은 창의 내려받기다. */
@@ -67,9 +68,9 @@ export function ReportActions({ templateId, range, preset }: ReportActionsProps)
     resetXlsx();
   }, [key, resetPdf, resetXlsx]);
 
-  if (!rights.canDownload && !rights.canChange) {
+  if (!rights.canChange) {
     return (
-      <span className="rp-readonly" title="읽기 관리자는 보고서를 화면에서 보기만 한다 — PDF·Excel 받기와 예약은 일반 관리자 이상(RP-D8)">
+      <span className="rp-readonly" title="읽기 관리자는 만들어진 보고서를 이력에서 보고 받는다 — 새로 만들기(PDF·Excel 받기)와 예약은 일반 관리자 이상">
         읽기 관리자 — 보기만
       </span>
     );
@@ -85,7 +86,7 @@ export function ReportActions({ templateId, range, preset }: ReportActionsProps)
 
   return (
     <>
-      {rights.canDownload &&
+      {rights.canChange &&
         ([['pdf', pdf], ['xlsx', xlsx]] as const).map(([format, job]) => (
           <span key={format} className="rp-get">
             <button

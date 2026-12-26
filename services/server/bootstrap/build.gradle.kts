@@ -67,7 +67,7 @@ val sourceSets = the<SourceSetContainer>()
 val auditDdlDir = rootProject.layout.projectDirectory.dir("schema/ddl/clickhouse/audit")
 tasks.named<ProcessResources>("processResources") {
     into("schema/ddl/clickhouse/audit") {
-        from(auditDdlDir) { include("audit_event.sql") }
+        from(auditDdlDir) { include("audit_event_v2.sql") }
     }
 }
 

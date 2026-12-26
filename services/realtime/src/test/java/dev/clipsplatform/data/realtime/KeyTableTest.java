@@ -33,6 +33,37 @@ class KeyTableTest {
     }
 
     @Test
+    void emptyTableHoldsNoBudgetAndFirstKeyIsWithinBudget() {
+        // 첫 표도 예산 안에서 잡는다: 빈 표는 예산을 쥐지 않고, 예산이 모자라면 첫 키를 세지 않는다(-1 = key_limit_exceeded).
+        MemoryBudget budget = new MemoryBudget(1000);
+        KeyTable table = new KeyTable(900, 100, budget);
+        assertEquals(0, budget.used());
+        assertEquals(-1, insert(table, "a", 100), "15분 창 16칸(약 60 KB)은 1000바이트 예산에 들어가지 않는다");
+        assertEquals(0, budget.used());
+
+        MemoryBudget roomy = new MemoryBudget(1L << 20);
+        KeyTable fits = new KeyTable(900, 100, roomy);
+        assertTrue(insert(fits, "a", 100) >= 0);
+        assertTrue(roomy.used() > 0 && roomy.used() <= roomy.limit());
+        fits.release();
+        assertEquals(0, roomy.used());
+    }
+
+    @Test
+    void loweredKeyLimitAppliesToNewKeys() {
+        KeyTable table = new KeyTable(10, 100, new MemoryBudget(1L << 30));
+        for (int i = 0; i < 5; i++) {
+            assertTrue(insert(table, "k" + i, 100) >= 0);
+        }
+        table.keyLimit(5);
+        assertTrue(table.full());
+        assertEquals(-1, insert(table, "k-new", 100), "내린 상한이 새 키에 걸린다");
+        assertTrue(insert(table, "k1", 100) >= 0, "있는 키는 그대로 센다");
+        table.keyLimit(10);
+        assertTrue(insert(table, "k-new", 100) >= 0, "올린 상한도 따른다");
+    }
+
+    @Test
     void growsAndCompactsDeadKeys() {
         MemoryBudget budget = new MemoryBudget(1L << 30);
         KeyTable table = new KeyTable(10, 10_000, budget);

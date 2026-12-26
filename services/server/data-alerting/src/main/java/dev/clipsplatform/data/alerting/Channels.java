@@ -291,6 +291,7 @@ final class Channels {
                 "password_set", "from_address", "recipients"));
         String host = Fields.text(settings, "smtp_host").filter(text -> HOST.matcher(text).matches())
                 .orElseThrow(() -> Rejection.badRequest("/email/smtp_host", "호스트 이름 또는 IP다"));
+        checkRelay(host);
         long port = Fields.integer(settings, "smtp_port").filter(value -> value >= 1 && value <= 65_535)
                 .orElseThrow(() -> Rejection.badRequest("/email/smtp_port", "1~65535다"));
         boolean starttls = Fields.bool(settings, "starttls")
@@ -311,6 +312,12 @@ final class Channels {
         }
         // 비밀번호: 생략하면 그대로, 빈 문자열이면 지운다(alerting.yaml updateNotificationChannel).
         Optional<String> password = existing.flatMap(Channel::password);
+        if (password.isPresent() && !Fields.present(settings, "password") && existing
+                .flatMap(channel -> Fields.text(channel.config(), "smtp_host"))
+                .filter(before -> !before.equalsIgnoreCase(host)).isPresent()) {
+            // 비밀번호는 릴레이에 AUTH로 그대로 간다. 릴레이를 바꾸면서 옛 비밀번호를 이어 쓰면 쓰기 전용 비밀이 새 릴레이로 새어 나간다.
+            throw Rejection.channelRejected("/email/password", "smtp_host를 바꾸면 비밀번호를 다시 넣거나 지운다");
+        }
         if (Fields.present(settings, "password")) {
             String given = Fields.text(settings, "password").filter(text -> text.length() <= 1024)
                     .orElseThrow(() -> Rejection.badRequest("/email/password", "1024자까지의 문자열이다"));
@@ -333,6 +340,13 @@ final class Channels {
         boolean allowHttp = Fields.bool(settings, "allow_http").orElse(false);
         checkUrl(url, allowHttp);
         Map<String, String> headers = existing.map(Channel::headers).orElse(Map.of());
+        if (!headers.isEmpty() && !Fields.present(settings, "headers") && existing
+                .flatMap(channel -> Fields.text(channel.config(), "url"))
+                .filter(before -> !origin(before).equals(origin(url))).isPresent()) {
+            // 추가 헤더 값(인증 토큰 등)은 받는 쪽에 평문으로 간다. 보내는 곳을 바꾸면서 옛 값을 이어 쓰면 쓰기 전용 비밀이 새 대상에
+            // 그대로 간다. 서명 키는 대상에 가지 않으므로(서명만 간다) 이어 쓴다.
+            throw Rejection.channelRejected("/webhook/headers", "URL의 출처(scheme·host·port)를 바꾸면 추가 헤더를 다시 넣거나 {}로 지운다");
+        }
         if (Fields.present(settings, "headers")) {
             headers = headers(Fields.object(settings, "headers")
                     .orElseThrow(() -> Rejection.badRequest("/webhook/headers", "이름 → 값 객체다")));
@@ -352,6 +366,21 @@ final class Channels {
         JsonObject secrets = JsonObject.builder().put("signing_secret", secret.get()).put("headers", headerJson.build())
                 .build();
         return new Draft(name, WEBHOOK, enabled, config, secrets);
+    }
+
+    /** 메일 릴레이 주소 규칙(링크 로컬·미지정 거절). 보낼 때 이름 풀이 결과로 다시 본다(SmtpSender). */
+    private static void checkRelay(String host) throws Rejection {
+        AddressPolicy relay = AddressPolicy.relay();
+        try {
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                if (!relay.allowed(address)) {
+                    throw Rejection.channelRejected("/email/smtp_host", "링크 로컬·미지정 주소로는 보내지 않는다");
+                }
+            }
+        } catch (UnknownHostException e) {
+            // 지금 이름을 풀 수 없다(내부 DNS가 아직 없을 수 있다). 저장은 받고, 보낼 때 다시 풀어 dns 실패로 기록한다.
+            return;
+        }
     }
 
     /** 저장 때의 URL 규칙(alerting.yaml "안전 규칙"). 보낼 때 이름 풀이 결과로 다시 본다(WebhookSender). */
@@ -379,6 +408,22 @@ final class Channels {
         } catch (UnknownHostException e) {
             // 지금 이름을 풀 수 없다(내부 DNS가 아직 없을 수 있다). 저장은 받고, 보낼 때 다시 풀어 dns 실패로 기록한다.
             return;
+        }
+    }
+
+    /**
+     * URL의 출처 {@code scheme://host:port}(소문자, 기본 포트를 채운다). 저장된 URL은 이미 검사를 지났다. 모양이 틀리면 URL 그대로를
+     * 돌려준다 — 비교가 "다르다"로 가서 비밀을 이어 쓰지 않는 쪽이 된다.
+     */
+    static String origin(String url) {
+        try {
+            URI uri = new URI(url);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            int port = uri.getPort() >= 0 ? uri.getPort() : "http".equals(scheme) ? 80 : 443;
+            return scheme + "://" + host + ":" + port;
+        } catch (URISyntaxException e) {
+            return url;
         }
     }
 

@@ -106,6 +106,75 @@ class AlertingIT {
     }
 
     @Test
+    void reopenRefusesWhenSameKeyIsAlreadyOpen() throws Exception {
+        // A 해결 → 억제 창 뒤 같은 키로 B가 열림 → A를 손으로 다시 열면 409(열린 알람은 키마다 하나). 저장소 오류(503)가 아니다.
+        String first = AlertingFixture.alertId(fire(alerting, firing("k-1", "fire", FW, "0", "10.0.0.9", 1000, T0)), 0)
+                .orElseThrow();
+        assertEquals(200, call(alerting, "POST", "/api/v1/alerts/" + first + "/resolve", "{\"reason\":\"fixed\"}")
+                .status());
+        clock.advance(Duration.ofMinutes(16));
+        String second = AlertingFixture.alertId(fire(alerting, firing("k-2", "fire", FW, "0", "10.0.0.9", 1000,
+                T0.plusSeconds(960))), 0).orElseThrow();
+        assertNotEquals(first, second);
+        AlertingApi.Response refused = call(alerting, "POST", "/api/v1/alerts/" + first + "/reopen", "");
+        assertEquals(409, refused.status(), refused.body());
+        assertTrue(refused.body().contains("urn:problem:data.alerting.invalid-transition"), refused.body());
+        assertEquals("resolved", Fields.text(json(call(alerting, "GET", "/api/v1/alerts/" + first, "")),
+                "handling_state").orElseThrow());
+        // 열린 B를 해결하면 A를 다시 열 수 있다.
+        call(alerting, "POST", "/api/v1/alerts/" + second + "/resolve", "{\"reason\":\"fixed\"}");
+        assertEquals("new", state(call(alerting, "POST", "/api/v1/alerts/" + first + "/reopen", "")));
+    }
+
+    @Test
+    void storedSecretsDoNotFollowANewTarget() throws Exception {
+        String hook = "{'name':'h','channel_type':'webhook','webhook':{'url':'https://hooks.example.test/a',"
+                + "'headers':{'Authorization':'Bearer dev-not-a-real-token'},"
+                + "'signing_secret':'" + AlertingFixture.randomSecret() + "'}}";
+        String id = Fields.text(json(call(alerting, "POST", "/api/v1/notification-channels", q(hook))), "id")
+                .orElseThrow();
+        String path = "/api/v1/notification-channels/" + id;
+        // 출처가 바뀌는데 헤더를 생략: 옛 헤더 값을 새 대상에 보내지 않는다(422).
+        AlertingApi.Response moved = call(alerting, "PUT", path,
+                q("{'name':'h','channel_type':'webhook','webhook':{'url':'https://other.example.test/a'}}"));
+        assertEquals(422, moved.status(), moved.body());
+        assertTrue(moved.body().contains("/webhook/headers"), moved.body());
+        // 포트만 바뀌어도 다른 출처다.
+        assertEquals(422, call(alerting, "PUT", path,
+                q("{'name':'h','channel_type':'webhook','webhook':{'url':'https://hooks.example.test:8443/a'}}")).status());
+        // 헤더를 다시 넣거나 지우면 된다.
+        assertEquals(200, call(alerting, "PUT", path, q("{'name':'h','channel_type':'webhook','webhook':"
+                + "{'url':'https://other.example.test/a','headers':{}}}")).status());
+
+        String mail = "{'name':'m','channel_type':'email','email':{'smtp_host':'relay.example.test','smtp_port':587,"
+                + "'starttls':true,'username':'u','password':'dev-not-a-real-password',"
+                + "'from_address':'a@example.test','recipients':['b@example.test']}}";
+        String mailId = Fields.text(json(call(alerting, "POST", "/api/v1/notification-channels", q(mail))), "id")
+                .orElseThrow();
+        String movedMail = mail.replace("relay.example.test", "relay2.example.test")
+                .replace(",'password':'dev-not-a-real-password'", "");
+        AlertingApi.Response refused = call(alerting, "PUT", "/api/v1/notification-channels/" + mailId, q(movedMail));
+        assertEquals(422, refused.status(), refused.body());
+        assertTrue(refused.body().contains("/email/password"), refused.body());
+        // 같은 릴레이면 생략한 비밀번호를 그대로 둔다(이름 대소문자는 같은 릴레이).
+        assertEquals(200, call(alerting, "PUT", "/api/v1/notification-channels/" + mailId,
+                q(movedMail.replace("relay2.example.test", "RELAY.example.test"))).status());
+
+        // 메일 릴레이의 링크 로컬·미지정 주소는 저장 때 거절한다. 루프백(같은 장비의 릴레이)은 받는다.
+        assertEquals(422, call(alerting, "POST", "/api/v1/notification-channels",
+                q(mail.replace("'m'", "'m2'").replace("relay.example.test", "169.254.169.254"))).status());
+        assertEquals(422, call(alerting, "POST", "/api/v1/notification-channels",
+                q(mail.replace("'m'", "'m3'").replace("relay.example.test", "0.0.0.0"))).status());
+        assertEquals(201, call(alerting, "POST", "/api/v1/notification-channels",
+                q(mail.replace("'m'", "'m4'").replace("relay.example.test", "127.0.0.1"))).status());
+    }
+
+    /** 시험 JSON을 홑따옴표로 적고 겹따옴표로 바꾼다(값에 홑따옴표가 없다). */
+    private static String q(String json) {
+        return json.replace('\'', '"');
+    }
+
+    @Test
     void maintenanceWindowStoresButDoesNotNotify() throws Exception {
         String windows = "/api/v1/maintenance-windows";
         // 거절: 끝이 시작보다 앞 → 422, 대상 짝이 안 맞음 → 422, 모르는 칸 → 400, 읽기 관리자 → 403.
@@ -268,6 +337,10 @@ class AlertingIT {
         assertEquals("critical", Fields.text((JsonObject) alerts.get(0), "severity").orElseThrow());
         JsonObject info = Fields.object(page, "page").orElseThrow();
         assertEquals(Optional.of(true), Fields.bool(info, "has_more"));
+        // 목록은 알람 엔진의 마지막 판정 시각을 함께 준다(AlertListResponse.engine). 이 시험은 평가기를 돌리지 않았다.
+        JsonObject engine = Fields.object(page, "engine").orElseThrow();
+        assertEquals(Optional.of(1L), Fields.integer(engine, "interval_seconds"));
+        assertTrue(Fields.bool(engine, "stale").isPresent());
         String cursor = Fields.text(info, "next_cursor").orElseThrow();
         JsonObject rest = json(call(alerting, "GET", "/api/v1/alerts",
                 Map.of("limit", List.of("4"), "cursor", List.of(cursor)), "", Operator.development()));

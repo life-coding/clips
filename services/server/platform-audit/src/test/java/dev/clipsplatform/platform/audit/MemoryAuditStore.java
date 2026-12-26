@@ -4,9 +4,15 @@ package dev.clipsplatform.platform.audit;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.Consumer;
 
 final class MemoryAuditStore implements AuditStore {
@@ -24,9 +30,38 @@ final class MemoryAuditStore implements AuditStore {
     }
 
     @Override
-    public synchronized void scan(Instant from, Instant to, Consumer<AuditDeliverer.Chained> sink) {
-        rows.stream().filter(row -> !row.event().occurredAt().isBefore(from) && row.event().occurredAt().isBefore(to))
+    public synchronized Optional<SeqRange> seqRange(Instant from, Instant to) {
+        List<Long> seqs = rows.stream().filter(row -> !row.event().occurredAt().isBefore(from)
+                && row.event().occurredAt().isBefore(to)).map(AuditDeliverer.Chained::seq).toList();
+        return seqs.isEmpty() ? Optional.empty()
+                : Optional.of(new SeqRange(Collections.min(seqs), Collections.max(seqs)));
+    }
+
+    @Override
+    public synchronized OptionalLong lastSeqBefore(Instant before) {
+        return rows.stream().filter(row -> row.event().occurredAt().isBefore(before))
+                .mapToLong(AuditDeliverer.Chained::seq).max();
+    }
+
+    @Override
+    public synchronized OptionalLong nextSeq(long afterSeq) {
+        return rows.stream().mapToLong(AuditDeliverer.Chained::seq).filter(seq -> seq > afterSeq).min();
+    }
+
+    @Override
+    public synchronized void scan(long fromSeq, long toSeq, Consumer<AuditDeliverer.Chained> sink) {
+        rows.stream().filter(row -> row.seq() >= fromSeq && row.seq() <= toSeq)
                 .sorted(Comparator.comparingLong(AuditDeliverer.Chained::seq)).toList().forEach(sink);
+    }
+
+    @Override
+    public synchronized OptionalLong firstConflictingEvent(long fromSeq, long toSeq) {
+        Map<String, Set<String>> versions = new HashMap<>();
+        rows.forEach(row -> versions.computeIfAbsent(row.event().eventId(), id -> new HashSet<>())
+                .add(row.seq() + "/" + row.hash()));
+        return rows.stream().filter(row -> row.seq() >= fromSeq && row.seq() <= toSeq)
+                .filter(row -> versions.get(row.event().eventId()).size() > 1)
+                .mapToLong(AuditDeliverer.Chained::seq).min();
     }
 
     @Override

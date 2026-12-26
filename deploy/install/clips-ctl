@@ -6,6 +6,11 @@
 #   clips-ctl journal show                           공유 Journal 설정(/etc/clips/journal.json)
 #   sudo clips-ctl journal set-mode durable|performance [--yes]
 #   sudo clips-ctl rollup recompute --from YYYY-MM-DD --to YYYY-MM-DD [--table rollup_stats_1m,...] [--yes]
+#   sudo clips-ctl audit upkeep                      감사 표 만들기 + 보관 기간 맞추기(clips-audit-upkeep 타이머가 시간마다 부른다)
+#
+# audit upkeep은 root만 가진 감사 관리 계정(secrets/audit-admin.env)으로 한다(작업 FX5) — server에는 그 계정이 없어, server가 뚫려도
+# 보관 기간을 줄여 감사를 지우지 못한다. 보관 일수는 보안 설정(PostgreSQL)에서 읽고 하한 183일을 여기서 강제한다. 실패하면 0이 아닌
+# 값으로 끝나 journald(journalctl -u clips-audit-upkeep)에 남고, 타이머가 다음 주기에 다시 한다.
 #
 # rollup recompute는 기간 [from, to)(UTC 날짜)의 롤업을 원본에서 다시 만든다(작업 H39). 롤업(MV) 오류 알람(sys.rollup_error)이
 # 났을 때 그 무렵 날을 고친다. 한 번에 31일까지, 원본이 남은 날만. --yes가 없으면 계획만 보인다. 수신은 멈추지 않는다.
@@ -30,7 +35,7 @@ readonly MIGRATE_TIMEOUT=300
 readonly STREAM=received
 
 usage() {
-  sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -142,6 +147,19 @@ cmd_rollup_recompute() {
   systemd-run --quiet --pipe --wait --collect --uid="$CLIPS_USER" --gid="$CLIPS_USER"     -p EnvironmentFile=/etc/clips/secrets/ingest.env     /opt/clips/current/ingest/bin/ingest-go rollup-recompute -config /etc/clips/ingest.json "${args[@]}" ${yes:+"$yes"}
 }
 
+cmd_audit_upkeep() {
+  require_root
+  # 다른 upkeep(타이머)·clips-upgrade의 감사 표 이관과 겹치지 않게 한 줄로 세운다. 잡혀 있으면 이번 주기는 건너뛴다.
+  exec 8>/run/clips-audit-upkeep.lock
+  if ! flock -n 8; then
+    log "다른 감사 정리가 돌고 있다 — 이번에는 건너뛴다"
+    return 0
+  fi
+  ensure_audit_table
+  apply_audit_retention
+  log "감사 정리 끝: 표 $CH_AUDIT_DATABASE.$CH_AUDIT_TABLE, 보관 기간 확인"
+}
+
 main() {
   case "${1:-}" in
     status) cmd_status ;;
@@ -156,6 +174,12 @@ main() {
     rollup)
       case "${2:-}" in
         recompute) shift 2; cmd_rollup_recompute "$@" ;;
+        *) usage 2 ;;
+      esac
+      ;;
+    audit)
+      case "${2:-}" in
+        upkeep) cmd_audit_upkeep ;;
         *) usage 2 ;;
       esac
       ;;
