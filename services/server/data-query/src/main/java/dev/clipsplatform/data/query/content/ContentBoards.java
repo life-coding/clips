@@ -100,6 +100,8 @@ public final class ContentBoards {
     private static final String ALERTS = "alerts";
     /** 장비 끊긴 시간 원천(H39, spec/content/widget.schema.json DeviceOutagesSource). */
     private static final String DEVICE_OUTAGES = "device_outages";
+    /** FX12: 기간 알람 요약 원천(spec/content README §4.36, content.yaml AlertSummaryWidgetSource). */
+    private static final String ALERT_SUMMARY = "alert_summary";
 
     /** 알람 원천 {@code handling_state}를 생략했을 때 = 열린 알람(alerting.yaml {@code HandlingState} 중 해결 전, README §4.35). */
     private static final JsonArray OPEN_ALERT_STATES = JsonArray.of(
@@ -966,6 +968,14 @@ public final class ContentBoards {
                 // H39: 장비 끊긴 시간 원천(content.yaml DeviceOutagesWidgetSource) — IR이 아니다. 화면이 기간·보기의 유형을 더한다.
                 JsonObject query = JsonObject.builder().put("limit", number(src, "limit", where + ".source")).build();
                 expanded = JsonObject.builder().put("kind", kind).put("query", query).build();
+                basis = Optional.empty();
+                main = Query.deviceStatus();
+            } else if (kind.equals(ALERT_SUMMARY)) {
+                // FX12(§4.36): 기간 알람 요약 API는 IR이 아니다 — 화면이 기간·보기의 유형을 더한다. rule_kind → API kind.
+                JsonObject.Builder query = JsonObject.builder();
+                src.find("rule_kind").ifPresent(kinds -> query.put("kind", kinds));
+                expanded = JsonObject.builder().put("kind", kind).put("query", query.build())
+                        .put("compare", src.find("compare").orElse(Json.of("none"))).build();
                 basis = Optional.empty();
                 main = Query.deviceStatus();
             } else if (kind.equals(ALERTS)) {

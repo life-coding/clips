@@ -54,7 +54,8 @@
 | 3.5 | `contains`·`starts_with`는 **와일드카드를 해석하지 않는다.** 값을 그대로 찾는다. 사용자가 입력한 `*`를 이 연산으로 바꾸는 일은 DSL 파서(H)가 한다 |
 | 3.6 | `contains`·`starts_with`의 대소문자 규칙은 노드의 `case_sensitive`가 정하고 기본은 **대소문자 구분 없음**(`case_sensitive: false`)이다. 그 밖의 문자열 비교(`eq`·`ne`·`in`, 순서 비교, `range`)와 집계 차원은 **필드의 collation**을 따른다 — 3.13~3.18 (I3 결정, S4에서 순서 비교·집계까지 명확화) |
 | 3.7 | `ip` 리터럴의 `eq`는 **주소 완전 일치**다. IPv4와 IPv6는 서로 같지 않다(IPv4-mapped IPv6를 같다고 보지 않는다) |
-| 3.8 | 시계열 버킷 경계는 **UTC 기준으로 `interval`에 맞춰 내림**한다. **비어 있는 버킷은 돌려주지 않는다**. 0으로 채우는 일은 호출자(J)가 한다 |
+| 3.8 | 시계열 버킷 경계는 **UTC 기준으로 `interval`에 맞춰 내림**한다(`time_zone`이 없을 때 — 3.8a). **비어 있는 버킷은 돌려주지 않는다**. 0으로 채우는 일은 호출자(J)가 한다 |
+| 3.8a | **버킷 시간대 (FX12).** `time_series.time_zone`(IANA 이름)이 있으면 버킷이 **그 시간대의 자정**에서 시작한다. 행 시각 t가 든 그 시간대 날짜를 D, D의 자정(그날 처음 있는 순간)을 M(D)라 할 때 — 간격 단위 `d`(n일): 버킷 = M(D′), D′ = 1970-01-01부터 센 D의 날짜 번호를 n의 배수로 내림한 날. 단위 `s`·`m`·`h`: 버킷 = M(D) + ⌊(t − M(D)) ÷ interval⌋ × interval이고, interval은 86400초를 나눠떨어뜨려야 한다(4.21). 버킷은 날을 넘지 않는다 — 여름 시간으로 23·25시간인 날은 그날 마지막 버킷이 짧다. `bucket_start`는 지금처럼 버킷 시작 순간의 RFC 3339 UTC다(§5). `UTC`를 주면 생략과 결과가 같다. **롤업:** 롤업 단위 r로 답하려면 모든 버킷 경계가 r의 배수여야 한다 — interval이 r의 배수이고, 기간 안 그 시간대의 UTC 오프셋이 모두 r의 배수일 때만 그 롤업을 쓴다(Asia/Seoul +09:00 → 1h 롤업은 되고 1d 롤업은 안 된다). 아니면 더 잘은 롤업이나 원본으로 답한다(조용히 UTC 날로 답하지 않는다) |
 | 3.9 | `sort`를 생략한 검색은 `[{"field":"event_time","order":"desc"}]`와 같다 |
 | 3.10 | 커서는 **불투명**하다. 커서를 만든 질의와 `time_range`·`filter`·`sort`가 다르면 엔진은 거절한다 |
 | 3.11 | `limit`은 질의가 요청하는 상한이다. 실행 계층은 더 낮은 자기 상한을 적용할 수 있고, 그러면 응답 `meta.truncated`를 세운다 |
@@ -444,6 +445,7 @@ spec/interfaces/query-engine.md 후속이다(S28 범위 밖). 예제: [q28](exam
 | 4.18 | `wildcard`·`regex`의 `pattern`이 §3.7 문법(3.44 이스케이프, 3.45 정규식 부분 문법)에 맞아야 한다. `detail`에 어긋난 위치(코드 포인트 번호)를 적는다 | `urn:problem:data.query.invalid-pattern` |
 | 4.19 | 무늬 상한(§3.7 "상한"): `{n,m}`의 m ≤ 100, 묶음 깊이 ≤ 8, 가지 ≤ 32, 수량자 ≤ 32, 와일드카드 `*` ≤ 16, 질의 하나의 무늬 노드 ≤ 8. 엔진 자동자 한도 초과도 같다 | `urn:problem:data.query.query-too-complex` |
 | 4.20 | `cidr` 리터럴(§3.8): 필드가 `ip` 타입이어야 하고(4.3), 연산은 `eq`·`ne`·`in`만이다(순서 비교·`range` 거절 — 4.4). `in.values`는 모두 `cidr`이다(4.1). 주소 부분이 IP 모양이 아니면(스키마가 못 거른 IPv6 모양) 거절 | `urn:problem:data.query.field-type-mismatch`(필드·연산) / `urn:problem:data.query.literal-type-mismatch`(섞임) / `urn:problem:common.bad-request`(모양) |
+| 4.21 | `time_series.time_zone`(3.8a): 엔진이 아는 IANA 시간대 이름이어야 한다. 이 속성이 있으면 `s`·`m`·`h` 간격은 86400초를 나눠떨어뜨려야 한다(`7h`·`11m` 거절 — 버킷이 자정에서 다시 시작해 길이가 들쭉날쭉해진다). 단위 `d`는 모두 된다 | `urn:problem:common.bad-request` |
 | 4.17 | `percentile`(§3.5): 필드가 `int32`·`int64`·`double`(3.30). 엔진이 `capabilities().metricOps`에 `percentile`을 알리지 않으면 4.10, `approximate: false`를 못 하면 4.10 | `urn:problem:data.query.field-type-mismatch` / `urn:problem:data.query.unsupported-capability` |
 
 **4.15를 고른 이유 (H15 남은 문제 1, lead 결정 (a), 2026-12-09).** 원천 `attacks`의 `attack_phases`를 차원으로 쓰면 ClickHouse는 거절하고
@@ -593,6 +595,10 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     **`version`은 `"v0"` 그대로다.** 기존 질의의 뜻은 바뀌지 않는다(`ip` 리터럴 3.7 그대로). `cidr`를 모르는 구현은 모르는 리터럴 타입으로 **거절한다**
     (Go forwarder `scope`는 `unsupported-filter` 422, Java `IrReader`는 `400`) — 조용히 틀린 답을 내지 않는다. 예제 q28은 엔진이 구현할 때까지
     `examples/pending-search/`에 둔다(스키마 검사만).
+  - **FX12 (2026-12-26):** `time_series`에 선택 속성 `time_zone`(버킷 원점의 시간대, §3.8 3.8a, §4 4.21, common.schema.json `TimeZone`)을 더했다.
+    "새 선택 속성 추가"라 **`version`은 `"v0"` 그대로다.** 생략한 질의는 뜻이 그대로다(UTC 내림) — 대시보드·관제의 짧은 간격 추이는 이 속성을 넣지 않아 바뀌지 않는다.
+    보고서(화면·서버 PDF/Excel)가 시스템 시간대를 넣어 1일·6시간 막대가 달력 하루와 맞는다(spec/content/README.md §4.3). 이 속성을 모르는 엔진은 루트·집계의
+    `additionalProperties: false`로 거절한다 — 조용히 UTC 날로 답하지 않는다. 예제 q29(엔진 구현과 함께 넣었다 — 대조 시험이 모든 엔진에서 돌린다).
   - **S11-IA (2026-12-09):** 목록 필드(`string[]`·`int64[]`)는 필터와 검색 `fields`에만 쓴다(§4 4.15, §3 3.16 고침, sources.json `filter_only`).
     H15 남은 문제 1의 lead 결정 (a). **`version`은 `"v0"` 그대로다** — 이유는 §4 4.15 아래 "버전"(쓰는 질의가 없고 기본 엔진은 이미 거절했다).
 

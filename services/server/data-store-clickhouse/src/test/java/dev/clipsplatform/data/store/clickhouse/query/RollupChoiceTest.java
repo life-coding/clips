@@ -60,6 +60,20 @@ class RollupChoiceTest {
         assertEquals(Optional.of("rollup_stats_1h"), choose(hours, List.of("device_type", "device_id"), Metric.count()));
     }
 
+    @Test
+    void localDaySeriesDoesNotUseTheUtcDailyRollup() {
+        // FX12(spec/ir 3.8a): 서울 날 버킷(15:00Z 경계)은 UTC 일 롤업으로 답할 수 없다 — 1h 롤업으로 내려간다.
+        Aggregation.TimeSeries local = new Aggregation.TimeSeries(dev.clipsplatform.data.query.ir.Interval.parse("1d"),
+                List.of(Metric.count()), List.of("action"), Optional.empty(),
+                Optional.of(java.time.ZoneId.of("Asia/Seoul")));
+        Aggregation.TimeSeries utc = new Aggregation.TimeSeries(dev.clipsplatform.data.query.ir.Interval.parse("1d"),
+                List.of(Metric.count()), List.of("action"), Optional.empty());
+        assertEquals(Optional.of("rollup_stats_1h"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+                Optional.empty(), local)));
+        assertEquals(Optional.of("rollup_stats_1d"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+                Optional.empty(), utc)), "시간대가 없는 옛 질의는 그대로 일 롤업");
+    }
+
     private static Optional<String> chooseFiltered(Optional<FilterNode> filter, List<String> dimensions, Metric metric) {
         return ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS, filter,
                 new Aggregation.GroupBy(dimensions, List.of(metric), List.of(), 1000)));

@@ -51,6 +51,16 @@ class ContentBoardsTest {
     }
 
     @Test
+    @DisplayName("FX12: 기간 알람 요약 원천은 kind·query·compare로 펼친다(content.yaml AlertSummaryWidgetSource) — 기간·유형은 화면이 더한다")
+    void alertSummaryExpands() {
+        JsonObject board = real(Optional.empty(), RegisteredDeviceTypes.UNKNOWN).board("report.summary", TENANT).orElseThrow();
+        JsonObject widgets = (JsonObject) board.find("widgets").orElseThrow();
+        JsonObject source = (JsonObject) ((JsonObject) widgets.find("report.alerts_raised").orElseThrow()).find("source")
+                .orElseThrow();
+        assertEquals("{\"kind\":\"alert_summary\",\"query\":{},\"compare\":\"previous_period\"}", write(source));
+    }
+
+    @Test
     @DisplayName("실제 콘텐츠 팩: 모든 화면이 펼쳐지고, 펼친 질의 틀에 기간만 더하면 유효한 IR이다")
     void realPackExpandsToValidIr() throws Exception {
         ContentBoards boards = real(Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
@@ -69,8 +79,9 @@ class ContentBoardsTest {
             for (Json widgetJson : ((JsonObject) board.find("widgets").orElseThrow()).members().values()) {
                 JsonObject source = (JsonObject) ((JsonObject) widgetJson).find("source").orElseThrow();
                 String kind = text(source, "kind");
-                if (kind.equals("device_status") || kind.equals("alerts") || kind.equals("device_outages")) {
-                    // IR이 아닌 원천(§4.13 장비 상태, §4.35 알람 목록, H39 장비 끊긴 시간)은 IR로 검증하지 않는다.
+                if (kind.equals("device_status") || kind.equals("alerts") || kind.equals("device_outages")
+                        || kind.equals("alert_summary")) {
+                    // IR이 아닌 원천(§4.13 장비 상태, §4.35 알람 목록, H39 장비 끊긴 시간, §4.36 기간 알람 요약)은 IR로 검증하지 않는다.
                     continue;
                 }
                 JsonObject request = (JsonObject) source.find("request").orElseThrow();

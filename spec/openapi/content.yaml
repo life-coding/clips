@@ -45,6 +45,7 @@ info:
     | `device_status` | `GET /api/v1/devices/status` (device-registry.yaml) |
     | `alerts` | `GET /api/v1/alerts` (alerting.yaml `listAlerts` — CC1, A27). 요청 = `queries`마다 하나(룰마다 하나) |
     | `device_outages` | `GET /api/v1/devices/outages` (device-registry.yaml `listDeviceOutages` — H39). 화면 기간을 `from`·`to`로, 보기의 유형을 `device_type_code`로 |
+    | `alert_summary` | `GET /api/v1/alerts/summary` (alerting.yaml `summarizeAlerts` — FX12). 화면 기간을 `from`·`to`로, 보기·탭 보드의 유형을 `device_type_code`로. `compare: previous_period`면 비교 기간으로 한 번 더 |
 
     이유는 spec/content/README.md §6에 있다. 요약: 사용자 결정 SC-D6, 실행 경로가 하나라서 권한·상한·측정값
     (`meta.took_ms`·`from_rollup`)·엔진 비교가 그대로 따라온다, 위젯 실행 경로는 결국 `stats/query`를
@@ -1109,6 +1110,7 @@ components:
         - $ref: '#/components/schemas/DeviceStatusWidgetSource'
         - $ref: '#/components/schemas/AlertsWidgetSource'
         - $ref: '#/components/schemas/DeviceOutagesWidgetSource'
+        - $ref: '#/components/schemas/AlertSummaryWidgetSource'
       discriminator:
         propertyName: kind
         mapping:
@@ -1117,6 +1119,7 @@ components:
           device_status: '#/components/schemas/DeviceStatusWidgetSource'
           alerts: '#/components/schemas/AlertsWidgetSource'
           device_outages: '#/components/schemas/DeviceOutagesWidgetSource'
+          alert_summary: '#/components/schemas/AlertSummaryWidgetSource'
 
     StatsWidgetSource:
       type: object
@@ -1220,6 +1223,34 @@ components:
               type: integer
               minimum: 1
               maximum: 1000
+
+    AlertSummaryWidgetSource:
+      title: 기간 알람 요약 원천(펼친 것) — FX12, RP-G1
+      description: |
+        `GET /api/v1/alerts/summary`(alerting.yaml `summarizeAlerts`)의 질의 인자. 화면 기간을 `from`·`to`로 더하고, 장비 유형 보기의
+        `global`이 아닌 자리와 장비 유형 탭 보드에서는 유형 코드를 `device_type_code`로 넣는다(`alerts`와 같다). 결과는 한 행이고 칸은
+        `AlertPeriodSummary`의 `raised`·`resolved`·`open_at_end`·`mean_resolve_seconds`다(spec/content/README.md §4.36).
+      type: object
+      additionalProperties: false
+      required: [kind, query, compare]
+      properties:
+        kind:
+          type: string
+          const: alert_summary
+        query:
+          type: object
+          additionalProperties: false
+          properties:
+            kind:
+              description: 룰 종류(콘텐츠 `rule_kind`). 없으면 모두.
+              type: array
+              minItems: 1
+              maxItems: 3
+              items:
+                $ref: 'alerting.yaml#/components/schemas/AlertRuleKind'
+        compare:
+          type: string
+          enum: [none, previous_period]
 
     AlertsWidgetSource:
       title: 알람 원천(펼친 것) — CC1, A27

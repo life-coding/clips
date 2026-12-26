@@ -7,6 +7,8 @@ package dev.clipsplatform.app.visibility.report;
 // 화면과 다른 것: 보고서에는 장비 고르개·인자·알약이 없다(보고서 화면은 인자가 없고 머리 조건만 있다) — 그래서 최종 조건은
 // 펼친 request.filter 그대로다(content.yaml "화면이 질의를 완성하는 규칙" 2의 나머지 항이 비어 있다).
 
+import dev.clipsplatform.data.query.ir.Interval;
+import dev.clipsplatform.data.query.ir.TimeBuckets;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
@@ -55,8 +57,10 @@ final class WidgetQuery {
      *
      * @param request 펼친 위젯의 {@code source.request}
      * @param interval 시계열 간격. 시계열이 아니면 빈 값
+     * @param zone 시스템 시간대 — 시계열이면 {@code aggregation.time_zone}에 넣어 버킷이 그 시간대 자정에서 시작한다
+     *     (spec/content README §4.3 "버킷 시간대", spec/ir §3.8 3.8a — 화면도 같다)
      */
-    static JsonObject statsIr(JsonObject request, Range range, Optional<String> interval) {
+    static JsonObject statsIr(JsonObject request, Range range, Optional<String> interval, java.time.ZoneId zone) {
         JsonObject.Builder ir = JsonObject.builder();
         for (Map.Entry<String, Json> member : request.members().entrySet()) {
             if (!"filter".equals(member.getKey()) && !"aggregation".equals(member.getKey())) {
@@ -67,17 +71,18 @@ final class WidgetQuery {
                 .put("field", "event_time").build());
         request.find("filter").filter(JsonObject.class::isInstance).ifPresent(filter -> ir.put("filter", filter));
         Json aggregation = request.find("aggregation").orElseThrow(() -> new IllegalArgumentException("집계가 없다"));
-        ir.put("aggregation", withInterval(aggregation, interval));
+        ir.put("aggregation", withInterval(aggregation, interval, zone));
         return ir.build();
     }
 
-    private static Json withInterval(Json aggregation, Optional<String> interval) {
-        if (interval.isEmpty() || !(aggregation instanceof JsonObject object) || !isTimeSeries(object)) {
+    private static Json withInterval(Json aggregation, Optional<String> interval, java.time.ZoneId zone) {
+        if (!(aggregation instanceof JsonObject object) || !isTimeSeries(object)) {
             return aggregation;
         }
         JsonObject.Builder out = JsonObject.builder();
         object.members().forEach(out::put);
-        return out.put("interval", interval.get()).build();
+        interval.ifPresent(value -> out.put("interval", value));
+        return out.put("time_zone", zone.getId()).build();
     }
 
     static boolean isTimeSeries(JsonObject aggregation) {
@@ -127,13 +132,25 @@ final class WidgetQuery {
         return Long.parseLong(digits) * unit;
     }
 
-    /** 버킷 시작 시각: {@code [from, to)}를 간격으로 자른 것(UTC 경계 내림 — aggregation.schema.json TimeSeries, 화면 bucketStarts). */
-    static List<Instant> bucketStarts(Range range, long stepMs) {
-        long first = Math.floorDiv(range.from().toEpochMilli(), stepMs) * stepMs;
+    /**
+     * 버킷 시작 시각: {@code [from, to)}를 간격으로 자른 것. 질의에 넣은 시간대와 같은 규칙이다(그 시간대 자정에서 간격씩 — spec/ir §3.8a,
+     * {@link TimeBuckets}, 화면 bucketStarts). 간격 표기가 틀리면 빈 목록.
+     */
+    static List<Instant> bucketStarts(Range range, String interval, java.time.ZoneId zone) {
+        Interval parsed;
+        try {
+            parsed = Interval.parse(interval);
+        } catch (IllegalArgumentException e) {
+            // 엔진이 받은 간격이라 여기 오지 않는다. 틀린 값으로 버킷을 만들지 않는다(빈 그림이 거짓 그림보다 낫다).
+            return List.of();
+        }
+        Optional<java.time.ZoneId> bucketZone = Optional.of(zone);
+        long end = range.to().toEpochMilli() * 1_000L;
         List<Instant> starts = new java.util.ArrayList<>();
         // 화면과 같은 상한(MAX_BUCKETS × 4) — 간격이 틀려도 끝없이 자라지 않게.
-        for (long at = first; at < range.to().toEpochMilli() && starts.size() <= MAX_BUCKETS * 4; at += stepMs) {
-            starts.add(Instant.ofEpochMilli(at));
+        for (long at = TimeBuckets.startMicros(range.from().toEpochMilli() * 1_000L, parsed, bucketZone);
+                at < end && starts.size() <= MAX_BUCKETS * 4; at = TimeBuckets.nextStartMicros(at, parsed, bucketZone)) {
+            starts.add(Instant.ofEpochMilli(Math.floorDiv(at, 1_000L)));
         }
         return starts;
     }

@@ -62,7 +62,8 @@ import { isReasonList, reasonText, computeScores, type ExpandedScore } from './c
 import { matchesAll, timeMs } from './compute/rows.ts';
 import { WEEKDAY_LABELS, foldWeek, rankChangeText, rankChanges, rowTrends } from './compute/week.ts';
 import { applyTags, tagLabels } from './compute/tags.ts';
-import { applyRowFilter, bucketStarts, intervalMs, numeric, toRate, type ResultRow } from './model.ts';
+import { applyRowFilter, intervalMs, numeric, toRate, type ResultRow } from './model.ts';
+import { bucketList } from './report.ts';
 import { shapeTimeSeries, tableColumns, tableRows, type Labeler } from './shape.ts';
 import type { WidgetData } from './useWidgetData.ts';
 
@@ -102,7 +103,7 @@ export function tileSpark(data: WidgetData, column: string): (number | null)[] |
   if (data.interval === null) return null;
   const step = intervalMs(data.interval);
   const sums = bucketSums(data.rows, column);
-  const buckets = bucketStarts(data.range, step);
+  const buckets = bucketList(data.range, step, data.zone ?? null);
   return buckets.map((bucket, at) => sums.get(bucket) ?? (at === buckets.length - 1 && bucket + step > data.range.toMs ? null : 0));
 }
 
@@ -283,7 +284,7 @@ export function tableExtras(viz: TopTableViz | ListViz, data: WidgetData, baseRo
   if (rowTrend !== undefined) {
     const trend = aux.get(rowTrend.input);
     if (trend?.rows != null && trend.interval !== null) {
-      trends = rowTrends(trend.rows, rowTrend.key, rowTrend.column, bucketStarts(trend.range, intervalMs(trend.interval)));
+      trends = rowTrends(trend.rows, rowTrend.key, rowTrend.column, bucketList(trend.range, intervalMs(trend.interval), data.zone ?? null));
     }
     columns.push({ key: '__trend', label: rowTrend.label ?? '추이' });
   }
@@ -485,7 +486,7 @@ export function PhaseBody({ viz, data, label }: { readonly viz: PhaseCompareViz;
   if (data.anchor === undefined) return <div className="cb-placeholder">공격을 고르면 보인다</div>;
   const window = data.anchor;
   const step = intervalMs(data.interval ?? '1m');
-  const buckets = bucketStarts(data.range, step);
+  const buckets = bucketList(data.range, step, data.zone ?? null);
   const cell = (value: number | null, unit: ValueUnit, open = false): { text: string | null; value?: number | null } =>
     open ? { text: '진행 중' } : { text: value === null ? null : formatValue(value, unit), value };
   const toneOf = (cells: PhaseCells, polarity: DeltaPolarity | undefined): 'neutral' | 'warning' | 'good' => {
@@ -588,7 +589,7 @@ export function LayersBody({
               </div>
             ) : (
               (() => {
-                const shaped = shapeTimeSeries(layer.chart, result.rows, data.range, step, 0, labeler);
+                const shaped = shapeTimeSeries(layer.chart, result.rows, data.range, step, 0, labeler, data.zone ?? null);
                 return (
                   <TimeSeriesChart
                     mode={layer.chart.kind === 'line' ? 'line' : layer.chart.kind === 'stacked_bar' ? 'stacked' : 'mirror'}
@@ -634,7 +635,7 @@ export function EventStripBody({
   readonly onPickSpan?: (row: ResultRow, pick?: PickIntent) => void;
 }): ReactNode {
   const step = intervalMs(data.interval ?? '1h');
-  const buckets = bucketStarts(data.range, step);
+  const buckets = bucketList(data.range, step, data.zone ?? null);
   const index = new Map(buckets.map((bucket, at) => [bucket, at]));
   // 줄 = lane 칸 값. 순서 = 사전 순서(장비 유형 등 사전이 있는 칸), 없으면 값 합 큰 순(§4.31).
   const lanes = new Map<string, { value: unknown; values: number[]; total: number }>();

@@ -333,7 +333,7 @@ function WidgetViewCard(props: WidgetViewProps) {
       ? null
       : `지난 ${lookback.replace(/d$/, '일')}${viz !== null && 'row_filter' in viz && viz.row_filter?.within_range === true ? ' 중 처음' : ''}`;
   // S12 원천 entities(§4.30): 날 단위로 넓혀 읽는다 — ⓘ에 적는다.
-  const daily = widget.source.kind !== 'device_status' && widget.source.kind !== 'alerts' && widget.source.kind !== 'device_outages' && widget.source.request['source'] === 'entities';
+  const daily = widget.source.kind !== 'device_status' && widget.source.kind !== 'alerts' && widget.source.kind !== 'device_outages' && widget.source.kind !== 'alert_summary' && widget.source.request['source'] === 'entities';
   const anchorNote = anchorSpec === undefined ? null : `기준 구간 ±${anchorSpec.pad ?? '30m'}`.replace(/m$/, '분').replace(/h$/, '시간');
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
   // 숫자 타일의 자세한 값(단위·기간·증감·평소 범위)은 카드 머리 ⓘ 하나에 합친다(J38 — 타일에 ⓘ를 따로 두지 않는다).
@@ -581,7 +581,8 @@ function statModel(
   const spark = viz.spark === true ? tileSpark(data, measure.column) : null;
   const unit = measure.unit ?? 'count';
   const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
-  const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
+  // 기간 알람 요약(§4.36)도 지난 기간과 비교한다(stats와 같은 규칙).
+  const comparing = (widget.source.kind === 'stats' || widget.source.kind === 'alert_summary') && widget.source.compare === 'previous_period';
   const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
   // 변화 배지: 기준선이 있으면 지난주 같은 시각 대비, 없으면 이전 기간 대비 — 좋고 나쁨 색은 delta_polarity(§4.22).
   const delta = tile.delta ?? (comparing && viz.delta_polarity !== undefined ? deltaBadge(current, read(previousRows), unit, viz.delta_polarity, '이전 기간 대비') : null);
@@ -627,7 +628,7 @@ function VizBody(props: VizBodyProps) {
     case 'stacked_bar':
     case 'mirror_area': {
       const spanMs = bucketSpan(data);
-      const shaped = shapeTimeSeries(viz, rows, data.range, spanMs, measureIndex, labeler);
+      const shaped = shapeTimeSeries(viz, rows, data.range, spanMs, measureIndex, labeler, data.zone ?? null);
       if (asTable) {
         return (
           <ScrollTable
@@ -1035,6 +1036,8 @@ function unitWord(unit: string | undefined, devices: boolean): string {
     case 'bps':
     case 'pps':
       return '속도';
+    case 'seconds':
+      return '시간';
     default:
       return '건';
   }

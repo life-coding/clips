@@ -44,10 +44,12 @@ final class WidgetRunner {
     /**
      * @param widget 펼친 위젯(content.yaml Widget)
      * @param compare 비교 기간(RP-D4 — 달력 단위 또는 같은 길이 앞, {@link ReportPeriods#compare})
+     * @param zone 시스템 시간대(RP-N9). 시계열 버킷의 원점이다(FX12)
      * @throws QueryException 지금 기간 질의가 실패했다(간격 다시 보내기까지)
      * @throws UnsupportedWidget 보고서가 그리지 못하는 원천이다
      */
-    static WidgetData run(JsonObject widget, WidgetQuery.Range range, WidgetQuery.Range compare, Stats stats)
+    static WidgetData run(JsonObject widget, WidgetQuery.Range range, WidgetQuery.Range compare, java.time.ZoneId zone,
+            Stats stats)
             throws QueryException, UnsupportedWidget {
         JsonObject source = Js.object(widget, "source");
         String kind = Js.text(source, "kind").orElse("");
@@ -73,7 +75,7 @@ final class WidgetRunner {
                 : written;
 
         for (int attempt = 0; ; attempt++) {
-            JsonObject ir = WidgetQuery.statsIr(request, range, interval);
+            JsonObject ir = WidgetQuery.statsIr(request, range, interval, zone);
             WidgetData.StatsResult main;
             try {
                 main = stats.run(ir);
@@ -92,14 +94,14 @@ final class WidgetRunner {
             Optional<List<Map<String, Object>>> previous = Optional.empty();
             if (comparing) {
                 try {
-                    previous = Optional.of(stats.run(WidgetQuery.statsIr(request, compare, interval)).records());
+                    previous = Optional.of(stats.run(WidgetQuery.statsIr(request, compare, interval, zone)).records());
                 } catch (QueryException e) {
                     // 비교 질의 실패는 지금 값을 막지 않는다(SC-R2). 칸에 "비교 불가"를 적는다.
                     previous = Optional.empty();
                 }
             }
             return new WidgetData(main.records(), previous, interval.filter(ignored -> isTimeSeries(request)), range,
-                    main.truncated(), main.rollupInterval());
+                    main.truncated(), main.rollupInterval(), zone);
         }
     }
 

@@ -120,6 +120,19 @@ public final class Reports {
         jobs.useDeviceOutages(store);
     }
 
+    /** 테넌트·기간 → 기간 알람 요약(FX12). 생성 작업 스레드가 부른다 — 스레드 안전해야 한다. */
+    @FunctionalInterface
+    public interface AlertSummarySource {
+        dev.clipsplatform.data.alerting.AlertPeriodSummary summarize(long tenantId, Instant from, Instant to);
+    }
+
+    /**
+     * 기간 알람 요약을 꽂는다(FX12, 콘텐츠 원천 alert_summary). 조립이 알람 모듈을 연 뒤 부른다. 꽂지 않으면 그 항목은 "쓸 수 없음"이다.
+     */
+    public void useAlertSummaries(AlertSummarySource source) {
+        jobs.useAlertSummaries(source);
+    }
+
     /** API(/api/v1/reports/*). HTTP 바인딩은 bootstrap이 한다. */
     @edu.umd.cs.findbugs.annotations.SuppressFBWarnings(value = "EI_EXPOSE_REP",
             justification = "API는 이 모듈이 만든 공유 서비스 객체다 — 바인딩이 같은 객체를 불러야 한다(상태 없음, 스레드 안전)")

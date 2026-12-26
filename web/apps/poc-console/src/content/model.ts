@@ -309,10 +309,10 @@ function timeRange(range: ResolvedRange): { from: string; to: string; field: 'ev
   return { from: new Date(range.fromMs).toISOString(), to: new Date(range.toMs).toISOString(), field: 'event_time' };
 }
 
-/** 시계열이면 `interval`을 바꾼 집계, 아니면 그대로. */
-function withInterval(aggregation: unknown, interval: string | null): unknown {
-  if (interval === null || !isNode(aggregation) || aggregation['kind'] !== 'time_series') return aggregation;
-  return { ...aggregation, interval };
+/** 시계열이면 `interval`을 바꾸고 버킷 시간대(`zone`, 보고서 보드 — report.ts `bucketZoneFor`)를 넣은 집계, 아니면 그대로. */
+function withInterval(aggregation: unknown, interval: string | null, zone: string | null): unknown {
+  if (!isNode(aggregation) || aggregation['kind'] !== 'time_series') return aggregation;
+  return { ...aggregation, ...(interval === null ? {} : { interval }), ...(zone === null ? {} : { time_zone: zone }) };
 }
 
 /** 원천의 시계열 간격(`auto_interval`이 거짓이면 적힌 값). 시계열이 아니면 `null`. */
@@ -330,6 +330,7 @@ export function buildStatsRequest(
   range: ResolvedRange,
   interval: string | null,
   paramFields?: ParamFields,
+  zone: string | null = null,
 ): StatsRequest {
   const filter = composeFilter(source.request['filter'], board, conditions, paramFields);
   const { filter: _ignored, aggregation, ...rest } = source.request;
@@ -339,7 +340,7 @@ export function buildStatsRequest(
       ...rest,
       time_range: timeRange(range),
       ...(filter === undefined ? {} : { filter }),
-      aggregation: withInterval(aggregation, interval),
+      aggregation: withInterval(aggregation, interval, zone),
     },
   };
 }

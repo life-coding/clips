@@ -1,5 +1,5 @@
 {
-  "$comment": "보고서 위젯 해석 골든(docs/spec/report.md §4.3 안 A, RP-D2 — 작업 H38). 위젯을 질의로 바꾸고 결과를 칸 모양으로 맞추는 일이 웹(web/apps/poc-console/src/content: model.ts buildStatsRequest·pickInterval, useWidgetData.ts fetchStats, shape.ts shapeTimeSeries·cellOf, compute/week.ts rankChanges)과 server(app-visibility-report WidgetQuery·WidgetRunner·ItemShaper)에 두 벌 있다. 두 곳이 같은 파일로 같은 결과를 내야 한다. 입력 = 보고서 구역(menu.section = report)의 탭 보드(J39 — boards: 통합 report.summary + 장비 유형 탭 report.firewall·report.ips·report.ddos)에 놓인 위젯(펼친 source.request는 server 콘텐츠 API가 주는 그대로) + 기간 + 질의 결과(부른 차례). 기대 = 부른 질의의 time_range·간격(나머지 IR 칸은 request 그대로 — filter·source·aggregation의 다른 칸이 바뀌면 안 된다) + 칸 모양. 결과의 error는 그 질의가 실패했다는 뜻이다(problem type). 비교 기간은 RP-D4(달력 단위 — 하루·월요일 시작 주·달이면 바로 앞 같은 단위, 그 밖은 같은 길이 앞)다 — 웹은 J40에서 같은 규칙으로 맞춘다(월 사례 month_calendar_compare). 숫자 타일의 계산 칸(derive 비율 — 차단율)은 받은 행에 먼저 적용한다(분모가 없거나 0이면 값 없음). 시계열 값 칸에 rate가 있으면 버킷마다 값 × 배수 ÷ 버킷 초(R2). series.lines는 계열 칸 값마다 합계가 큰 차례, nonzero는 0이 아닌 버킷만(나머지 0, open_tail이면 마지막 버킷 null). 시간대는 시스템 시간대(RP-D3).",
+  "$comment": "보고서 위젯 해석 골든(docs/spec/report.md §4.3 안 A, RP-D2 — 작업 H38). 위젯을 질의로 바꾸고 결과를 칸 모양으로 맞추는 일이 웹(web/apps/poc-console/src/content: model.ts buildStatsRequest·pickInterval, useWidgetData.ts fetchStats, shape.ts shapeTimeSeries·cellOf, compute/week.ts rankChanges)과 server(app-visibility-report WidgetQuery·WidgetRunner·ItemShaper)에 두 벌 있다. 두 곳이 같은 파일로 같은 결과를 내야 한다. 입력 = 보고서 구역(menu.section = report)의 탭 보드(J39 — boards: 통합 report.summary + 장비 유형 탭 report.firewall·report.ips·report.ddos)에 놓인 위젯(펼친 source.request는 server 콘텐츠 API가 주는 그대로) + 기간 + 질의 결과(부른 차례). 기대 = 부른 질의의 time_range·간격(나머지 IR 칸은 request 그대로 — filter·source·aggregation의 다른 칸이 바뀌면 안 된다) + 칸 모양. 결과의 error는 그 질의가 실패했다는 뜻이다(problem type). 비교 기간은 RP-D4(달력 단위 — 하루·월요일 시작 주·달이면 바로 앞 같은 단위, 그 밖은 같은 길이 앞)다 — 웹은 J40에서 같은 규칙으로 맞춘다(월 사례 month_calendar_compare). 숫자 타일의 계산 칸(derive 비율 — 차단율)은 받은 행에 먼저 적용한다(분모가 없거나 0이면 값 없음). 시계열 값 칸에 rate가 있으면 버킷마다 값 × 배수 ÷ 버킷 초(R2). series.lines는 계열 칸 값마다 합계가 큰 차례, nonzero는 0이 아닌 버킷만(나머지 0, open_tail이면 마지막 버킷 null). 시간대는 시스템 시간대(RP-D3). 시계열 질의는 aggregation.time_zone에 그 시간대를 넣고(FX12, spec/ir README §3.8 3.8a — 요청 기대의 time_zone), 버킷 목록도 그 시간대 자정부터 간격씩 만든다(1일·6시간 막대가 달력 하루에서 시작). 기간 알람 요약(alert_summary_* — 원천 alert_summary, README §4.36)은 통계 질의가 아니라 GET /api/v1/alerts/summary다: results의 summary가 그 응답(error면 실패), requests의 time_range가 부른 기간(from·to)이다.",
   "version": "v0",
   "time_zone": "Asia/Seoul",
   "boards": ["report.summary", "report.firewall", "report.ips", "report.ddos"],
@@ -86,8 +86,8 @@
       ],
       "expect": {
         "requests": [
-          { "time_range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" }, "interval": "15m" },
-          { "time_range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" }, "interval": "1h" }
+          { "time_range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" }, "interval": "15m", "time_zone": "Asia/Seoul" },
+          { "time_range": { "from": "2026-12-27T15:00:00Z", "to": "2026-12-28T15:00:00Z" }, "interval": "1h", "time_zone": "Asia/Seoul" }
         ],
         "view": {
           "kind": "series",
@@ -200,35 +200,130 @@
       }
     },
     {
-      "name": "attack_starts_open_tail",
+      "name": "attack_starts_local_6h",
       "widget": "ddos.attack_starts_trend",
       "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
       "results": [
         {
           "columns": ["bucket_start", "zone", "count"],
           "rows": [
-            ["2026-12-21T00:00:00Z", "zone-a", 2],
-            ["2026-12-21T00:00:00Z", "zone-b", 1],
-            ["2026-12-24T06:00:00Z", "zone-a", 1]
+            ["2026-12-20T21:00:00Z", "zone-a", 2],
+            ["2026-12-20T21:00:00Z", "zone-b", 1],
+            ["2026-12-24T03:00:00Z", "zone-a", 1]
           ]
         }
       ],
       "expect": {
         "requests": [
-          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h" }
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h", "time_zone": "Asia/Seoul" }
         ],
         "view": {
           "kind": "series",
           "interval": "6h",
-          "bucket_count": 29,
-          "first_bucket": "2026-12-20T12:00:00Z",
-          "last_bucket": "2026-12-27T12:00:00Z",
-          "open_tail": true,
+          "bucket_count": 28,
+          "first_bucket": "2026-12-20T15:00:00Z",
+          "last_bucket": "2026-12-27T09:00:00Z",
+          "open_tail": false,
           "lines": [
-            { "value": "zone-a", "total": 3, "nonzero": { "2026-12-21T00:00:00Z": 2, "2026-12-24T06:00:00Z": 1 } },
-            { "value": "zone-b", "total": 1, "nonzero": { "2026-12-21T00:00:00Z": 1 } }
+            { "value": "zone-a", "total": 3, "nonzero": { "2026-12-20T21:00:00Z": 2, "2026-12-24T03:00:00Z": 1 } },
+            { "value": "zone-b", "total": 1, "nonzero": { "2026-12-20T21:00:00Z": 1 } }
           ]
         }
+      }
+    },
+    {
+      "name": "month_trend_local_days",
+      "widget": "dashboard.event_trend",
+      "range": { "from": "2026-11-30T15:00:00Z", "to": "2026-12-31T15:00:00Z" },
+      "results": [
+        {
+          "columns": ["bucket_start", "category", "action", "count"],
+          "rows": [
+            ["2026-11-30T15:00:00Z", "threat", "block", 4],
+            ["2026-12-30T15:00:00Z", "traffic", "allow", 6]
+          ]
+        }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-11-30T15:00:00Z", "to": "2026-12-31T15:00:00Z" }, "interval": "1d", "time_zone": "Asia/Seoul" }
+        ],
+        "view": {
+          "kind": "series",
+          "interval": "1d",
+          "bucket_count": 31,
+          "first_bucket": "2026-11-30T15:00:00Z",
+          "last_bucket": "2026-12-30T15:00:00Z",
+          "open_tail": false,
+          "lines": [
+            { "value": "traffic", "total": 6, "nonzero": { "2026-12-30T15:00:00Z": 6 } },
+            { "value": "threat", "total": 4, "nonzero": { "2026-11-30T15:00:00Z": 4 } }
+          ]
+        }
+      }
+    },
+    {
+      "name": "alert_summary_raised_with_previous",
+      "widget": "report.alerts_raised",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "summary": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z", "raised": 12, "resolved": 9, "open_at_end": 5, "mean_resolve_seconds": 5400 } },
+        { "summary": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z", "raised": 8, "resolved": 8, "open_at_end": 2, "mean_resolve_seconds": 7200 } }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": 12, "previous": 8 }
+      }
+    },
+    {
+      "name": "alert_summary_mean_none_resolved",
+      "widget": "report.alerts_mean_resolve",
+      "range": { "from": "2026-12-26T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "summary": { "from": "2026-12-26T15:00:00Z", "to": "2026-12-27T15:00:00Z", "raised": 3, "resolved": 0, "open_at_end": 3, "mean_resolve_seconds": null } },
+        { "summary": { "from": "2026-12-25T15:00:00Z", "to": "2026-12-26T15:00:00Z", "raised": 1, "resolved": 2, "open_at_end": 1, "mean_resolve_seconds": 1800 } }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-26T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-25T15:00:00Z", "to": "2026-12-26T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": null, "previous": 1800 }
+      }
+    },
+    {
+      "name": "alert_summary_open_compare_fails",
+      "widget": "report.alerts_open_at_end",
+      "range": { "from": "2026-10-31T15:00:00Z", "to": "2026-11-30T15:00:00Z" },
+      "results": [
+        { "summary": { "from": "2026-10-31T15:00:00Z", "to": "2026-11-30T15:00:00Z", "raised": 40, "resolved": 37, "open_at_end": 6, "mean_resolve_seconds": 3000.5 } },
+        { "error": "urn:problem:common.service-unavailable" }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-10-31T15:00:00Z", "to": "2026-11-30T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-09-30T15:00:00Z", "to": "2026-10-31T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": 6, "previous": null }
+      }
+    },
+    {
+      "name": "alert_summary_resolved_count",
+      "widget": "report.alerts_resolved",
+      "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
+      "results": [
+        { "summary": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z", "raised": 12, "resolved": 9, "open_at_end": 5, "mean_resolve_seconds": 5400 } },
+        { "summary": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z", "raised": 8, "resolved": 0, "open_at_end": 2, "mean_resolve_seconds": null } }
+      ],
+      "expect": {
+        "requests": [
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": null },
+          { "time_range": { "from": "2026-12-13T15:00:00Z", "to": "2026-12-20T15:00:00Z" }, "interval": null }
+        ],
+        "view": { "kind": "stat", "value": 9, "previous": 0 }
       }
     },
     {
@@ -258,27 +353,27 @@
         {
           "columns": ["bucket_start", "device_id", "count"],
           "rows": [
-            ["2026-12-21T00:00:00Z", 101, 500],
-            ["2026-12-22T00:00:00Z", 101, 480],
-            ["2026-12-21T00:00:00Z", 102, 30],
-            ["2026-12-27T00:00:00Z", 102, 5]
+            ["2026-12-20T15:00:00Z", 101, 500],
+            ["2026-12-21T15:00:00Z", 101, 480],
+            ["2026-12-20T15:00:00Z", 102, 30],
+            ["2026-12-26T15:00:00Z", 102, 5]
           ]
         }
       ],
       "expect": {
         "requests": [
-          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "1d" }
+          { "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "1d", "time_zone": "Asia/Seoul" }
         ],
         "view": {
           "kind": "series",
           "interval": "1d",
-          "bucket_count": 8,
-          "first_bucket": "2026-12-20T00:00:00Z",
-          "last_bucket": "2026-12-27T00:00:00Z",
+          "bucket_count": 7,
+          "first_bucket": "2026-12-20T15:00:00Z",
+          "last_bucket": "2026-12-26T15:00:00Z",
           "open_tail": false,
           "lines": [
-            { "value": 101, "total": 980, "nonzero": { "2026-12-21T00:00:00Z": 500, "2026-12-22T00:00:00Z": 480 } },
-            { "value": 102, "total": 35, "nonzero": { "2026-12-21T00:00:00Z": 30, "2026-12-27T00:00:00Z": 5 } }
+            { "value": 101, "total": 980, "nonzero": { "2026-12-20T15:00:00Z": 500, "2026-12-21T15:00:00Z": 480 } },
+            { "value": 102, "total": 35, "nonzero": { "2026-12-20T15:00:00Z": 30, "2026-12-26T15:00:00Z": 5 } }
           ]
         }
       }
@@ -372,25 +467,25 @@
         {
           "columns": ["bucket_start", "action", "count"],
           "rows": [
-            ["2026-12-21T00:00:00Z", "allow", 100],
-            ["2026-12-21T00:00:00Z", "deny", 30],
-            ["2026-12-23T06:00:00Z", "allow", 50],
-            ["2026-12-27T12:00:00Z", "deny", 5]
+            ["2026-12-20T21:00:00Z", "allow", 100],
+            ["2026-12-20T21:00:00Z", "deny", 30],
+            ["2026-12-23T03:00:00Z", "allow", 50],
+            ["2026-12-27T09:00:00Z", "deny", 5]
           ]
         }
       ],
       "expect": {
-        "requests": [{ "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h" }],
+        "requests": [{ "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h", "time_zone": "Asia/Seoul" }],
         "view": {
           "kind": "series",
           "interval": "6h",
-          "bucket_count": 29,
-          "first_bucket": "2026-12-20T12:00:00Z",
-          "last_bucket": "2026-12-27T12:00:00Z",
+          "bucket_count": 28,
+          "first_bucket": "2026-12-20T15:00:00Z",
+          "last_bucket": "2026-12-27T09:00:00Z",
           "open_tail": false,
           "lines": [
-            { "value": "allow", "total": 150, "nonzero": { "2026-12-21T00:00:00Z": 100, "2026-12-23T06:00:00Z": 50 } },
-            { "value": "deny", "total": 35, "nonzero": { "2026-12-21T00:00:00Z": 30, "2026-12-27T12:00:00Z": 5 } }
+            { "value": "allow", "total": 150, "nonzero": { "2026-12-20T21:00:00Z": 100, "2026-12-23T03:00:00Z": 50 } },
+            { "value": "deny", "total": 35, "nonzero": { "2026-12-20T21:00:00Z": 30, "2026-12-27T09:00:00Z": 5 } }
           ]
         }
       }
@@ -540,27 +635,27 @@
       }
     },
     {
-      "name": "ips_category_trend_open_tail",
+      "name": "ips_category_trend_local_6h",
       "widget": "ips.category_trend",
       "range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" },
       "results": [
         {
           "columns": ["bucket_start", "threat_category", "count"],
-          "rows": [["2026-12-21T06:00:00Z", "web", 40], ["2026-12-21T06:00:00Z", "recon", 10], ["2026-12-24T18:00:00Z", "web", 5]]
+          "rows": [["2026-12-21T03:00:00Z", "web", 40], ["2026-12-21T03:00:00Z", "recon", 10], ["2026-12-24T15:00:00Z", "web", 5]]
         }
       ],
       "expect": {
-        "requests": [{ "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h" }],
+        "requests": [{ "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h", "time_zone": "Asia/Seoul" }],
         "view": {
           "kind": "series",
           "interval": "6h",
-          "bucket_count": 29,
-          "first_bucket": "2026-12-20T12:00:00Z",
-          "last_bucket": "2026-12-27T12:00:00Z",
-          "open_tail": true,
+          "bucket_count": 28,
+          "first_bucket": "2026-12-20T15:00:00Z",
+          "last_bucket": "2026-12-27T09:00:00Z",
+          "open_tail": false,
           "lines": [
-            { "value": "web", "total": 45, "nonzero": { "2026-12-21T06:00:00Z": 40, "2026-12-24T18:00:00Z": 5 } },
-            { "value": "recon", "total": 10, "nonzero": { "2026-12-21T06:00:00Z": 10 } }
+            { "value": "web", "total": 45, "nonzero": { "2026-12-21T03:00:00Z": 40, "2026-12-24T15:00:00Z": 5 } },
+            { "value": "recon", "total": 10, "nonzero": { "2026-12-21T03:00:00Z": 10 } }
           ]
         }
       }
@@ -576,7 +671,7 @@
         }
       ],
       "expect": {
-        "requests": [{ "time_range": { "from": "2026-12-26T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "15m" }],
+        "requests": [{ "time_range": { "from": "2026-12-26T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "15m", "time_zone": "Asia/Seoul" }],
         "view": {
           "kind": "series",
           "interval": "15m",
@@ -645,24 +740,24 @@
         {
           "columns": ["bucket_start", "module_id", "sum_bytes", "sum_pkts"],
           "rows": [
-            ["2026-12-22T00:00:00Z", 1000101, 2700000, 900],
-            ["2026-12-22T00:00:00Z", 1000102, 540000, 100],
-            ["2026-12-22T06:00:00Z", 1000101, 1080000, 300]
+            ["2026-12-21T21:00:00Z", 1000101, 2700000, 900],
+            ["2026-12-21T21:00:00Z", 1000102, 540000, 100],
+            ["2026-12-22T03:00:00Z", 1000101, 1080000, 300]
           ]
         }
       ],
       "expect": {
-        "requests": [{ "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h" }],
+        "requests": [{ "time_range": { "from": "2026-12-20T15:00:00Z", "to": "2026-12-27T15:00:00Z" }, "interval": "6h", "time_zone": "Asia/Seoul" }],
         "view": {
           "kind": "series",
           "interval": "6h",
-          "bucket_count": 29,
-          "first_bucket": "2026-12-20T12:00:00Z",
-          "last_bucket": "2026-12-27T12:00:00Z",
-          "open_tail": true,
+          "bucket_count": 28,
+          "first_bucket": "2026-12-20T15:00:00Z",
+          "last_bucket": "2026-12-27T09:00:00Z",
+          "open_tail": false,
           "lines": [
-            { "value": 1000101, "total": 1400, "nonzero": { "2026-12-22T00:00:00Z": 1000, "2026-12-22T06:00:00Z": 400 } },
-            { "value": 1000102, "total": 200, "nonzero": { "2026-12-22T00:00:00Z": 200 } }
+            { "value": 1000101, "total": 1400, "nonzero": { "2026-12-21T21:00:00Z": 1000, "2026-12-22T03:00:00Z": 400 } },
+            { "value": 1000102, "total": 200, "nonzero": { "2026-12-21T21:00:00Z": 200 } }
           ]
         }
       }

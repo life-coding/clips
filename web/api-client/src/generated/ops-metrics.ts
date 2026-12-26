@@ -273,8 +273,8 @@ export interface paths {
          *
          *     | 항목 | 규칙 |
          *     |---|---|
-         *     | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백 또는 mTLS·Unix socket (ADR-0008) |
-         *     | 인증 | 전송 계층에서 한다. 이 경로에는 인증 스킴을 걸지 않는다 |
+         *     | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백 바인드 (ADR-0008) |
+         *     | 인증 | 내부 토큰(`internalToken`, common.yaml §5). 없거나 틀리면 `401` |
          *     | 대상 | ingest가 **지금 적용한 설정**(설정 스냅샷, 또는 스냅샷이 없을 때 설정 파일의 첫 기동 씨앗)으로 연 리스너 |
          *     | 조회만 (S5) | 추가·삭제 경로는 없다. 리스너는 server API가 PostgreSQL에 저장하고 설정 스냅샷(ingest-config.yaml)으로만 바뀐다 (ingest-config.md §4.5) |
          *     | `X-Request-Id` | server가 받은 값을 그대로 전달한다 |
@@ -326,8 +326,8 @@ export interface paths {
          *
          *     | 항목 | 규칙 |
          *     |---|---|
-         *     | 노출 범위 | **외부 노출 금지.** mTLS 또는 Unix socket (ADR-0008) |
-         *     | 인증 | 전송 계층에서 한다. 이 엔드포인트에는 인증 스킴을 걸지 않는다 |
+         *     | 노출 범위 | **외부 노출 금지.** 루프백 바인드 (ADR-0008) |
+         *     | 인증 | 걸지 않는다 — 조회만이고 카운터·상태뿐이다(로그 원문·비밀 값이 없다). 설치의 건강 확인과 측정 도구가 토큰 없이 본다. 같은 포트의 다른 `/internal/...`은 내부 토큰을 요구한다(common.yaml §5) |
          *     | 형식 | JSON. Prometheus 텍스트 형식은 v0에서 쓰지 않는다 (미결정 O3) |
          *     | 비용 | pull 한 번이 1초 주기로 들어온다. 값은 미리 계산해 두고 응답에서 계산하지 않는다 |
          *     | 모르는 값 | 0으로 채우지 않고 `null`로 둔다 |
@@ -2083,6 +2083,7 @@ export interface operations {
                     "application/json": components["schemas"]["ListenerListResponse"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -2109,6 +2110,7 @@ export interface operations {
                     "application/json": components["schemas"]["Listener"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };

@@ -65,14 +65,15 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["stats", "search", "device_status", "alerts", "device_outages"] }
+        "kind": { "enum": ["stats", "search", "device_status", "alerts", "device_outages", "alert_summary"] }
       },
       "oneOf": [
         { "$ref": "#/$defs/StatsSource" },
         { "$ref": "#/$defs/SearchSource" },
         { "$ref": "#/$defs/DeviceStatusSource" },
         { "$ref": "#/$defs/AlertsSource" },
-        { "$ref": "#/$defs/DeviceOutagesSource" }
+        { "$ref": "#/$defs/DeviceOutagesSource" },
+        { "$ref": "#/$defs/AlertSummarySource" }
       ]
     },
 
@@ -246,6 +247,30 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 1000
+        }
+      }
+    },
+
+    "AlertSummarySource": {
+      "title": "기간 알람 요약 — GET /api/v1/alerts/summary (FX12, RP-G1)",
+      "description": "IR이 아니다. 고른 기간의 알람 발생·해결·기간 끝 미처리 건수와 평균 처리 시간(alerting.yaml `summarizeAlerts`)을 읽는다(README §4.36). **화면 기간**을 `from`·`to`로, 보기의 장비 유형(README §4.2 7번)과 장비 유형 탭 보드의 유형을 `device_type_code`로 넘긴다. 장비 고르개·인자·알약·`filter`는 적용하지 않는다. 결과는 한 행이고 칸은 `raised`·`resolved`·`open_at_end`·`mean_resolve_seconds`다. 숫자 타일(`stat`)로만 그린다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "alert_summary" },
+        "rule_kind": {
+          "description": "alerting.yaml `AlertRuleKind` — API 인자 `kind`(원천 `alerts`의 같은 칸과 같다). 생략하면 모두.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "enum": ["realtime", "periodic", "health"] }
+        },
+        "compare": {
+          "description": "`previous_period`면 비교 기간(보고서는 달력 단위 RP-D4, 그 밖은 같은 길이 바로 앞)으로 한 번 더 불러 변화량을 보인다(StatsSource의 같은 칸과 같다).",
+          "enum": ["none", "previous_period"],
+          "default": "none"
         }
       }
     },

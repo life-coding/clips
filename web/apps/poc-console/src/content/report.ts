@@ -15,7 +15,7 @@
  *   대시보드·관제의 `previous_period`는 굴러가는 기간이라 같은 길이 앞 그대로다(`compareRangeFor`). 서버와 같은 골든(spec/content/report-goldens.json)으로 시험한다.
  */
 import type { ContentBoard } from '@web/api-client';
-import { previousRange, relativeMs, type ResolvedRange } from './model.ts';
+import { bucketStarts, MAX_BUCKETS, previousRange, relativeMs, type ResolvedRange } from './model.ts';
 
 export type ReportPreset = 'yesterday' | 'last_week' | 'last_month';
 
@@ -221,6 +221,49 @@ export function comparisonRange(range: ResolvedRange): ResolvedRange {
  * 위젯 `compare: previous_period`의 앞 기간. 보고서 화면은 달력 단위(RP-D4), 그 밖 화면은 같은 길이 바로 앞(README §4.3) —
  * 대시보드·관제는 굴러가는 기간이라 "지난주 대비"가 달력 주가 아니다(J40 확인, 작업 문서 결과 절).
  */
+/**
+ * 시계열 버킷의 원점 시간대(FX12, spec/content README §4.3 "버킷 시간대"): 보고서 구역 보드는 시스템 시간대, 그 밖은 `null`(UTC 내림 — 옛 뜻).
+ * 질의의 `aggregation.time_zone`과 빈 버킷 채우기(`bucketList`)가 같은 값을 써야 막대가 맞는다.
+ */
+export function bucketZoneFor(board: Pick<ContentBoard, 'menu'>): string | null {
+  return isReportBoard(board) ? systemZone : null;
+}
+
+/**
+ * 버킷 시작 시각 목록. `zone`이 없으면 UTC 내림(`bucketStarts`), 있으면 그 시간대 자정에서 간격씩(spec/ir §3.8a — server `TimeBuckets`와 같은 규칙).
+ * 간격이 하루의 배수면 날 단위(그 시간대 날짜 번호를 n의 배수로 내린 날의 자정), 아니면 그날 자정 + 간격의 배수이고 버킷이 날을 넘지 않는다.
+ */
+export function bucketList(range: ResolvedRange, stepMs: number, zone: string | null): number[] {
+  if (zone === null || stepMs <= 0) return bucketStarts(range, stepMs);
+  const starts: number[] = [];
+  for (let at = zonedBucketStart(range.fromMs, stepMs, zone); at < range.toMs && starts.length <= MAX_BUCKETS * 4; at = nextZonedBucket(at, stepMs, zone)) {
+    starts.push(at);
+  }
+  return starts;
+}
+
+/** 그 시각이 든 그 시간대 날: 자정 시각과 1970-01-01부터 센 날짜 번호. */
+function zonedDay(ms: number, zone: string): { readonly startMs: number; readonly dayNumber: number; readonly wall: Wall } {
+  const wall = wallOf(ms, zone);
+  return { startMs: zonedMs(wall.year, wall.month, wall.day, 0, 0, zone), dayNumber: Math.round(Date.UTC(wall.year, wall.month - 1, wall.day) / DAY_MS), wall };
+}
+
+function zonedBucketStart(ms: number, stepMs: number, zone: string): number {
+  const day = zonedDay(ms, zone);
+  if (stepMs % DAY_MS === 0) {
+    const days = stepMs / DAY_MS;
+    return zonedMs(1970, 1, 1 + Math.floor(day.dayNumber / days) * days, 0, 0, zone);
+  }
+  return day.startMs + Math.floor((ms - day.startMs) / stepMs) * stepMs;
+}
+
+function nextZonedBucket(at: number, stepMs: number, zone: string): number {
+  const { wall } = zonedDay(at, zone);
+  if (stepMs % DAY_MS === 0) return zonedMs(wall.year, wall.month, wall.day + stepMs / DAY_MS, 0, 0, zone);
+  // 버킷은 날을 넘지 않는다 — 여름 시간으로 25시간인 날에 같은 버킷을 되풀이하지 않게 다음 날 자정에서 끊는다.
+  return Math.min(at + stepMs, zonedMs(wall.year, wall.month, wall.day + 1, 0, 0, zone));
+}
+
 export function compareRangeFor(board: Pick<ContentBoard, 'menu'>, range: ResolvedRange): ResolvedRange {
   return isReportBoard(board) ? comparisonRange(range) : previousRange(range);
 }

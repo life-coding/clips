@@ -538,8 +538,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         boolean timeSeries = aggregation instanceof Aggregation.TimeSeries;
         switch (aggregation) {
             case Aggregation.TimeSeries ts -> {
-                long iv = ts.interval().micros();
-                String bucket = "intDiv(__t, " + iv + ") * " + iv;
+                String bucket = bucketExpression(ts, params);
                 String seriesFilter = "";
                 if (!dimensions.isEmpty() && ts.limit().isPresent()) {
                     // 첫 지표 합계로 상위 계열만 남긴다(aggregation.schema.json TimeSeries.limit). NULL 차원도 계열이다.
@@ -651,6 +650,28 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 sourceQuery ? Optional.empty() : Optional.of(rollup.isPresent()),
                 rollup.map(StorageLayout.Rollup::interval), false, warnings, result.storeTookMillis())
                 .withCovered(sourceQuery ? sourceCovered(sourceRows(query.source()), query.timeRange()) : Optional.empty());
+    }
+
+    /**
+     * 버킷 시작(마이크로초) 식 — {@code TimeBuckets.startMicros}와 같은 규칙(spec/ir §3.8·3.8a). {@code __t}는 행 시각 마이크로초다.
+     * 시간대 이름은 IrReader가 모양·이름을 검사했고, 값으로 묶는다(문자열 결합 없음 — coding-rules §3.2).
+     */
+    private static String bucketExpression(Aggregation.TimeSeries ts, SqlParams params) {
+        long iv = ts.interval().micros();
+        if (ts.timeZone().isEmpty()) {
+            return "intDiv(__t, " + iv + ") * " + iv;
+        }
+        String zone = params.add("String", ts.timeZone().get().getId());
+        String local = "toDateTime(intDiv(__t, 1000000), " + zone + ")";
+        if (ts.interval().unit() == 'd') {
+            // 그 시간대 날짜 번호(1970-01-01부터)를 n일 배수로 내리고, 그날 자정 순간으로 되돌린다.
+            int days = ts.interval().amount();
+            return "toInt64(toUnixTimestamp(toDateTime(addDays(toDate(0), intDiv(toInt64(toDate(" + local + ")), " + days
+                    + ") * " + days + "), " + zone + "))) * 1000000";
+        }
+        // 행이 든 날의 자정 M에서 간격씩: M + ⌊(t − M) ÷ iv⌋ × iv. 버킷이 날을 넘지 않는다(여름 시간 날은 마지막 버킷이 짧다).
+        String midnight = "(toInt64(toUnixTimestamp(toStartOfDay(" + local + "))) * 1000000)";
+        return midnight + " + intDiv(__t - " + midnight + ", " + iv + ") * " + iv;
     }
 
     // ------------------------------------------------------------------ 원천 attacks (S8)·entities (S12)
@@ -1251,7 +1272,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             if (from % iv != 0 || to % iv != 0) {
                 continue;
             }
-            if (query.aggregation() instanceof Aggregation.TimeSeries ts && ts.interval().micros() % iv != 0) {
+            // spec/ir 3.8a: 시간대가 있으면 버킷 경계가 그 시간대 자정 + 간격의 배수다 — 오프셋이 롤업 단위의 배수일 때만 그 롤업으로
+            // 답한다(Asia/Seoul +09:00은 1h는 되고 1d는 안 된다). 아니면 더 잘은 롤업·원본으로 내려간다.
+            if (query.aggregation() instanceof Aggregation.TimeSeries ts && !dev.clipsplatform.data.query.ir.TimeBuckets
+                    .rollupAligned(ts.interval(), ts.timeZone(), iv, range.from(), range.to())) {
                 continue;
             }
             Set<String> keys = new TreeSet<>();

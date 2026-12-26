@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -354,6 +355,66 @@ class AlertingIT {
                 Operator.development()).status());
         assertEquals(400, call(alerting, "GET", "/api/v1/alerts",
                 Map.of("sort", List.of("last_at"), "cursor", List.of(cursor)), "", Operator.development()).status());
+    }
+
+    @Test
+    void periodSummaryCountsRaisedResolvedAndOpenAtEnd() throws Exception {
+        // FX12(alerting.yaml summarizeAlerts): 세 알람이 T0~T0+2초에 생기고, A는 1시간 뒤, B는 3시간 뒤 해결, C는 열려 있다.
+        String a = AlertingFixture.alertId(fire(alerting, firing("s-a", "fire", FW, "0", "10.0.2.1", 1000, T0)), 0)
+                .orElseThrow();
+        String b = AlertingFixture.alertId(fire(alerting, firing("s-b", "fire", FW, "0", "10.0.2.2", 1000,
+                T0.plusSeconds(1))), 0).orElseThrow();
+        fire(alerting, firing("s-c", "fire", FW, "0", "10.0.2.3", 1000, T0.plusSeconds(2)));
+        clock.advance(Duration.ofHours(1));
+        call(alerting, "POST", "/api/v1/alerts/" + a + "/resolve", "{\"reason\":\"fixed\"}");
+        clock.advance(Duration.ofHours(2));
+        call(alerting, "POST", "/api/v1/alerts/" + b + "/resolve", "{\"reason\":\"fixed\"}");
+
+        JsonObject first = summary(T0, T0.plus(Duration.ofHours(2)), Map.of());
+        assertEquals(Optional.of(3L), Fields.integer(first, "raised"));
+        assertEquals(Optional.of(1L), Fields.integer(first, "resolved"), "A만 기간 안에 해결");
+        assertEquals(Optional.of(2L), Fields.integer(first, "open_at_end"), "B는 기간 뒤에 해결, C는 열려 있다");
+        assertEquals(3600.0, mean(first), 1e-6);
+
+        JsonObject second = summary(T0.plus(Duration.ofHours(2)), T0.plus(Duration.ofHours(4)), Map.of());
+        assertEquals(Optional.of(0L), Fields.integer(second, "raised"));
+        assertEquals(Optional.of(1L), Fields.integer(second, "resolved"));
+        assertEquals(Optional.of(1L), Fields.integer(second, "open_at_end"));
+        assertEquals(10799.0, mean(second), 1e-6);
+
+        // 해결이 없으면 평균은 null(0이 아니다). 룰 종류·장비 유형으로 거른다(목록과 같은 인자).
+        JsonObject health = summary(T0, T0.plus(Duration.ofHours(2)), Map.of("kind", List.of("health")));
+        assertEquals(Optional.of(0L), Fields.integer(health, "raised"));
+        assertTrue(health.toJson().contains("\"mean_resolve_seconds\":null"), health.toJson());
+        JsonObject other = summary(T0, T0.plus(Duration.ofHours(2)), Map.of("device_type_code", List.of("999")));
+        assertEquals(Optional.of(0L), Fields.integer(other, "raised"), "그 유형에 걸린 룰이 없다");
+
+        // 보고서가 쓰는 공개 메서드는 HTTP와 같은 숫자다(RP-R12).
+        AlertPeriodSummary direct = alerting.summarizeAlerts(0, T0, T0.plus(Duration.ofHours(2)), Set.of(), Set.of());
+        assertEquals(first.toJson(), direct.toJson().toJson());
+
+        // 기간은 필수, 거꾸로·400일 초과는 400.
+        assertEquals(400, call(alerting, "GET", "/api/v1/alerts/summary", Map.of(), "", Operator.development()).status());
+        assertEquals(400, call(alerting, "GET", "/api/v1/alerts/summary", Map.of("from", List.of(T0.toString()),
+                "to", List.of(T0.toString())), "", Operator.development()).status());
+        assertEquals(400, call(alerting, "GET", "/api/v1/alerts/summary", Map.of("from", List.of(T0.toString()),
+                "to", List.of(T0.plus(Duration.ofDays(401)).toString())), "", Operator.development()).status());
+        // 메서드가 틀리면 404(common.yaml 등록부에 405가 없다 — 다른 경로와 같다).
+        assertEquals(404, call(alerting, "POST", "/api/v1/alerts/summary", "").status());
+    }
+
+    private static double mean(JsonObject summary) {
+        return ((dev.clipsplatform.data.query.json.JsonNumber) Fields.member(summary, "mean_resolve_seconds").orElseThrow())
+                .doubleValue();
+    }
+
+    private JsonObject summary(Instant from, Instant to, Map<String, List<String>> extra) throws Exception {
+        Map<String, List<String>> query = new java.util.HashMap<>(extra);
+        query.put("from", List.of(from.toString()));
+        query.put("to", List.of(to.toString()));
+        AlertingApi.Response response = call(alerting, "GET", "/api/v1/alerts/summary", query, "", Operator.development());
+        assertEquals(200, response.status(), response.body());
+        return json(response);
     }
 
     // ---------------------------------------------------------------- 룰·채널·감사

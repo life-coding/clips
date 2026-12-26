@@ -107,6 +107,12 @@ final class AlertingAssembly implements AutoCloseable {
         return alerting.mail();
     }
 
+    /** 기간 알람 요약(FX12) — 보고서의 alert_summary 항목이 화면과 같은 계산을 쓴다. */
+    dev.clipsplatform.data.alerting.AlertPeriodSummary summarizeAlerts(long tenantId, java.time.Instant from,
+            java.time.Instant to) {
+        return alerting.summarizeAlerts(tenantId, from, to, java.util.Set.of(), java.util.Set.of());
+    }
+
     /** 보고서 시스템 알람(H38, RP-D10). */
     void reportAlarm(long tenantId, String ruleId, String scopeId, boolean firing, String memo) {
         alerting.reportAlarm(tenantId, ruleId, scopeId, firing, memo);

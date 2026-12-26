@@ -114,6 +114,25 @@ class ContentPackAlertsTest {
     }
 
     @Test
+    @DisplayName("FX12 기간 알람 요약(§4.36): 보안 요약에 네 타일이 있고, 숫자 타일·결과 칸·범위 없음·Alerts로만 열기를 지킨다")
+    void alertSummaryWidgetRules() {
+        Pack real = Pack.read();
+        assertDoesNotThrow(real::build);
+        List<String> placed = new java.util.ArrayList<>();
+        real.board("report.summary").path("layout").path("items").forEach(item -> placed.add(item.path("widget").asText()));
+        assertTrue(placed.containsAll(List.of("report.alerts_raised", "report.alerts_resolved", "report.alerts_open_at_end",
+                "report.alerts_mean_resolve")), placed.toString());
+        assertTrue(rejected(p -> o(p.widget("report.alerts_raised"), "viz").put("kind", "list")).contains("stat으로만"));
+        assertTrue(rejected(p -> o(o(p.widget("report.alerts_raised"), "viz"), "value").put("column", "count"))
+                .contains("결과 칸이 아니다"));
+        assertTrue(rejected(p -> o(p.widget("report.alerts_raised"), "scope").put("category", "threat"))
+                .contains("scope"));
+        assertTrue(rejected(p -> o(o(p.widget("report.alerts_raised"), "drilldown"), "target").put("screen", "search"))
+                .contains("screen alerts"));
+        assertTrue(rejected(p -> o(p.widget("report.alerts_raised"), "viz").putObject("derive")).contains("derive"));
+    }
+
+    @Test
     @DisplayName("V35 위젯: 없는 룰, 결과 칸, 그리는 법, row_count, 범위·기능 전제, 드릴다운")
     void widgetRules() {
         assertTrue(rejected(p -> o(p.widget("alerts.open_count"), "source").putArray("rule_ids").add("fw.no_such_rule"))

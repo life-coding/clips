@@ -100,6 +100,33 @@ describe('알람 목록·상세 (alerting.yaml)', () => {
   });
 });
 
+describe('기간 알람 요약 (alerting.yaml summarizeAlerts, FX12)', () => {
+  it('명세 모양이고, 목록의 알람으로 센 값과 같다 — 생김·해결·끝에 남음·평균', () => {
+    const alerts = store();
+    const from = new Date(NOW_MS - 7 * 86_400_000).toISOString();
+    const to = new Date(NOW_MS + 60_000).toISOString();
+    const summary = alerts.summary(new URLSearchParams({ from, to }), NOW_MS);
+    check('alerting.yaml', 'AlertPeriodSummary', summary);
+    const list = alerts.list(new URLSearchParams({ limit: '1000' }), NOW_MS).alerts;
+    const inRange = (at: string) => Date.parse(at) >= Date.parse(from) && Date.parse(at) < Date.parse(to);
+    expect(summary.raised).toBe(list.filter((alert) => inRange(alert.first_at)).length);
+    const resolved = list.filter((alert) => alert.resolution != null && inRange(alert.resolution.at));
+    expect(summary.resolved).toBe(resolved.length);
+    expect(summary.resolved).toBeGreaterThan(0);
+    expect(summary.open_at_end).toBe(list.filter((alert) => alert.resolution == null).length);
+    expect(summary.mean_resolve_seconds).not.toBeNull();
+  });
+
+  it('기간은 필수, 거꾸로·400일 초과·모르는 kind는 400', () => {
+    const alerts = store();
+    const at = new Date(NOW_MS).toISOString();
+    expect(problemOf(() => alerts.summary(new URLSearchParams(), NOW_MS)).status).toBe(400);
+    expect(problemOf(() => alerts.summary(new URLSearchParams({ from: at, to: at }), NOW_MS)).status).toBe(400);
+    expect(problemOf(() => alerts.summary(new URLSearchParams({ from: at, to: new Date(NOW_MS + 401 * 86_400_000).toISOString() }), NOW_MS)).status).toBe(400);
+    expect(problemOf(() => alerts.summary(new URLSearchParams({ from: at, to: new Date(NOW_MS + 1000).toISOString(), kind: 'huge' }), NOW_MS)).status).toBe(400);
+  });
+});
+
 describe('처리 상태 전이 (alerting.yaml "상태 모델")', () => {
   it('확인 → 담당 → 해결 → 다시 열기, 활동이 쌓인다', () => {
     const alerts = store();

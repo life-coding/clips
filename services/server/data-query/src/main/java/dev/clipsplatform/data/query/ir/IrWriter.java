@@ -156,6 +156,7 @@ public final class IrWriter {
             }
             case Aggregation.TimeSeries timeSeries -> {
                 out.put("interval", timeSeries.interval().wireName());
+                timeSeries.timeZone().ifPresent(zone -> out.put("time_zone", zone.getId()));
                 out.put("metrics", writeMetrics(timeSeries.metrics()));
                 if (!timeSeries.groupBy().isEmpty()) {
                     out.put("group_by", stringArray(timeSeries.groupBy()));
