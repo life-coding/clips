@@ -586,6 +586,11 @@ public final class JournalReader implements AutoCloseable {
                                                 e.getMessage()));
                 skippedRecords += blockRecordCount - blockRecordsRead;
                 blockRecordsRead = blockRecordCount;
+                // 버린 레코드도 지나간 것으로 둔다(Go reader와 같다). 그래야 커밋한 위치가 이 블록을 다시 읽게 하지 않는다.
+                long end = blockFirstOffset + blockRecordCount;
+                if (Long.compareUnsigned(end, nextReadOffset) > 0) {
+                    nextReadOffset = end;
+                }
                 return false;
             }
             long offset = blockFirstOffset + blockRecordsRead;
@@ -853,10 +858,28 @@ public final class JournalReader implements AutoCloseable {
         }
         for (StreamLayout.SegmentRef ref : segments) {
             if (Long.compareUnsigned(ref.baseOffset(), currentBase) > 0) {
+                skipTo(ref.baseOffset(), currentBase);
                 return openSegmentTentatively(ref);
             }
         }
         return false;
+    }
+
+    /**
+     * 다음 세그먼트로 넘어가기 전에, 지금 세그먼트에서 읽지 못하고 버린 구간 [{@link #nextReadOffset}, {@code nextBase})를
+     * {@link #skippedRecords}로 세고 위치를 옮긴다. 손상 지점에서 세그먼트를 끊었을 때만 0보다 크다(§6 5번) — 온전히 읽고
+     * 넘어가면 다음 세그먼트의 {@code base_offset}이 이미 읽은 위치다. Go reader의 {@code skipCutSegment}와 같은 규칙이다.
+     */
+    private void skipTo(long nextBase, long currentBase) {
+        if (Long.compareUnsigned(nextBase, nextReadOffset) <= 0) {
+            return;
+        }
+        long from = nextReadOffset;
+        long lost = nextBase - from;
+        skippedRecords += lost;
+        nextReadOffset = nextBase;
+        LOG.log(Level.WARNING, () -> "끊은 세그먼트의 나머지를 버리고 다음 세그먼트로 넘어간다: base %d, offset %d..%d (%d건)"
+                .formatted(currentBase, from, nextBase, lost));
     }
 
     /**
