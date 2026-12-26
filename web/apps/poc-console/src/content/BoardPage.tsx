@@ -213,6 +213,18 @@ export function screenHash(
   return `#${route.base}?${search.toString()}`;
 }
 
+/**
+ * 주소가 이미 이 화면을 떠났나(다른 탭·다른 고정 칸). 주소가 바뀐 직후 탭 화면이 이 화면을 내리기 전에 이 화면이 먼저 새 주소로
+ * 다시 그려질 수 있다 — 그때 이 화면이 주소를 쓰면(보고서 기간 프리셋) 자기 탭으로 되돌려 새 탭 요청을 지운다.
+ */
+export function addressLeftScreen(route: Pick<ScreenRoute, 'fixed' | 'tabs'>, query: URLSearchParams): boolean {
+  if ((route.fixed ?? []).some(([key, value]) => query.get(key) !== value)) return true;
+  const tabs = route.tabs;
+  if (tabs === undefined) return false;
+  const requested = query.get('tab') ?? query.get('view');
+  return requested !== null && requested !== tabs.current && tabs.ids.includes(requested);
+}
+
 /** 화면의 탭 패널 id. 탭 화면(J39)의 탭 줄 `aria-controls`가 같은 값을 쓴다. */
 export function boardPanelId(boardId: string): string {
   return `cb-panel-${boardId.replace(/\./g, '-')}`;
@@ -347,10 +359,11 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const preset: ReportPreset | null = report ? reportPreset(board) : null;
   const presetPending = preset !== null && query.get('range') === null && query.get('from') === null;
   const asked = parsePreset(query.get('preset'));
+  const left = addressLeftScreen(route, query);
   useEffect(() => {
-    if (!presetPending || preset === null) return;
+    if (!presetPending || preset === null || left) return;
     write({ state: { ...state, range: { kind: 'absolute', ...presetRange(asked ?? preset, Date.now()) } } }, 'replace');
-  }, [presetPending, preset, asked, state, write]);
+  }, [presetPending, preset, asked, state, write, left]);
   // 인쇄(J24): 보고서가 떠 있는 동안 표시를 달고(인쇄 CSS가 셸을 숨긴다), 인쇄할 때만 라이트 색으로 바꿨다가 되돌린다.
   useEffect(() => {
     if (!report) return undefined;

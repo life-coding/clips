@@ -23,6 +23,7 @@ import {
   type AlertDetail,
   type ManualResolutionReason,
 } from '@web/api-client';
+import { PATHS } from '@web/shell';
 import { DataTable, HelpTip, ProblemView, sanitizeCell, type TableColumn, type TableRow } from '@web/design-system';
 import { useContentEnv } from '../content/environment.tsx';
 import { useAlertFeed, useDeviceDirectory, useSessionState, type DeviceDirectory } from './data.ts';
@@ -73,6 +74,26 @@ function alertFromHash(): string | null {
   const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
   const id = new URLSearchParams(query).get('alert');
   return id !== null && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
+}
+
+/**
+ * 주소의 `?alert=`를 `id`로 맞춘다(다른 쿼리는 그대로). `push`는 기록을 쌓아 뒤로 가기가 패널을 닫게 하고,
+ * 다른 알람으로 바꾸거나 닫을 때는 `replace`로 덮어써 기록이 패널 수만큼 늘지 않게 한다. 둘 다 hashchange를 일으키지 않는다.
+ */
+function writeAlertHash(id: string | null, how: 'push' | 'replace'): void {
+  const location = globalThis.location;
+  if (location === undefined || globalThis.history === undefined) return;
+  const hash = location.hash;
+  const at = hash.indexOf('?');
+  const path = hash.startsWith('#/') ? (at < 0 ? hash : hash.slice(0, at)) : `#${PATHS.monitorAlerts}`;
+  const params = new URLSearchParams(at < 0 ? '' : hash.slice(at + 1));
+  if (id === null) params.delete('alert');
+  else params.set('alert', id);
+  const query = params.toString();
+  const next = `${path}${query.length === 0 ? '' : `?${query}`}`;
+  if (next === hash) return;
+  if (how === 'push') globalThis.history.pushState(null, '', next);
+  else globalThis.history.replaceState(null, '', next);
 }
 
 export function AlertsPage() {
@@ -174,6 +195,25 @@ export function AlertsPage() {
     setStack([]);
     setRootAlert(null);
   }, []);
+
+  // 주소 ↔ 패널을 양방향으로 맞춘다. 화면이 처리 대상 알람을 바꾸면 주소를 고치고(새로 열 때만 기록을 쌓는다),
+  // 주소가 바뀌면(뒤로·앞으로 가기, 보드 위젯의 알람 링크, 직접 고친 주소) 그 알람을 열거나 패널을 닫는다.
+  useEffect(() => {
+    const inAddress = alertFromHash();
+    if (inAddress !== rootAlert) writeAlertHash(rootAlert, inAddress === null ? 'push' : 'replace');
+  }, [rootAlert]);
+  const rootRef = useRef(rootAlert);
+  rootRef.current = rootAlert;
+  useEffect(() => {
+    const onHash = (): void => {
+      const id = alertFromHash();
+      if (id === rootRef.current) return;
+      if (id === null) closePanel();
+      else openFromList(id);
+    };
+    globalThis.addEventListener?.('hashchange', onHash);
+    return () => globalThis.removeEventListener?.('hashchange', onHash);
+  }, [closePanel, openFromList]);
 
   const screen: AlertScreen = useMemo(
     () => ({
