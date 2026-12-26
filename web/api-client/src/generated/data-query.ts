@@ -179,10 +179,19 @@ export interface paths {
          *     검색 결과만이 아니라 **격리분**과 **`log_raw`**(미등록·분류 없는 레코드)도 같은 경로로 내보낸다.
          *     등록되지 않은 로그는 검색으로 꺼낼 수 없어서, 등록 전 판단 근거로 필요하다.
          *
+         *     **MVP는 `search`만 실행한다**(FX4, 2026-12-26). `quarantine`·`log_raw`는 실행기가 아직 읽지 못해 `422 logs.export.unsupported-target`으로
+         *     거절한다 — 받아 두고 검색 레코드를 내보내면 머리줄과 내용이 어긋난다. 크기 어림(`/estimate`)도 같다.
+         *
+         *     # 요청 검사
+         *
+         *     `LogExportRequest`는 `additionalProperties: false`다 — 모르는 멤버는 `400`. `dsl`은 만들 때 파싱해 틀리면 `400`이다(실행 중에야
+         *     실패하지 않게). `ir`은 MVP에서 받지 않는다(`400` — `dsl`을 쓴다).
+         *
          *     # 감사
          *
-         *     권한은 `logs:event:export` → `export`(일반 관리자 이상, S28 — access.md §4.2). 내보내기 감사는 **MVP 다음**이다(AC-D4) —
-         *     여는 판에서는 작업 생성과 결과 받기 둘 다 남긴다(SS-N7·SS-D18, audit.yaml).
+         *     권한은 `logs:event:export` → `export`(일반 관리자 이상, S28 — access.md §4.2). 작업을 만들 때 **`logs:event:export` 감사**를 작업
+         *     만들기와 같은 트랜잭션에 남긴다(AC-D18·AC-N11 — 감사 먼저, 남기지 못하면 `503`). 주체는 요청한 사람·출발지 IP, 대상은 작업,
+         *     변경 후 칸에 내보낸 조건(대상·형식·기간·검색식·엔진)이다. 결과 받기는 남기지 않는다(만든 사람만 받는다 — jobs.yaml "권한").
          *
          */
         post: operations["createLogExport"];
@@ -203,7 +212,8 @@ export interface paths {
         };
         /**
          * 내보내기 결과 파일 받기
-         * @description 끝난 작업의 파일을 받는다. 받기도 `export`다. 받기 감사는 MVP 다음(AC-D4, SS-D18).
+         * @description 끝난 작업의 파일을 받는다. 받기도 `export`다. **만든 사람만** 받는다(남의 작업은 `404` — jobs.yaml "권한"). 받기 감사는 남기지 않는다
+         *     — 요청 감사(`logs:event:export`)로 누가 무엇을 가져갔는지 남는다(AC-D18).
          *
          *     `partially_succeeded`여도 받을 수 있다 — 1 GiB까지는 제대로 된 파일이다.
          *
@@ -1041,12 +1051,14 @@ export interface components {
             format?: components["schemas"]["LogExportFormat"];
             /**
              * @description 파일 머리에 **질의 조건·기간·엔진·건수·근사 여부**를 적을까(SS-R17 순서·완전성).
-             *     기본 `true` — 내보낸 파일만 보고도 무엇인지 알 수 있어야 한다.
+             *     기본 `true` — 내보낸 파일만 보고도 무엇인지 알 수 있어야 한다. `false`면 머리를 적지 않는다(받은 줄만).
              *
              * @default true
              */
             include_meta_header?: boolean;
-            /** @description IR을 직접 줄 때. 저장된 질의에서 바로 내보낼 때 쓴다 */
+            /** @description IR을 직접 줄 때. 저장된 질의에서 바로 내보낼 때 쓴다. **MVP에서는 받지 않는다** — 보내면 `400`(`dsl`을 쓴다). 무시하고 조건 없이
+             *     기간 안 전부를 내보내지 않게 거절한다(FX4).
+             *      */
             ir?: components["schemas"]["QueryIr"];
             target?: components["schemas"]["LogExportTarget"];
             /** @description **필수**다. 보관 기간 밖으로 넘어가면 범위를 잘라 내보내고 그 사실을 결과에 적는다
@@ -1063,6 +1075,8 @@ export interface components {
          *     | `search` | 저장된 레코드의 원본(`raw`) | 기본 |
          *     | `quarantine` | 격리분(처음 보는 로그, 7일) | 등록 전 판단 근거. **검색으로 꺼낼 수 없다** |
          *     | `log_raw` | 미등록·분류 없는 레코드 | 같음 |
+         *
+         *     **MVP는 `search`만 실행한다** — 나머지는 `422 logs.export.unsupported-target`(createLogExport "대상").
          *
          * @enum {string}
          */
@@ -1766,7 +1780,7 @@ export interface operations {
              *     |---|---|
              *     | `logs.export.too-large` | 추정 크기가 1 GiB를 넘는다. `Problem`의 확장에 `estimated_bytes`·`limit_bytes` |
              *     | `logs.export.out-of-retention` | 요청 기간 **전체**가 보관 기간 밖이다(일부면 자른다) |
-             *     | `logs.export.unsupported-target` | 모르는 대상 |
+             *     | `logs.export.unsupported-target` | 모르는 대상, 또는 아직 실행하지 않는 대상(MVP는 `search`만 — 위 "대상") |
              *      */
             422: {
                 headers: {
@@ -1860,7 +1874,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description 기간 전체가 보관 기간 밖이다(`logs.export.out-of-retention`) 또는 모르는 대상(`logs.export.unsupported-target`) */
+            /** @description 기간 전체가 보관 기간 밖이다(`logs.export.out-of-retention`) 또는 모르는 대상·아직 실행하지 않는 대상(`logs.export.unsupported-target` — MVP는 `search`만) */
             422: {
                 headers: {
                     "X-Request-Id": components["headers"]["XRequestId"];
