@@ -133,6 +133,12 @@ exit 0
 %post -n clips-deploy
 systemctl daemon-reload >/dev/null 2>&1 || :
 
+%preun -n clips-deploy
+# 지울 때만(업그레이드가 아니라) 감사 정리 타이머를 멈춘다(작업 FX5). 남겨 두면 없는 명령을 시간마다 부른다.
+if [ "$1" -eq 0 ]; then
+  systemctl disable --now clips-audit-upkeep.timer >/dev/null 2>&1 || :
+fi
+
 %postun -n clips-deploy
 systemctl daemon-reload >/dev/null 2>&1 || :
 
@@ -154,6 +160,8 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 %{_unitdir}/clips-realtime.service
 %{_unitdir}/clips-forwarder.service
 %{_unitdir}/run-clips-journal.mount
+%{_unitdir}/clips-audit-upkeep.service
+%{_unitdir}/clips-audit-upkeep.timer
 %dir /opt/clips
 %dir /opt/clips/releases
 %dir %attr(0750, root, clips) /etc/clips
