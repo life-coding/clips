@@ -78,6 +78,8 @@ public final class AlertRules {
             Map.entry("audit.backlog", new HealthCheck("process", Set.of("max_pending", "max_age"), false)),
             // H39(PA-4): 롤업(MV) 오류 누적이 늘었다 — 원본은 저장됐고 롤업만 빠졌다. server 상태 평가기가 판정한다. 인자 없음.
             Map.entry("store.rollup_error", new HealthCheck("process", Set.of(), false)),
+            // FX11(ST-G3): 디스크 상한이 보관 기간 안의 날을 지운 수가 늘었다. server 상태 평가기가 판정한다. 인자 없음.
+            Map.entry("store.retention_early_delete", new HealthCheck("process", Set.of(), false)),
             // H38(RP-D10, README §4.33): 보고서 생성·발송 실패. 보고서 모듈이 발동·해소를 직접 낸다 — 인자 없음.
             Map.entry("report.failure", new HealthCheck("report", Set.of(), false)),
             Map.entry("report.delivery_failure", new HealthCheck("report", Set.of(), false)));

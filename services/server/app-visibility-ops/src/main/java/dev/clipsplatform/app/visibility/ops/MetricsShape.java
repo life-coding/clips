@@ -180,7 +180,9 @@ final class MetricsShape {
             // S18: 근실시간 저장소(Lucene)의 검색기 새로 고침 — 멈추면 새 문서가 검색에 보이지 않는다(G23).
             .optional("store_last_refresh_age_seconds", NUMBER).optional("store_refresh_failures_total", COUNT)
             // H39: 롤업(MV) 오류 누적 — 판정 store.rollup_error의 입력. 원본은 저장됐고 롤업만 빠졌다는 신호다.
-            .optional("store_rollup_errors_total", COUNT).optional("store_rollup_last_error_view", LABEL);
+            .optional("store_rollup_errors_total", COUNT).optional("store_rollup_last_error_view", LABEL)
+            // FX11: 디스크 상한이 보관 기간 안의 날을 지운 수 — 판정 store.retention_early_delete의 입력.
+            .optional("store_retention_early_deleted_days_total", COUNT);
 
     static final Shape LATENCY = new Shape()
             .optional("recv_to_searchable_p50_ms", NUMBER).optional("recv_to_searchable_p95_ms", NUMBER)
