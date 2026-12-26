@@ -69,8 +69,9 @@ function boot(): { readonly model: TabsModel; readonly notice: string | null } {
   const stored = loadTabs();
   if (stored === null) return { model: singleTabModel(createTab(initialSearchState())), notice: null };
   const linked = parseState(hashQuery(globalThis.location?.hash ?? ''));
-  const active = stored.tabs.find((tab) => tab.id === stored.activeId);
-  if (linked === null || (active !== undefined && sameState(active.state, linked))) return { model: stored, notice: null };
+  if (linked === null) return { model: stored, notice: null };
+  const same = stored.tabs.find((tab) => sameState(tab.state, linked));
+  if (same !== undefined) return { model: activateTab(stored, same.id), notice: null };
   const result = addTab(stored, createTab(linked));
   return { model: result.model, notice: result.full ? FULL_NOTICE : null };
 }
@@ -114,13 +115,15 @@ export function SearchPage() {
   const close = useCallback((id: string) => setModel((current) => closeTabs(current, new Set([id]), fresh)), [setModel, fresh]);
 
   // 다른 검색 링크가 들어오면(주소창에 붙여넣기·같은 화면의 링크) 지금 탭을 덮지 않고 새 탭으로 연다.
+  // 같은 검색의 탭이 이미 있으면 그 탭으로 바꾼다 — 세션이 주소를 replaceState로 고쳐 뒤로·앞으로 가기도 hashchange라,
+  // 새 탭을 열면 오갈 때마다 같은 탭이 복제되어 탭 상한에 닿는다.
   useEffect(() => {
     const onHashChange = (): void => {
       const linked = parseState(hashQuery(globalThis.location.hash));
       if (linked === null) return;
       setModel((current) => {
-        const active = current.tabs.find((tab) => tab.id === current.activeId);
-        if (active !== undefined && sameState(active.state, linked)) return current;
+        const same = current.tabs.find((tab) => sameState(tab.state, linked));
+        if (same !== undefined) return same.id === current.activeId ? current : activateTab(current, same.id);
         const result = addTab(current, createTab(linked), { afterId: current.activeId });
         if (result.full) setNotice(FULL_NOTICE);
         return result.model;

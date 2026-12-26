@@ -45,6 +45,11 @@ import {
   type TimeRange,
 } from '@web/api-client';
 import { Button, PopoverButton, ProblemView, StatusBadge } from '@web/design-system';
+import { useAuth } from '../access/AuthGate.tsx';
+import { has } from '../access/model.ts';
+
+/** 읽기 관리자처럼 `export` 권한이 없을 때 단추에 다는 이유. server도 403으로 막는다. */
+export const NO_EXPORT_REASON = '내보내기 권한이 없다(읽기 관리자 — 보기만). 내보내기는 export 권한이 있는 관리자만 한다';
 
 /** 상태를 얼마나 자주 다시 볼까. 너무 잦으면 서버를 때리고, 너무 드물면 멈춘 것처럼 보인다. */
 const POLL_MS = 1000;
@@ -72,6 +77,9 @@ export interface ExportButtonProps {
 }
 
 export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportButtonProps) {
+  // 세션을 모르면(인증 없는 개발 server) 단추를 두고 server가 판정하게 한다 — 숨기기는 편의다(SearchRuleMenu와 같다).
+  const auth = useAuth();
+  const blocked = auth !== null && !has(auth.session, 'export') ? NO_EXPORT_REASON : disabledReason;
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -131,8 +139,8 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
       panelLabel="원본 내보내기"
       align="end"
       width={340}
-      disabled={disabledReason !== undefined}
-      title={disabledReason}
+      disabled={blocked !== undefined}
+      title={blocked}
     >
       {() => (
         <div className="exp">

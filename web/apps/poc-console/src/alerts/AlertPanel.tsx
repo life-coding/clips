@@ -70,7 +70,10 @@ export function useAlertDetail(alertId: string, version: number) {
   const listed = screen.alerts.find((alert) => alert.id === alertId);
   // 목록의 알람이 바뀌면(건수·마지막·처리) 상세도 다시 읽는다 — 실시간으로 오르는 건수가 패널에도 보이게.
   const key = `${alertId}|${listed?.updated_at ?? ''}|${listed?.last_at ?? ''}|${listed?.handling_state ?? ''}|${version}`;
-  return useAsync<AlertDetail>(key, (signal) => getAlert(alertId, { signal }));
+  const state = useAsync<AlertDetail>(key, (signal) => getAlert(alertId, { signal }));
+  // useAsync는 key가 바뀌어도(또는 실패해도) 앞 값을 남긴다. 다른 알람으로 바꾼 직후 앞 알람의 상세를 내주면
+  // 머리·본문이 앞 알람으로 보이고 처리 단추가 앞 알람에 적용된다 — 이 알람의 상세가 아니면 아직 없는 것으로 본다.
+  return state.data !== null && state.data.id !== alertId ? { ...state, data: null } : state;
 }
 
 export function AlertPanelHead({ detail, rule }: { readonly detail: AlertDetail; readonly rule: AlertRule | null }) {

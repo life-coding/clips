@@ -5,13 +5,15 @@
  *
  * - `event: snapshot` 하나. `data:`는 `PipelineSnapshot` JSON 한 줄.
  * - keep-alive 주석(`:`)이 15초마다 온다. 주석은 이벤트가 아니다.
- * - 재연결은 클라이언트가 한다. 서버는 밀린 스냅샷을 몰아서 보내지 않는다.
+ * - 재연결은 클라이언트가 한다. 서버는 밀린 스냅샷을 몰아서 보내지 않는다. 브라우저가 연결을 아주 닫으면(HTTP 오류 응답)
+ *   백오프로 직접 다시 연다(sse-reopen.ts).
  * - **스트림이 끊기면 화면은 "데이터 없음"을 표시한다. 마지막 값을 계속 그리지 않는다.**
  *   그래서 이 모듈은 마지막 스냅샷을 유지하지 않고, 상태를 `live`에서 내린다.
  */
 import { apiConfig, apiUrl, type ApiConfig } from './config.js';
 import { PIPELINE_STREAM_PATH, type PipelineSnapshot } from './ops-metrics.js';
 import { reportStream } from './connection.js';
+import { EVENT_SOURCE_CLOSED, reopenDelay } from './sse-reopen.js';
 
 export type StreamState =
   /** 아직 첫 스냅샷을 못 받았다. */
@@ -20,7 +22,7 @@ export type StreamState =
   | 'live'
   /** 연결은 살아 있지만 `stallAfterMs` 동안 스냅샷이 없었다. */
   | 'stalled'
-  /** 연결이 끊겼다. 재연결을 시도한다. */
+  /** 연결이 끊겼다. 재연결을 시도한다(브라우저가, 아주 닫혔으면 이 모듈이). */
   | 'disconnected';
 
 export interface PipelineStreamHandlers {
@@ -42,6 +44,8 @@ export interface PipelineStreamOptions {
 export interface EventSourceLike {
   addEventListener(type: string, listener: (event: MessageEvent) => void): void;
   onerror: ((event: unknown) => void) | null;
+  /** `2`(CLOSED)면 브라우저가 재연결을 포기한 것이다. 없으면(대체 구현) 브라우저가 재연결한다고 본다. */
+  readonly readyState?: number;
   close(): void;
 }
 
@@ -63,6 +67,8 @@ export function subscribePipeline(
   let closed = false;
   let state: StreamState = 'connecting';
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  let reopenTimer: ReturnType<typeof setTimeout> | undefined;
+  let attempt = 0;
 
   const setState = (next: StreamState): void => {
     if (closed || state === next) return;
@@ -75,11 +81,10 @@ export function subscribePipeline(
     stallTimer = setTimeout(() => setState('stalled'), stallAfterMs);
   };
 
-  const source = factory(apiUrl(PIPELINE_STREAM_PATH, config), {
-    withCredentials: config.credentials === 'include',
-  });
+  const url = apiUrl(PIPELINE_STREAM_PATH, config);
+  const init = { withCredentials: config.credentials === 'include' };
 
-  source.addEventListener('snapshot', (event: MessageEvent) => {
+  const onSnapshot = (event: MessageEvent): void => {
     if (closed) return;
     let snapshot: PipelineSnapshot;
     try {
@@ -89,19 +94,39 @@ export function subscribePipeline(
       setState('stalled');
       return;
     }
+    attempt = 0;
     setState('live');
     reportStream(true);
     armStallTimer();
     handlers.onSnapshot(snapshot);
-  });
+  };
 
-  source.onerror = () => {
+  let source: EventSourceLike;
+  const onError = (): void => {
     if (closed) return;
+    // 끊긴 동안 'stalled'("연결은 살아 있는데 값이 안 온다")로 덮지 않게 멈춤 타이머를 지운다.
+    if (stallTimer !== undefined) clearTimeout(stallTimer);
+    stallTimer = undefined;
     // EventSource는 스스로 재연결한다. 그동안 화면은 "데이터 없음"이어야 한다.
     setState('disconnected');
     reportStream(false);
+    if (source.readyState === EVENT_SOURCE_CLOSED && reopenTimer === undefined) {
+      source.onerror = null;
+      source.close();
+      reopenTimer = setTimeout(() => {
+        reopenTimer = undefined;
+        if (!closed) connect();
+      }, reopenDelay(attempt));
+      attempt += 1;
+    }
+  };
+  const connect = (): void => {
+    source = factory(url, init);
+    source.addEventListener('snapshot', onSnapshot);
+    source.onerror = onError;
   };
 
+  connect();
   handlers.onState('connecting');
   armStallTimer();
 
@@ -110,6 +135,7 @@ export function subscribePipeline(
       if (closed) return;
       closed = true;
       if (stallTimer !== undefined) clearTimeout(stallTimer);
+      if (reopenTimer !== undefined) clearTimeout(reopenTimer);
       source.onerror = null;
       source.close();
     },
