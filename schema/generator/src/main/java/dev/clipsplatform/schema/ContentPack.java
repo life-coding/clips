@@ -2443,7 +2443,39 @@ public final class ContentPack {
                     throw new IllegalStateException(DIR + "/boards: 구역 " + section + "에 탭 보드 " + ids + "와 탭이 아닌 메뉴 화면 "
                             + plain.get(section) + "가 섞였다 — 구역의 메뉴 화면은 모두 탭 보드여야 한다(V34)");
                 }
+                checkTabOverlap(section, ids, boards);
             });
+        }
+
+        /**
+         * V34 한 정보는 한 곳에(type-tabs T4, README §4.34): 같은 구역에서 통합 탭 보드에 둔 위젯을 장비 유형 탭 보드에 다시 두지 않는다.
+         * 유형 탭에 같은 공통 위젯을 두면 화면이 "○○으로 거름"으로 같은 질문을 되풀이해, 보는 사람은 같은 카드를 탭마다 다시 읽는다
+         * (사용자 결정 2026-12-26 — 공통 위젯과 수신이 끊긴 장비는 통합 탭에만). 메뉴 사이의 반복은 역할(기본 기간)이 달라 여기서 보지 않는다.
+         */
+        void checkTabOverlap(String section, List<String> ids, Map<String, JsonNode> boards) {
+            Map<String, String> overviewWidgets = new TreeMap<>();
+            for (String id : ids) {
+                if (TAB_OVERVIEW.equals(tabOf(boards.get(id)))) {
+                    for (JsonNode item : boards.get(id).path("layout").path("items")) {
+                        overviewWidgets.putIfAbsent(item.path("widget").asText(), id);
+                    }
+                }
+            }
+            for (String id : ids) {
+                JsonNode board = boards.get(id);
+                if (TAB_OVERVIEW.equals(tabOf(board))) {
+                    continue;
+                }
+                for (JsonNode item : board.path("layout").path("items")) {
+                    String widget = item.path("widget").asText();
+                    String overview = overviewWidgets.get(widget);
+                    if (overview != null) {
+                        throw new IllegalStateException(DIR + "/boards/" + id + ".json / layout: 위젯 '" + widget + "'이 통합 탭 '"
+                                + overview + "'에도 있다 — 공통 위젯은 통합 탭에만, 유형 탭은 그 유형 고유 위젯으로(구역 " + section
+                                + ", type-tabs T4, V34)");
+                    }
+                }
+            }
         }
 
         /**

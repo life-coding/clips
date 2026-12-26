@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
+  "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문. FX8: 차단 비율 타일은 Dashboard 방화벽 탭으로 옮겼다(상태 요약 숫자 — 관제는 EPS 둘).",
   "version": "v0",
   "id": "monitor.firewall",
   "title": "보안 관제 — 방화벽",
@@ -45,21 +45,14 @@
         "widget": "fw.allow_eps",
         "x": 0,
         "y": 3,
-        "w": 4,
+        "w": 6,
         "h": 2
       },
       {
         "widget": "fw.block_eps",
-        "x": 4,
+        "x": 6,
         "y": 3,
-        "w": 4,
-        "h": 2
-      },
-      {
-        "widget": "fw.block_ratio",
-        "x": 8,
-        "y": 3,
-        "w": 4,
+        "w": 6,
         "h": 2
       },
       {

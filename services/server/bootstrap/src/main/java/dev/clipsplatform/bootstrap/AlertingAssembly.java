@@ -116,6 +116,11 @@ final class AlertingAssembly implements AutoCloseable {
         return alerting.api();
     }
 
+    /** 장비별 끊김 기준 — 알람의 학습 문턱을 화면 수신 상태·끊김 기록에 같게 쓴다(device-registry.yaml "끊김 기준"). */
+    dev.clipsplatform.app.visibility.ops.DeviceStaleThreshold deviceStaleThreshold() {
+        return alerting::deviceGapThreshold;
+    }
+
     /** 채널 비밀 값과 같은 키. 전송 규칙의 클라이언트 개인 키도 이것으로 둔다(FW-D9 "server 비밀 저장 방식"). */
     SecretBox secrets() {
         return secrets;

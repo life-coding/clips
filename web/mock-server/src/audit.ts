@@ -191,9 +191,9 @@ export class AuditStore {
       { agoMin: 300, action: 'forwarding:rule:test', actorId: 'u-101', target: { resource_type: 'rule', resource_id: '7', name: 'DDoS → SOC syslog TLS' }, before: null, after: { dest: 'soc.example.com:6514/tls', result: 'ok' } },
       { agoMin: 180, action: 'platform:settings:write', actorId: 'u-100', target: { resource_type: 'settings', resource_id: 'ntp', name: '시각 동기' }, before: { servers: ['192.0.2.10'] }, after: { servers: ['192.0.2.10', '192.0.2.11'] } },
       { agoMin: 60, action: 'ingest:config:write', actorId: 'u-102', target: { resource_type: 'log_type', resource_id: 'custom.waf', name: '사용자 WAF' }, before: { fields: 11 }, after: { fields: 12 } },
-      // 로그인 성공·실패와 원본 내보내기 요청(audit.yaml AC-D18, FX4). 실패는 주체 없음(anonymous) — 있는 계정이면 대상은 그 계정, 없는 ID면 대상 없음(목은 있는 계정만 보인다).
+      // 로그인 성공·실패와 원본 내보내기 요청(audit.yaml AC-D18, FX4). 실패는 주체 anonymous(server IamService와 같다 — 사용자 종류, ID anonymous) — 있는 계정이면 대상은 그 계정, 없는 ID면 대상 없음(목은 있는 계정만 보인다).
       { agoMin: 50, action: 'platform:session:login', actorId: 'u-101', target: { resource_type: 'session', resource_id: 'u-101', name: 'kim.ops' }, before: null, after: null },
-      { agoMin: 45, action: 'platform:session:login', actorId: null, target: { resource_type: 'user', resource_id: 'u-102', name: 'lee.soc' }, outcome: 'failure', reason: 'access.auth.invalid-credentials' },
+      { agoMin: 45, action: 'platform:session:login', actorId: 'anonymous', target: { resource_type: 'user', resource_id: 'u-102', name: 'lee.soc' }, outcome: 'failure', reason: 'access.auth.invalid-credentials' },
       { agoMin: 40, action: 'logs:event:export', actorId: 'u-101', target: { resource_type: 'job', resource_id: 'job-export-1', name: '원본 내보내기' }, before: null, after: { target: 'search', format: 'raw', dsl: 'action:deny' } },
       { agoMin: 25, action: 'platform:user:manage', actorId: 'u-100', target: { resource_type: 'user', resource_id: 'u-102', name: 'lee.soc' }, before: { kind: 'admin' }, after: { kind: 'admin', sessions: 0 } },
       { agoMin: 8, action: 'forwarding:rule:write', actorId: 'u-101', target: { resource_type: 'rule', resource_id: '8', name: '백업 수집 UDP' }, before: { enabled: true }, after: { enabled: false } },

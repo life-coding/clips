@@ -190,7 +190,10 @@ final class ServerApplication implements AutoCloseable {
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
                     opened.health()::rows,
                     // 수신 설정·장비 변경의 감사를 변경과 같은 트랜잭션에 넣는다(작업 P5). platform 스키마는 작업 조립이 이미 올렸다.
-                    Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())))));
+                    Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())),
+                    // 화면 수신 상태·끊김 기록이 알람과 같은 장비별 끊김 기준을 쓴다(device-registry.yaml "끊김 기준").
+                    alerting.map(AlertingAssembly::deviceStaleThreshold)
+                            .orElseGet(dev.clipsplatform.app.visibility.ops.DeviceStaleThreshold::fixed))));
         } catch (RuntimeException e) {
             forwarding.ifPresent(ForwardingAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
@@ -299,7 +302,9 @@ final class ServerApplication implements AutoCloseable {
         var base = dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings.from(config.storeProperties());
         return java.util.Optional.of(new ClickHouseStorageUsage(new dev.clipsplatform.data.store.clickhouse.http
                 .ClickHouseConnection(base.url(), base.database(), base.user(), base.password(), base.connectTimeout(),
-                        base.requestTimeout())));
+                        base.requestTimeout()),
+                // 상태 표 목록은 저장 콘텐츠(storage.properties)에서 — 새 장비 유형의 상태 표도 일별 사용량에 든다.
+                ClickHouseStorageUsage.stateTables(dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout.load())));
     }
 
     /** 실제로 바인딩한 포트. */
