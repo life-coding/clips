@@ -325,7 +325,7 @@ func Verify(cfg Config) (VerifyReport, error) {
 		}
 		// 세그먼트마다 닫는다. 전부 열어 두면 fd가 모자랄 수 있다.
 		// 읽기 전용이므로 Close 오류는 검사 결과를 바꾸지 않는다.
-		scan, serr := scanSegment(file, info.path, opts)
+		scan, serr := scanSegment(file, info.path, info.baseOffset, opts)
 		_ = file.Close() //nolint:errcheck // 읽기 전용 핸들. 내보낼 버퍼가 없어 Close가 알려줄 오류가 없다
 		if serr != nil {
 			return report, serr

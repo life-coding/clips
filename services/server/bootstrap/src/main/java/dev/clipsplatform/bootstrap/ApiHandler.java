@@ -157,10 +157,15 @@ final class ApiHandler implements HttpHandler {
             sink.send(api.savedSearches(request, AccessAssembly.savedSearchActor(principal)));
             return;
         }
+        if (QueryApi.handlesJobs(request.path())) {
+            // 내보내기·작업: 작업은 만든 사람에게만 보인다(jobs.yaml "권한"). 주체와 출발지 IP를 세션·연결에서 붙인다.
+            sink.send(api.jobs(request, AccessAssembly.jobActor(principal, sourceIp)));
+            return;
+        }
         if (OpsApi.handles(request.path())) {
-            // 운영 API. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
+            // 운영 API — 설정 변경 감사의 주체·출발지 IP를 세션·연결에서 붙인다. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
             // 끊었다)는 IOException으로 HttpServer에 올라가 연결이 닫힌다 — 끊긴 스트림을 정상 종료로 보이지 않게.
-            ops.handle(request, sink);
+            ops.handle(request, AccessAssembly.opsActor(principal, sourceIp), sink);
             sink.finish();
             return;
         }

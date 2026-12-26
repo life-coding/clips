@@ -16,6 +16,7 @@ import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.job.Job;
+import dev.clipsplatform.platform.job.JobActor;
 import dev.clipsplatform.platform.job.JobHandler;
 import dev.clipsplatform.platform.job.JobProgress;
 import dev.clipsplatform.platform.job.JobService;
@@ -296,7 +297,7 @@ public final class Reports {
                 continue;
             }
             job.filter(found -> !found.state().finished()).ifPresent(found -> jobService.cancel(run.tenantId(),
-                    found.id()));
+                    found.id(), JobActor.system(SCHEDULER_ACTOR)));
             boolean retry = ReportStore.SCHEDULE.equals(run.triggerKind()) && run.attempts() < 2;
             String reason = "작업이 끊겼다(서버가 다시 켜졌거나 작업을 만들지 못했다)";
             store.finish(run.tenantId(), run.id(), ReportStore.FAILED, Optional.of(reason), run.itemErrors(), List.of(),

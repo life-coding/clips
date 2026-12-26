@@ -47,9 +47,13 @@ import org.postgresql.ds.PGSimpleDataSource;
 @Tag("audit")
 class AuditHttpIT {
 
-    private static final String DATABASE = "clips_p4";
-    /** 감사 전용 계정(추가만). 실행마다 지우고 다시 만든다 — 다른 흐름과 겹치지 않는 이름. */
-    private static final String WRITER = "p4_audit_writer";
+    /**
+     * 이 시험의 DB(PostgreSQL·ClickHouse 같은 이름). 기본은 clips_p4다. 다른 작업이 같은 시각에 clips_p4로 이 시험을 돌리면 서로의
+     * 표를 지우므로, 작업마다 {@code AUDIT_IT_DATABASE}로 자기 DB를 줄 수 있다(AGENTS.md §6 "DB 이름은 흐름별로").
+     */
+    private static final String DATABASE = System.getenv().getOrDefault("AUDIT_IT_DATABASE", "clips_p4");
+    /** 감사 전용 계정(추가만). 실행마다 지우고 다시 만든다 — DB마다 다른 이름이라 다른 흐름과 겹치지 않는다. */
+    private static final String WRITER = DATABASE.equals("clips_p4") ? "p4_audit_writer" : DATABASE + "_audit_writer";
     private static final String PW = "pass" + "word";
     private static final Duration WAIT = Duration.ofSeconds(30);
 
@@ -220,6 +224,12 @@ class AuditHttpIT {
         JsonObject event = awaitEvent(superadmin, "actions=devices:device:write&resource_type=device", "감사 FW-1");
         assertEquals("감사 FW-1", text((JsonObject) event.find("target").orElseThrow(), "name"));
         assertTrue(((JsonObject) event.find("change").orElseThrow()).find("after").orElseThrow() instanceof JsonObject);
+        // 주체는 로그인한 계정과 출발지 IP다(고정 문자열 "development"가 아니다, AC-R15 "누가").
+        JsonObject actor = (JsonObject) event.find("actor").orElseThrow();
+        String superadminId = text((JsonObject) ((JsonObject) Json.parse(call("GET", AccessApi.SESSION_PATH, superadmin,
+                "").body())).find("user").orElseThrow(), "id");
+        assertEquals(superadminId, text(actor, "id"));
+        assertEquals("127.0.0.1", text(actor, "source_ip"));
 
         // 아웃박스를 못 쓰게 만든다 → 변경이 503으로 거절되고 장비가 생기지 않는다.
         try (Connection connection = dataSource().getConnection(); Statement statement = connection.createStatement()) {
@@ -316,6 +326,64 @@ class AuditHttpIT {
                 violations.toString());
         assertFalse(new ClickHouseAuditStore(admin, Optional.of(admin), Duration.ofSeconds(30)).appendOnlyViolations()
                 .isEmpty(), "관리 계정은 추가만 하는 계정이 아니다");
+    }
+
+    // 작업은 만든 사람에게만 보인다(jobs.yaml "권한") — 남의 작업·시스템 작업은 조회·목록·취소·받기 모두 404다.
+    // 작업 감사의 주체는 로그인한 사람의 계정 ID와 출발지 IP다(요청 ID가 아니다).
+    @Test
+    void jobsBelongToTheirCreatorAndAuditNamesTheUser() throws Exception {
+        String superadmin = loginFirstTime("admin", Files.readString(dir.resolve("initial-admin-password")).strip());
+        HttpResponse<String> made = call("POST", "/api/v1/users", superadmin,
+                object("login_id", "other", "display_name", "다른 관리자", "kind", "admin"));
+        assertEquals(201, made.statusCode(), made.body());
+        String other = loginFirstTime("other", text((JsonObject) Json.parse(made.body()), "temporary_" + PW));
+        HttpResponse<String> viewerMade = call("POST", "/api/v1/users", superadmin,
+                object("login_id", "viewer2", "display_name", "보기", "kind", "readonly"));
+        String viewer = loginFirstTime("viewer2", text((JsonObject) Json.parse(viewerMade.body()), "temporary_" + PW));
+        String superadminId = text((JsonObject) ((JsonObject) Json.parse(call("GET", AccessApi.SESSION_PATH, superadmin,
+                "").body())).find("user").orElseThrow(), "id");
+
+        String exportBody = "{\"target\":\"search\",\"format\":\"raw\",\"time_range\":{\"from\":\""
+                + from + "\",\"to\":\"" + Instant.now() + "\"}}";
+        HttpResponse<String> export = call("POST", "/api/v1/logs/export", superadmin, exportBody);
+        assertEquals(202, export.statusCode(), export.body());
+        JsonObject job = (JsonObject) Json.parse(export.body());
+        String id = text(job, "id");
+        assertEquals(superadminId, text(job, "created_by"), "만든 사람은 로그인한 계정이다(요청 ID가 아니다)");
+        JsonObject done = awaitJob(superadmin, id);
+
+        // 남의 작업은 없는 것과 같다.
+        assertEquals(404, call("GET", "/api/v1/jobs/" + id, other, "").statusCode(), "남의 작업 조회");
+        assertEquals(404, call("GET", "/api/v1/logs/export/" + id + "/download", other, "").statusCode(), "남의 파일 받기");
+        assertEquals(404, call("DELETE", "/api/v1/jobs/" + id, viewer, "").statusCode(), "남의 작업 취소");
+        assertFalse(call("GET", "/api/v1/jobs", other, "").body().contains(id), "남의 작업은 목록에 없다");
+        assertTrue(call("GET", "/api/v1/jobs", superadmin, "").body().contains(id), "내 작업은 목록에 있다");
+        if ("succeeded".equals(text(done, "state"))) {
+            assertEquals(200, call("GET", "/api/v1/logs/export/" + id + "/download", superadmin, "").statusCode());
+        }
+
+        // 시스템 작업(주기 룰 등)은 누구도 보거나 취소할 수 없다.
+        try (Connection connection = dataSource().getConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO platform.job (id, tenant_id, kind, state, params, created_by,"
+                    + " max_attempts, progress_unit) VALUES ('sysjob1', 0, 'test.system', 'pending', '{}'::jsonb,"
+                    + " 'system', 3, 'rows')");
+        }
+        assertEquals(404, call("DELETE", "/api/v1/jobs/sysjob1", superadmin, "").statusCode(), "시스템 작업 취소");
+        assertEquals(404, call("GET", "/api/v1/jobs/sysjob1", superadmin, "").statusCode(), "시스템 작업 조회");
+
+        // 목록 질의 값이 틀리면 400이다(500이 아니다).
+        assertEquals(400, call("GET", "/api/v1/jobs?limit=abc", superadmin, "").statusCode());
+        assertEquals(400, call("GET", "/api/v1/jobs?limit=0", superadmin, "").statusCode());
+        assertEquals(400, call("GET", "/api/v1/jobs?state=foo", superadmin, "").statusCode());
+        assertEquals(400, call("GET", "/api/v1/jobs?kind=Bad", superadmin, "").statusCode());
+
+        // 감사 주체: 계정 ID + 출발지 IP.
+        JsonObject event = awaitEvent(superadmin, "actions=platform:job:create", "logs.export",
+                candidate -> candidate.find("target").map(target -> target.toJson().contains(id)).orElse(false));
+        JsonObject actor = (JsonObject) event.find("actor").orElseThrow();
+        assertEquals("user", text(actor, "type"));
+        assertEquals(superadminId, text(actor, "id"));
+        assertEquals("127.0.0.1", text(actor, "source_ip"));
     }
 
     // ------------------------------------------------------------------ 도우미

@@ -107,6 +107,22 @@ describe('격리 보관 원본 (QuarantinePanel)', () => {
     expect((screen.getByRole('button', { name: '격리분 재처리' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('읽기 관리자(canChange=false)에게는 재처리 단추를 끄고 이유를 단다 — 격리분 보기는 그대로', () => {
+    stubFetch([]);
+    render(
+      <QuarantinePanel
+        candidate={{ ...CANDIDATE, status: 'registered', quarantine: PAGE.summary, reprocess: { state: 'none' } }}
+        canChange={false}
+        onReload={() => undefined}
+        renderSamples={() => null}
+      />,
+    );
+    const reprocess = screen.getByRole('button', { name: '격리분 재처리' }) as HTMLButtonElement;
+    expect(reprocess.disabled).toBe(true);
+    expect(reprocess.title).toMatch(/읽기 관리자/);
+    expect((screen.getByRole('button', { name: '격리분 불러오기' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('적용된 후보는 재처리를 보내고 후보를 다시 읽는다', async () => {
     const calls: string[] = [];
     stubFetch(calls);

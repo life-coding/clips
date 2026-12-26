@@ -114,8 +114,11 @@ export interface components {
     schemas: {
         /** 주체 (who) */
         AuditActor: {
-            /** @description 인증 수단 (예 `session`, `bearer`, `api_key`, `mtls`) */
+            /** @description 인증 수단 (예 `session`, `bearer`, `api_key`, `mtls`). 로그인 감사는 `password`·`kiosk_code` */
             auth_method?: string | null;
+            /** @description 주체 ID. 사람이면 계정 내부 ID, 시스템이면 `system` 또는 `system:<이름>`. **로그인 실패**는 아직 누구인지 모르므로
+             *     `anonymous`다(access.md §4.4.2 "로그인 감사").
+             *      */
             id: string;
             /** @description 위임한 사용자. `type: ai_delegate`일 때 채운다 — AI가 누구 권한으로 했는지
              *     모르면 추적이 끊긴다(ADR-0003 §결정 6).

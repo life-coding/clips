@@ -133,7 +133,7 @@ class JobServiceIT {
     @Test
     void cancelsPendingJobImmediately() {
         Job job = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR));
-        Job cancelled = jobs.cancel(TENANT, job.id()).orElseThrow();
+        Job cancelled = jobs.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty())).orElseThrow();
         assertEquals(JobState.CANCELLED, cancelled.state(), "아직 아무도 안 들고 있으니 바로 끝난다");
         assertTrue(cancelled.finishedAt().isPresent());
     }
@@ -145,7 +145,7 @@ class JobServiceIT {
             JobStore.claim(tx, List.of(KIND), "one", 60);
             tx.commit();
         }
-        Job cancelled = jobs.cancel(TENANT, job.id()).orElseThrow();
+        Job cancelled = jobs.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty())).orElseThrow();
         assertEquals(JobState.RUNNING, cancelled.state(), "돌던 것은 바로 끝나지 않는다");
         assertTrue(cancelled.cancelRequested(), "깃발이 섰고 핸들러가 봐야 한다");
     }
@@ -153,8 +153,8 @@ class JobServiceIT {
     @Test
     void cancelOfFinishedJobDoesNothing() {
         Job job = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR));
-        jobs.cancel(TENANT, job.id());
-        assertTrue(jobs.cancel(TENANT, job.id()).isEmpty(), "이미 끝난 작업은 취소할 수 없다");
+        jobs.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty()));
+        assertTrue(jobs.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty())).isEmpty(), "이미 끝난 작업은 취소할 수 없다");
     }
 
     // 완료 기준 4·5를 실행기까지 묶어서 본다.
@@ -251,10 +251,67 @@ class JobServiceIT {
             }), 1);
             executor.start(Duration.ofMillis(100));
             assertTrue(started.await(10, TimeUnit.SECONDS), "핸들러가 시작해야 한다");
-            jobs.cancel(TENANT, job.id());
+            jobs.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty()));
             awaitState(job.id(), JobState.CANCELLED);
         }
         assertEquals(JobState.CANCELLED, jobs.get(TENANT, job.id()).orElseThrow().state());
+    }
+
+    // 마지막 시도 중에 실행기가 죽으면 다시 집히지 않는다 — 재시작 복구가 실패로 마감해야 영원히 "도는 중"으로 남지 않는다.
+    @Test
+    void lastAttemptLostIsFailedOnRecovery() throws Exception {
+        List<JobAuditSink.Event> seen = new ArrayList<>();
+        JobService audited = new JobService(dataSource, (tx, event, job, actor) -> seen.add(event));
+        Job job = audited.create(new JobService.NewJob(TENANT, KIND, "{}", ACTOR, JobProgress.Unit.ROWS,
+                Optional.empty(), 1));
+        holdByDeadExecutor(job.id(), 1);
+
+        audited.recoverAfterRestart();
+
+        Job after = jobs.get(TENANT, job.id()).orElseThrow();
+        assertEquals(JobState.FAILED, after.state(), "시도를 다 쓴 작업은 실패로 마감한다");
+        assertEquals("platform.job.attempts-exhausted", after.error().orElseThrow().code());
+        assertTrue(seen.contains(JobAuditSink.Event.FINISHED), "마감도 감사에 남는다");
+    }
+
+    // 시도를 다 쓴 채 큐에 남은 작업(마지막 시도가 끊겨 되돌아왔다)도 실행기가 집기 전에 마감한다.
+    @Test
+    void exhaustedPendingJobIsFailedByExecutor() throws Exception {
+        Job job = jobs.create(new JobService.NewJob(TENANT, KIND, "{}", ACTOR, JobProgress.Unit.ROWS,
+                Optional.empty(), 1));
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE platform.job SET attempt = 1 WHERE id = '" + job.id() + "'");
+        }
+        try (JobExecutor executor = new JobExecutor(jobs, 1)) {
+            executor.register(handler(context -> JobOutcome.done()), 1);
+            executor.pollOnce();
+        }
+        assertEquals(JobState.FAILED, jobs.get(TENANT, job.id()).orElseThrow().state());
+    }
+
+    // 임대를 잃은 늦은 실행은 이어받은 실행기의 상태를 덮어쓰지 못한다.
+    @Test
+    void finishAndRequeueNeedTheLease() throws Exception {
+        Job job = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR));
+        holdByDeadExecutor(job.id(), 1);
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE platform.job SET lease_owner = 'executor-new',"
+                    + " lease_until = now() + interval '1 minute' WHERE id = '" + job.id() + "'");
+        }
+        try (Connection tx = jobs.begin()) {
+            assertFalse(JobStore.finish(tx, job.id(), "executor-old", JobState.SUCCEEDED, null, null, null));
+            assertFalse(JobStore.requeue(tx, job.id(), "executor-old", null, null));
+            tx.commit();
+        }
+        Job after = jobs.get(TENANT, job.id()).orElseThrow();
+        assertEquals(JobState.RUNNING, after.state(), "옛 실행기가 덮어쓰지 않았다");
+        try (Connection tx = jobs.begin()) {
+            assertTrue(JobStore.finish(tx, job.id(), "executor-new", JobState.SUCCEEDED, null, null, null));
+            tx.commit();
+        }
+        assertEquals(JobState.SUCCEEDED, jobs.get(TENANT, job.id()).orElseThrow().state());
     }
 
     // 같은 종류를 두 핸들러가 맡으면 어느 쪽이 돌았는지 알 수 없다. 조용히 덮어쓰지 않는다.
@@ -271,7 +328,7 @@ class JobServiceIT {
     @Test
     void purgesFinishedJobsPastRetention() throws Exception {
         Job job = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR));
-        jobs.cancel(TENANT, job.id());
+        jobs.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty()));
         backdateFinishedAt(job.id(), "8 days");
 
         assertEquals(0, jobs.purgeFinished(Duration.ofDays(30)), "보관 기간 안이면 남는다");
@@ -289,10 +346,40 @@ class JobServiceIT {
     @Test
     void auditSinkSeesCreateAndCancel() {
         List<JobAuditSink.Event> seen = new ArrayList<>();
-        JobService audited = new JobService(dataSource, (tx, event, job) -> seen.add(event));
+        JobService audited = new JobService(dataSource, (tx, event, job, actor) -> seen.add(event));
         Job job = audited.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR));
-        audited.cancel(TENANT, job.id());
+        audited.cancel(TENANT, job.id(), JobActor.user(ACTOR, Optional.empty()));
         assertEquals(List.of(JobAuditSink.Event.CREATED, JobAuditSink.Event.CANCELLED), seen);
+    }
+
+    // 감사 주체: 만들기는 만든 사람(+출발지 IP), 취소는 취소한 사람, 시스템이 만든 작업은 시스템 주체다.
+    @Test
+    void auditActorIsWhoDidIt() {
+        List<JobActor> actors = new ArrayList<>();
+        JobService audited = new JobService(dataSource, (tx, event, job, actor) -> actors.add(actor));
+        Job job = audited.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR), Optional.of("192.0.2.10"));
+        audited.cancel(TENANT, job.id(), JobActor.system("system:sweeper"));
+        audited.create(JobService.NewJob.of(TENANT, KIND, "{}", "system:report-scheduler"));
+
+        assertEquals(JobActor.user(ACTOR, Optional.of("192.0.2.10")), actors.get(0));
+        assertEquals(JobActor.system("system:sweeper"), actors.get(1), "취소 감사에는 만든 사람이 아니라 취소한 주체가 남는다");
+        assertTrue(actors.get(2).system(), "시스템이 만든 작업은 시스템 주체다");
+    }
+
+    // 작업은 만든 사람에게만 보인다(jobs.yaml "권한"). 남의 작업·시스템 작업은 없는 것과 같다.
+    @Test
+    void ownedViewsShowOnlyTheCreatorsJobs() {
+        Job mine = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", ACTOR));
+        Job theirs = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", "someone-else"));
+        Job system = jobs.create(JobService.NewJob.of(TENANT, KIND, "{}", JobActor.SYSTEM));
+
+        assertTrue(jobs.getOwned(TENANT, mine.id(), ACTOR).isPresent());
+        assertTrue(jobs.getOwned(TENANT, theirs.id(), ACTOR).isEmpty(), "남의 작업은 보이지 않는다");
+        assertTrue(jobs.getOwned(TENANT, system.id(), JobActor.SYSTEM).isEmpty(), "시스템 작업은 누구에게도 보이지 않는다");
+        assertEquals(List.of(mine.id()), jobs.listOwned(TENANT, ACTOR, Optional.empty(), List.of(), 100).stream()
+                .map(Job::id).toList());
+        assertTrue(jobs.listOwned(TENANT, JobActor.SYSTEM, Optional.empty(), List.of(), 100).isEmpty());
+        assertEquals(3, jobs.list(TENANT, Optional.empty(), List.of(), 100).size(), "시스템용 목록은 테넌트 전체다");
     }
 
     // 감사 동작 문자열은 권한 문자열과 같은 형식이어야 한다(ADR-0003) — 그래야 권한과 감사가 어긋나지 않는다.
@@ -341,6 +428,16 @@ class JobServiceIT {
         try (Connection connection = dataSource.getConnection();
                 Statement statement = connection.createStatement()) {
             statement.executeUpdate("UPDATE platform.job SET lease_until = now() - interval '1 minute'"
+                    + " WHERE id = '" + id + "'");
+        }
+    }
+
+    /** 죽은 실행기가 attempt번째 시도를 쥐고 있다가 임대가 끝난 상황을 만든다. */
+    private void holdByDeadExecutor(String id, int attempt) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE platform.job SET state = 'running', attempt = " + attempt + ","
+                    + " started_at = now(), lease_owner = 'executor-dead', lease_until = now() - interval '1 minute'"
                     + " WHERE id = '" + id + "'");
         }
     }

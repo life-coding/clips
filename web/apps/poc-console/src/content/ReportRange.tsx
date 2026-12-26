@@ -61,8 +61,9 @@ export function ReportRange({ range, fallback, maxRange, onChange }: ReportRange
       )}
       {custom && (
         <CustomDays
-          // 기간이 바뀌면(뒤로 가기·프리셋) 칸을 그 기간으로 다시 채운다.
-          key={`${resolved.fromMs}-${resolved.toMs}`}
+          // 기간이 바뀌면(뒤로 가기·프리셋) 칸을 그 기간으로 다시 채운다. 열쇠는 기간 값 자체다 — 상대 기간을 지금 시각으로 푼 값으로
+          // 만들면 렌더(위젯 결과 도착)마다 바뀌어 치던 날짜가 지워진다.
+          key={range.kind === 'absolute' ? `${range.fromMs}-${range.toMs}` : `last-${range.text}`}
           from={dayInput(resolved.fromMs)}
           to={lastDayInput(resolved)}
           maxMs={maxRange === null ? null : relativeMs(maxRange)}

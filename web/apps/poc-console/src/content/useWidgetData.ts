@@ -90,6 +90,11 @@ export interface WidgetLoad {
   readonly data: WidgetData | null;
   readonly error: unknown;
   readonly loading: boolean;
+  /**
+   * `data`가 지금 조건(기간·장비·알약…)이 아니라 바로 앞 조건의 결과다 — 새 결과가 오는 중이다. 화면은 흐리게 그려
+   * 앞 기간·앞 장비의 숫자를 지금 값으로 읽지 않게 한다. 같은 조건의 주기 갱신 중에는 거짓이다.
+   */
+  readonly stale: boolean;
 }
 
 export interface WidgetDataInputs {
@@ -144,7 +149,7 @@ async function fetchMulti(inputs: WidgetDataInputs, range: ResolvedRange, signal
     typeNode: inputs.slot?.typeNode ?? null,
     inputPills: inputs.slot?.inputPills ?? {},
     inputParamFields: inputs.slot?.inputParamFields ?? {},
-    nowMs: Date.now(),
+    nowMs: sharedNow(),
     cacheKey: `${board.id}|${widget.id}|${JSON.stringify(state)}|${JSON.stringify(conditions.extra ?? [])}`,
   };
   const result = await runWithInterval(multi, signal, rowTrendInput);
@@ -284,6 +289,19 @@ async function fetchAlerts(source: ContentAlertsSource, inputs: WidgetDataInputs
   };
 }
 
+/**
+ * 상대 기간을 풀 "지금". 한 보드의 위젯·탭 머리 숫자는 거의 같은 순간에 읽기를 시작한다 — 각자 `Date.now()`로 풀면 from·to가
+ * ms 단위로 달라 같은 질의가 다른 요청이 되고 질의 줄(QueryQueue)의 "같은 질의 한 번"이 맞지 않는다. 그래서 처음 부른 시각을
+ * {@link SHARED_NOW_MS} 동안 함께 쓴다(값은 많아야 그만큼 늦다). 시계가 뒤로 가면(테스트의 가짜 시계) 새로 잡는다.
+ */
+export const SHARED_NOW_MS = 1_000;
+let sharedEpoch = Number.NEGATIVE_INFINITY;
+export function sharedNow(): number {
+  const now = Date.now();
+  if (now < sharedEpoch || now - sharedEpoch >= SHARED_NOW_MS) sharedEpoch = now;
+  return sharedEpoch;
+}
+
 /** 위젯 하나를 한 번 읽는다(훅 밖 — 보고서 골든 시험 `j40-report-goldens`가 화면과 같은 경로로 부른다). */
 export function loadWidgetData(inputs: WidgetDataInputs, signal: AbortSignal): Promise<WidgetData> {
   return load(inputs, signal);
@@ -291,7 +309,7 @@ export function loadWidgetData(inputs: WidgetDataInputs, signal: AbortSignal): P
 
 async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<WidgetData> {
   const { widget, board, conditions, queue, state, paramFields } = inputs;
-  const range = resolveRange(state.range, Date.now());
+  const range = resolveRange(state.range, sharedNow());
   switch (widget.source.kind) {
     case 'stats':
       return needsMulti(widget) ? fetchMulti(inputs, range, signal) : fetchStats(inputs, range, signal);
@@ -365,6 +383,7 @@ function remember(key: string, data: WidgetData): void {
 /** 테스트용: 기억을 비운다. */
 export function forgetWidgetData(): void {
   remembered.clear();
+  sharedEpoch = Number.NEGATIVE_INFINITY;
 }
 
 export function useWidgetData(inputs: WidgetDataInputs): WidgetLoad {
@@ -372,9 +391,10 @@ export function useWidgetData(inputs: WidgetDataInputs): WidgetLoad {
   // 자리 조건(보기 유형·알약, J16)이 바뀌면 다시 읽는다.
   const extraKey = JSON.stringify(inputs.conditions.extra ?? []);
   const memoryKey = `${inputs.board.id}|${inputs.widget.id}|${stateKey}|${extraKey}`;
-  const [load_, setLoad] = useState<WidgetLoad>(() => {
+  // `key` = 이 data를 읽은 조건(memoryKey). 지금 조건과 다르면 stale이다.
+  const [load_, setLoad] = useState<Omit<WidgetLoad, 'stale'> & { readonly key: string }>(() => {
     const cached = inputs.blocked ? null : recall(memoryKey);
-    return { data: cached, error: null, loading: !inputs.blocked };
+    return { data: cached, error: null, loading: !inputs.blocked, key: memoryKey };
   });
   const visible = usePageVisible();
   const latest = useRef(inputs);
@@ -382,9 +402,12 @@ export function useWidgetData(inputs: WidgetDataInputs): WidgetLoad {
 
   useEffect(() => {
     if (inputs.blocked) {
-      setLoad({ data: null, error: null, loading: false });
+      setLoad({ data: null, error: null, loading: false, key: memoryKey });
       return undefined;
     }
+    // 조건이 바뀌었는데 그 조건의 기억이 있으면 바로 그린다(앞 조건의 값 대신).
+    const cached = recall(memoryKey);
+    if (cached !== null) setLoad((current) => (current.key === memoryKey ? current : { data: cached, error: null, loading: true, key: memoryKey }));
     // 탭이 숨겨져 있으면 아무것도 보내지 않는다(SC-N3). 다시 보이면 이 effect가 다시 돌아 곧바로 읽는다.
     if (!visible) return undefined;
     const controller = new AbortController();
@@ -396,11 +419,11 @@ export function useWidgetData(inputs: WidgetDataInputs): WidgetLoad {
         const data = await load(latest.current, controller.signal);
         if (controller.signal.aborted) return;
         remember(memoryKey, data);
-        setLoad({ data, error: null, loading: false });
+        setLoad({ data, error: null, loading: false, key: memoryKey });
       } catch (cause) {
         if (controller.signal.aborted || isAbortError(cause)) return;
         // 실패해도 앞서 받은 값은 지운다 — 끊긴 지표의 마지막 값을 계속 그리지 않는다(web/README.md §4).
-        setLoad({ data: null, error: cause, loading: false });
+        setLoad({ data: null, error: cause, loading: false, key: memoryKey });
       }
       const seconds = latest.current.refreshSeconds;
       if (seconds > 0 && !controller.signal.aborted) timer = setTimeout(() => void tick(), seconds * 1000);
@@ -414,7 +437,8 @@ export function useWidgetData(inputs: WidgetDataInputs): WidgetLoad {
     // 조건(주소 상태)·위젯·새로 고침 요청·보임이 바뀔 때만 다시 시작한다. 나머지 입력은 latest로 읽는다.
   }, [inputs.widget.id, inputs.board.id, stateKey, extraKey, memoryKey, inputs.blocked, inputs.reloadToken, inputs.retryToken, visible]);
 
-  return load_;
+  const { key, ...rest } = load_;
+  return { ...rest, stale: rest.data !== null && key !== memoryKey };
 }
 
 /** 시계열 버킷 길이(ms). 간격을 모르면 1분. */

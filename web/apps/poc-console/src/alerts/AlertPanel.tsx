@@ -479,6 +479,9 @@ function EvidenceRows({ detail, limit, onAll }: { readonly detail: AlertDetail; 
   const rows = useAsync<readonly LogRow[]>(key, async (signal) => {
     const latest = search(evidenceFilter, range, { limit }, signal);
     if (context === null) return latest;
+    // 아래 질의를 기다리는 동안 패널을 닫으면(끊김) 이 약속이 먼저 거절된다. 끝에서 await하기 전이라 처리 안 된 거절로 남지
+    // 않게 표시만 해 둔다 — 실패는 아래 `await latest`가 그대로 받는다.
+    latest.catch(() => undefined);
     // 맥락 조건(대상 + 묶음 키, 룰 조건 없이)의 처분별 건수 → 가장 드문 처분의 줄을 먼저.
     const counts = await stats(context, range, { kind: 'group_by', fields: ['action'], metrics: [{ op: 'count', alias: 'n' }], limit: 10 }, signal);
     const order = rareFirst(new Map(counts.map((row) => [String(row['action'] ?? ''), Number(row['n'] ?? 0)] as const)));

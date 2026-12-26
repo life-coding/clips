@@ -140,7 +140,7 @@ final class SegmentScanner {
                     return quick;
                 }
             }
-            return scan(file, ref.segmentPath());
+            return scan(file, ref.segmentPath(), ref.baseOffset());
         } catch (IOException e) {
             throw new IOException("세그먼트 %s 스캔 실패: %s".formatted(ref.segmentPath(), e.getMessage()), e);
         }
@@ -149,9 +149,11 @@ final class SegmentScanner {
     /**
      * {@code .seg}를 앞에서부터 따라가며 논리적 끝을 찾는다 (§6 3번).
      *
-     * @throws IOException 읽기 실패 또는 세그먼트 헤더 손상. 블록 손상은 {@link Scan#corrupt}로 보고한다
+     * @param nameBase 파일 이름의 {@code base_offset}. 헤더와 다르면 거부한다 — 이어 쓸 offset을 정할 수 없다(§6 3번)
+     * @throws IOException 읽기 실패, 세그먼트 헤더 손상, 헤더 {@code base_offset}이 파일 이름과 다름. 블록 손상은
+     *     {@link Scan#corrupt}로 보고한다
      */
-    Scan scan(FileChannel file, Path path) throws IOException {
+    Scan scan(FileChannel file, Path path, long nameBase) throws IOException {
         long fileSize = file.size();
         segHeaderBuf.clear();
         readFully(file, segHeaderBuf, 0);
@@ -160,6 +162,10 @@ final class SegmentScanner {
         if (!SegmentFormat.validWriteAlign(scan.header.writeAlignBytes())) {
             throw new JournalFormatException(
                     "세그먼트 %s: write_align_bytes=%d가 유효하지 않다".formatted(path, scan.header.writeAlignBytes()));
+        }
+        if (scan.header.baseOffset() != nameBase) {
+            throw new JournalFormatException("세그먼트 %s: 헤더 base_offset %s가 파일 이름의 %s와 다르다".formatted(
+                    path, Long.toUnsignedString(scan.header.baseOffset()), Long.toUnsignedString(nameBase)));
         }
         scan.nextOffset = scan.header.baseOffset();
         scan.validEnd = SegmentFormat.SEGMENT_HEADER_LEN;
@@ -170,6 +176,12 @@ final class SegmentScanner {
         long pos = SegmentFormat.SEGMENT_HEADER_LEN;
         while (true) {
             Step step = at(file, fileSize, pos, align, payloadLimit);
+            if (step.marker == EndMarker.BLOCK && step.header.firstOffset() != scan.nextOffset) {
+                // 블록 자체는 온전한데 offset이 이어지지 않는다. 꼬리를 잘라 이어 쓴 뒤 다시 죽으면 잘라낸 뒤의 옛 블록이 다시
+                // 보일 수 있다. 받아들이면 offset이 겹치거나 빈다 — 손상으로 보고 여기서 끊는다(§6 3번).
+                step = Step.corrupt("위치 %d 블록의 first_offset %s가 기대한 %s와 이어지지 않는다".formatted(pos,
+                        Long.toUnsignedString(step.header.firstOffset()), Long.toUnsignedString(scan.nextOffset)));
+            }
             if (step.marker != EndMarker.BLOCK) {
                 if (step.marker == EndMarker.SEALED) {
                     scan.sealed = true;

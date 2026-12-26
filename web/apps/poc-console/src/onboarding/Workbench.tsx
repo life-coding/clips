@@ -60,6 +60,7 @@ import {
   ToolbarSlot,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
+import { useSessionState } from '../alerts/data.ts';
 import { HelpIcon } from './HelpIcon.tsx';
 import { MappingEditor } from './MappingEditor.tsx';
 import { QuarantinePanel } from './QuarantinePanel.tsx';
@@ -96,6 +97,10 @@ const REJECTION_TEXT: Record<SampleRejection, string> = {
 
 export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
   const candidateId = subject.kind === 'candidate' ? subject.candidateId : undefined;
+  // 제안·미리보기·저장·적용·되돌리기·재처리는 모두 `change`가 있어야 한다(server가 403). 읽기 관리자에게는 단추를 끄고 이유를 적는다.
+  // 세션을 읽는 중이거나 못 읽었으면 끄지 않는다 — 막는 것은 server이고, 일반 관리자의 단추가 잠깐 꺼졌다 켜지지 않게.
+  const session = useSessionState();
+  const canChange = session.status !== 'ok' || session.session.permissions.includes('change');
   const [paused, setPaused] = useState(false);
   // 로그 유형 화면에서는 미등록 스트림을 열지 않는다(식별되는 로그는 미등록으로 오지 않는다).
   const stream = useUnmatchedStream(candidateId, paused, subject.kind === 'candidate');
@@ -325,7 +330,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
   const conflict = actionError instanceof ApiError && actionError.status === 409;
   const errors = errorCount(issues);
   const previewSamples = previewSet(selected, buffered, PREVIEW_SAMPLE_LIMIT);
-  const canApply = logTypeId !== null && draft !== null && !dirty && errors === 0 && !pending && busy === null;
+  const canApply = canChange && logTypeId !== null && draft !== null && !dirty && errors === 0 && !pending && busy === null;
 
   return (
     <Page
@@ -339,6 +344,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
               로그 유형 {logTypeId} 열기
             </a>
           )}
+          {!canChange && <span className="acc-readonly">읽기 관리자 — 보기만. 제안·미리보기·저장·적용·되돌리기·격리분 재처리는 일반 관리자 이상이다.</span>}
         </ToolbarSlot>
       }
     >
@@ -399,6 +405,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
           {candidate.data !== null && candidateId !== undefined && (
             <QuarantinePanel
               candidate={candidate.data}
+              canChange={canChange}
               onReload={reloadCandidate}
               renderSamples={(samples, empty) => (
                 <SampleTable samples={samples} selectedIds={new Set(selected.map((sample) => sample.id))} onToggle={onToggleSample} empty={empty} />
@@ -407,7 +414,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
           )}
         </>
       ) : subject.kind === 'paste' ? (
-        <PastePanel busy={busy === 'paste'} split={pasted?.split ?? null} detectedFormat={pasted?.suggestion.detected_format ?? null} onSubmit={(request) => void onPaste(request)} />
+        <PastePanel canChange={canChange} busy={busy === 'paste'} split={pasted?.split ?? null} detectedFormat={pasted?.suggestion.detected_format ?? null} onSubmit={(request) => void onPaste(request)} />
       ) : (
         <Card title="로그 유형" span={12}>
           {detail.error !== null && <ProblemView error={detail.error} />}
@@ -437,7 +444,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
         }
         actions={
           subject.kind === 'candidate' ? (
-            <Button onClick={() => void onSuggest()} disabled={busy !== null || (selected.length === 0 && buffered.length === 0)}>
+            <Button onClick={() => void onSuggest()} disabled={!canChange || busy !== null || (selected.length === 0 && buffered.length === 0)} title={canChange ? undefined : '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)'}>
               {busy === 'suggest' ? '제안 받는 중' : suggestion === null ? '매핑 제안 받기' : '다시 제안'}
             </Button>
           ) : undefined
@@ -492,6 +499,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
           preview={preview}
           sampleCount={previewSamples.length}
           busy={busy === 'preview'}
+          canChange={canChange}
           onRun={() => void runPreview(mapping, previewSamples)}
         />
       )}
@@ -507,14 +515,14 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
               메모
               <input className="ds-input ob-input--md" value={comment} maxLength={512} onChange={(event) => setComment(event.target.value)} />
             </label>
-            <Button onClick={() => void onSave()} disabled={busy !== null || displayName.trim() === ''}>
+            <Button onClick={() => void onSave()} disabled={!canChange || busy !== null || displayName.trim() === ''} title={canChange ? undefined : '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)'}>
               {busy === 'save' ? '저장 중' : '초안 저장'}
             </Button>
             <Button
               variant="secondary"
               onClick={() => draft !== null && void onActivate(draft.version)}
               disabled={!canApply}
-              title={errors > 0 ? `오류 ${errors}건을 고쳐야 적용할 수 있다` : dirty ? '먼저 초안을 저장한다' : undefined}
+              title={!canChange ? '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)' : errors > 0 ? `오류 ${errors}건을 고쳐야 적용할 수 있다` : dirty ? '먼저 초안을 저장한다' : undefined}
             >
               {busy === 'apply' ? '적용 요청 중' : '적용'}
             </Button>
@@ -556,7 +564,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
             {(versions.data?.versions ?? [])
               .filter((version) => version.state === 'inactive')
               .map((version) => (
-                <Button key={version.version} variant="secondary" disabled={busy !== null || pending} onClick={() => void onActivate(version.version)}>
+                <Button key={version.version} variant="secondary" disabled={!canChange || busy !== null || pending} title={canChange ? undefined : '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)'} onClick={() => void onActivate(version.version)}>
                   v{version.version}로 되돌리기
                 </Button>
               ))}
@@ -630,7 +638,7 @@ function SampleTable({
   );
 }
 
-function PreviewCard({ preview, sampleCount, busy, onRun }: { readonly preview: PreviewResponse | null; readonly sampleCount: number; readonly busy: boolean; readonly onRun: () => void }) {
+function PreviewCard({ preview, sampleCount, busy, canChange, onRun }: { readonly preview: PreviewResponse | null; readonly sampleCount: number; readonly busy: boolean; readonly canChange: boolean; readonly onRun: () => void }) {
   const summary = preview?.summary;
   return (
     <Card
@@ -638,7 +646,7 @@ function PreviewCard({ preview, sampleCount, busy, onRun }: { readonly preview: 
       span={12}
       meta={preview === null ? `대상 ${sampleCount}건` : `${formatTimestamp(preview.evaluated_at)} · ${summary?.total ?? 0}건`}
       actions={
-        <Button onClick={onRun} disabled={busy || sampleCount === 0}>
+        <Button onClick={onRun} disabled={!canChange || busy || sampleCount === 0} title={canChange ? undefined : '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)'}>
           {busy ? '실행 중' : '미리보기 실행'}
         </Button>
       }
