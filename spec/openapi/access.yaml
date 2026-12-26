@@ -51,7 +51,9 @@ info:
     5. 성공: `200` + `Set-Cookie` + `SessionInfo`. `must_change_password`면 `PUT /api/v1/session/password`·`GET`·`DELETE /api/v1/session` 말고는
        모두 `403 common.password-change-required`다(AC-R3).
 
-    로그인 시도·실패·잠금은 **감사에 남기지 않는다**(AC-D4). 계정의 `last_login_at`·`last_login_ip`·`failed_count`로 본다.
+    로그인 **성공·실패는 감사에 남는다**(`platform:session:login`, access.md §4.4.2 "로그인 감사", AC-D18). 성공 감사는 세션 만들기와, 실패 감사는
+    실패 세기와 같은 트랜잭션이다 — 감사를 남기지 못하면 `503`이다. 없는 ID로 실패하면 입력한 ID는 감사에 남기지 않는다. 속도 제한(`429`)에
+    막힌 시도는 남기지 않는다. 응답은 여전히 하나로 같다(AC-N6). 계정의 `last_login_at`·`last_login_ip`·`failed_count`는 요약 표시로 그대로다.
 
     # 비밀값
 
@@ -65,8 +67,9 @@ info:
     | 계정 추가·변경·비활성화·비밀번호 재설정·잠금 해제·세션 끊기·벽걸이 세션 발급, root 복구 명령 | `platform:user:manage` (전후. 비밀번호는 가림) |
     | 내 비밀번호 변경 | `platform:user:password` (칸 이름만) |
     | 보안 정책·감사 보관 기간 변경 | `platform:security:write` (전후) |
+    | 로그인 성공·실패 (`POST /api/v1/session`) | `platform:session:login` (전후 없음 — 위 "로그인", AC-D18) |
 
-    로그인·로그아웃·조회는 남기지 않는다(AC-D4). 설정 변경과 감사는 같은 트랜잭션이다 — 감사를 남기지 못하면 변경도 하지 않고 `503`(AC-N10·AC-D13).
+    로그아웃·조회는 남기지 않는다(AC-D4). 설정 변경과 감사는 같은 트랜잭션이다 — 감사를 남기지 못하면 변경도 하지 않고 `503`(AC-N10·AC-D13).
 
     # 권한 표기
 

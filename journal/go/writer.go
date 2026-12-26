@@ -62,9 +62,20 @@ type StreamWriter struct {
 	// 끼어들면 AppendBatch의 offset이 연속이 아니게 된다. commit·지표·보관은 이것을 잡지 않으므로 막히지 않는다.
 	appendMu sync.Mutex
 
+	// retentionMu는 주기 보관(RunRetention)끼리, 그리고 Close와 줄 세운다. 잠금 순서는 retentionMu → mu다. 주기 보관은
+	// spill 복사 동안 mu를 놓으므로(spillSegmentUnlocked) 두 보관이 같은 세그먼트를 같이 옮기거나, Close가 writer 잠금을
+	// 푼 뒤에 옮기기를 마치지 않게 한다. append 경로(ensureSpaceLocked)는 이것을 잡지 않는다.
+	retentionMu sync.Mutex
+
 	// mu가 아래 전부를 보호한다. 보관 고루틴과 호출자 고루틴이 같이 들어온다.
 	mu     sync.Mutex
 	closed bool
+
+	// spilling·spillingBase는 주기 보관이 mu를 놓고 복사 중인 세그먼트다. spillCancelled는 그 사이 그 세그먼트가
+	// 지워졌다는 뜻이다(append 경로의 보관·보류 해제가 지웠다) — 복사본을 공개하지 않고 버린다.
+	spilling       bool
+	spillingBase   uint64
+	spillCancelled bool
 
 	seg   *segmentFile
 	index *indexWriter
@@ -182,13 +193,13 @@ func OpenWriter(cfg Config) (w *StreamWriter, err error) {
 
 	logger := cfg.Logger.With("stream", cfg.Stream)
 	w = &StreamWriter{
-		lock:       lock,
-		cfg:        cfg,
-		lay:        lay,
-		offsets:    offsetStore{lay: lay},
-		log:        logger,
-		warner:     slogWarner{log: logger},
-		summaries:  make(map[uint64]segmentSummary),
+		lock:        lock,
+		cfg:         cfg,
+		lay:         lay,
+		offsets:     offsetStore{lay: lay},
+		log:         logger,
+		warner:      slogWarner{log: logger},
+		summaries:   make(map[uint64]segmentSummary),
 		stopCh:      make(chan struct{}),
 		doneCh:      make(chan struct{}),
 		flushDoneCh: make(chan struct{}),
@@ -232,16 +243,25 @@ func (w *StreamWriter) recoverAndOpen() error {
 	}
 	// 지속 위치를 잃었는지는 복구가 head를 건드리기 전에 본다(segment-format.md §9.2): 세대는 있는데 head가 없다.
 	// writer는 열 때마다 head를 쓰므로, 이것은 앞 writer의 head를 잃었다는 뜻이다(tmpfs가 비었다, 모드를 바꾸며 head를 옮기지 않았다).
-	_, headFound, headErr := w.offsets.readHead()
+	prevHead, headFound, headErr := w.offsets.readHead()
 	lost := headErr == nil && !headFound && generationExists(w.lay)
 
 	recovery, err := recoverStream(w.lay, opts, w.warner)
 	if err != nil {
 		return err
 	}
+	// 복구가 head보다 앞에서 잘랐다: 지속된 블록이 손상돼 지속된 레코드를 버렸다(segment-format.md §6 9번). 잘라낸 구간의
+	// offset이 새 레코드에 다시 붙는데, reader는 손상 블록만 건너뛰고 그 뒤 블록을 이미 넘겼을 수 있다. 세대가 같으면 저장소가
+	// 새 레코드를 이미 저장한 것으로 거른다.
+	durableCut := headErr == nil && headFound && prevHead.NextOffset > recovery.nextOffset
+	if durableCut {
+		w.log.Warn("복구가 지속된 위치(head)보다 앞에서 잘랐다. 새 세대로 연다",
+			"head_next_offset", prevHead.NextOffset, "recovered_next_offset", recovery.nextOffset)
+	}
 	// 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 소비자가 멱등 키 (stream, generation, offset)로
-	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7). 지속 위치를 잃었으면 새 세대다(§9.2 2번).
-	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, lost, w.cfg.GenerationRand, w.log.Warn)
+	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7). 지속 위치를 잃었거나(§9.2 2번) 복구가 head보다 앞에서
+	// 잘랐으면(§6 9번) 새 세대다.
+	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, lost || durableCut, w.cfg.GenerationRand, w.log.Warn)
 	if err != nil {
 		return err
 	}
@@ -350,7 +370,9 @@ func (w *StreamWriter) reconcileDurablePositions() error {
 			return err
 		}
 	}
-	return nil
+	// 사본도 같이 되돌린다(segment-format.md §9.1 "사본은 원본과 같거나 뒤처진다"). 원본만 되돌리면 tmpfs를 한 번 더 잃었을 때
+	// 앞선 사본이 되살아나, 되돌린 뒤 같은 offset으로 새로 쓰인 구간을 소비자가 조용히 건너뛴다. 원본을 먼저 바꿨다.
+	return w.offsets.rewindConsumerCopies(w.nextOffset, w.nowUS(), w.log.Warn)
 }
 
 // createSegmentLocked은 baseOffset으로 시작하는 세그먼트와 색인을 만든다.
@@ -498,9 +520,15 @@ func (w *StreamWriter) appendBytesLocked(rec []byte, eventTimeUS int64) (uint64,
 	w.stats.appendedBytes += uint64(need)
 
 	// 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
+	//
+	// 여기서 실패해도 **이 레코드는 성공이다**: 이미 offset을 받아 블록 버퍼에 들어 있고, 실패한 내보내기는 버퍼를 그대로
+	// 둔다. 오류를 돌려주면 호출자는 offset을 받지 않은 것으로 보고(Writer.Append 계약) 다시 넣어 같은 레코드가 두 번
+	// 저장된다. 실패는 다음 호출이 보고한다 — 블록이 이미 목표 크기라 다음 append가 넣기 전에 다시 내보내고, Commit도
+	// 먼저 내보낸다.
 	if len(w.blockBuf) >= w.cfg.BlockBytes {
 		if err := w.flushBlockLocked(); err != nil {
-			return offset, err
+			w.log.Warn("레코드를 넣은 뒤 블록 내보내기가 실패했다. 다음 append·commit이 다시 시도한다",
+				"offset", offset, "error", err)
 		}
 	}
 	// 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져
@@ -851,6 +879,11 @@ func (w *StreamWriter) Close() error {
 	close(w.stopCh)
 	<-w.doneCh
 	<-w.flushDoneCh
+
+	// 다른 고루틴의 RunRetention이 mu를 놓고 spill 복사 중이면 끝나기를 기다린다. 파일을 닫고 writer 잠금을 푼 뒤에
+	// 옮기기를 마치면 다음 writer와 겹친다.
+	w.retentionMu.Lock()
+	defer w.retentionMu.Unlock()
 
 	w.mu.Lock()
 	defer w.mu.Unlock()

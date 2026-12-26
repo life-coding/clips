@@ -1,8 +1,8 @@
 /**
  * 로그 유형 등록 API의 목 라우팅 (spec/openapi/log-onboarding.yaml, 초안).
  *
- * 권한: 실제 server는 수신 설정 관리자만 연다(결정 필요 D6). 목은 개발 편의를 위해 검사하지 않는다 —
- * `403` 화면은 테스트가 응답을 흉내 내 확인한다.
+ * 권한: 바꾸는 요청(GET 말고 전부 — 제안·미리보기 포함)은 change 권한이 있어야 한다. 검사는 server.ts `changeTarget`이
+ * 이 경로에 오기 전에 한다(실제 server의 x-permission `ingest:config:write`와 같게).
  */
 import { badRequest } from '../problems.ts';
 import { OCSF_CATALOG } from './ocsf-catalog.ts';

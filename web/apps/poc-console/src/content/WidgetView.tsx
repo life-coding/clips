@@ -7,7 +7,7 @@
  * - 모르는 `viz.kind` → "이 콘솔이 그릴 수 없는 위젯" 자리만(README §8).
  * - 화면이 꺼짐(SC-D4)·필수 인자 없음 → 화면(BoardPage)이 위젯 대신 안내를 둔다.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   readViz,
   type ContentBoard,
@@ -202,7 +202,28 @@ function deriveOf(viz: Viz): DeriveSpec | undefined {
   return viz.kind === 'stat' || viz.kind === 'line' ? (viz.derive as DeriveSpec | undefined) : undefined;
 }
 
-export function WidgetView(props: WidgetViewProps) {
+/** 격자가 렌더마다 새로 만드는 값(배열·객체)은 내용으로 견준다. 나머지는 같은 참조여야 같다. */
+const CONTENT_PROPS: ReadonlySet<keyof WidgetViewProps> = new Set(['extra', 'slot', 'scopeNotes', 'viewTypeCodes']);
+
+/**
+ * 카드 하나가 결과를 받으면 화면(기준 시각)이 다시 그려진다. 그때 입력이 같은 다른 카드는 다시 그리지 않는다 —
+ * 큰 보드에서 갱신마다 표·차트 전체를 다시 그리지 않게(첫 적재가 카드 수의 제곱 번 렌더가 되지 않게).
+ */
+export function sameWidgetProps(before: WidgetViewProps, after: WidgetViewProps): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)] as (keyof WidgetViewProps)[]);
+  for (const key of keys) {
+    const a = before[key];
+    const b = after[key];
+    if (Object.is(a, b)) continue;
+    if (CONTENT_PROPS.has(key) && JSON.stringify(a) === JSON.stringify(b)) continue;
+    return false;
+  }
+  return true;
+}
+
+export const WidgetView = memo(WidgetViewCard, sameWidgetProps);
+
+function WidgetViewCard(props: WidgetViewProps) {
   const { widget, item, board, state, blocked, queue, labeler, boardTitles, reloadToken, onDrill, onFetched } = props;
   const extra = props.extra;
   const extraKey = JSON.stringify(extra ?? []);
@@ -412,7 +433,7 @@ export function WidgetView(props: WidgetViewProps) {
               onChange={(value) => setMeasureIndex(Number(value))}
             />
           )}
-          {load.loading && load.data !== null && <span className="cb-widget__refreshing" role="status" aria-label="다시 읽는 중" />}
+          {load.loading && load.data !== null && <span className="cb-widget__refreshing" role="status" aria-label={load.stale ? '바뀐 조건으로 읽는 중' : '다시 읽는 중'} />}
           {chartish && load.data !== null && (
             <CardMenu
               label={`${widget.title} 메뉴`}
@@ -427,7 +448,10 @@ export function WidgetView(props: WidgetViewProps) {
           {widget.question}
         </p>
       )}
-      <div className="cb-widget__body">
+      <div
+        className={`cb-widget__body${load.stale ? ' cb-widget__body--stale' : ''}`}
+        {...(load.stale ? { 'aria-busy': true, title: '앞 조건의 값이다 — 바뀐 조건으로 읽는 중' } : {})}
+      >
         {viz === null ? (
           <div className="cb-placeholder">이 콘솔이 그릴 수 없는 위젯이다 ({String(widget.viz['kind']).slice(0, 32)})</div>
         ) : unavailable ? (

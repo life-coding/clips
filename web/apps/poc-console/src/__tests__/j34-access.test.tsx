@@ -305,7 +305,9 @@ describe('규칙 (access/model.ts)', () => {
     expect(resolveAuthBypass({ DEV: true })).toBe(true);
     expect(resolveAuthBypass({ DEV: false })).toBe(false);
     expect(resolveAuthBypass({ DEV: true, VITE_AUTH_BYPASS: '0' })).toBe(false);
-    expect(resolveAuthBypass({ DEV: false, VITE_AUTH_BYPASS: 'true' })).toBe(true);
+    // 출시 빌드(DEV 아님)는 켠 값이 남아 있어도 끈다(FX7).
+    expect(resolveAuthBypass({ DEV: false, VITE_AUTH_BYPASS: 'true' })).toBe(false);
+    expect(resolveAuthBypass({ VITE_AUTH_BYPASS: '1' })).toBe(false);
   });
 
   it('문 고르기: 세션 → 메인(변경 필요면 비밀번호), 401 → 로그인, 그 밖 → 우회면 메인', () => {

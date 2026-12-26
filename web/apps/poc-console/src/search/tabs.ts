@@ -16,6 +16,7 @@
  */
 import type { TimeRange } from '@web/api-client';
 import { formatRangeEnd, formatSpan } from '@web/design-system';
+import { TABS_BASE_KEY, onSearchOwnerChange, ownedKey } from './owner.ts';
 import { parseState, serializeState, type SearchState } from './state.ts';
 
 /** 열 수 있는 탭 수. 탭마다 화면·요청을 들 수 있어 상한을 둔다. */
@@ -25,7 +26,8 @@ export const RESULT_CACHE_TABS = 5;
 /** 탭 이름 상한(글자). */
 export const MAX_TAB_TITLE = 64;
 /** 저장 키. */
-export const TABS_STORAGE_KEY = 'console.search.tabs';
+/** 기본 열쇠. 로그인한 뒤에는 사용자마다 다른 열쇠를 쓴다(owner.ts). */
+export const TABS_STORAGE_KEY = TABS_BASE_KEY;
 /** 저장 형식 버전. */
 const STORAGE_VERSION = 1;
 /** 저장된 JSON 크기 상한. 탭 20개 × URL 상태 상한보다 넉넉하고, 깨진 값으로 큰 파싱을 하지 않게 막는다. */
@@ -298,6 +300,10 @@ export function deserializeTabs(text: string | null): TabsModel | null {
 
 /** 저장소를 쓸 수 없을 때의 자리. 같은 페이지 안에서는 화면을 옮겨 다녀도 탭이 남는다. */
 let memory: string | null = null;
+// 사용자가 바뀌면 앞 사용자의 메모리 사본을 버린다.
+onSearchOwnerChange(() => {
+  memory = null;
+});
 
 function storage(): Storage | null {
   try {
@@ -313,7 +319,7 @@ export function loadTabs(): TabsModel | null {
   const store = storage();
   let text = memory;
   try {
-    text = store?.getItem(TABS_STORAGE_KEY) ?? memory;
+    text = store?.getItem(ownedKey(TABS_STORAGE_KEY)) ?? memory;
   } catch {
     // 읽을 수 없으면 메모리 값을 쓴다.
   }
@@ -324,7 +330,7 @@ export function saveTabs(model: TabsModel): void {
   const text = serializeTabs(model);
   memory = text;
   try {
-    storage()?.setItem(TABS_STORAGE_KEY, text);
+    storage()?.setItem(ownedKey(TABS_STORAGE_KEY), text);
   } catch {
     // 저장소가 가득 찼거나 막혔다. 이번 페이지 안에서는 메모리 값으로 이어 간다.
   }
@@ -334,7 +340,7 @@ export function saveTabs(model: TabsModel): void {
 export function clearStoredTabs(): void {
   memory = null;
   try {
-    storage()?.removeItem(TABS_STORAGE_KEY);
+    storage()?.removeItem(ownedKey(TABS_STORAGE_KEY));
   } catch {
     // 지울 수 없으면 그대로 둔다.
   }
