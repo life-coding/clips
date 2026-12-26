@@ -84,6 +84,7 @@ final class Problems {
         // 내보내기·작업 (S19 계약). 상태 코드는 data-query.yaml·jobs.yaml이 정한 것이다.
         registry.put("urn:problem:logs.export.too-large", new Entry(422, "내보낼 크기가 상한을 넘는다"));
         registry.put("urn:problem:logs.export.out-of-retention", new Entry(422, "요청 기간이 보관 기간 밖이다"));
+        registry.put("urn:problem:logs.export.unsupported-target", new Entry(422, "내보낼 수 없는 대상이다"));
         registry.put("urn:problem:logs.export.not-ready", new Entry(409, "아직 끝나지 않았다"));
         registry.put("urn:problem:logs.export.expired", new Entry(410, "보관 기간이 지나 파일이 없다"));
         registry.put("urn:problem:platform.job.already-finished", new Entry(409, "이미 끝난 작업이다"));

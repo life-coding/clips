@@ -28,6 +28,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
     ('clips_h38'), -- H38. 보고서(app-visibility-report 통합 테스트가 visibility·platform·data 스키마를 지우고 만든다)
     ('clips_h39'), -- H39. 장비 끊김 기록(data-ingest-config DeviceOutagesIT가 device·data 스키마를 지우고 만든다)
     ('clips_i'),  -- I. bench
+    ('clips_p1'), -- P1. 작업 실행(platform-job 통합 테스트가 platform 스키마를 지우고 만든다)
     ('clips_op2'), -- OP2. 설정 백업·복원 왕복(bootstrap BackupRoundTripIT가 platform·data·device·visibility 스키마를 지우고 두 번 띄운다)
     ('clips_p3'), -- P3. 계정·세션(platform-iam·bootstrap AccessHttpIT가 platform·data·device 스키마를 지우고 만든다)
     ('clips_p4'), -- P4. 감사 본체·조회(bootstrap AuditHttpIT가 platform·data·device·visibility 스키마를 지우고 만든다 — ClickHouse에도 같은 이름)
@@ -68,6 +69,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
 \connect clips_h39
 \i /opt/clips/sql/schemas.sql
 \connect clips_i
+\i /opt/clips/sql/schemas.sql
+\connect clips_p1
 \i /opt/clips/sql/schemas.sql
 \connect clips_op2
 \i /opt/clips/sql/schemas.sql

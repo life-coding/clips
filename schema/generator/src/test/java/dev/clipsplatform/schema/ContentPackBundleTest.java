@@ -56,10 +56,9 @@ class ContentPackBundleTest {
                     + "#" + menu.path("tab").asText());
         });
         // type-tabs T3(J39): 네 구역 모두 탭 보드 — 구역#순서#탭. Analysis의 통합 탭은 내장 조사 화면이라 콘텐츠 보드가 없다(T5).
-        // 대상 조사(analysis.target)는 개체 ip의 전체 화면, 공격 상세·차단 vs 탐지만은 이동 전용, entity.*는 옆 패널이라 메뉴가 없다(V20).
+        // 대상 조사(analysis.target)는 개체 ip의 전체 화면, 공격 상세는 이동 전용, entity.*는 옆 패널이라 메뉴가 없다(V20).
         assertEquals(new TreeMap<>(Map.ofEntries(
                 Map.entry("analysis.attack_detail", "-"),
-                Map.entry("analysis.ips_block_detect", "-"),
                 Map.entry("analysis.firewall", "analysis#15#firewall"), // A27 트래픽 분석(방화벽 탭 기본 보드)
                 Map.entry("analysis.audit", "analysis#20#firewall"), // A23 VPN·관리자 감사
                 Map.entry("analysis.ips", "analysis#30#ips"), // A27 빈 탭 채우기
@@ -127,10 +126,8 @@ class ContentPackBundleTest {
                     assertFalse(widgets.contains(ddos), id + ": " + ddos);
                 }
             }
-            // H37: Dashboard 유형 탭에는 수신 끊긴 장비가 있다 — 화면이 보드 유형을 device_type_code로 넘겨 그 유형 장비만 보인다.
-            if (id.startsWith("dashboard.")) {
-                assertTrue(widgets.contains("dashboard.disconnected_devices"), id + ": 끊긴 장비");
-            }
+            // FX8(사용자 결정 2026-12-26): 수신이 끊긴 장비는 통합 탭에만 — 유형 탭은 그 유형 고유 위젯으로 채운다(T4).
+            assertFalse(widgets.contains("dashboard.disconnected_devices"), id + ": 유형 탭에 끊긴 장비");
         }
         // A25 중복 정리: Dashboard 탭과 보안 관제의 같은 탭이 함께 쓰는 위젯은 하나뿐이다 — 유형 탭은 주 추이,
         // 통합은 고위험 건수(대시보드 24h 요약 · 관제 1h 감시로 묻는 기간이 다르다).
@@ -146,16 +143,12 @@ class ContentPackBundleTest {
             }
             assertEquals(sharedOk.containsKey(tab) ? Set.of(sharedOk.get(tab)) : Set.of(), shared, tab);
         }
-        // 공통 틀(출발 국가)은 Dashboard 모든 탭의 같은 자리에 남는다.
-        Set<String> slots = new TreeSet<>();
-        for (String tab : List.of("overview", "firewall", "ips", "ddos")) {
-            boards.get("dashboard." + tab).path("layout").path("items").forEach(i -> {
-                if ("dashboard.top_src_countries".equals(i.path("widget").asText())) {
-                    slots.add(i.path("x").asInt() + "," + i.path("y").asInt() + "," + i.path("w").asInt());
-                }
-            });
+        // FX8(T4): 공통 틀(출발 국가·끊긴 장비·요일×시간 등)은 Dashboard 통합 탭에만 — 유형 탭에 다시 두지 않는다.
+        for (String w : widgetsOf(boards.get("dashboard.overview"))) {
+            for (String tab : List.of("firewall", "ips", "ddos")) {
+                assertFalse(widgetsOf(boards.get("dashboard." + tab)).contains(w), "dashboard." + tab + ": 통합 탭 위젯 " + w);
+            }
         }
-        assertEquals(Set.of("0,7,4"), slots);
         // H37: Dashboard 모든 탭에 빈칸이 없다 — 카드가 있는 줄은 12칸이 다 찬다(사용자는 빈자리에 민감하다).
         // 숨을 수 있는 띠(hide_when_empty)는 혼자 한 줄이라 숨으면 줄이 접힌다(격자 줄 높이 auto). 끊긴 장비는 타일 줄 오른쪽 끝.
         for (String tab : List.of("overview", "firewall", "ips", "ddos")) {

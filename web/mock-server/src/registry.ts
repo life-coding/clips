@@ -182,6 +182,8 @@ interface ReceiveSeed {
   readonly eps: number | null;
   readonly lastAgoMs: number | null;
   readonly lastDateAgoDays: number | null;
+  /** 평소 간격으로 배운 끊김 기준(초, 알람과 같은 문턱 — device-registry.yaml "끊김 기준"). 없으면 기본 기준. */
+  readonly staleAfterSeconds?: number;
 }
 
 export class DeviceRegistry {
@@ -211,7 +213,8 @@ export class DeviceRegistry {
       ],
       [
         { name: 'hq-ips-01', device_type_code: 5, ident_mode: 'ip', match: { source_ips: ['10.10.0.21'] } },
-        { eps: 212.3, lastAgoMs: 2000, lastDateAgoDays: 0 },
+        // 학습한 장비 — 평소 간격이 길어 기준이 기본(300초)보다 길다.
+        { eps: 212.3, lastAgoMs: 2000, lastDateAgoDays: 0, staleAfterSeconds: 900 },
       ],
       [
         { name: 'dc-ddos-01', device_type_code: 4, site_id: 1, ident_mode: 'ip', match: { source_ips: ['172.16.5.10'] }, timezone: 'UTC' },
@@ -384,8 +387,9 @@ export class DeviceRegistry {
         const seed = this.receive.get(device.id) ?? { eps: null, lastAgoMs: null, lastDateAgoDays: null };
         const last = seed.lastAgoMs === null ? null : nowMs - seed.lastAgoMs;
         const date = seed.lastDateAgoDays === null ? null : iso(nowMs - seed.lastDateAgoDays * 86_400_000).slice(0, 10);
+        const staleAfter = Math.max(STALE_AFTER_SECONDS, seed.staleAfterSeconds ?? STALE_AFTER_SECONDS);
         const state: DeviceReceiveStatus['state'] =
-          last !== null && nowMs - last <= STALE_AFTER_SECONDS * 1000 ? 'receiving' : last !== null || date !== null ? 'stale' : 'never';
+          last !== null && nowMs - last <= staleAfter * 1000 ? 'receiving' : last !== null || date !== null ? 'stale' : 'never';
         // 수신 중인 장비의 EPS를 조금씩 흔든다 — 화면이 갱신되는 것을 볼 수 있게.
         const eps = seed.eps === null ? null : state === 'receiving' ? round1(seed.eps * (0.9 + 0.2 * wave(nowMs, device.id))) : 0;
         return {
@@ -396,6 +400,7 @@ export class DeviceRegistry {
           eps,
           last_received_at: last === null ? null : iso(last),
           last_received_date: date,
+          stale_after_seconds: staleAfter,
         };
       })
       .filter((row) => wanted === null || row.state === wanted);

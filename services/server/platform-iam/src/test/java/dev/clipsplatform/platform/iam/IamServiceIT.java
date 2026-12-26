@@ -40,7 +40,8 @@ import org.postgresql.ds.PGSimpleDataSource;
 @Tag("postgres")
 class IamServiceIT {
 
-    static final String DATABASE = "clips_p3";
+    /** 이 시험의 DB. 수정 작업마다 {@code IAM_IT_DATABASE}로 자기 DB를 줄 수 있다(AGENTS.md §6). */
+    static final String DATABASE = System.getenv().getOrDefault("IAM_IT_DATABASE", "clips_p3");
     private static final Optional<String> IP = Optional.of("192.0.2.10");
     private static final Optional<String> AGENT = Optional.of("test-agent");
 
@@ -121,6 +122,48 @@ class IamServiceIT {
         assertEquals(LoginResult.Status.SUCCESS, iam.login("operator", right, IP, AGENT).status(),
                 "잠금 시간(10분)이 지나면 풀린다");
         assertNoSecretsLogged(right, token);
+    }
+
+    // 로그인 성공·실패는 감사에 남는다(access.md §4.4.2 "로그인 감사", AC-D18). 실패 주체는 anonymous, 없는 ID는 입력값을 남기지 않는다.
+    @Test
+    void loginSuccessAndFailuresAreAudited() {
+        Account.WithTemporaryPassword user = createUser("auditee", AccountKind.ADMIN);
+        String userId = user.account().userId();
+        String typo = "Not-An-Id-" + TestPasswords.fresh();
+        assertEquals(LoginResult.Status.SUCCESS,
+                iam.login("auditee", user.temporaryPassword(), IP, AGENT, Optional.of("req-ok")).status());
+        iam.login("auditee", TestPasswords.fresh(), IP, AGENT, Optional.of("req-bad"));
+        iam.login(typo.toLowerCase(java.util.Locale.ROOT).substring(0, 20), TestPasswords.fresh(), IP, AGENT,
+                Optional.of("req-none"));
+
+        List<List<String>> rows = loginRows();
+        assertEquals(3, rows.size(), rows.toString());
+        assertEquals(List.of(userId, "success", "", userId, "auditee", "192.0.2.10", "password", "req-ok"), rows.get(0));
+        assertEquals(List.of("anonymous", "failure", "비밀번호 틀림", userId, "auditee", "192.0.2.10", "password",
+                "req-bad"), rows.get(1));
+        assertEquals(List.of("anonymous", "failure", "없는 ID", "", "", "192.0.2.10", "password", "req-none"),
+                rows.get(2), "없는 ID는 입력값을 남기지 않는다");
+        assertFalse(rows.toString().toLowerCase(java.util.Locale.ROOT).contains("not-an-id"));
+
+        // 잠그는 실패에는 그 사실을, 잠긴 뒤 맞는 비밀번호에는 "잠긴 계정"을 남긴다.
+        for (int i = 1; i < SecuritySettings.defaults().lockout().threshold(); i++) {
+            iam.login("auditee", TestPasswords.fresh(), IP, AGENT, Optional.empty());
+        }
+        iam.login("auditee", user.temporaryPassword(), IP, AGENT, Optional.empty());
+        List<List<String>> after = loginRows();
+        assertTrue(after.stream().anyMatch(row -> row.get(2).equals("비밀번호 틀림 — 이번에 잠김")), after.toString());
+        assertEquals("잠긴 계정", after.get(after.size() - 1).get(2));
+    }
+
+    @Test
+    void loginIsRefusedWhenTheAuditCannotBeWritten() throws SQLException {
+        Account.WithTemporaryPassword user = createUser("strict", AccountKind.ADMIN);
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE platform.audit_outbox ADD CONSTRAINT test_broken CHECK (false) NOT VALID");
+        }
+        assertThrows(AuditStorageException.class,
+                () -> iam.login("strict", user.temporaryPassword(), IP, AGENT, Optional.empty()),
+                "감사를 못 남기면 로그인하지 않는다(AC-D13)");
     }
 
     @Test
@@ -298,6 +341,27 @@ class IamServiceIT {
                     rows.add(rs.getString(2) + " " + rs.getString(3) + " " + rs.getString(4) + " " + rs.getString(5)
                             + " " + rs.getString(6));
                 }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+        return rows;
+    }
+
+    /** 로그인 감사 줄: 주체, 결과, 사유, 대상 ID, 대상 이름, 출발지, 인증 수단, 요청 ID. */
+    private List<List<String>> loginRows() {
+        List<List<String>> rows = new ArrayList<>();
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement();
+                ResultSet rs = statement.executeQuery("SELECT actor_id, outcome, coalesce(reason, ''),"
+                        + " coalesce(resource_id, ''), coalesce(resource_name, ''), coalesce(source_ip, ''),"
+                        + " coalesce(auth_method, ''), coalesce(request_id, '') FROM platform.audit_outbox"
+                        + " WHERE action = 'platform:session:login' ORDER BY seq")) {
+            while (rs.next()) {
+                List<String> row = new ArrayList<>();
+                for (int i = 1; i <= 8; i++) {
+                    row.add(rs.getString(i));
+                }
+                rows.add(row);
             }
         } catch (SQLException e) {
             throw new IllegalStateException(e);

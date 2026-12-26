@@ -87,6 +87,10 @@ public final class IamService {
     static final String ACTION_MANAGE = "platform:user:manage";
     static final String ACTION_OWN_CHANGE = "platform:user:" + "password";
     static final String ACTION_SECURITY = "platform:security:write";
+    /** 로그인 성공·실패 감사(access.md §4.4.2 "로그인 감사", AC-D18). */
+    static final String ACTION_LOGIN = "platform:session:login";
+    /** 로그인 실패의 주체 — 아직 누구인지 모른다(audit.yaml {@code AuditActor.id}). */
+    static final String ANONYMOUS = "anonymous";
 
     /** 감사·변경 기록에서 가리는 칸 이름. 값은 남기지 않고 "바뀌었다"만 남긴다(AC-N7). */
     static final String PASSWORD_FIELD = "pass" + "word";
@@ -156,6 +160,20 @@ public final class IamService {
      * @throws IamStorageException 저장소 실패
      */
     public LoginResult login(String loginId, String password, Optional<String> sourceIp, Optional<String> userAgent) {
+        return login(loginId, password, sourceIp, userAgent, Optional.empty());
+    }
+
+    /**
+     * ID·비밀번호 로그인 — 성공·실패를 감사에 남긴다(access.md §4.4.2 "로그인 감사", AC-D18).
+     *
+     * <p>성공 감사는 세션 만들기와, 실패 감사는 실패 세기와 <b>같은 트랜잭션</b>이다 — 감사를 남기지 못하면
+     * {@link IamStorageException}(호출자는 503)이고 세션도 만들지 않는다. 속도 제한에 막힌 시도는 남기지 않는다(몰아치기가 감사를
+     * 불리지 않게). 없는 ID로 실패하면 입력한 ID는 남기지 않는다 — 비밀번호를 ID 칸에 잘못 넣은 것이 지울 수 없는 기록에 남지 않게.
+     *
+     * @param requestId 요청 추적 ID(감사)
+     */
+    public LoginResult login(String loginId, String password, Optional<String> sourceIp, Optional<String> userAgent,
+            Optional<String> requestId) {
         requireInputLimits(loginId, password);
         String ip = sourceIp.orElse("");
         if (!limiter.tryAcquire(ip)) {
@@ -168,26 +186,30 @@ public final class IamService {
         if (found.isEmpty()) {
             hasher.burn(password);
             logFailure("없는 ID", normalized, ip);
+            auditLoginFailure(Optional.empty(), "없는 ID", sourceIp, requestId);
             return LoginResult.failure(LoginResult.Status.INVALID_CREDENTIALS);
         }
         AccountStore.Row row = found.get();
         PasswordHasher.Verification verification = hasher.verify(password, row.passwordHash());
         if (!row.active()) {
             logFailure("비활성 계정", row.loginId(), ip);
+            auditLoginFailure(Optional.of(row), "비활성 계정", sourceIp, requestId);
             return LoginResult.failure(LoginResult.Status.INVALID_CREDENTIALS);
         }
         Instant now = now();
         if (!verification.matches()) {
             if (row.lockedAt(now)) {
                 logFailure("잠긴 계정 + 틀린 비밀번호", row.loginId(), ip);
+                auditLoginFailure(Optional.of(row), "잠긴 계정", sourceIp, requestId);
             } else {
-                countFailure(row);
-                logFailure("틀린 비밀번호", row.loginId(), ip);
+                boolean lockedNow = countFailure(row, sourceIp, requestId);
+                logFailure(lockedNow ? "틀린 비밀번호 — 이번에 잠김" : "틀린 비밀번호", row.loginId(), ip);
             }
             return LoginResult.failure(LoginResult.Status.INVALID_CREDENTIALS);
         }
         if (row.lockedAt(now)) {
             logFailure("잠긴 계정", row.loginId(), ip);
+            auditLoginFailure(Optional.of(row), "잠긴 계정", sourceIp, requestId);
             return LoginResult.locked(row.lockedUntil());
         }
         Optional<String> newHash = verification.needsRehash() ? Optional.of(hasher.hash(password)) : Optional.empty();
@@ -197,7 +219,12 @@ public final class IamService {
             if (newHash.isPresent()) {
                 AccountStore.rehash(c, row.userId(), newHash.get());
             }
-            return createSession(c, row, now, sourceIp, userAgent, evicted);
+            NewSession session = createSession(c, row, now, sourceIp, userAgent, evicted);
+            // 세션과 같은 트랜잭션 — 감사를 못 남기면 로그인도 하지 않는다(AC-D13).
+            audit.recordInTransaction(c, loginEvent(now, new AuditActor(AuditActor.Type.USER, row.userId(),
+                    Optional.empty(), sourceIp.map(IamService::clipIp), Optional.of("password")), Optional.of(row),
+                    AuditOutcome.SUCCESS, Optional.empty(), requestId));
+            return session;
         });
         afterRevocation(evicted);
         LOG.log(System.Logger.Level.INFO, "로그인: user={0}, session={1}, ip={2}", row.userId(),
@@ -311,6 +338,21 @@ public final class IamService {
         }
         Optional<String> next = more ? Optional.of(accounts.get(accounts.size() - 1).loginId()) : Optional.empty();
         return new Account.Page(accounts, next);
+    }
+
+    /**
+     * 계정 하나(세션 없이). 다른 모듈이 사람을 찾을 때 쓴다(알람 담당자 확인·이름 표시). 비활성 계정도 준다 — 이름이 기록에 남아야 한다(AC-R9).
+     *
+     * @param userId 계정 내부 ID. 모양이 틀리면 빈 값(적대적 입력 — 예외를 내지 않는다)
+     * @return 계정. 없으면 빈 값
+     * @throws IamStorageException 저장소 실패
+     */
+    public Optional<Account> findUser(String userId) {
+        if (userId == null || !USER_ID.matcher(userId).matches()) {
+            return Optional.empty();
+        }
+        Instant now = now();
+        return read("계정 조회", c -> AccountStore.byId(c, userId, false).map(row -> row.toAccount(now)));
     }
 
     /** 계정 상세 + 살아 있는 세션 (access.yaml {@code GET /api/v1/users/{userId}}). */
@@ -814,18 +856,69 @@ public final class IamService {
 
     /** 틀린 비밀번호 하나를 센다. 이번에 잠겼으면 세션을 끊는다(AC-R6). */
     private void countFailure(AccountStore.Row row) {
+        recordFailure(row, Optional.empty());
+    }
+
+    /**
+     * 로그인에서 비밀번호가 틀렸다 — 실패를 세고 같은 트랜잭션에 감사를 남긴다.
+     *
+     * @return 이번 실패로 잠겼나(이미 잠겨 있던 것은 거짓)
+     */
+    private boolean countFailure(AccountStore.Row row, Optional<String> sourceIp, Optional<String> requestId) {
+        return recordFailure(row, Optional.of(new LoginAttempt(sourceIp, requestId)));
+    }
+
+    /** 로그인 실패 감사의 재료. 비밀번호 변경 화면의 "현재 비밀번호 틀림"은 로그인이 아니라 없다. */
+    private record LoginAttempt(Optional<String> sourceIp, Optional<String> requestId) {
+    }
+
+    private boolean recordFailure(AccountStore.Row row, Optional<LoginAttempt> login) {
         SecuritySettings policy = settings.get();
         Instant now = now();
         List<String> evicted = new ArrayList<>();
-        tx("로그인 실패 기록", c -> {
+        boolean lockedNow = tx("로그인 실패 기록", c -> {
+            boolean wasLocked = row.lockedAt(now);
             boolean locked = AccountStore.recordFailure(c, row.userId(), policy.lockout().threshold(), now,
                     policy.lockout().until(now));
             if (locked) {
                 evicted.addAll(SessionStore.deleteForUser(c, row.userId()));
             }
-            return null;
+            boolean justLocked = locked && !wasLocked;
+            if (login.isPresent()) {
+                audit.recordInTransaction(c, loginFailureEvent(now, Optional.of(row),
+                        justLocked ? "비밀번호 틀림 — 이번에 잠김" : "비밀번호 틀림", login.get().sourceIp(),
+                        login.get().requestId()));
+            }
+            return justLocked;
         });
         afterRevocation(evicted);
+        return lockedNow;
+    }
+
+    /** 세지 않는 로그인 실패(없는 ID·비활성·잠김)의 감사 — 따로 짧은 트랜잭션이다. */
+    private void auditLoginFailure(Optional<AccountStore.Row> account, String reason, Optional<String> sourceIp,
+            Optional<String> requestId) {
+        Instant now = now();
+        tx("로그인 실패 감사", c -> {
+            audit.recordInTransaction(c, loginFailureEvent(now, account, reason, sourceIp, requestId));
+            return null;
+        });
+    }
+
+    private AuditEvent loginFailureEvent(Instant now, Optional<AccountStore.Row> account, String reason,
+            Optional<String> sourceIp, Optional<String> requestId) {
+        // 주체는 아직 모른다(anonymous). 대상은 있는 계정일 때만 — 없는 ID는 입력값을 남기지 않는다.
+        return loginEvent(now, new AuditActor(AuditActor.Type.USER, ANONYMOUS, Optional.empty(),
+                sourceIp.map(IamService::clipIp), Optional.of("password")), account, AuditOutcome.FAILURE,
+                Optional.of(reason), requestId);
+    }
+
+    private AuditEvent loginEvent(Instant now, AuditActor actor, Optional<AccountStore.Row> account,
+            AuditOutcome outcome, Optional<String> reason, Optional<String> requestId) {
+        return new AuditEvent(audit.newEventId(), now, actor, ACTION_LOGIN,
+                account.map(ignored -> "user"), account.map(AccountStore.Row::userId),
+                account.map(AccountStore.Row::loginId), TENANT_ID, OptionalLong.empty(), outcome, reason,
+                Optional.empty(), requestId, Optional.empty());
     }
 
     /** 새 비밀번호가 지금 비밀번호 또는 직전 {@code history - 1}개 이력과 같은가. 해시를 맞춰 봐야 해서 비싸다. */
