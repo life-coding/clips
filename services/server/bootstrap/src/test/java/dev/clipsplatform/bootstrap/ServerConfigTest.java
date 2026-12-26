@@ -256,4 +256,20 @@ class ServerConfigTest {
         assertThrows(IllegalArgumentException.class,
                 () -> ServerConfig.from(Map.of("data.report.dirr", "x"), Map.of()), "모르는 보고서 키");
     }
+
+    // FX10: 내부 토큰은 환경 변수로만 받고, 설치물(REQUIRED)은 없거나 개발 기본값이면 기동하지 않는다.
+    @Test
+    void internalTokenComesOnlyFromEnvironment() {
+        String token = "dev-not-a-real-internal-test-token-0123"; // gitleaks:allow — 명백한 가짜 값
+        assertTrue(ServerConfig.from(Map.of(), Map.of()).internalToken().development());
+        ServerConfig given = ServerConfig.from(Map.of(), Map.of("PLATFORM_INTERNAL_TOKEN", token));
+        assertTrue(given.internalToken().matches(java.util.Optional.of(token)));
+        assertFalse(given.toString().contains(token), "설정 문자열에 토큰이 나왔다");
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of("platform.internal.token", token), Map.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(), Map.of("PLATFORM_INTERNAL_TOKEN_REQUIRED", "true")));
+        assertThrows(IllegalArgumentException.class, () -> ServerConfig.from(Map.of(), Map.of(
+                "PLATFORM_INTERNAL_TOKEN_REQUIRED", "true", "PLATFORM_INTERNAL_TOKEN", "dev-not-a-real-internal-api-token")));
+    }
 }

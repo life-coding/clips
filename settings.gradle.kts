@@ -30,6 +30,8 @@ include(
     "services:server:platform-scheduler",
     // 설정 백업·복원의 형식·암호화·표 복사(platform 스키마 표 없음). 범위(표)는 각 모듈이 등록한다 — 작업 OP2 (operations.md §4.6, OP-Q11)
     "services:server:platform-backup",
+    // 프로세스 사이 내부 API(/internal/...)의 공유 토큰 — 작업 FX10 (spec/openapi/common.yaml internalToken). 의존 없음
+    "services:server:platform-internal-auth",
     // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
     "services:server:device-registry",
     "services:server:data-ingest-config",

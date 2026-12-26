@@ -47,10 +47,12 @@ final class ConfigApis implements AutoCloseable {
      * @param staleThreshold 장비별 끊김 기준 — 수신 상태와 끊김 기록이 같은 것을 쓴다(알람과 같은 학습 문턱)
      * @param changes 수신 설정·장비 변경의 감사(변경과 같은 트랜잭션, 작업 P5)
      * @param streamWriteTimeout SSE 쓰기 하나가 막혀도 되는 시간(실시간 원본 스트림)
+     * @param internalToken ingest 내부 API(/internal/quarantine*)에 보낼 공유 토큰(FX10)
      */
     ConfigApis(IngestConfig config, List<ScrapeTarget> targets, Supplier<Optional<CollectedSnapshot>> latest,
             Optional<DeviceHistory> history, Duration deviceStaleAfter, DeviceStaleThreshold staleThreshold, AuditLog audit,
-            ChangeAudit changes, Clock clock, Duration streamWriteTimeout) {
+            ChangeAudit changes, Clock clock, Duration streamWriteTimeout,
+            dev.clipsplatform.platform.internalauth.InternalToken internalToken) {
         this.config = config;
         this.latest = latest;
         this.tables = new IngestTables(targets, clock);
@@ -60,7 +62,7 @@ final class ConfigApis implements AutoCloseable {
         this.outages = new OutageRecorder(OutageRecorder.Store.of(config.registry()), tables::latest, deviceStaleAfter,
                 staleThreshold, clock);
         this.deviceTypes = new DeviceTypeEndpoints(config, changes);
-        this.candidates = new CandidateEndpoints(config, tables, audit, clock);
+        this.candidates = new CandidateEndpoints(config, tables, audit, clock, internalToken);
         this.logTypes = new LogTypeEndpoints(config, changes, clock);
         this.unmatched = new UnmatchedStream(candidates, audit, clock, streamWriteTimeout);
     }

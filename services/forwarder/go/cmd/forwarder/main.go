@@ -21,6 +21,7 @@ import (
 
 	"github.com/life-coding/clips/services/forwarder/go/internal/app"
 	"github.com/life-coding/clips/services/forwarder/go/internal/config"
+	"github.com/life-coding/clips/services/forwarder/go/internal/internaltoken"
 	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
 	"github.com/life-coding/clips/services/forwarder/go/internal/snapshot"
 )
@@ -47,11 +48,19 @@ func run(args []string) error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	// 내부 API 공유 토큰(FX10)은 환경 변수로만 받는다. 설치물(PLATFORM_INTERNAL_TOKEN_REQUIRED=true)은 없으면 여기서 멈춘다.
+	token, err := internaltoken.FromEnv(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	if token.Development() {
+		log.Warn("내부 API 토큰(" + internaltoken.EnvToken + ")이 없어 개발 기본값을 쓴다 — 개발 실행 전용이다")
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	a := app.New(ctx, app.Options{JournalConfig: cfg.JournalConfig, Logger: log})
+	a := app.New(ctx, app.Options{JournalConfig: cfg.JournalConfig, Logger: log, Token: token})
 	defer a.Stop()
 
 	ln, err := net.Listen("tcp", cfg.MetricsAddr)
@@ -69,7 +78,7 @@ func run(args []string) error {
 	go a.RunMetrics(ctx) // ctx가 끝나면 돌아온다
 
 	client := snapshot.NewClient(snapshot.Options{
-		Target: a, Logger: log, ServerURL: cfg.ServerURL, Dir: cfg.ConfigDir, Process: metrics.ProcessName,
+		Target: a, Logger: log, ServerURL: cfg.ServerURL, Token: token, Dir: cfg.ConfigDir, Process: metrics.ProcessName,
 		Instance: cfg.Instance, Wait: cfg.Wait, MaxBytes: cfg.MaxSnapshotBytes,
 	})
 	client.Start(ctx)

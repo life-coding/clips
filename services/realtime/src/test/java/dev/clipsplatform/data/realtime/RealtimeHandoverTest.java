@@ -1,6 +1,7 @@
 package dev.clipsplatform.data.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.journal.JournalNames;
@@ -174,7 +175,8 @@ class RealtimeHandoverTest {
 
     private static JsonObject getJson(RealtimeService service, String path) throws Exception {
         HttpResponse<String> response = HttpClient.newHttpClient().send(
-                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + service.internalPort() + path)).GET().build(),
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + service.internalPort() + path))
+                        .header(InternalToken.HEADER, InternalToken.DEVELOPMENT_DEFAULT).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(200, response.statusCode());
         return (JsonObject) Json.parse(response.body());

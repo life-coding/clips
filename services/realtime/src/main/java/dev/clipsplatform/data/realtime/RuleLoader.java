@@ -6,6 +6,7 @@ package dev.clipsplatform.data.realtime;
 // 503·연결 실패면 지금 룰로 계속 돌고 1초에서 두 배씩 30초까지 기다렸다 다시 묻는다.
 
 import java.io.IOException;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -48,11 +49,15 @@ final class RuleLoader implements AutoCloseable {
     private final AtomicReference<Thread> thread = new AtomicReference<>();
     private volatile long appliedRevision = -1;
 
+    private final InternalToken internalToken;
+
     /**
      * @param serverBase server 내부 포트 주소(예: {@code http://127.0.0.1:8081})
      * @param stateDir 로컬 스냅샷 파일을 둘 디렉터리(이 프로세스 사용자만 읽게 둔다)
+     * @param internalToken server 내부 포트에 보낼 공유 토큰(FX10)
      */
-    RuleLoader(HttpClient http, URI serverBase, Optional<String> instance, Path stateDir) {
+    RuleLoader(HttpClient http, URI serverBase, Optional<String> instance, Path stateDir, InternalToken internalToken) {
+        this.internalToken = java.util.Objects.requireNonNull(internalToken);
         this.http = http;
         this.snapshotUri = serverBase.resolve("/internal/alerting/rules/snapshot");
         this.instance = instance;
@@ -129,7 +134,8 @@ final class RuleLoader implements AutoCloseable {
         instance.ifPresent(name -> query.append(query.isEmpty() ? "" : "&").append("instance=")
                 .append(java.net.URLEncoder.encode(name, StandardCharsets.UTF_8)));
         URI uri = query.isEmpty() ? snapshotUri : URI.create(snapshotUri + "?" + query);
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(WAIT_SECONDS + 10)).GET().build();
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(WAIT_SECONDS + 10))
+                .header(InternalToken.HEADER, internalToken.value()).GET().build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         switch (response.statusCode()) {
             case 304 -> {

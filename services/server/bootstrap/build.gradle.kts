@@ -16,6 +16,8 @@ dependencies {
     "implementation"(project(":services:server:platform-authz"))
     // 설정 백업·복원(작업 OP2): 모듈마다 범위를 등록하고 API(/api/v1/system/*)·명령(backup create·internal)을 바인딩한다.
     "implementation"(project(":services:server:platform-backup"))
+    // 내부 포트(/internal/*)의 공유 토큰(FX10, common.yaml internalToken).
+    "implementation"(project(":services:server:platform-internal-auth"))
 
     "implementation"(project(":services:server:app-visibility-search"))
     // 운영 API /api/v1/ops/* (H6). 수집 대상 주소 설정과 HTTP 바인딩은 이 모듈이 한다.

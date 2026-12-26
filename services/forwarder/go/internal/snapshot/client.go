@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/life-coding/clips/services/forwarder/go/internal/internaltoken"
 )
 
 // 경로 (forwarding.yaml). server의 내부 포트에 붙는다.
@@ -69,8 +71,9 @@ type Options struct {
 	Target     Target
 	Logger     *slog.Logger
 	HTTPClient *http.Client
-	ServerURL  string // 비면 server에 묻지 않는다(로컬 스냅샷만)
-	Dir        string // 로컬 스냅샷 디렉터리
+	ServerURL  string              // 비면 server에 묻지 않는다(로컬 스냅샷만)
+	Token      internaltoken.Token // server 내부 포트에 보낼 공유 토큰(FX10). 비면 개발 기본값
+	Dir        string              // 로컬 스냅샷 디렉터리
 	Process    string
 	Instance   string
 	Wait       time.Duration
@@ -295,6 +298,7 @@ func (c *Client) flushReport(ctx context.Context) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Request-Id", newRequestID())
+	c.opt.Token.OrDevelopment().Set(req.Header)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.log.Debug("적용 보고를 보내지 못했다. 다음에 다시 보낸다", "err", err)
@@ -330,6 +334,7 @@ func (c *Client) fetch(ctx context.Context, since uint64, withSince bool, wait t
 		return nil, 0, false, err
 	}
 	req.Header.Set("X-Request-Id", newRequestID())
+	c.opt.Token.OrDevelopment().Set(req.Header)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, 0, false, err

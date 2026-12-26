@@ -6,6 +6,7 @@ package dev.clipsplatform.bootstrap;
 import dev.clipsplatform.app.visibility.ops.OpsSettings;
 import dev.clipsplatform.app.visibility.ops.ScrapeTarget;
 import dev.clipsplatform.data.query.QueryLimits;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.io.IOException;
@@ -181,7 +182,9 @@ public final class ServerConfig {
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
             "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.", "data.forwarding.",
-            "data.report.", "platform.time.", "platform.backup.", "platform.system.", "platform.audit.");
+            "data.report.", "platform.time.", "platform.backup.", "platform.system.", "platform.audit.",
+            // 내부 토큰(FX10)은 환경 변수로만 받는다 — 이 밑의 키가 파일에 있으면 모르는 키로 거절한다.
+            "platform.internal.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -256,12 +259,14 @@ public final class ServerConfig {
     private final BackupConfig backup;
     private final SystemFiles system;
     private final AuditSettings audit;
+    private final InternalToken internalToken;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
             Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding,
             ReportConfig report, Optional<Path> staticDir, BackupConfig backup, SystemFiles system,
-            AuditSettings audit) {
+            AuditSettings audit, InternalToken internalToken) {
+        this.internalToken = java.util.Objects.requireNonNull(internalToken);
         this.audit = audit;
         this.backup = backup;
         this.system = system;
@@ -367,7 +372,16 @@ public final class ServerConfig {
                 limits, store, ops(merged), database(merged),
                 Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http),
                 forwarding(merged), report(merged), Optional.ofNullable(merged.get(HTTP_STATIC_DIR))
-                        .filter(text -> !text.isEmpty()).map(Path::of), backup(merged), system(merged), audit(merged));
+                        .filter(text -> !text.isEmpty()).map(Path::of), backup(merged), system(merged), audit(merged),
+                InternalToken.fromEnvironment(environment));
+    }
+
+    /**
+     * 내부 API 공유 토큰(FX10, common.yaml internalToken). 환경 변수 {@code PLATFORM_INTERNAL_TOKEN}에서만 읽는다 — 없으면 개발 기본값,
+     * {@code PLATFORM_INTERNAL_TOKEN_REQUIRED=true}(설치물의 systemd 단위)면 없거나 개발 기본값일 때 {@link #from}이 거절한다.
+     */
+    public InternalToken internalToken() {
+        return internalToken;
     }
 
     /**
@@ -738,7 +752,7 @@ public final class ServerConfig {
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
                 engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding, report,
-                staticDir, backup, system, audit);
+                staticDir, backup, system, audit, internalToken);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */

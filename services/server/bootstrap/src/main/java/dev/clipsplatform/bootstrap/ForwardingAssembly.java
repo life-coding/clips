@@ -6,6 +6,7 @@ package dev.clipsplatform.bootstrap;
 // 꽂고, 검색 필드 목록(범위 조건의 필드 검사)과 비밀 값 키(알람과 같은 키)를 넘기는 것은 조립의 몫이다.
 
 import dev.clipsplatform.data.alerting.SecretBox;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.data.forwarding.Actor;
 import dev.clipsplatform.data.forwarding.Forwarding;
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
@@ -32,13 +33,14 @@ final class ForwardingAssembly implements AutoCloseable {
     /**
      * @param dataSource 설정 저장소와 같은 DB. platform 스키마(감사)는 알람 조립이 이미 올렸다
      * @param fields 검색 필드 목록(범위 조건의 필드 이름 검사 — 별칭 포함)
+     * @param internalToken forwarder 내부 API에 보낼 공유 토큰(FX10)
      * @throws dev.clipsplatform.data.forwarding.ForwardingStorageException 마이그레이션 실패
      */
     static ForwardingAssembly start(DataSource dataSource, IngestConfig ingest, ServerConfig.ForwardingSettings settings,
-            SecretBox secrets, FieldRegistry fields, Clock clock) {
+            SecretBox secrets, FieldRegistry fields, InternalToken internalToken, Clock clock) {
         Forwarding forwarding = Forwarding.start(dataSource, ingest, new AuditLog(dataSource),
                 new Forwarding.Settings(settings.maxEnabledRules(), settings.forwarderUrl(), secrets,
-                        name -> fields.find(name).isPresent()),
+                        name -> fields.find(name).isPresent(), internalToken),
                 clock);
         return new ForwardingAssembly(forwarding);
     }

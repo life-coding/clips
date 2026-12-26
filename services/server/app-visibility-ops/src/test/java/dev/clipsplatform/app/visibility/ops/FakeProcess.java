@@ -5,6 +5,7 @@ package dev.clipsplatform.app.visibility.ops;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -47,10 +48,17 @@ final class FakeProcess implements AutoCloseable {
      * @param replies 그 경로의 응답을 고르는 함수(메서드·경로를 받는다). 매 요청마다 불린다
      */
     FakeProcess route(String path, java.util.function.BiFunction<String, String, Reply> replies) {
-        server.createContext(path, exchange -> handle(exchange,
-                replies.apply(exchange.getRequestMethod(), exchange.getRequestURI().getPath())));
+        server.createContext(path, exchange -> handle(exchange, path.equals(PipelineCollector.METRICS_PATH)
+                || DEV_TOKEN.equals(exchange.getRequestHeaders().getFirst(InternalToken.HEADER))
+                        ? replies.apply(exchange.getRequestMethod(), exchange.getRequestURI().getPath())
+                        : UNAUTHORIZED));
         return this;
     }
+
+    /** 진짜 ingest처럼 지표 밖의 내부 경로는 내부 토큰(시험은 개발 기본값)을 요구한다(FX10). 틀리면 401. */
+    private static final String DEV_TOKEN = InternalToken.DEVELOPMENT_DEFAULT; // gitleaks:allow — 개발 기본값 상수(가짜 값)
+    private static final Reply UNAUTHORIZED = new Reply(401, "application/problem+json",
+            "{\"type\":\"urn:problem:common.unauthorized\",\"title\":\"인증이 없거나 유효하지 않다\",\"status\":401}", Duration.ZERO);
 
     /** {@code /internal/metrics}를 내는 가짜 프로세스. */
     static FakeProcess metrics(String body) throws IOException {

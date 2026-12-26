@@ -10,6 +10,7 @@ package dev.clipsplatform.data.forwarding;
 //   NamesSync: 수신 설정(장비·장비 유형)이 바뀌면 이름 표 digest를 보고 전송 리비전을 올린다
 
 import dev.clipsplatform.data.alerting.HealthReading;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.data.alerting.SecretBox;
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
 import dev.clipsplatform.data.ingestconfig.RevisionSignal;
@@ -51,9 +52,15 @@ public final class Forwarding implements AutoCloseable {
      *     상태 {@code not_configured})
      * @param secrets 클라이언트 개인 키 암호화(FW-D9 — 알람 채널 비밀 값과 같은 방식·같은 키)
      * @param knownField 범위 조건의 필드 이름(별칭 포함)이 검색 필드 목록에 있나
+     * @param internalToken forwarder 내부 API(미리 보기·테스트)에 보낼 공유 토큰(FX10)
      */
     public record Settings(int maxEnabledRules, Optional<URI> forwarderUrl, SecretBox secrets,
-            Predicate<String> knownField) {
+            Predicate<String> knownField, InternalToken internalToken) {
+
+        /** 개발 기본 토큰으로(시험). 설치물의 토큰을 꽂는 것은 조립(bootstrap)이다. */
+        public Settings(int maxEnabledRules, Optional<URI> forwarderUrl, SecretBox secrets, Predicate<String> knownField) {
+            this(maxEnabledRules, forwarderUrl, secrets, knownField, InternalToken.fromEnvironment(Map.of()));
+        }
 
         public Settings {
             if (maxEnabledRules < 1 || maxEnabledRules > MAX_ENABLED_RULES_CEILING) {
@@ -84,7 +91,8 @@ public final class Forwarding implements AutoCloseable {
         this.rules = new ForwardRules(dataSource, revisions, settings.secrets(), audit, clock,
                 settings.maxEnabledRules(), settings.knownField());
         this.snapshots = new ForwardSnapshots(dataSource, revisions, rules, ingest);
-        Optional<ForwarderClient> client = settings.forwarderUrl().map(ForwarderClient::new);
+        Optional<ForwarderClient> client = settings.forwarderUrl()
+                .map(url -> new ForwarderClient(url, settings.internalToken()));
         this.monitor = new ForwarderMonitor(client, clock);
         this.internalApi = new InternalForwardingApi(snapshots, signal, applyState, clock);
         this.api = new ForwardingApi(rules, snapshots, signal, applyState, monitor, client, audit, clock);

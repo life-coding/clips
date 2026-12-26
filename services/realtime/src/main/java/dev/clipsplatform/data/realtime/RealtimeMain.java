@@ -2,9 +2,10 @@ package dev.clipsplatform.data.realtime;
 
 // realtime 프로세스 입구. 설정은 Java 속성 파일 하나(인자 1) 또는 시스템 속성(-Ddata.journal.root=…)에서 읽는다.
 // 설치물은 공유 Journal 설정 파일(--journal-config /etc/clips/journal.json)을 먼저 읽게 띄운다(operations.md §4.4).
-// 비밀 값을 받지 않는다(내부 경로는 루프백이라 인증이 없다 — ADR-0008).
+// 비밀 값은 내부 API 공유 토큰 하나이고 환경 변수(PLATFORM_INTERNAL_TOKEN)로만 받는다(FX10, common.yaml internalToken).
 
 import java.io.IOException;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,7 +38,12 @@ public final class RealtimeMain {
     public static void main(String[] args) throws IOException, InterruptedException {
         Map<String, String> system = new HashMap<>();
         System.getProperties().forEach((key, value) -> system.put(String.valueOf(key), String.valueOf(value)));
-        RealtimeSettings settings = RealtimeSettings.from(settingsValues(args, system));
+        RealtimeSettings settings = RealtimeSettings.from(settingsValues(args, system), System.getenv());
+        if (settings.internalToken().development()) {
+            // 설치물은 systemd 단위가 토큰을 필수로 둬 여기까지 오지 않는다(위에서 거절한다). 개발 실행만 이 길이다.
+            LOG.log(System.Logger.Level.WARNING, "내부 API 토큰(" + InternalToken.ENV_TOKEN
+                    + ")이 없어 개발 기본값을 쓴다 — 개발 실행 전용이다");
+        }
         RealtimeService service = RealtimeService.start(settings, RealtimeService.readerConfig(settings),
                 Clock.systemUTC());
         LOG.log(System.Logger.Level.INFO, "realtime 시작: 내부 포트 {0}", service.internalPort());

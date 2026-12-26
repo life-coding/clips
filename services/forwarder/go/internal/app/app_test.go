@@ -17,6 +17,7 @@ import (
 
 	journal "github.com/life-coding/clips/journal/go"
 	jv1 "github.com/life-coding/clips/journal/go/gen/journalv1alpha1"
+	"github.com/life-coding/clips/services/forwarder/go/internal/internaltoken"
 	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
 	"github.com/life-coding/clips/services/forwarder/go/internal/snapshot"
 	"github.com/life-coding/clips/services/forwarder/go/internal/testsink"
@@ -155,7 +156,8 @@ type harness struct {
 
 func startHarness(t *testing.T, j *testsink.Journal, srv *fakeServer, dir string) *harness {
 	t.Helper()
-	hs := httptest.NewServer(srv)
+	// 진짜 server 내부 포트처럼 내부 토큰(시험은 개발 기본값)을 요구한다(FX10).
+	hs := httptest.NewServer(internaltoken.Token{}.OrDevelopment().Require(srv))
 	t.Cleanup(hs.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	log := slog.New(slog.DiscardHandler)
@@ -390,7 +392,15 @@ func TestPreviewAndTestSend(t *testing.T) {
 	draft["rule"].(map[string]any)["format"] = map[string]any{"kind": "syslog"}
 	draft["rule"].(map[string]any)["scope"] = map[string]any{"op": "eq", "field": "device_type", "value": map[string]any{"type": "int64", "value": 1}}
 	body, _ := json.Marshal(draft)
-	resp, err := http.Post(srv.URL+PreviewPath, "application/json", bytes.NewReader(body))
+	// FX10: 토큰이 없거나 틀리면 미리 보기·테스트 전송 모두 401이다(Journal을 읽거나 대상에 보내지 않는다).
+	for _, path := range []string{PreviewPath, TestPath} {
+		for _, token := range []string{"", "wrong-token-but-long-enough-0123456789abcdef"} {
+			if code := postInternal(t, srv.URL+path, token, body); code != http.StatusUnauthorized {
+				t.Fatalf("%s 토큰 %q: %d", path, token, code)
+			}
+		}
+	}
+	resp, err := postWithToken(srv.URL+PreviewPath, internaltoken.DevelopmentDefault, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,7 +420,7 @@ func TestPreviewAndTestSend(t *testing.T) {
 		t.Fatal("미리 보기가 위치를 확정했다(offset 파일이 생겼다)")
 	}
 
-	resp, err = http.Post(srv.URL+TestPath, "application/json", bytes.NewReader(body))
+	resp, err = postWithToken(srv.URL+TestPath, internaltoken.DevelopmentDefault, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +438,7 @@ func TestPreviewAndTestSend(t *testing.T) {
 	// 닫힌 포트: 분류만 준다.
 	closed := ruleJSON(1, 1, true)
 	body, _ = json.Marshal(map[string]any{"tenant_id": 0, "rule": closed, "max_messages": 0})
-	resp, err = http.Post(srv.URL+TestPath, "application/json", bytes.NewReader(body))
+	resp, err = postWithToken(srv.URL+TestPath, internaltoken.DevelopmentDefault, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +453,7 @@ func TestPreviewAndTestSend(t *testing.T) {
 	bad := ruleJSON(1, sink.Port(), true)
 	bad["scope"] = map[string]any{"op": "wildcard", "field": "user", "pattern": "a*"}
 	body, _ = json.Marshal(map[string]any{"tenant_id": 0, "rule": bad})
-	resp, err = http.Post(srv.URL+PreviewPath, "application/json", bytes.NewReader(body))
+	resp, err = postWithToken(srv.URL+PreviewPath, internaltoken.DevelopmentDefault, body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,4 +511,27 @@ func TestDeletedRuleRemovesOffsetCopy(t *testing.T) {
 			t.Fatalf("지운 규칙의 위치 파일이 남았다: %s (%v)", p, err)
 		}
 	}
+}
+
+// postWithToken은 내부 토큰 헤더를 단 JSON POST다(비면 헤더 없이).
+func postWithToken(url, token string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set(internaltoken.Header, token)
+	}
+	return http.DefaultClient.Do(req)
+}
+
+func postInternal(t *testing.T, url, token string, body []byte) int {
+	t.Helper()
+	resp, err := postWithToken(url, token, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }

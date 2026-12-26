@@ -355,3 +355,64 @@ apply_audit_retention() {
     log "감사 보관 기간을 ${current}일 → ${wanted}일로 맞췄다"
   fi
 }
+
+# ---------------------------------------------------------------------------------------------------------------
+# 내부 API 공유 토큰(FX10, spec/openapi/common.yaml internalToken). clips-install과 clips-upgrade가 함께 부른다 — 앞 판 장비가
+# 업그레이드만으로 토큰을 갖게. 원본은 server.env 하나이고, 나머지 서비스 환경 파일에 같은 값을 넣는다(모두 root 0600 — systemd가 읽어
+# 환경 변수로 넘긴다. clips 계정은 파일을 읽지 못한다). 다시 해도 같다: 있으면 그대로, 없거나 다르면 그 줄만 바꿔 쓴다.
+# 값은 변수와 printf(내장)로만 다룬다 — 명령 인자(ps)·화면·로그에 내지 않는다.
+# ---------------------------------------------------------------------------------------------------------------
+
+readonly INTERNAL_TOKEN_KEY=PLATFORM_INTERNAL_TOKEN
+# 토큰을 받는 서비스 환경 파일(systemd 단위의 EnvironmentFile). server.env가 원본이다.
+readonly INTERNAL_TOKEN_ENV_FILES=(ingest.env realtime.env forwarder.env)
+
+# 환경 파일에서 KEY의 값(없으면 빈 문자열). 내장 명령만 쓴다 — 값이 다른 프로세스의 인자로 나가지 않게.
+env_file_value() {
+  local file="$1" key="$2" line
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" == "$key="* ]]; then
+      printf '%s' "${line#*=}"
+      return 0
+    fi
+  done <"$file"
+}
+
+# 환경 파일의 KEY 줄을 값으로 맞춘다(다른 줄은 그대로). 같으면 아무것도 하지 않는다. 0이면 바꾸지 않았다, 10이면 바꿨다.
+# 사용: env_file_set <파일> <KEY> <값>. 값은 함수 인자로 넘기지만 셸 안이라 프로세스 인자가 되지 않는다.
+env_file_set() {
+  local file="$1" key="$2" value="$3" line body=""
+  if [ "$(env_file_value "$file" "$key")" = "$value" ]; then
+    return 0
+  fi
+  if [ -f "$file" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      [[ "$line" == "$key="* ]] || body+="$line"$'\n'
+    done <"$file"
+  fi
+  printf '%s%s=%s\n' "$body" "$key" "$value" | install_atomic root:root 0600 "$file"
+  return 10
+}
+
+ensure_internal_token() {
+  local token name status
+  token="$(env_file_value "$CLIPS_SECRETS/server.env" "$INTERNAL_TOKEN_KEY")"
+  if [ -z "$token" ]; then
+    # 32바이트 난수 → 16진수 64자(받는 쪽 규칙: 32~256자 보이는 ASCII). 고정 기본값이 없다.
+    token="$(random_hex 32)"
+    status=0
+    env_file_set "$CLIPS_SECRETS/server.env" "$INTERNAL_TOKEN_KEY" "$token" || status=$?
+    [ "$status" -eq 10 ] || die "내부 API 토큰을 $CLIPS_SECRETS/server.env에 쓰지 못했다"
+    log "내부 API 토큰을 만들었다: $CLIPS_SECRETS/server.env (0600, 값은 출력하지 않는다)"
+  fi
+  for name in "${INTERNAL_TOKEN_ENV_FILES[@]}"; do
+    status=0
+    env_file_set "$CLIPS_SECRETS/$name" "$INTERNAL_TOKEN_KEY" "$token" || status=$?
+    case "$status" in
+      0) ;;
+      10) log "내부 API 토큰을 넣었다: $CLIPS_SECRETS/$name (0600)" ;;
+      *) die "내부 API 토큰을 $CLIPS_SECRETS/$name에 쓰지 못했다" ;;
+    esac
+  done
+}

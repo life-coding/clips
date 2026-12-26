@@ -43,8 +43,11 @@ const (
 	previewConsumer = "preview"
 )
 
-// Handler는 내부 API 처리기다. /internal/*는 루프백에만 연다(config가 막는다 — ADR-0008).
+// Handler는 내부 API 처리기다. /internal/*는 루프백에만 연다(config가 막는다 — ADR-0008). 루프백만으로는 같은 장비의 다른
+// 계정·프로세스를 막지 못하므로 미리 보기·테스트 전송은 내부 토큰을 요구한다(FX10, common.yaml internalToken — 본문을 읽기 전에
+// 보고 틀리면 401). 지표·건강 확인은 조회만이라 토큰 없이 연다.
 func (a *App) Handler() http.Handler {
+	token := a.opt.Token.OrDevelopment()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+MetricsPath, a.handleMetrics)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -55,8 +58,8 @@ func (a *App) Handler() http.Handler {
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
-	mux.HandleFunc("POST "+PreviewPath, a.handlePreview)
-	mux.HandleFunc("POST "+TestPath, a.handleTest)
+	mux.Handle("POST "+PreviewPath, token.Require(http.HandlerFunc(a.handlePreview)))
+	mux.Handle("POST "+TestPath, token.Require(http.HandlerFunc(a.handleTest)))
 	return mux
 }
 

@@ -4,6 +4,7 @@ package dev.clipsplatform.data.realtime;
 // 받은 발동과 받은 시각을 남긴다. 앞의 몇 요청을 503으로 답하게 할 수 있다(재전송 시험).
 
 import com.sun.net.httpserver.HttpExchange;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import com.sun.net.httpserver.HttpServer;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
@@ -48,9 +49,23 @@ final class FakeAlertingServer implements AutoCloseable {
         this.revision = revision;
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.setExecutor(executor);
-        server.createContext("/internal/alerting/rules/snapshot", this::snapshot);
-        server.createContext("/internal/alerting/firings", this::firings);
+        // 진짜 server 내부 포트처럼 내부 토큰(시험은 개발 기본값)이 없으면 401이다(FX10).
+        server.createContext("/internal/alerting/rules/snapshot", exchange -> guarded(exchange, this::snapshot));
+        server.createContext("/internal/alerting/firings", exchange -> guarded(exchange, this::firings));
         server.start();
+    }
+
+    final AtomicInteger unauthorized = new AtomicInteger();
+
+    private void guarded(HttpExchange exchange, com.sun.net.httpserver.HttpHandler next) throws IOException {
+        if (InternalToken.DEVELOPMENT_DEFAULT.equals(exchange.getRequestHeaders().getFirst(InternalToken.HEADER))) {
+            next.handle(exchange);
+            return;
+        }
+        try (exchange) {
+            unauthorized.incrementAndGet();
+            exchange.sendResponseHeaders(401, -1);
+        }
     }
 
     URI base() {

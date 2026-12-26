@@ -17,6 +17,7 @@ import (
 
 	journal "github.com/life-coding/clips/journal/go"
 	"github.com/life-coding/clips/services/forwarder/go/internal/hold"
+	"github.com/life-coding/clips/services/forwarder/go/internal/internaltoken"
 	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
 	"github.com/life-coding/clips/services/forwarder/go/internal/msgfmt"
 	"github.com/life-coding/clips/services/forwarder/go/internal/rule"
@@ -34,6 +35,8 @@ type Options struct {
 	Logger        *slog.Logger
 	// Hold는 보류 한도 사용률 원천이다. nil이면 New가 Journal 디스크 상태로 재는 hold.Source를 쓴다.
 	Hold rule.HoldSource
+	// Token은 내부 API(미리 보기·테스트)가 요구할 공유 토큰이다(FX10). 비면 개발 기본값이다.
+	Token internaltoken.Token
 }
 
 // App은 규칙 러너들을 들고 있다.

@@ -5,6 +5,7 @@ package dev.clipsplatform.bootstrap;
 // 재기동 뒤 유지, 공개 포트에 /internal/ 경로가 없음.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -86,7 +87,7 @@ class ConfigStoreIT {
         try (ServerApplication server = start()) {
             int internal = server.internalPort().orElseThrow();
             HttpResponse<String> first = send(HttpRequest.newBuilder(uri(internal,
-                    "/internal/config/snapshot?process=ingest&instance=go")).build());
+                    "/internal/config/snapshot?process=ingest&instance=go")).header(InternalToken.HEADER, InternalToken.DEVELOPMENT_DEFAULT).build());
             assertEquals(200, first.statusCode());
             // 시작 리비전은 콘텐츠 schema_version(바닥) 위에서 시작한다(H9 뒤 콘텐츠 팩이 바닥을 올렸다 — 고정값 4는 낡았다, B9).
             String etag = first.headers().firstValue("ETag").orElseThrow();
@@ -94,7 +95,7 @@ class ConfigStoreIT {
             assertTrue(start >= 1, etag);
 
             CompletableFuture<HttpResponse<String>> waiting = http.sendAsync(HttpRequest.newBuilder(uri(internal,
-                    "/internal/config/snapshot?since=" + start + "&wait=20&process=ingest&instance=go")).build(),
+                    "/internal/config/snapshot?since=" + start + "&wait=20&process=ingest&instance=go")).header(InternalToken.HEADER, InternalToken.DEVELOPMENT_DEFAULT).build(),
                     HttpResponse.BodyHandlers.ofString());
             Thread.sleep(300);
             HttpResponse<String> created = send(HttpRequest.newBuilder(uri(server.port(), "/api/v1/ops/listeners"))
@@ -106,7 +107,7 @@ class ConfigStoreIT {
             assertTrue(woken.body().contains("\"revision\":" + (start + 1)), woken.body());
             assertTrue(woken.body().contains("\"id\":\"udp-5514\""), woken.body());
 
-            HttpResponse<String> applied = send(HttpRequest.newBuilder(uri(internal, "/internal/config/applied"))
+            HttpResponse<String> applied = send(HttpRequest.newBuilder(uri(internal, "/internal/config/applied")).header(InternalToken.HEADER, InternalToken.DEVELOPMENT_DEFAULT)
                     .POST(HttpRequest.BodyPublishers.ofString("{\"process\":\"ingest\",\"instance\":\"go\","
                             + "\"result\":\"applied\",\"attempted_revision\":" + (start + 1) + ",\"applied_revision\":"
                             + (start + 1) + ","

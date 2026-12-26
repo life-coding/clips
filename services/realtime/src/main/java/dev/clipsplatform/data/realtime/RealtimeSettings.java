@@ -4,6 +4,7 @@ package dev.clipsplatform.data.realtime;
 // 그대로 쓴다 — 같은 장비에서 ingest와 같은 값을 읽게.
 
 import java.net.URI;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
@@ -19,9 +20,17 @@ import java.util.Optional;
  * @param instance 같은 역할이 여럿일 때 이름({@code data.realtime.instance})
  * @param stateMemoryBytes 룰 상태 메모리 예산({@code data.realtime.state_memory_bytes})
  * @param queueLimit 발동 큐 상한({@code data.realtime.firing_queue_limit})
+ * @param internalToken 내부 API 공유 토큰(FX10, 환경 변수 {@code PLATFORM_INTERNAL_TOKEN}만 — 설정 파일에 두지 않는다)
  */
 record RealtimeSettings(Path journalRoot, Optional<Path> journalSpillRoot, URI serverBase, int internalPort,
-        Path stateDir, Optional<String> instance, long stateMemoryBytes, int queueLimit) {
+        Path stateDir, Optional<String> instance, long stateMemoryBytes, int queueLimit, InternalToken internalToken) {
+
+    /** 개발 기본 토큰으로(시험). */
+    RealtimeSettings(Path journalRoot, Optional<Path> journalSpillRoot, URI serverBase, int internalPort, Path stateDir,
+            Optional<String> instance, long stateMemoryBytes, int queueLimit) {
+        this(journalRoot, journalSpillRoot, serverBase, internalPort, stateDir, instance, stateMemoryBytes, queueLimit,
+                InternalToken.fromEnvironment(Map.of()));
+    }
 
     static final String KEY_JOURNAL_ROOT = "data.journal.root";
     static final String KEY_JOURNAL_SPILL_ROOT = "data.journal.spill_root";
@@ -68,11 +77,19 @@ record RealtimeSettings(Path journalRoot, Optional<Path> journalSpillRoot, URI s
     }
 
     /**
-     * 키·값에서 읽는다. 없는 키는 기본값. {@code data.journal.root}는 반드시 있어야 한다.
-     *
-     * @throws IllegalArgumentException 값이 틀렸다. 메시지에 키 이름이 들어간다(값은 넣지 않는다)
+     * 키·값에서 읽는다(내부 토큰은 개발 기본값). 시험용.
      */
     static RealtimeSettings from(Map<String, String> values) {
+        return from(values, Map.of());
+    }
+
+    /**
+     * 키·값에서 읽는다. 없는 키는 기본값. {@code data.journal.root}는 반드시 있어야 한다. 내부 토큰은 {@code environment}에서만 읽는다.
+     *
+     * @param environment 보통 {@code System.getenv()}
+     * @throws IllegalArgumentException 값이 틀렸다. 메시지에 키 이름이 들어간다(값은 넣지 않는다)
+     */
+    static RealtimeSettings from(Map<String, String> values, Map<String, String> environment) {
         String root = values.get(KEY_JOURNAL_ROOT);
         if (root == null || root.isBlank()) {
             throw new IllegalArgumentException(KEY_JOURNAL_ROOT + "가 필요하다");
@@ -86,7 +103,8 @@ record RealtimeSettings(Path journalRoot, Optional<Path> journalSpillRoot, URI s
                     Optional.ofNullable(values.get(KEY_INSTANCE)).filter(v -> !v.isBlank()),
                     Long.parseLong(values.getOrDefault(KEY_STATE_MEMORY, Long.toString(MemoryBudget.DEFAULT_BYTES))),
                     Integer.parseInt(values.getOrDefault(KEY_QUEUE_LIMIT,
-                            Integer.toString(FiringSender.DEFAULT_QUEUE_LIMIT))));
+                            Integer.toString(FiringSender.DEFAULT_QUEUE_LIMIT))),
+                    InternalToken.fromEnvironment(environment));
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("data.realtime.* 숫자 설정이 정수가 아니다", e);
         }

@@ -4,6 +4,7 @@ package dev.clipsplatform.bootstrap;
 // ServerMain(운영)과 통합 테스트가 같은 길을 쓴다.
 
 import dev.clipsplatform.app.visibility.ops.OpsApi;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.data.alerting.HealthReading;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
@@ -99,7 +100,12 @@ final class ServerApplication implements AutoCloseable {
         Optional<ConfigStore> store = config.database().isPresent()
                 ? Optional.of(ConfigStore.open(config.database().get(), engines.stream()
                         .filter(engine -> "clickhouse".equals(engine.name())).map(QueryEngine.class::cast).findFirst(),
-                        clock)) : Optional.empty();
+                        config.internalToken(), clock)) : Optional.empty();
+        if (config.internalToken().development()) {
+            // 설치물은 systemd 단위가 토큰을 필수로 둬 여기까지 오지 않는다(ServerConfig가 거절한다). 개발 실행만 이 길이다.
+            LOG.log(System.Logger.Level.WARNING, "내부 API 토큰(" + InternalToken.ENV_TOKEN
+                    + ")이 없어 개발 기본값을 쓴다 — 개발 실행 전용이다");
+        }
         store.ifPresent(opened -> LOG.log(System.Logger.Level.INFO,
                 "설정 저장소를 열었다. 내부 포트(루프백) {0}", String.valueOf(opened.internalPort())));
         // 검색 필드 목록 = 빌드 목록 + 적용된 사용자 로그 유형의 장비 고유 칸(H13). 저장소 엔진의 칸 위치표도 같은 공급원을 본다.
@@ -172,7 +178,8 @@ final class ServerApplication implements AutoCloseable {
         Optional<ForwardingAssembly> forwarding;
         try {
             forwarding = store.flatMap(opened -> alerting.map(assembly -> ForwardingAssembly.start(
-                    opened.dataSource(), opened.config(), config.forwarding(), assembly.secrets(), fields, clock)));
+                    opened.dataSource(), opened.config(), config.forwarding(), assembly.secrets(), fields,
+                    config.internalToken(), clock)));
         } catch (RuntimeException e) {
             alerting.ifPresent(AlertingAssembly::close);
             jobs.ifPresent(JobAssembly::close);
@@ -193,7 +200,9 @@ final class ServerApplication implements AutoCloseable {
                     Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())),
                     // 화면 수신 상태·끊김 기록이 알람과 같은 장비별 끊김 기준을 쓴다(device-registry.yaml "끊김 기준").
                     alerting.map(AlertingAssembly::deviceStaleThreshold)
-                            .orElseGet(dev.clipsplatform.app.visibility.ops.DeviceStaleThreshold::fixed))));
+                            .orElseGet(dev.clipsplatform.app.visibility.ops.DeviceStaleThreshold::fixed),
+                    // 후보 격리 원본 조회·재처리는 ingest 내부 API다 — 같은 공유 토큰을 보낸다(FX10).
+                    config.internalToken())));
         } catch (RuntimeException e) {
             forwarding.ifPresent(ForwardingAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);

@@ -4,6 +4,7 @@ package dev.clipsplatform.bootstrap;
 // 내부 포트(/internal/config/*). server를 닫을 때 거꾸로 닫는다.
 
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.data.query.QueryEngine;
 import java.io.IOException;
 import java.time.Clock;
@@ -33,18 +34,19 @@ final class ConfigStore implements AutoCloseable {
      * 연다.
      *
      * @param clickhouse 등록된 ClickHouse 조회 엔진(DB 상태 행). 없으면 not_configured
+     * @param internalToken 내부 포트가 요구할 공유 토큰(FX10)
      * @throws IOException 내부 포트를 바인딩할 수 없다
      * @throws dev.clipsplatform.data.ingestconfig.ConfigStorageException DB에 닿지 못했거나 마이그레이션 실패
      */
-    static ConfigStore open(ServerConfig.DatabaseSettings settings, Optional<QueryEngine> clickhouse, Clock clock)
-            throws IOException {
+    static ConfigStore open(ServerConfig.DatabaseSettings settings, Optional<QueryEngine> clickhouse,
+            InternalToken internalToken, Clock clock) throws IOException {
         BoundedDataSource bounded = new BoundedDataSource(postgres(settings, "server"), settings.maxConnections());
         IngestConfig config = IngestConfig.start(bounded, new IngestConfig.Settings(settings.maxDevices(),
                 settings.maxListeners(), settings.seedFile()), clock);
         DatabaseHealth health = new DatabaseHealth(bounded, clickhouse, clock);
         try {
             health.start();
-            InternalServer internal = InternalServer.start(settings.internalPort(), config.internalApi());
+            InternalServer internal = InternalServer.start(settings.internalPort(), config.internalApi(), internalToken);
             return new ConfigStore(bounded, config, health, internal);
         } catch (IOException | RuntimeException e) {
             health.close();

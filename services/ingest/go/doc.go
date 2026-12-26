@@ -19,7 +19,8 @@
 //	internal/clickhouse  store 소비자의 StoreWriter "clickhouse" (F9 DDL, HTTP + RowBinary, 멱등 (stream, offset))
 //	internal/metrics     GET /internal/metrics (spec/openapi/ops-metrics.yaml ProcessMetrics, instance "go")
 //	internal/app         조립과 정상 종료(설정 따라가기 → 리스너 → 파이프라인 → 격리 → Journal Close → store 소비자 순서),
-//	                     /internal/listeners(조회만)·/internal/quarantine* (루프백에서만)
+//	                     /internal/listeners(조회만)·/internal/quarantine* (루프백에서만, 내부 토큰 필요)
+//	internal/internaltoken 내부 API 공유 토큰(FX10, 환경 변수 PLATFORM_INTERNAL_TOKEN)
 //
 // 설정 예는 ingest.example.json이다.
 package ingest

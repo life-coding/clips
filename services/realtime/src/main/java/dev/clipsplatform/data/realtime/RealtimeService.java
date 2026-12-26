@@ -52,14 +52,16 @@ final class RealtimeService implements AutoCloseable {
         RealtimeMetrics metrics = new RealtimeMetrics();
         GapLog gaps = new GapLog();
         FiringIds ids = new FiringIds(startedAt.toEpochMilli());
-        RuleLoader rules = new RuleLoader(http, settings.serverBase(), settings.instance(), settings.stateDir());
+        RuleLoader rules = new RuleLoader(http, settings.serverBase(), settings.instance(), settings.stateDir(),
+                settings.internalToken());
         RuleEngine[] engineRef = new RuleEngine[1];
         FiringSender sender = new FiringSender(http, settings.serverBase(), settings.instance(), clock, metrics,
-                settings.queueLimit(), () -> engineRef[0].appliedRevision().orElse(0));
+                settings.queueLimit(), () -> engineRef[0].appliedRevision().orElse(0), settings.internalToken());
         RuleEngine engine = new RuleEngine(sender, clock, new MemoryBudget(settings.stateMemoryBytes()), ids, metrics);
         engineRef[0] = engine;
         InternalServer internal = InternalServer.start(settings.internalPort(),
-                new InternalServer.Sources(engine, rules, gaps, metrics, settings.instance(), startedAt, clock));
+                new InternalServer.Sources(engine, rules, gaps, metrics, settings.instance(), startedAt, clock),
+                settings.internalToken());
         rules.loadLocal();
         rules.start();
         sender.start();

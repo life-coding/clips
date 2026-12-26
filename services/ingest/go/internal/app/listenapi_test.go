@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/life-coding/clips/services/ingest/go/internal/internaltoken"
 )
 
 type apiResp struct {
@@ -31,6 +33,8 @@ func (a *testApp) api(method, path, body string, header map[string]string) apiRe
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// 내부 경로는 토큰을 요구한다(FX10). 시험 앱은 설정이 없어 개발 기본값이다 — header가 덮어쓸 수 있다.
+	req.Header.Set(internaltoken.Header, internaltoken.DevelopmentDefault)
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
@@ -220,5 +224,42 @@ func TestListenerAPIOnlyOnLoopback(t *testing.T) {
 		if got := isLoopback(addr); got != want {
 			t.Errorf("%s: %v, 기대 %v", s, got, want)
 		}
+	}
+}
+
+// FX10: 리스너 조회·격리 원본·재처리는 내부 토큰을 요구한다. 없음·틀림은 같은 401이고 이유를 적지 않는다. 지표는 토큰 없이 연다.
+func TestInternalAPIRequiresToken(t *testing.T) {
+	a := startApp(t, nil, "")
+	id := strings.Repeat("0", 32)
+	paths := []struct{ method, path, body string }{
+		{http.MethodGet, "/internal/listeners", ""},
+		{http.MethodGet, "/internal/listeners/ddos-tcp", ""},
+		{http.MethodGet, "/internal/quarantine?candidate=" + id, ""},
+		{http.MethodPost, "/internal/quarantine/reprocess", `{"candidate_id":"` + id + `","min_revision":1}`},
+	}
+	for _, c := range paths {
+		var bodies []string
+		for _, token := range []string{"", "wrong-token-but-long-enough-0123456789abcdef"} {
+			r := a.api(c.method, c.path, c.body, map[string]string{internaltoken.Header: token})
+			if r.status != http.StatusUnauthorized {
+				t.Errorf("%s %s 토큰 %q: %d", c.method, c.path, token, r.status)
+			}
+			bodies = append(bodies, string(r.body))
+		}
+		if bodies[0] != bodies[1] {
+			t.Errorf("%s: 없음과 틀림의 응답이 다르다", c.path)
+		}
+	}
+	if r := a.api(http.MethodGet, "/internal/listeners", "", nil); r.status != http.StatusOK {
+		t.Errorf("맞는 토큰인데 %d", r.status)
+	}
+	waitFor(t, "첫 지표", func() bool { return a.Registry().Snapshot() != nil })
+	resp, err := http.Get("http://" + a.MetricsAddr().String() + "/internal/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("지표는 토큰 없이 열려야 한다: %d", resp.StatusCode)
 	}
 }

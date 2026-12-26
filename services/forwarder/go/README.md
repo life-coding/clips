@@ -25,6 +25,7 @@ bin/forwarder -config services/forwarder/go/forwarder.example.json
 | `data.forwarding.config.max_snapshot_bytes` | 16 MiB | 스냅샷 본문 상한 |
 | `data.forwarding.instance` | (없음) | 같은 역할 여럿일 때 구분 |
 | `data.journal.*` | – | ingest와 같은 Journal 위치(journal.LoadConfig) |
+| (환경 변수) `PLATFORM_INTERNAL_TOKEN` | 개발 기본값 | 내부 API 공유 토큰(FX10). 미리 보기·테스트 전송이 요구하고(없음·틀림 401), server 스냅샷·적용 보고에 보낸다. 지표·건강 확인은 토큰 없이 연다. `PLATFORM_INTERNAL_TOKEN_REQUIRED=true`(설치물)면 없거나 개발 기본값일 때 기동 거절 |
 
 설정을 모르면(server·로컬 스냅샷 둘 다 없음) **아무것도 보내지 않는다**(§4.9).
 

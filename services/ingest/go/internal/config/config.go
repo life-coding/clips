@@ -33,6 +33,7 @@ import (
 	"time"
 
 	journal "github.com/life-coding/clips/journal/go"
+	"github.com/life-coding/clips/services/ingest/go/internal/internaltoken"
 )
 
 // 설정 키 (ADR-0008). 기본값은 spec/openapi/ingest.yaml "상한" 표와 docs/architecture.md §4.1.
@@ -101,7 +102,10 @@ type Settings struct {
 	TCPIdleTimeout     time.Duration
 	UDPRecvBufferBytes int // SO_RCVBUF 기본값
 
-	ConfigServerURL        string        // server 내부 포트(ingest-config.yaml servers). 비면 묻지 않는다
+	ConfigServerURL string // server 내부 포트(ingest-config.yaml servers). 비면 묻지 않는다
+	// InternalToken은 내부 API 공유 토큰이다(FX10). 설정 파일이 아니라 환경 변수에서 main이 채운다(internaltoken.FromEnv).
+	// 비어 있으면 개발 기본값이다(OrDevelopment).
+	InternalToken          internaltoken.Token
 	ConfigDir              string        // 로컬 스냅샷을 둘 디렉터리. 비면 Journal 옆 ingest-config
 	ConfigWait             time.Duration // long-poll 대기(wait). 0~60초
 	ConfigMaxSnapshotBytes int64

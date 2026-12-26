@@ -22,7 +22,8 @@ class FiringSenderQueueTest {
     void dropsOldestUpdateFirstAndTracksCompletion() throws Exception {
         RealtimeMetrics metrics = new RealtimeMetrics();
         FiringSender sender = new FiringSender(HttpClient.newHttpClient(), URI.create("http://127.0.0.1:9"),
-                Optional.empty(), Clock.systemUTC(), metrics, 3, () -> 1);
+                Optional.empty(), Clock.systemUTC(), metrics, 3, () -> 1,
+                dev.clipsplatform.platform.internalauth.InternalToken.fromEnvironment(java.util.Map.of()));
         sender.emit(firing(1, Firing.Kind.FIRE));
         sender.emit(firing(2, Firing.Kind.UPDATE));
         sender.emit(firing(3, Firing.Kind.CLEAR));

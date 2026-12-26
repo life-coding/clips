@@ -8,6 +8,7 @@ package dev.clipsplatform.app.visibility.ops;
 // 실제 HTTP 바인딩은 조립 모듈(services/server/bootstrap)이 한다.
 
 import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.app.visibility.search.ApiResponse;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.data.ingestconfig.ConfigStorageException;
@@ -85,7 +86,15 @@ public final class OpsApi implements AutoCloseable {
      */
     public record ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
             Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox,
-            DeviceStaleThreshold staleThreshold) {
+            DeviceStaleThreshold staleThreshold, InternalToken internalToken) {
+
+        /** 내부 토큰 없이 — 개발 기본값으로 ingest 내부 API를 부른다(시험). 설치물의 토큰을 꽂는 것은 조립(bootstrap)이다 — FX10. */
+        public ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
+                Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox,
+                DeviceStaleThreshold staleThreshold) {
+            this(config, executor, deviceStaleAfter, databases, auditOutbox, staleThreshold,
+                    InternalToken.fromEnvironment(java.util.Map.of()));
+        }
 
         /** 장비별 학습 기준 없이(모든 장비가 기본 끊김 기준). 알람의 학습 문턱을 꽂는 것은 조립(bootstrap)이다. */
         public ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
@@ -126,7 +135,7 @@ public final class OpsApi implements AutoCloseable {
         AuditLog audit = AuditLog.logger(clock);
         this.configApis = wiring.map(w -> new ConfigApis(w.config(), settings.targets(), collector::latest,
                 w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), w.staleThreshold(), audit,
-                new ChangeAudit(w.auditOutbox(), audit, clock), clock, settings.streamWriteTimeout()));
+                new ChangeAudit(w.auditOutbox(), audit, clock), clock, settings.streamWriteTimeout(), w.internalToken()));
     }
 
     /** PipelineSnapshot에 server가 더하는 묶음(S5): 설정 리비전 요약과 DB 상태. */
