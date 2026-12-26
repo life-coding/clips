@@ -1,8 +1,10 @@
 # clips 시스템 아키텍처
 
-> 상태: 초안 (설계 논의 정리본)
+> 상태: 초안 (설계 논의 정리본) · **MVP 현재 칸 추가(2026-12-26)**
 > 범위: clips의 시스템 구성, 데이터 흐름, 배포·운영·보안·테스트 구조
 > 미결정 사항은 [12. 미결정 사항](#12-미결정-사항)에 정리
+>
+> **이 문서는 전체 그림(단계 3·4까지의 방향)이다.** MVP에서 실제로 만든 범위는 [spec/mvp-goals.md](spec/mvp-goals.md)가 우선하고, 지금 구현과 어긋나는 절에는 **"MVP 현재"** 상자를 달았다. 같은 내용의 최신 판정은 [spec/mvp-gap/final-2026-12.md](spec/mvp-gap/final-2026-12.md)에 있다.
 
 ---
 
@@ -41,6 +43,8 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 | S7 | **로그 전송** | **수신한 로그**와 **clips 자체 분석 로그**(알람, 인시던트, 통계 요약, 감사로그 등)를 외부로 전송한다. 필터링, 필드 편집, 포맷 변환을 지원한다 |
 | S8 | **연동 REST API** | EDR, XDR, SOAR가 호출하는 REST API를 제공한다(로그·알람 조회, 엔티티 이력 조회, 대응 요청) |
 | S9 | **AI Assistant** | 여러 LLM과 연동하는 AI Assistant (상세 설계는 별도 진행) |
+
+> **MVP 현재.** S1·S2·S3·S4(로그로만 판단 — 장비 커넥터 없음, MG-D6)·S5(채널은 메일·Webhook)·S6(**PDF·Excel만, HWP 없음** — MG-D3)·S7(**수신 로그 전송만.** 알람·감사 같은 자체 분석 로그 전송은 MVP 다음, FW-G3)을 만든다. S8(연동 REST API)·S9(AI)는 MVP 밖이다(mvp-goals §3.14).
 
 ### 1.3 비기능 요구사항
 
@@ -94,7 +98,7 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 
 | 방식 | 사용 환경 | 설명 |
 |---|---|---|
-| **DirectLan** | Appliance, VM | 장비가 clips로 UDP/TCP/TLS 직접 전송. clips가 장비 API로 로그 전송 설정을 자동 적용 |
+| **DirectLan** | Appliance, VM | 장비가 clips로 UDP/TCP/TLS 직접 전송. clips가 장비 API로 로그 전송 설정을 자동 적용(**MVP 현재: 장비에 직접 묻는 커넥터가 없어 자동 적용도 없다 — 장비 쪽 전송 설정은 사람이 하고, MVP 수신은 UDP·TCP·HTTP**) |
 | **ViaEdge** | SaaS (장비가 많은 사이트) | 장비 → Edge(LAN) → mTLS → Cloud. 인터넷 장애 시 버퍼링, 필터·압축, 외부 연결은 Edge 한 곳 |
 | **CloudEnroll** | SaaS (장비 1~3대) | 장비 → Cloud 직접 연결. **TLS만 허용**, 장비 인증서 또는 등록 토큰으로 식별 |
 
@@ -138,17 +142,19 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 - **ClickHouse를 읽는 프로세스는 clips-server 하나뿐이다.**
 - clips-realtime과 clips-forwarder는 Journal만 읽는다.
 
+> **MVP 현재.** "하나뿐"은 **조회 질의**에 대해서만 맞다. ingest도 ClickHouse를 읽는다(롤업 오류 관찰 `RollupWatch`가 `system.query_views_log`를, 디스크 상한 정리가 파티션과 표별 TTL을 읽는다). 운영 명령 `clips-ctl rollup recompute`·`clips-ctl audit upkeep`도 ClickHouse를 다룬다. realtime·forwarder가 Journal만 읽는다는 것은 그대로다.
+
 ### 3.3 구성요소
 
 | 이름 | 종류 | 역할 | 입력 | 언어 |
 |---|---|---|---|---|
-| **clips-ingest** | 프로세스 | UDP/TCP/TLS·OCSF 수신, 파싱·정규화·보강, Journal 기록, ClickHouse 저장, 원본 아카이브 | 장비 | 미정 (Go 또는 Java, §12) |
+| **clips-ingest** | 프로세스 | UDP/TCP/TLS·OCSF 수신, 파싱·정규화·보강, Journal 기록, ClickHouse 저장, 원본 아카이브 | 장비 | **Go**(ADR-0013). Java 구현은 비교 스파이크로만 남고 제품 번들에 넣지 않는다 |
 | **clips-realtime** | 프로세스 | 실시간 탐지(룰·임계치·시퀀스), 실시간 통계(카운터), **상태 관리(장비·트래픽·VPN·DDoS)**, Live Tail, 알람 생성 | Journal | Java (server와 DSL·룰 공유) |
 | **clips-forwarder** | 프로세스 | 필터 → 필드 편집 → 포맷 변환 → 외부 전송 | Journal | Go 또는 Java |
 | **clips-server** | 프로세스 | REST/WebSocket API, 인증·권한, 검색·통계·장비별 분석·보고서(ClickHouse 조회), 모니터링 데이터 중계, 설정, 장비 관리, 스케줄러(주기 쿼리 룰 포함), 알람 발송, **연동 REST API**, AI 데이터 API, (SaaS) 테넌트 관리 | ClickHouse, PostgreSQL, realtime | Java (기존) |
 | **clips-web** | 정적 파일 | 웹 UI. server 또는 nginx가 서빙 | – | TS (기존) |
 | **clips-worker** | 프로세스 (선택) | AI Assistant. **여러 LLM과 연동**하고 server API를 사용자 권한 위임으로 호출 | server API | 기존 |
-| **clips-sysagent** | 프로세스 (Appliance·VM 전용) | 네트워크, 시간, 디스크, 업그레이드 등 root 권한 작업. 허용 목록 명령만 Unix socket으로 처리 | server | – |
+| **clips-sysagent** | 프로세스 (Appliance·VM 전용) | 네트워크, 시간, 디스크, 업그레이드 등 root 권한 작업. 허용 목록 명령만 Unix socket으로 처리 | server | – (**MVP 현재: 없다.** root 작업은 운영 명령 `clips-ctl`·`clips-upgrade`·`clips-backup`과 root systemd 단위·타이머(`clips-audit-upkeep`)가 한다 — operations.md) |
 | ClickHouse | 3rd-party | 로그, 롤업, 알림 저장 | | |
 | PostgreSQL | 3rd-party | 메타데이터: 장비, 사용자, 룰, 전송 설정, 보고서, 케이스, 설정 | | |
 | **clips-schema** | 개발 저장소 | 스키마 원천과 코드 생성 | | |
@@ -320,12 +326,14 @@ journal/
 | 흔한 구성 | clips에서의 대체 |
 |---|---|
 | Kafka / Redpanda (Bus) | Journal (어플라이언스에 Kafka는 과함) |
-| Redis 세션 | JWT (무상태) |
+| Redis 세션 | **서버 세션(PostgreSQL `platform.session`)** — [ADR-0014](adr/0014-server-side-session.md). 로그아웃·종류 변경이 즉시 효과를 내야 해서 JWT를 쓰지 않는다 |
 | Redis 캐시 | 프로세스 내부 캐시 |
 | Redis pub/sub (설정 변경) | PostgreSQL LISTEN/NOTIFY |
 | 실시간 값 공유 | realtime 내부 API |
 
 ### 4.5 clips-realtime
+
+> **MVP 현재 (2026-12-26).** realtime은 **실시간 룰 평가기**뿐이다(`services/realtime`, Java). Journal `received`를 `realtime` 소비자로 읽고(쓰인 위치까지, 건너뛰기 허용), server에서 룰 스냅샷을 long-poll로 받아 평가하고, 발동하면 **server의 내부 API `/internal/alerting/firings`로 직접 넘긴다**(`clips_event`·`event` 스트림을 거치지 않는다). 아래 표의 **상태(State) 모델·실시간 통계·Live Tail·WebSocket은 MVP에서 만들지 않았다**(MO-G3 ○) — 모니터링 화면은 ClickHouse 질의를 화면이 폴링한다(§4.8). realtime이 재시작하면 offset 파일의 커밋 위치부터 다시 읽지만, 룰 창(N분 M건)의 건수는 비어서 시작한다 — 재시작 직후 탐지 공백은 MVP 다음에 화면에 보인다.
 
 | 기능 | 내용 |
 |---|---|
@@ -334,7 +342,7 @@ journal/
 | Live Tail | 조건에 맞는 실시간 로그 흐름을 server를 거쳐 WebSocket으로 전달 |
 | **상태 관리** | 로그에서 "현재 상태"를 만들어 유지한다(아래 표). 서비스 모니터링(S4)의 데이터 원천 |
 | 룰 실행 | server가 DSL을 IR(JSON AST)로 컴파일해 PostgreSQL에 저장하면, realtime이 IR을 실행 |
-| 알람 출력 | 탐지 결과를 자체 분석 로그(clips_event)로 기록한다(§4.7) |
+| 알람 출력 | 탐지 결과를 자체 분석 로그(clips_event)로 기록한다(§4.7). **MVP 현재: server 내부 API로 직접 넘기고 PostgreSQL에 저장한다(§4.8)** |
 | 클러스터 | 장비는 고정된 ingest 노드로 보내고, 장비 단위 룰은 노드 안에서 처리. 노드를 가로지르는 상관분석은 server 스케줄러의 주기적 ClickHouse 쿼리 룰(1분)로 처리 |
 
 #### 상태(State) 모델
@@ -378,6 +386,8 @@ Journal(event)  ───┘  (스트림·대상별 offset)
 
 ### 4.7 자체 분석 로그 (clips_event)
 
+> **MVP 현재 (2026-12-26).** 이 절의 `event` 스트림과 `clips_event` 표는 **어디서도 쓰이지 않는다**(생산자 없음, DDL에 `clips_event` 없음). 알람·감사·진행 중 공격은 실제로 아래 §4.8의 경로로 간다. 알람·감사를 외부로 전송하는 일(FW-G3)과 "ClickHouse에 알람 이력 사본(`clips_event`)"(alerting.md AL-N2)은 **MVP 다음**이다 — 그때 이 절의 설계를 다시 본다.
+
 clips가 스스로 만들어 내는 로그도 수신 로그와 **같은 경로**로 처리한다. 그러면 저장, 검색, 전송을 따로 구현할 필요가 없다.
 
 | 종류 | 생성 주체 | 예 |
@@ -398,6 +408,23 @@ server ──(ingest 내부 API, mTLS)──▶ ingest ─▶ Journal(event 스�
 - Journal은 스트림 두 개로 나눈다: `received`(수신 로그)와 `event`(자체 분석 로그). 보관 정책과 소비자를 따로 관리할 수 있다.
 - 자체 분석 로그도 공통 모델(OCSF Detection Finding, Incident Finding, API Activity 등)로 정의한다. 따라서 외부로 OCSF·CEF·Syslog 포맷으로 그대로 보낼 수 있다.
 
+### 4.8 MVP 현재 경로 — 알람·감사·진행 중 공격
+
+> 쉬운 요약: 설계 문서는 알람·감사·진행 중 공격을 모두 `event` 스트림으로 흘리려 했지만, 실제로는 **더 짧은 길**로 간다. 알람은 PostgreSQL에 두고 server가 바로 통지하고, 감사는 PostgreSQL 아웃박스에서 ClickHouse로 가고, 진행 중 공격은 ClickHouse 표를 화면이 폴링한다.
+
+| 무엇 | 실제 경로 | 저장 위치 | 코드 |
+|---|---|---|---|
+| **실시간 알람** | Journal `received` → realtime(룰 평가) → server `/internal/alerting/firings`(루프백 HTTP) → 묶기·억제 → 메일·Webhook | PostgreSQL `data` 스키마(알람·이력·통지 기록) | `services/realtime`, `data-alerting` |
+| **주기 탐지 룰** | server 스케줄러가 ClickHouse를 질의(최소 간격 10초) → 같은 알람 경로 | 같음 | `data-alerting` `PeriodicEvaluator` |
+| **장애 알람**(프로세스·디스크·적체·장비 끊김 등) | server `HealthEvaluator`(1초)가 지표·수신 상태를 판정 → 같은 알람 경로 | 같음 | `data-alerting` |
+| **감사** | 변경·로그인·내보내기와 **같은 PostgreSQL 트랜잭션**으로 `platform.audit_outbox`에 기록 → 전달기 `AuditDeliverer`가 체인 순번·해시를 매겨 ClickHouse에 씀 → 화면·CSV·무결성 검사는 ClickHouse에서 | PostgreSQL(전달 전), ClickHouse `audit_event_v2`(본체) | `platform-audit`, access.md §4.4 |
+| **진행 중인 DDoS 공격** | 수신 로그가 ClickHouse에 들어올 때 MV가 `ddos_attack_state`를 갱신 → 화면(`monitor.ddos`, 5초)이 질의를 폴링 | ClickHouse `ddos_attack_state` | `schema/ddl/clickhouse/create.sql`, `data-query` |
+| **모니터링 화면의 숫자** | 보드(`schema/content/boards/*`)의 `refresh_s`마다 server가 ClickHouse를 질의 | ClickHouse(원본·롤업) | `data-query`, `app-visibility-*` |
+
+- **모니터링의 실시간성은 `갱신 주기 + 저장 지연`이다**(MO-K1). 화면 값이 ClickHouse에서 오므로, 수신 → 검색 가능(ST-K2)이 늦으면 5초·10초 갱신도 그만큼 늦다. 화면이 "기준 시각"을 보이는 이유다(P4).
+- **알람 판정·저장·통지가 모두 server 한 프로세스와 PostgreSQL에 있다.** 둘이 멈추면 알람이 조용해지므로, 알람 화면 머리에 "알람 엔진 마지막 판정 시각"을 늘 보이고 멈추면 경고 띠를 띄운다(§9.1). 밖으로 알리는 감시는 MVP 다음이다.
+- realtime → server 내부 API는 루프백 HTTP이고 인증이 없다 — 작업 FX10이 인증을 넣는 중이다(내부 API 인증).
+
 ---
 
 ## 5. 저장과 조회
@@ -409,7 +436,7 @@ server ──(ingest 내부 API, mTLS)──▶ ingest ─▶ Journal(event 스�
 | 테이블 | §4.2의 카테고리별 테이블 + 장비 고유 필드는 Map |
 | ORDER BY | `tenant_id`를 선두에 두고 카테고리, 시간, 장비, 주요 필드 순. 검색 패턴을 보고 확정 |
 | 보조 인덱스 | IP·hash에는 bloom filter, URL·공격명에는 ngram/token bloom filter, 필요하면 IP 중심 projection |
-| 롤업 | 1분·1시간·1일 Materialized View(AggregatingMergeTree). **통계와 대시보드는 롤업만 사용** |
+| 롤업 | 1분·1시간·1일 Materialized View(AggregatingMergeTree). **통계와 대시보드는 롤업만 사용**(**MVP 현재:** "선통계는 최소로" — 원본 질의가 기준을 맞추면 롤업을 만들지 않는다, MG-D9·PA-1. 롤업을 어디까지 둘지는 장비 측정 뒤 정한다. 롤업 오류는 원본 저장을 막지 않고 알람 + `clips-ctl rollup recompute`로 다시 계산한다) |
 | 보관 | 파티션과 TTL. status·메트릭성 로그는 TTL 7~30일. hot(SSD) → cold(HDD)는 storage policy로 이동 |
 | 코드값 | Dictionary |
 | 클러스터 | shard × replica + ClickHouse Keeper 3대. shard를 추가할 때 기존 데이터는 재배치하지 않음 |
@@ -507,6 +534,8 @@ clips-web ─▶ clips-server: DSL → [QueryEngine] ─┬─ ClickHouseEngine 
 - 데이터는 realtime의 상태 모델(§4.5)과 실시간 통계에서 오며, server가 WebSocket으로 web에 보낸다.
 - 최근 수 시간의 추이 그래프는 ClickHouse 1분 롤업을 쓴다.
 
+> **MVP 현재.** realtime 상태 모델·WebSocket은 없다. 장비 상태는 **로그로만 판단**하고(MG-D6), 화면은 server가 ClickHouse·PostgreSQL을 질의한 값을 주기마다 폴링한다(관제 10초, DDoS 5초). 진행 중인 공격은 ClickHouse 상태 표에서 온다(§4.8).
+
 ### 6.6 S5 알람
 
 | 항목 | 내용 |
@@ -516,13 +545,15 @@ clips-web ─▶ clips-server: DSL → [QueryEngine] ─┬─ ClickHouseEngine 
 | 억제 | 중복 묶음, 억제 시간, 예외 조건 |
 | 알림 채널 | 메일, SMS, 메신저(카카오 알림톡 등), Webhook |
 | 이력·처리 | 알람 이력, 확인·처리 상태, 인시던트로 묶기 |
-| 출력 | 모든 알람은 clips_event로 저장되고 전송(S7)·연동 API(S8)로 제공 |
+| 출력 | 모든 알람은 clips_event로 저장되고 전송(S7)·연동 API(S8)로 제공(**MVP 현재:** PostgreSQL에 저장하고 메일·Webhook으로 통지한다. 전송·연동 API로의 제공은 MVP 다음, §4.8) |
 
 ### 6.7 S6 보고서
 
 - 템플릿 갤러리(일간 보안 현황, 월간 보고, 장비별 보고, DDoS 대응 보고, 점검용 보고), 대시보드 → 보고서 변환
 - 정기(스케줄)·수시 생성, 메일 발송
 - PDF(headless Chromium을 필요할 때만 실행), Excel(Apache POI), HWP/HWPX(hwplib·hwpxlib)
+
+> **MVP 현재.** server 안에서 만든다: PDF는 **PDFBox 3.0.8**(Noto Sans KR 부분 내장), Excel은 **fastexcel 0.20.4**. headless Chromium·Apache POI·**HWP는 쓰지 않는다**(MG-D3). 예약은 `platform-scheduler`, 생성은 작업 `report.generate`·`report.deliver`다(report.md).
 
 ### 6.8 S7 로그 전송
 
@@ -697,7 +728,7 @@ tenancy: single
 | realtime 메모리 폭증·종료 | 수집과 저장은 계속된다. 재시작 후 offset부터 따라잡는다 |
 | 전송 대상 장애 | 해당 대상만 멈춘다. 보관 범위 안에서 재전송한다 |
 | ClickHouse 정지 | ingest는 Journal에 계속 기록하고, 복구 후 채워 넣는다 |
-| server 장애 | 화면만 영향. 수집, 실시간, 전송은 계속된다 |
+| server 장애 | 화면만 영향. 수집, 실시간, 전송은 계속된다(**MVP 현재: 알람 판정·저장·통지가 server와 PostgreSQL에 있어 둘이 멈추면 알람도 멎는다.** 수집·저장은 계속되고, 알람 화면이 "엔진 마지막 판정 시각" 경고 띠를 보인다. 밖으로 알리는 감시는 MVP 다음) |
 | ingest 비정상 종료 | Journal(tmpfs)은 유지된다. UDP는 재시작하는 수 초 동안 유실될 수 있다 |
 
 ### 9.2 S 프로파일 (4c/16G) 자원 배분 (초안)
@@ -715,6 +746,8 @@ tenancy: single
 
 - 동시 쿼리 3~4개, 기본 검색 범위 1시간, 통계는 롤업만 사용, 로컬 LLM 사용 불가.
 
+> **MVP 현재(추정).** 설치 기본값(operations.md §3.3, S 프로파일): ClickHouse 7 GiB, ingest 1.5 G, realtime 2 G, forwarder 0.7 G, server 1 G(`-Xmx768m`), PostgreSQL 0.5 G, Journal tmpfs 1 GiB — 합 약 13.7 GiB라 OS와 ClickHouse 페이지 캐시에 남는 것은 2 GiB 남짓이다. server 한 프로세스가 보고서·내보내기·알람 평가·감사 전달·7일 미리보기를 함께 맡는다. **모든 프로세스가 동시에 돌 때의 검색 p95는 아직 재지 않았다**(final §4 M1·M3·M4). 측정 결과에 따라 메모리 배분이나 보고서 생성을 server 밖으로 빼는 일(새 ADR 후보)을 다시 정한다.
+
 ---
 
 ## 10. 보안
@@ -723,10 +756,10 @@ tenancy: single
 |---|---|
 | 전송 구간 | Syslog TLS(RFC 5425, TLS 1.2/1.3), Edge·Cloud Link·노드 간 mTLS, 단일 노드 내부는 Unix socket |
 | 수신 보호 | 등록 장비 allowlist(미등록은 격리 큐), 출발지별 rate limit, 최대 메시지 크기, 장비 인증서(선택), 파서 퍼징 |
-| 인증·인가 | SSO, LDAP, MFA, RBAC(사이트·장비·기능 단위), 범위 제한 API 토큰, worker는 사용자 권한 위임 토큰만 사용 |
+| 인증·인가 | SSO, LDAP, MFA, RBAC(사이트·장비·기능 단위), 범위 제한 API 토큰, worker는 사용자 권한 위임 토큰만 사용(**MVP 현재:** 로컬 계정 3종(최상위·일반·읽기 관리자)의 굵은 권한 4개 — access.md. SSO·LDAP·2단계 인증·세밀한 권한·**콘솔 HTTPS(맨 마지막)**는 MVP 다음) |
 | 테넌트 격리 | Query Service 강제 + ClickHouse Row Policy, 테넌트별 rate limit와 quota |
 | 데이터 보호 | 저장 시 암호화(어플라이언스 LUKS, SaaS KMS), 개인정보 필드 마스킹, 필드 단위 접근 제어, 아카이브 해시체인 |
-| 감사 | 로그인, 검색, 내보내기, 설정 변경, AI 대화와 도구 호출 |
+| 감사 | 로그인, 검색, 내보내기, 설정 변경, AI 대화와 도구 호출(**MVP 현재:** 설정 변경 + **로그인 성공·실패 + 내보내기 요청**. 검색·원본 조회는 MVP 다음, §4.8) |
 | 프로세스 | 비권한 계정, systemd hardening(`NoNewPrivileges`, `ProtectSystem`, 514 포트용 `CAP_NET_BIND_SERVICE`만), 권한 작업은 sysagent 허용 목록으로만 |
 | 비밀정보 | 0600 파일(온프레미스), Vault/KMS(SaaS) |
 | 암호모듈 | 공공 납품 시 검증필 암호모듈(KCMVP) 요구에 대비 |

@@ -20,14 +20,14 @@ Search
 Analysis
 ├─ 조사                        #/analysis/investigate?entity=ip|zone|signature|attack|device&v=…   개체 중심 조사 — SC2-D18
 ├─ DDoS 공격 이력              #/board/analysis.ddos_history  (콘텐츠 화면, SC-D7)
-└─ Statistics                  #/analysis/stats              집계·엔진 비교
+└─ Statistics                  #/analysis/stats              통계 빌더·지난 기간 대비 (엔진 비교는 `VITE_ENGINE_TOOLS=1`일 때만 — SS-D24)
 Monitor
 ├─ 보안 관제                   #/monitor/security?tab=overview|firewall|ips|ddos|…   화면 하나 + 탭(첫 탭 통합) — SC2-D15·D16
 ├─ 알람                        #/monitor/alerts              알람 목록 + 옆 패널(침해 확인 흐름) — CF-D1, J31. 전역 종도 이 화면으로
 ├─ Devices                     #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나, 장비 단위 — J11)
 └─ System                      #/monitor/system              어플라이언스 상태(프로세스·CPU·메모리·디스크·DB) + 파이프라인 요약
 Report
-└─ Reports                     #/report                      정기·요청 보고서 (빈 상태 — 단계 2)
+└─ Reports                     #/report                      보안 요약·방화벽·IPS·DDoS 보고서(기간 고르기) · 이력(`#/report/history`) · 예약 · PDF·Excel 받기
 System
 ├─ Ingestion
 │  ├─ Listeners                #/system/ingestion/listeners  리스너 관리 + 테스트 로그 보내기
@@ -72,7 +72,7 @@ System
 - 이상 신호는 범위로 나뉜다: 파이프라인(역압·큐·적체·유실·Journal 강제 삭제·미등록 장비) → Status, 시스템(프로세스·tmpfs·spill) → Monitor › System,
   지표 스트림 끊김은 둘 다. 전역 바 알림 벨은 전부 보이고 "더 보기"는 가장 나쁜 신호가 있는 화면으로 간다.
 - **Log generator**는 개발 빌드이거나 빌드 설정 `VITE_LOGGEN_URL`이 있을 때만 보인다. 제품 콘솔에서 부하 도구로 가는 길을 기본으로 열지 않는다.
-- 화면이 아직 없는 Report는 빈 상태(아이콘·제목·무엇이 들어올지 한 줄·지금 볼 수 있는 화면 링크)다. Dashboard는 보안 콘텐츠(J14 → 위 정보 구조)로 채운다.
+- 화면이 아직 없는 메뉴는 빈 상태(아이콘·제목·무엇이 들어올지 한 줄·지금 볼 수 있는 화면 링크)다. (2026-12-26: Report는 이제 화면이 있다 — J38·J40, 최종 점검 §2.15.) Dashboard는 보안 콘텐츠(J14 → 위 정보 구조)로 채운다.
 
 ### 1.1 셸 모양 (J10 셸 스타일 3차, 사용자 결정 2026-12-06)
 

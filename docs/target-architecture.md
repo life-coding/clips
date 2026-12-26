@@ -1,6 +1,7 @@
 # 목표 아키텍처 (Target Architecture)
 
-> 상태: 초안
+> 상태: 초안 — **2026-12-26 MVP 결정에 맞춰 §3.1·§4.1·§5·§6·§7을 갱신했다.** 승인은 사용자 확인 대기
+> **범위는 [spec/mvp-goals.md](spec/mvp-goals.md)가 우선한다.** 단계 표(§6)와 이 문서가 어긋나면 mvp-goals와 [mvp-gap/final-2026-12.md](spec/mvp-gap/final-2026-12.md)를 따른다.
 > 목적: clips가 앞으로 확장될 범위(정책 관리, SaaS, SASE 관리 콘솔)를 고려해 **계층, 경계, 의존 방향**만 정한다.
 > 상세 설계는 각 단계를 시작할 때 한다. 현재 단계의 상세 설계는 [architecture.md](architecture.md)에 있다.
 > 되돌리기 어려운 결정은 [ADR](adr/README.md)로 기록한다.
@@ -73,7 +74,7 @@
 ### 3.1 clips-server 내부 모듈 (멀티모듈)
 
 ```
-services/server/
+services/server/                          ← 목표 모양 (아래 "MVP 현재"가 실제)
   platform-iam          platform-org         platform-authz      platform-license
   platform-audit        platform-notify      platform-job        platform-scheduler
   platform-report       platform-settings    platform-api        (platform-ai-api)
@@ -83,6 +84,19 @@ services/server/
   app-policy-*          (추후)
   bootstrap             ← 모듈 조립, 실행 파일
 ```
+
+**MVP 현재 (2026-12-26) — 실제 모듈:**
+
+| 계층 | 모듈 | 하는 일 |
+|---|---|---|
+| platform | `platform-job` · `platform-audit` · `platform-authz` · `platform-iam` · `platform-report` · `platform-scheduler` · `platform-backup` | 작업 실행 · 감사(아웃박스·해시체인) · 굵은 권한 표 · 계정·세션 · PDF·Excel 그리기 · 예약 깨우기 · 설정 백업·복원 |
+| device | `device-registry` | 장비 대장 |
+| data | `data-ingest-config` · `data-alerting` · `data-forwarding` · `data-query` · `data-store-clickhouse` | 수신 설정·스냅샷 · 알람 저장·처리·통지·상태 평가 · 전송 규칙·스냅샷 · 검색 질의·저장 검색 · ClickHouse 저장·조회 |
+| app | `app-visibility-search` · `app-visibility-ops` · `app-visibility-report` | 검색·통계 API · 수신 설정·장비·운영 API · 보고서 예약·이력·생성 |
+| 조립 | `bootstrap` (+ 계층 규칙 검사 전용 `architecture-test`) | |
+
+- 목표 목록의 `platform-org`·`platform-license`·`platform-settings`·`platform-notify`·`platform-api`·`device-connector`·`device-fleet`·`device-pki`는 **아직 없다.** 알림 채널(메일·Webhook)은 `data-alerting`이 맡고, 설정은 `platform-backup`(백업·복원)과 각 모듈의 설정 표가 나눠 맡는다. 장비 커넥터는 만들지 않는다(MG-D6).
+- 알람(`/api/v1/alerts`)과 전송은 **데이터 플랫폼(②) API**라서 `data-*`에 있다(ADR-0008 표). 그래서 알람 설정·저장 검색의 PostgreSQL 스키마도 `data`다(§5).
 
 - 처음에는 **하나의 프로세스(clips-server)에 모두 넣는다.** 서비스 분리는 하지 않는다.
 - SASE 콘솔이 필요해지면 `platform-*`, `device-*`, `data-*`를 **라이브러리로 재사용**하거나, **별도 공통 서비스로 분리**한다. 어느 쪽인지는 그때 결정한다.
@@ -107,6 +121,8 @@ web/
 장비 ─▶ ② ingest ─▶ Journal ─▶ 저장(ClickHouse) ◀─ ② data-query ◀─ ① app-visibility ◀─ web
                        └─▶ ② realtime(탐지·상태) ─▶ event 스트림 ─▶ ④ 알림 / ② forwarder
 ```
+
+> **MVP 현재.** `event` 스트림은 아직 쓰지 않는다. realtime의 탐지 결과는 server 내부 API로 직접 넘어가 PostgreSQL에 저장되고 통지된다. 실제 경로는 [architecture.md](architecture.md) §4.8에 있다.
 
 ### 4.2 관리 (쓰기 중심, 추후)
 
@@ -140,9 +156,12 @@ SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platf
 | 조직, 사용자, 그룹, 역할, 권한 바인딩, API 클라이언트, 라이선스, 설정 | ④ platform | PostgreSQL `platform` |
 | 작업, 작업 대상, 스케줄 | ④ platform-job | PostgreSQL `platform` (job 테이블) |
 | 장비, 장비 그룹, 연결 정보(비밀정보 참조), 커넥터 상태 | ③ device | PostgreSQL `device` |
-| 스키마 버전, 룰 IR, 전송 설정, 콘텐츠 버전 | ② data | PostgreSQL `data` |
+| 스키마 버전, 룰 IR, 전송 설정, 콘텐츠 버전, **수신 설정(리스너·로그 유형), 알람 룰·알람·채널, 저장 검색** | ② data | PostgreSQL `data` |
 | 로그, 롤업, 상태 이력, 자체 분석 로그, **감사로그** | ② data | ClickHouse |
-| 대시보드, 저장 검색, 알람 설정, 보고서 정의 | ① visibility | PostgreSQL `visibility` |
+| **보고서 예약·이력**(MVP 현재 `visibility`에 있는 것) | ① visibility | PostgreSQL `visibility` |
+| 대시보드·보드 정의 | MVP는 콘텐츠 파일(`schema/content/boards`). 사용자 대시보드(저장·공유)는 MVP 다음 | – |
+
+> **MVP 현재와 달라진 곳.** 목표 표는 "저장 검색·알람 설정"을 `visibility`에 두었으나, 실제로는 `data-query`(`data.saved_search`)와 `data-alerting`(`data` 스키마)이 갖는다. 이유: `/api/v1/alerts`와 로그 질의는 **데이터 플랫폼 API**이기 때문이다(ADR-0008 표). ADR-0005의 "모듈별 스키마"와는 맞는다. 다음 단계에서 `visibility`로 옮길지는 그때 정한다.
 | 정책 객체(**현재 버전**), 변경 요청 | ① policy (추후) | PostgreSQL `policy` ([ADR-0010](adr/0010-metadata-store.md)) |
 | 정책 **버전 이력·승인본 스냅샷** | ① policy (추후) | 감사 이벤트는 ClickHouse, 스냅샷은 파일·오브젝트 스토리지 ([ADR-0010](adr/0010-metadata-store.md) §4) |
 
@@ -153,9 +172,9 @@ SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platf
 | 단계 | 범위 | 이 문서와의 관계 |
 |---|---|---|
 | 0. 기반 정리 | 이 문서, ADR 0001~0010 | – |
-| 1. PoC | 저장·검색·통계 검증, ingest 언어 결정 | ② 데이터 플랫폼 일부 |
-| 2. clips MVP | 수집, 저장, 검색, 통계, 장비 기본 모니터링, 알람, 보고서 | ④는 **필요한 모듈만** 구현(iam, org, authz, audit, notify, job, scheduler, settings) |
-| 3. clips 완성 | 장비별 분석, 서비스 모니터링, 로그 전송, 연동 API, AI | ① visibility 완성 |
+| 1. PoC (완료) | 저장·검색·통계 검증, ingest 언어(Go, ADR-0013)·저장소(ClickHouse, ADR-0012) 결정 | ② 데이터 플랫폼 일부 |
+| 2. clips MVP (**현재**, 범위는 [mvp-goals.md](spec/mvp-goals.md)) | 수집(UDP·TCP·HTTP), Journal, 저장, 검색, 통계, **장비 유형별 분석(방화벽·IPS·DDoS 3종을 깊게)**, 대시보드, **로그로만 하는 모니터링**, 알람(메일·Webhook), 보고서(PDF·Excel), **로그 전송(forwarder)**, 사용자·권한·감사, 설치·업그레이드·백업(RPM) | ④는 **필요한 모듈만** 구현(iam, authz, audit, job, scheduler, report, backup — org·notify·settings는 만들지 않았다, §3.1) |
+| 3. clips 완성 | 서비스 모니터링 확장(Live Tail·벽걸이), 연동 API, AI, 알람·감사 전송(FW-G3), TLS 수신, 아카이브, 콘솔 HTTPS(맨 마지막) 등 MVP에서 뺀 것 | ① visibility 완성 |
 | 4. 정책 관리 | 정책 모델, 버전, 승인, 배포, 동기화, 정책 최적화 | ① policy 추가, ③ 커넥터에 정책 배포 기능 추가 |
 | 5. SaaS / Edge | 멀티테넌트, Edge, Fleet | ④ org 계층과 ③ fleet 확장 |
 | 6. SASE 콘솔 | SASE 제품 앱 | ①에 sase 추가, ②~④ 재사용 |
@@ -173,16 +192,20 @@ SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platf
 
 | ADR | 제목 | 상태 |
 |---|---|---|
-| [0001](adr/0001-layered-architecture-and-module-boundaries.md) | 계층 구조와 모듈 경계 | 제안 |
-| [0002](adr/0002-organization-tenant-hierarchy.md) | 조직(테넌트) 계층 모델 | 제안 |
-| [0003](adr/0003-permission-model.md) | 권한 모델 | 제안 |
-| [0004](adr/0004-device-model-and-connector.md) | 장비 모델과 장비 커넥터 | 제안 |
-| [0005](adr/0005-postgresql-schema-separation.md) | PostgreSQL 스키마 분리 | 제안 |
-| [0006](adr/0006-audit-log-model.md) | 감사로그 모델 | 제안 |
-| [0007](adr/0007-job-execution-framework.md) | 작업 실행 프레임워크 | 제안 |
-| [0008](adr/0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 제안 |
-| [0009](adr/0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 |
-| [0010](adr/0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 |
+| [0001](adr/0001-layered-architecture-and-module-boundaries.md) | 계층 구조와 모듈 경계 | 승인 |
+| [0002](adr/0002-organization-tenant-hierarchy.md) | 조직(테넌트) 계층 모델 | 승인 |
+| [0003](adr/0003-permission-model.md) | 권한 모델 | 승인 |
+| [0004](adr/0004-device-model-and-connector.md) | 장비 모델과 장비 커넥터 | 승인 (MVP는 커넥터를 만들지 않는다, MG-D6) |
+| [0005](adr/0005-postgresql-schema-separation.md) | PostgreSQL 스키마 분리 | 승인 |
+| [0006](adr/0006-audit-log-model.md) | 감사로그 모델 | 승인 (MVP는 범위를 좁힌다 — access.md AC-D4·D18) |
+| [0007](adr/0007-job-execution-framework.md) | 작업 실행 프레임워크 | 승인 |
+| [0008](adr/0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 승인 |
+| [0009](adr/0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 승인 |
+| [0010](adr/0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 승인 (세션 줄은 0014가 대체) |
+| [0011](adr/0011-ocsf-conformance.md) | OCSF 준수 방식 | 승인 |
+| [0012](adr/0012-primary-log-store.md) | 기본 로그 저장소 선택 (ClickHouse) | 승인 |
+| [0013](adr/0013-ingest-language.md) | clips-ingest·clips-forwarder 구현 언어 (Go) | 승인 |
+| [0014](adr/0014-server-side-session.md) | 세션은 서버 세션(PostgreSQL)으로 둔다 | 승인 |
 
 ---
 
