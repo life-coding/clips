@@ -26,6 +26,12 @@ const CONTROL_PLACEHOLDER = '\u2420';
 // 제어문자를 찾는 것이 이 정규식의 목적이다. 소스에는 이스케이프 표기로만 적는다.
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g;
+/**
+ * 있나 없나만 본다. `g` 정규식을 `.test()`에 쓰면 `lastIndex`가 남아 다음 검사가 중간부터 시작해 제어문자를 놓친다 —
+ * 그래서 바꾸기(`replace`)용과 따로 둔다.
+ */
+// eslint-disable-next-line no-control-regex
+const HAS_CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/;
 
 /**
  * 값을 표의 한 칸에 넣을 문자열로 바꾼다.
@@ -55,7 +61,7 @@ const ALLOWED_SCHEMES = new Set(['http:', 'https:']);
 export function safeHttpUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   // 제어문자가 섞인 주소는 쓰지 않는다. URL 파서가 일부를 무시할 수 있다.
-  if (CONTROL_CHARS.test(value)) return null;
+  if (HAS_CONTROL_CHAR.test(value)) return null;
   let parsed: URL;
   try {
     parsed = new URL(value);
