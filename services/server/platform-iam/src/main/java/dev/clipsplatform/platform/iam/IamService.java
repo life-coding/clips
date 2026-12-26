@@ -102,7 +102,14 @@ public final class IamService {
     private final Secrets secrets = new Secrets();
     private final LoginRateLimiter limiter;
     private final InitialPasswordFile initialPasswordFile;
-    private final AtomicReference<SecuritySettings> settings = new AtomicReference<>();
+    /**
+     * 보안 정책과 읽은 시각. {@link #REVALIDATE_AFTER}마다 DB에서 다시 읽는다 — 설정 복원(같은 프로세스의 복원이든 복구 명령이든)이나 다른
+     * 프로세스가 표를 바꿔도 재기동 없이 그 안에 따른다(비밀번호·잠금·세션 정책, 감사 보관 일수).
+     */
+    private final AtomicReference<LoadedSettings> settings = new AtomicReference<>();
+
+    private record LoadedSettings(SecuritySettings value, Instant loadedAt) {
+    }
 
     /** 세션 해시 → 캐시 항목. 넣는 곳은 DB에서 읽었거나 커밋한 세션뿐이다 — 추측한 식별자로 표가 자라지 않는다. */
     private final ConcurrentHashMap<String, CachedSession> cache = new ConcurrentHashMap<>();
@@ -142,7 +149,7 @@ public final class IamService {
         // platform-* 모듈의 마이그레이션 원본은 한 위치(db/platform)에 있어 어느 모듈이 불러도 전부 적용된다(AuditSchema 주석).
         AuditSchema.migrate(dataSource);
         IamService service = new IamService(dataSource, audit, clock, config);
-        service.settings.set(service.read("보안 정책 읽기", IamService::loadSettings));
+        service.settings.set(new LoadedSettings(service.read("보안 정책 읽기", IamService::loadSettings), service.now()));
         return service;
     }
 
@@ -287,7 +294,7 @@ public final class IamService {
             logFailure("비밀번호 변경 — 현재 비밀번호 틀림", row.loginId(), sourceIp.orElse(""));
             return LoginResult.failure(LoginResult.Status.CURRENT_PASSWORD_MISMATCH);
         }
-        SecuritySettings policy = settings.get();
+        SecuritySettings policy = policy();
         List<String> violations = new ArrayList<>(policy.password().violations(newPassword, row.loginId()));
         if (violations.isEmpty() && reused(row, newPassword, policy.password().history())) {
             violations.add("직전 " + policy.password().history() + "개 비밀번호는 다시 쓸 수 없다");
@@ -359,7 +366,7 @@ public final class IamService {
     public Account.Detail getUser(String userId) {
         requireUserId(userId);
         Instant now = now();
-        SecuritySettings policy = settings.get();
+        SecuritySettings policy = policy();
         return read("계정 상세", c -> {
             AccountStore.Row row = AccountStore.byId(c, userId, false).orElseThrow(() -> notFound(userId));
             List<Account.SessionSummary> sessions = new ArrayList<>();
@@ -387,7 +394,7 @@ public final class IamService {
         String normalized = normalizeLoginId(loginId);
         requireDisplayName(displayName);
         email.ifPresent(IamService::requireEmail);
-        String temporary = secrets.temporaryPassword(normalized, settings.get().password());
+        String temporary = secrets.temporaryPassword(normalized, policy().password());
         Instant now = now();
         AccountStore.Row row = new AccountStore.Row(secrets.id(), TENANT_ID, normalized, displayName, email, kind,
                 kind.permissions(), true, hasher.hash(temporary), now, true, 0, false, Optional.empty(),
@@ -512,7 +519,7 @@ public final class IamService {
             if (!row.active()) {
                 throw new IamException(IamException.Reason.CONFLICT, "비활성 계정이다: " + userId);
             }
-            temporary[0] = secrets.temporaryPassword(row.loginId(), settings.get().password());
+            temporary[0] = secrets.temporaryPassword(row.loginId(), policy().password());
             AccountStore.setPassword(c, row, hasher.hash(temporary[0]), true, now, context.actorId(), HISTORY_KEEP);
             evicted.addAll(SessionStore.deleteForUser(c, userId));
             record(c, context, ACTION_MANAGE, row, now, Optional.empty(),
@@ -564,7 +571,40 @@ public final class IamService {
 
     /** 지금 정책. */
     public SecuritySettings securitySettings() {
-        return settings.get();
+        return policy();
+    }
+
+    /**
+     * 지금 정책. 읽은 지 {@link #REVALIDATE_AFTER}가 지났으면 DB에서 다시 읽는다 — 한 스레드만 읽고(시각을 먼저 밀어 둔다) 나머지는 그동안
+     * 옛 값을 쓴다. 다시 읽기가 실패하면 옛 값으로 판정한다(저장소가 잠깐 끊겨도 로그인 판정이 멈추지 않게).
+     */
+    private SecuritySettings policy() {
+        LoadedSettings current = settings.get();
+        Instant now = now();
+        if (now.isBefore(current.loadedAt().plus(REVALIDATE_AFTER))) {
+            return current.value();
+        }
+        LoadedSettings claimed = new LoadedSettings(current.value(), now);
+        if (!settings.compareAndSet(current, claimed)) {
+            return settings.get().value();
+        }
+        try {
+            SecuritySettings fresh = read("보안 정책 다시 읽기", IamService::loadSettings);
+            settings.compareAndSet(claimed, new LoadedSettings(fresh, now));
+            return fresh;
+        } catch (IamStorageException e) {
+            LOG.log(System.Logger.Level.WARNING, "보안 정책을 다시 읽지 못해 지금 값으로 판정한다");
+            return current.value();
+        }
+    }
+
+    /** 보안 정책을 바로 다시 읽는다(설정 복원이 커밋된 뒤 — 30초를 기다리지 않게). 실패하면 다음 주기에 다시 읽는다. */
+    public void reloadSecuritySettings() {
+        try {
+            settings.set(new LoadedSettings(read("보안 정책 다시 읽기", IamService::loadSettings), now()));
+        } catch (IamStorageException e) {
+            LOG.log(System.Logger.Level.WARNING, "보안 정책을 다시 읽지 못했다 — 다음 주기에 다시 읽는다");
+        }
     }
 
     /**
@@ -605,7 +645,7 @@ public final class IamService {
             }
             return after;
         });
-        settings.set(saved);
+        settings.set(new LoadedSettings(saved, now()));
         return saved;
     }
 
@@ -657,7 +697,7 @@ public final class IamService {
                 return null;
             }
             AccountStore.Row row = existing.get();
-            String temporary = secrets.temporaryPassword(row.loginId(), settings.get().password());
+            String temporary = secrets.temporaryPassword(row.loginId(), policy().password());
             AccountStore.setPassword(c, row, hasher.hash(temporary), true, now, context.actorId(), HISTORY_KEEP);
             evicted.addAll(SessionStore.deleteForUser(c, row.userId()));
             record(c, context, ACTION_MANAGE, row, now, Optional.empty(),
@@ -674,7 +714,7 @@ public final class IamService {
     }
 
     private void createSuperadmin(Connection c, AuditContext context, Instant now) throws SQLException {
-        String temporary = secrets.temporaryPassword(SUPERADMIN_LOGIN_ID, settings.get().password());
+        String temporary = secrets.temporaryPassword(SUPERADMIN_LOGIN_ID, policy().password());
         AccountStore.Row row = new AccountStore.Row(secrets.id(), TENANT_ID, SUPERADMIN_LOGIN_ID, "최상위 관리자",
                 Optional.empty(), AccountKind.SUPERADMIN, AccountKind.SUPERADMIN.permissions(), true,
                 hasher.hash(temporary), now, true, 0, false, Optional.empty(), Optional.empty(), Optional.empty(),
@@ -758,7 +798,7 @@ public final class IamService {
             }
             entry = fresh;
         }
-        SecuritySettings policy = settings.get();
+        SecuritySettings policy = policy();
         if (expired(entry.session, entry.lastSeen, now, policy)) {
             cache.remove(hash);
             deleteQuietly(hash);
@@ -776,7 +816,7 @@ public final class IamService {
 
     /** 끊기와 겹친 드문 경우: 캐시 없이 DB만 보고 답한다. */
     private Optional<Principal> resolveUncached(String hash, Instant now) {
-        SecuritySettings policy = settings.get();
+        SecuritySettings policy = policy();
         return read("세션 조회", c -> SessionStore.load(c, hash))
                 .filter(found -> !expired(found.session(), found.session().lastSeenAt(), now, policy))
                 .map(found -> principalOf(found.session(), found.account(), now, policy));
@@ -831,7 +871,7 @@ public final class IamService {
 
     private NewSession createSession(Connection c, AccountStore.Row account, Instant now, Optional<String> sourceIp,
             Optional<String> userAgent, List<String> evicted) throws SQLException {
-        SecuritySettings policy = settings.get();
+        SecuritySettings policy = policy();
         // 끝난 세션 청소를 로그인에 얹는다 — 따로 주기 작업을 두지 않아도 표가 자라지 않는다.
         evicted.addAll(SessionStore.deleteExpired(c, now, policy.session().idle(), policy.session().max()));
         evicted.addAll(SessionStore.makeRoom(c, account.userId(), MAX_SESSIONS));
@@ -873,7 +913,7 @@ public final class IamService {
     }
 
     private boolean recordFailure(AccountStore.Row row, Optional<LoginAttempt> login) {
-        SecuritySettings policy = settings.get();
+        SecuritySettings policy = policy();
         Instant now = now();
         List<String> evicted = new ArrayList<>();
         boolean lockedNow = tx("로그인 실패 기록", c -> {
