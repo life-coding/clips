@@ -15,6 +15,7 @@ import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonNumber;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
+import dev.clipsplatform.platform.job.JobActor;
 import dev.clipsplatform.platform.job.JobAuditSink;
 import dev.clipsplatform.platform.job.JobService;
 import java.lang.reflect.Proxy;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 class ExportPrecheckApiTest {
 
     private static final QueryCaller CALLER = new QueryCaller(0, Set.of(), "req-h29");
+    private static final JobActor REQUESTER = JobActor.user("u-test", java.util.Optional.empty());
     private static final String BODY = "{\"time_range\":{\"from\":\"2026-12-01T00:00:00Z\",\"to\":\"2026-12-02T00:00:00Z\"}}";
     private static final long GIB = ExportLimits.DEFAULT_MAX_BYTES;
 
@@ -39,7 +41,7 @@ class ExportPrecheckApiTest {
     @Test
     @DisplayName("어림이 1 GiB를 넘으면 422 logs.export.too-large + estimated_bytes·limit_bytes")
     void tooLarge() {
-        ApiResponse response = endpoints((request, caller) -> 3 * GIB, unknownRetention()).create(post(), CALLER);
+        ApiResponse response = endpoints((request, caller) -> 3 * GIB, unknownRetention()).create(post(), CALLER, REQUESTER);
         assertEquals(422, response.status());
         JsonObject body = json(response);
         assertEquals("urn:problem:logs.export.too-large", text(body, "type"));
@@ -53,7 +55,7 @@ class ExportPrecheckApiTest {
     @DisplayName("상한과 같으면 통과한다(넘을 때만 거절)")
     void atLimitPasses() {
         ExportEndpoints endpoints = endpoints((request, caller) -> GIB, unknownRetention());
-        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER),
+        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER, REQUESTER),
                 "거절하지 않고 작업을 만들러 갔다(가짜 DB가 실패한다)");
     }
 
@@ -61,14 +63,14 @@ class ExportPrecheckApiTest {
     @DisplayName("어림을 모르면(-1) 통과한다")
     void unknownEstimatePasses() {
         ExportEndpoints endpoints = endpoints((request, caller) -> -1L, unknownRetention());
-        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER));
+        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER, REQUESTER));
     }
 
     @Test
     @DisplayName("요청 기간 전체가 보관 기간 밖이면 422 logs.export.out-of-retention — 내보낼 수 있는 시작을 알려 준다")
     void wholyOutOfRetention() {
         long oldest = micros(Instant.parse("2026-12-05T00:00:00Z"));
-        ApiResponse response = endpoints((request, caller) -> 0L, tenant -> oldest).create(post(), CALLER);
+        ApiResponse response = endpoints((request, caller) -> 0L, tenant -> oldest).create(post(), CALLER, REQUESTER);
         assertEquals(422, response.status());
         JsonObject body = json(response);
         assertEquals("urn:problem:logs.export.out-of-retention", text(body, "type"));
@@ -79,7 +81,7 @@ class ExportPrecheckApiTest {
     @DisplayName("끝이 보관 시작과 같아도 전체가 밖이다 — 끝은 제외(반열린 구간)")
     void endEqualsOldestIsOutside() {
         long oldest = micros(Instant.parse("2026-12-02T00:00:00Z"));
-        assertEquals(422, endpoints((request, caller) -> 0L, tenant -> oldest).create(post(), CALLER).status());
+        assertEquals(422, endpoints((request, caller) -> 0L, tenant -> oldest).create(post(), CALLER, REQUESTER).status());
     }
 
     @Test
@@ -87,14 +89,14 @@ class ExportPrecheckApiTest {
     void partlyOutsidePasses() {
         long oldest = micros(Instant.parse("2026-12-01T12:00:00Z"));
         ExportEndpoints endpoints = endpoints((request, caller) -> 0L, tenant -> oldest);
-        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER));
+        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER, REQUESTER));
     }
 
     @Test
     @DisplayName("보관 기간을 모르면(Long.MIN_VALUE) 거절하지 않는다")
     void unknownRetentionPasses() {
         ExportEndpoints endpoints = endpoints((request, caller) -> 0L, unknownRetention());
-        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER));
+        assertThrows(RuntimeException.class, () -> endpoints.create(post(), CALLER, REQUESTER));
     }
 
     @Test
