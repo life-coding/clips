@@ -144,8 +144,9 @@ func ParseWithShared(body []byte, shared map[string]string) (*Config, error) {
 	}
 	if v := get(KeyConfigWait); v != "" {
 		d, err := time.ParseDuration(v)
-		if err != nil || d < 0 || d > 60*time.Second {
-			return nil, fmt.Errorf("%s는 0~60s 기간이다", KeyConfigWait)
+		// 1초 미만이면 요청의 wait가 0초가 되어 server가 기다리지 않고 바로 답한다 — long-poll이 바쁜 고리가 된다.
+		if err != nil || d < time.Second || d > 60*time.Second {
+			return nil, fmt.Errorf("%s는 1~60s 기간이다", KeyConfigWait)
 		}
 		c.Wait = d
 	}
