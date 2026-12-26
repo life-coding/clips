@@ -82,6 +82,9 @@ public final class JournalReader implements AutoCloseable {
     private final JournalRecordView view = new JournalRecordView();
     private final CRC32C crc = new CRC32C();
 
+    /** 블록 헤더·꼬리·세그먼트 헤더를 읽는 재사용 버퍼(가장 긴 것이 64바이트). 블록마다 새로 만들지 않는다. */
+    private final ByteBuffer window = SegmentFormat.littleEndian(ByteBuffer.allocate(SegmentFormat.SEGMENT_HEADER_LEN));
+
     /** 압축된 블록 payload 버퍼. 가장 큰 블록만큼만 커진다. */
     private byte[] compressedBuf = new byte[SegmentFormat.MIN_BLOCK_BYTES];
 
@@ -648,12 +651,12 @@ public final class JournalReader implements AutoCloseable {
                 return false;
             }
             long wanted = readLimitForSegment();
-            long limitPos = Math.min(wanted, segment.map.limit());
+            long limitPos = Math.min(wanted, segment.size);
             boolean tentative = tentative(segment.ref.baseOffset(), blockPos);
             if (blockPos + SegmentFormat.BLOCK_HEADER_LEN > limitPos) {
-                if (tentative && wanted > segment.map.limit()) {
-                    // written은 맵보다 뒤를 가리킨다. 파일이 맵을 만든 뒤 자랐다 — 다음 polling에서 다시 맵한다.
-                    return notYetVisible("맵보다 뒤를 가리킨다", blockPos);
+                if (tentative && wanted > segment.size) {
+                    // written은 연 때 잰 파일 크기보다 뒤를 가리킨다. 파일이 그 뒤 자랐다 — 다음 polling에서 다시 연다.
+                    return notYetVisible("파일 크기보다 뒤를 가리킨다", blockPos);
                 }
                 // 이 세그먼트에서 더 읽을 것이 없다. 다음 세그먼트로 넘어간다.
                 if (!advanceToNextSegment()) {
@@ -661,7 +664,7 @@ public final class JournalReader implements AutoCloseable {
                 }
                 continue;
             }
-            SegmentFormat.Marker marker = SegmentFormat.classifyMarker(segment.map, blockPos);
+            SegmentFormat.Marker marker = SegmentFormat.classifyMarker(readWindow(blockPos, 4), 0);
             if (marker != SegmentFormat.Marker.BLOCK) {
                 if (tentative && (marker == SegmentFormat.Marker.CORRUPT || writtenSegment())) {
                     // head가 덮지 않는 구간이다. writer가 새로 열기 전의 옛 written이 사라진 블록을 가리킬 수 있으므로
@@ -699,8 +702,8 @@ public final class JournalReader implements AutoCloseable {
 
     /**
      * {@code head}가 덮지 않는 구간의 실패를 "아직 안 보임"으로 처리한다(§8.2). 위치({@link #nextReadOffset})는 옮기지 않고
-     * 세그먼트만 닫는다 — 다음 polling에서 {@link #openSegmentFor}가 같은 블록부터 새 맵으로 다시 본다. 드문 경우라(장애 뒤의
-     * 옛 {@code written}, 찢어진 쓰기) 다시 여는 비용보다 맵이 낡았을 가능성을 지우는 편이 낫다.
+     * 세그먼트만 닫는다 — 다음 polling에서 {@link #openSegmentFor}가 같은 블록부터 다시 열어 본다. 드문 경우라(장애 뒤의
+     * 옛 {@code written}, 찢어진 쓰기) 다시 여는 비용보다 연 때 잰 파일 크기가 낡았을 가능성을 지우는 편이 낫다.
      *
      * @return 언제나 {@code false}(지금은 읽을 것이 없다)
      */
@@ -746,7 +749,7 @@ public final class JournalReader implements AutoCloseable {
         Level level = tentative ? Level.DEBUG : Level.WARNING;
         BlockHeader header;
         try {
-            header = BlockHeader.read(segment.map, pos, crc);
+            header = BlockHeader.read(readWindow(pos, SegmentFormat.BLOCK_HEADER_LEN), 0, crc);
         } catch (JournalFormatException e) {
             LOG.log(level, () -> "블록 헤더가 손상됐다: %s 위치 %d: %s"
                     .formatted(segment.ref.segmentPath(), pos, e.getMessage()));
@@ -779,9 +782,9 @@ public final class JournalReader implements AutoCloseable {
         compressedBuf = ensureCapacity(compressedBuf, compressedLen);
         plainBuf = ensureCapacity(plainBuf, uncompressedLen);
 
-        ByteBuffer src = segment.map.duplicate();
-        src.limit((int) payloadStart + compressedLen).position((int) payloadStart);
-        src.get(compressedBuf, 0, compressedLen);
+        if (!readFully(ByteBuffer.wrap(compressedBuf, 0, compressedLen), payloadStart)) {
+            return false; // 연 뒤 파일이 줄었다(지워지고 다시 만들어졌다). 잘린 꼬리처럼 끊는다
+        }
 
         int gotCrc = SegmentFormat.crc32c(compressedBuf, 0, compressedLen);
         if (gotCrc != header.payloadCrc32c()) {
@@ -839,7 +842,7 @@ public final class JournalReader implements AutoCloseable {
         }
         // sealed인데 꼬리를 못 읽었거나, written이 더 뒤 세그먼트를 가리킨다(끝까지 쓰였다, §8.2 세그먼트 넘김).
         // 파일 전체를 한도로 두고 marker로 끊는다 — 블록을 끝까지 따라간다.
-        return segment.map.limit();
+        return segment.size;
     }
 
     /**
@@ -936,11 +939,11 @@ public final class JournalReader implements AutoCloseable {
     }
 
     /**
-     * 세그먼트 하나를 열어 메모리 맵한다.
+     * 세그먼트 하나를 연다. 채널은 {@link #closeSegment}까지 열어 두고 위치 지정 읽기로 읽는다.
      *
-     * <p>{@link FileChannel#map}을 쓰는 이유: 세그먼트는 256MiB 사전 할당 파일이고 소비자는
-     * 그 안을 순차로 훑는다. 힙에 올리지 않고 OS 페이지 캐시를 그대로 쓰는 것이 C1 §2의
-     * "힙에 레코드를 쌓지 않는다"에 맞는다. tmpfs에 있으면 복사가 아예 없다.
+     * <p>메모리 맵을 쓰지 않는 이유: 맵은 공개 API로 풀 수 없어 GC가 풀 때까지 남는다. tmpfs에서 지운 세그먼트의 RAM이 그만큼 늦게
+     * 돌아와 spill·강제 삭제가 더 돌고, Windows에서는 맵이 남은 파일의 크기를 바꾸지 못한다. 어차피 payload는 압축을 풀려고 힙
+     * 버퍼로 복사하므로 맵이 아껴 주던 복사가 없다. 채널은 닫는 즉시 놓인다. 열어 두는 fd는 reader마다 하나다.
      *
      * @return 열었으면 {@code true}. 방금 사라졌으면 {@code false}
      */
@@ -959,33 +962,30 @@ public final class JournalReader implements AutoCloseable {
             channel = FileChannel.open(target.segmentPath(), StandardOpenOption.READ);
         }
 
-        // 맵을 만든 뒤에는 채널을 닫아도 맵이 유효하다(FileChannel.map의 계약).
-        // 그래서 열어 둔 fd를 세그먼트마다 쌓지 않는다.
-        ByteBuffer map;
         SegmentHeader header;
-        try (FileChannel open = channel) {
-            long size = open.size();
+        long size;
+        try {
+            size = channel.size();
             if (size < SegmentFormat.SEGMENT_HEADER_LEN) {
                 throw new JournalFormatException(
                         "세그먼트 %s가 헤더보다 짧다(%d바이트)".formatted(target.segmentPath(), size));
             }
-            if (size > Integer.MAX_VALUE) {
-                // ByteBuffer는 int 인덱스다. 형식의 기본 세그먼트는 256MiB이므로
-                // 정상 범위에서는 일어나지 않는다. 조용히 잘라 읽지 않고 거절한다.
-                throw new JournalFormatException(
-                        "세그먼트 %s가 %d바이트다. 이 reader는 2GiB 미만만 맵한다"
-                                .formatted(target.segmentPath(), size));
+            window.clear();
+            if (!readFully(channel, window, 0)) {
+                throw new JournalFormatException("세그먼트 %s 헤더를 끝까지 읽지 못했다".formatted(target.segmentPath()));
             }
-            map = SegmentFormat.littleEndian(open.map(FileChannel.MapMode.READ_ONLY, 0, size));
-            header = SegmentHeader.read(map, 0);
-        }
-        if (!SegmentFormat.validWriteAlign(header.writeAlignBytes())) {
-            throw new JournalFormatException(
-                    "세그먼트 %s: write_align_bytes=%d가 유효하지 않다"
-                            .formatted(target.segmentPath(), header.writeAlignBytes()));
+            header = SegmentHeader.read(window.flip(), 0);
+            if (!SegmentFormat.validWriteAlign(header.writeAlignBytes())) {
+                throw new JournalFormatException(
+                        "세그먼트 %s: write_align_bytes=%d가 유효하지 않다"
+                                .formatted(target.segmentPath(), header.writeAlignBytes()));
+            }
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(channel);
+            throw e;
         }
 
-        segment = new OpenSegment(target, map, header);
+        segment = new OpenSegment(target, channel, size, header);
         blockPos = SegmentFormat.SEGMENT_HEADER_LEN;
         blockRecordCount = 0;
         blockRecordsRead = 0;
@@ -1001,7 +1001,7 @@ public final class JournalReader implements AutoCloseable {
      * <p><b>헤더의 SEALED 비트가 아니라 꼬리 magic으로 판단한다</b> (§4.1). 비트는 꼬리를
      * 쓴 뒤 세우므로 그 사이에 죽으면 0으로 남는다.
      */
-    private void resolveSealed() {
+    private void resolveSealed() throws IOException {
         sealedSegment = false;
         segmentDataEnd = -1;
         SegmentIndex index = SegmentIndex.readOrNull(segment.ref);
@@ -1009,14 +1009,15 @@ public final class JournalReader implements AutoCloseable {
             return;
         }
         long dataEnd = index.dataEnd(segment.header.writeAlignBytes());
-        if (dataEnd < 0 || dataEnd + SegmentFormat.SEGMENT_FOOTER_LEN > segment.map.limit()) {
+        if (dataEnd < 0 || dataEnd + SegmentFormat.SEGMENT_FOOTER_LEN > segment.size) {
             return;
         }
-        if (SegmentFormat.classifyMarker(segment.map, dataEnd) != SegmentFormat.Marker.SEALED) {
+        ByteBuffer at = readWindow(dataEnd, SegmentFormat.SEGMENT_FOOTER_LEN);
+        if (SegmentFormat.classifyMarker(at, 0) != SegmentFormat.Marker.SEALED) {
             return;
         }
         try {
-            SegmentFooter footer = SegmentFooter.read(segment.map, dataEnd, crc);
+            SegmentFooter footer = SegmentFooter.read(at, 0, crc);
             if (footer.dataEnd() == dataEnd) {
                 sealedSegment = true;
                 segmentDataEnd = dataEnd;
@@ -1029,8 +1030,10 @@ public final class JournalReader implements AutoCloseable {
     }
 
     private void closeSegment() {
-        // 매핑은 GC가 해제한다. 명시적으로 unmap하는 공개 API가 없고(Unsafe를 쓰지 않는다),
-        // 채널은 map 직후 이미 닫았으므로 fd가 새지 않는다.
+        // 채널을 바로 닫는다. 지운 세그먼트의 공간(tmpfs면 RAM)이 이때 돌아온다.
+        if (segment != null) {
+            closeQuietly(segment.channel);
+        }
         segment = null;
         sealedSegment = false;
         segmentDataEnd = -1;
@@ -1303,8 +1306,50 @@ public final class JournalReader implements AutoCloseable {
         }
     }
 
-    /** 열어 둔 세그먼트 하나. */
-    private record OpenSegment(StreamLayout.SegmentRef ref, ByteBuffer map, SegmentHeader header) {}
+    /**
+     * 열어 둔 세그먼트 하나.
+     *
+     * @param size 연 때 잰 파일 크기. 세그먼트는 사전 할당이라 보통 바뀌지 않는다(바뀌면 다음 polling에서 다시 연다)
+     */
+    private record OpenSegment(StreamLayout.SegmentRef ref, FileChannel channel, long size, SegmentHeader header) {}
+
+    /**
+     * 지금 세그먼트의 {@code pos}부터 {@code len}바이트(최대 64)를 {@link #window}에 읽어 0부터 보이게 돌려준다. 파일 끝을
+     * 넘는 부분은 읽지 않으므로 돌려준 버퍼의 {@code limit}이 짧을 수 있다 — 형식 해석기가 범위를 검사한다.
+     */
+    private ByteBuffer readWindow(long pos, int len) throws IOException {
+        window.clear();
+        long available = Math.max(0, segment.size - pos);
+        window.limit((int) Math.min(len, available));
+        readFully(segment.channel, window, pos);
+        return window.flip();
+    }
+
+    /** {@code dst}가 찰 때까지 지금 세그먼트의 {@code pos}부터 읽는다. 파일 끝에 먼저 닿으면 {@code false}. */
+    private boolean readFully(ByteBuffer dst, long pos) throws IOException {
+        return readFully(segment.channel, dst, pos);
+    }
+
+    private static boolean readFully(FileChannel channel, ByteBuffer dst, long pos) throws IOException {
+        long at = pos;
+        while (dst.hasRemaining()) {
+            int n = channel.read(dst, at);
+            if (n < 0) {
+                return false;
+            }
+            at += n;
+        }
+        return true;
+    }
+
+    /** 읽기 전용 채널을 닫는다. 내보낼 버퍼가 없어 닫기 오류가 알려줄 것이 없다(원인 오류를 덮지 않는다). */
+    private static void closeQuietly(FileChannel channel) {
+        try {
+            channel.close();
+        } catch (IOException e) {
+            LOG.log(Level.DEBUG, () -> "세그먼트 채널 닫기 실패: " + e.getMessage());
+        }
+    }
 
     /**
      * 압축 해제된 payload 안 레코드 하나의 위치.
