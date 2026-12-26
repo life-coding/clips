@@ -11,6 +11,8 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -258,7 +260,7 @@ final class Notifier implements AutoCloseable {
                                 .put("first_at", AlertRows.time(rows.getTimestamp("first_at")))
                                 .put("last_at", AlertRows.time(rows.getTimestamp("last_at")))
                                 .put("late_evaluated", rows.getBoolean("late_evaluated"))
-                                .put("console_url", Fields.nullableText(publicUrl.map(url -> url + "/alerts/" + id)))
+                                .put("console_url", Fields.nullableText(consoleUrl(publicUrl, id)))
                                 .build());
                     }
                 }
@@ -267,6 +269,18 @@ final class Notifier implements AutoCloseable {
             LOG.log(System.Logger.Level.WARNING, "통지할 알람을 읽지 못해 보내지 않는다: alert_id={0}", notice.alertId());
             return Optional.empty();
         }
+    }
+
+    /**
+     * 콘솔의 알람 상세 주소(alerting.yaml "콘솔 링크"). 콘솔은 해시 라우팅이라 경로가 아니라 {@code #/monitor/alerts?alert=}로
+     * 가리켜야 알람 화면이 그 알람의 패널을 연다 — {@code /alerts/<id>} 같은 경로는 기본 화면으로 떨어지고 id를 버린다.
+     *
+     * @param publicUrl 끝 {@code /}를 뗀 콘솔 주소(ServerConfig가 정리한다). 없으면 빈 값
+     * @param alertId 알람 id. 질의 값으로 인코딩한다(지금 id는 안전한 글자뿐이지만 모양에 기대지 않는다)
+     */
+    static Optional<String> consoleUrl(Optional<String> publicUrl, String alertId) {
+        return publicUrl.map(url -> url + "/#/monitor/alerts?alert="
+                + URLEncoder.encode(alertId, StandardCharsets.UTF_8));
     }
 
     /** AlertNotification(Webhook·화면 본문). 원본 로그를 담지 않는다(§4.6). */

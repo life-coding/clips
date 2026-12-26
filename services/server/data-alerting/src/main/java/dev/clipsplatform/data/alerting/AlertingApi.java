@@ -11,6 +11,7 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.platform.audit.AuditStorageException;
 import dev.clipsplatform.platform.job.Job;
 import dev.clipsplatform.platform.job.JobProgress;
 import dev.clipsplatform.platform.job.JobService;
@@ -215,7 +216,7 @@ public final class AlertingApi {
             Operator operator, String id) throws Rejection {
         if (ALERTS.equals(path)) {
             requireMethod(method, "GET");
-            return json(200, alerting.queries().list(operator, query), id);
+            return json(200, withEngine(alerting.queries().list(operator, query)), id);
         }
         String[] parts = path.substring(ALERTS.length() + 1).split("/", -1);
         String alertId = parts[0];
@@ -414,6 +415,15 @@ public final class AlertingApi {
         throw Rejection.notFound("그런 유지보수 창이 없다");
     }
 
+    /** 목록 응답에 알람 엔진의 마지막 판정 시각을 붙인다(AlertListResponse.engine) — 화면이 판정 멈춤을 보이게. */
+    private JsonObject withEngine(JsonObject list) {
+        JsonObject.Builder out = JsonObject.builder();
+        for (String name : list.names()) {
+            out.put(name, list.find(name).orElseThrow());
+        }
+        return out.put("engine", alerting.engine().toJson()).build();
+    }
+
     /** 시험 발송: 관리자만, 채널당 5초에 한 번, 감사(어디로 보냈나). */
     private JsonObject test(Operator operator, Optional<String> traced, String channelId) throws Rejection {
         if (!operator.canChange()) {
@@ -428,12 +438,39 @@ public final class AlertingApi {
             throw new Rejection(429, "common.rate-limited", "클라이언트별 상한 초과", "시험 발송은 채널당 5초에 한 번이다",
                     List.of());
         }
+        // 보내기 전에 대상을 담아 남긴다(alerting.yaml testNotificationChannel) — 보낸 뒤 남기면 시간 초과·끊김으로 끝난 시험이 기록에서
+        // 빠진다. 남기지 못하면 보내지 않는다.
+        try {
+            alerting.audit().record(operator, traced, new AuditTrail.Change(AuditTrail.CHANNEL_WRITE,
+                    "notification_channel", channelId, channel.name(), Optional.empty(),
+                    Optional.of(testTarget(channel).toJson()), List.of()));
+        } catch (AuditStorageException e) {
+            // 보내지 않았으니 5초 칸을 돌려준다 — 저장소가 돌아오면 바로 다시 시험할 수 있게.
+            if (previous == null) {
+                lastTests.remove(key, now);
+            } else {
+                lastTests.put(key, previous);
+            }
+            throw new Rejection(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                    "감사 기록을 남길 수 없어 시험 발송을 하지 않았다", List.of());
+        }
         Delivery result = alerting.notifier().test(channel);
         JsonObject json = result.toTestResult(alerting.clock().instant());
         alerting.channels().recordTest(operator.tenantId(), channelId, json);
-        alerting.audit().record(operator, traced, new AuditTrail.Change(AuditTrail.CHANNEL_WRITE, "notification_channel",
-                channelId, channel.name(), Optional.empty(), Optional.empty(), List.of()));
         return json;
+    }
+
+    /** 시험 발송 감사의 대상: Webhook은 URL의 출처, 메일은 릴레이 host:port와 받는 사람 수. 비밀 값(헤더·비밀번호)은 넣지 않는다. */
+    static JsonObject testTarget(Channels.Channel channel) {
+        JsonObject.Builder target = JsonObject.builder().put("operation", "test");
+        if (Channels.WEBHOOK.equals(channel.type())) {
+            target.put("destination", Channels.origin(Fields.text(channel.config(), "url").orElse("")));
+        } else {
+            target.put("destination", Fields.text(channel.config(), "smtp_host").orElse("") + ":"
+                    + Fields.integer(channel.config(), "smtp_port").orElse(0L));
+            target.put("recipients", Fields.texts(channel.config(), "recipients").map(List::size).orElse(0));
+        }
+        return target.build();
     }
 
     // ---------------------------------------------------------------- 응답

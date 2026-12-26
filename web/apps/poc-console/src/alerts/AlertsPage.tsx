@@ -326,6 +326,12 @@ export function AlertsPage() {
       <div className={`al-page page-bleed${panelOpen ? ' al-page--panel' : ''}`}>
         <div className="al-head">
           <LiveBadge status={feed.status} loadedAt={feed.loadedAt} nowMs={nowMs} />
+          {feed.engine?.stale === true && (
+            <span className="al-live al-live--stale" role="alert" title="server의 장애 판정이 10초 넘게 돌지 않았다. 판정이 돌아오면 사라진다.">
+              <span className="al-live__dot" />
+              알람 판정이 멈췄습니다{feed.engine.evaluatedAt === null ? '' : ` (마지막 판정 ${clock(feed.engine.evaluatedAt)})`} — 새 알람이 나지 않을 수 있습니다
+            </span>
+          )}
           {/* J35: 카드 5개 → 한 줄 요약 띠. 숫자를 누르면 그 조건으로 거른다(같은 화면, 알약). */}
           <div className="al-sumbar" role="group" aria-label="알람 요약 — 누르면 목록을 거른다">
             <StripItem label="안 본 알람" value={counts.unseen} crit pill={{ kind: 'handling', value: 'new' }} pills={pills} onPill={addPill} />

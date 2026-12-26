@@ -231,7 +231,26 @@ class ForwardingIT {
         Response again = api("POST", "/api/v1/forwarding/test", draft, ADMIN);
         assertEquals(429, again.status(), "같은 대상에 5초에 한 번");
         assertEquals("5", again.headers().get("Retry-After"));
-        assertEquals(1, auditCount("forwarding:rule:test"));
+        // 보내기 전 시도 1건 + 결과 1건. 429는 보내지 않았으니 남기지 않는다.
+        assertEquals(2, auditCount("forwarding:rule:test"));
+
+        // 감사를 남길 수 없으면 보내지 않는다(503, forwarder에 닿지 않는다).
+        lastDraft.set(null);
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE platform.audit_outbox RENAME TO audit_outbox_off");
+        }
+        try {
+            Response refused = api("POST", "/api/v1/forwarding/test",
+                    draft.replace("siem.example.test", "siem2.example.test"), ADMIN);
+            assertEquals(503, refused.status(), refused.body());
+            assertTrue(refused.body().contains("common.service-unavailable"), refused.body());
+            assertEquals(null, lastDraft.get(), "감사 없이 forwarder에 보내지 않는다");
+        } finally {
+            try (Connection connection = dataSource.getConnection();
+                    Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE platform.audit_outbox_off RENAME TO audit_outbox");
+            }
+        }
 
         fakeForwarder.stop(0);
         fakeForwarder = null;
