@@ -29,15 +29,21 @@ export interface CardProps {
   /** 1600px 아래(1440 노트북)에서 차지할 칸 수. 없으면 tokens.css의 기본 재배치를 따른다. */
   readonly spanMd?: 4 | 5 | 6 | 7 | 8 | 12;
   readonly children: ReactNode;
+  /**
+   * 목록 카드: 제목 줄을 표 상자 밖 위에 따로 둔다(목록 화면의 표). 머리줄에 `ListToolbar`가 있으면 저절로 이 모양이라 줄 필요가 없다 —
+   * 도구 줄이 없는 표 카드를 같은 화면의 목록 카드와 맞출 때 쓴다.
+   */
+  readonly list?: boolean;
 }
 
 /**
  * 표준 패널(J4). 모든 화면이 같은 머리줄 문법을 쓴다: 제목 · 단위 · (메타) · 동작.
  * 패널 유형(KPI 타일·차트·표·목록)이 달라도 머리줄은 같다 — 화면을 옮겨도 읽는 법이 같게.
  */
-export function Card({ title, hint, unit, meta, actions, span, spanMd, children }: CardProps) {
+export function Card({ title, hint, unit, meta, actions, span, spanMd, list = false, children }: CardProps) {
   const hasHead = title !== undefined || actions !== undefined || meta !== undefined || hint !== undefined;
   const classes = ['ds-card'];
+  if (list) classes.push('ds-card--list');
   if (span !== undefined) classes.push(`ds-span-${span}`);
   if (spanMd !== undefined) classes.push(`ds-span-md-${spanMd}`);
   return (

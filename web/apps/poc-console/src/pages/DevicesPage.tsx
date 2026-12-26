@@ -629,6 +629,7 @@ function UnregisteredTable({
   const partial = counters !== null && counters.ingests_reporting < counters.ingests_expected;
   return (
     <Card
+      list
       span={12}
       title="미등록 출발지"
       meta={
