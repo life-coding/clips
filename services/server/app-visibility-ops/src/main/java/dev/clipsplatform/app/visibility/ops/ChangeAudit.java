@@ -56,8 +56,13 @@ final class ChangeAudit {
         R run() throws E;
     }
 
-    /** 누가·어느 요청. */
-    record Who(long tenantId, String actor, String requestId) {
+    /**
+     * 누가·어느 요청.
+     *
+     * @param actor 계정 내부 ID
+     * @param sourceIp 출발지 IP. 모르면 빈 값
+     */
+    record Who(long tenantId, String actor, Optional<String> sourceIp, String requestId) {
     }
 
     private final Optional<dev.clipsplatform.platform.audit.AuditLog> outbox;
@@ -115,7 +120,8 @@ final class ChangeAudit {
         Optional<String> after = entry.after().map(json -> masked(json, masked));
         Optional<AuditEvent.AuditChange> change = before.isEmpty() && after.isEmpty() ? Optional.empty()
                 : Optional.of(new AuditEvent.AuditChange(before, after, masked.stream().distinct().toList()));
-        return new AuditEvent(eventId, clock.instant(), AuditActor.user(who.actor()), entry.action(),
+        return new AuditEvent(eventId, clock.instant(), new AuditActor(AuditActor.Type.USER, who.actor(), Optional.empty(),
+                who.sourceIp(), Optional.empty()), entry.action(),
                 Optional.of(entry.resourceType()), Optional.of(entry.resourceId()), entry.name(), who.tenantId(),
                 OptionalLong.empty(), AuditOutcome.SUCCESS, Optional.empty(), change, Optional.of(who.requestId()),
                 Optional.empty());

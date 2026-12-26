@@ -132,6 +132,11 @@ func (a *App) applyRule(r snapshot.Rule, tables *msgfmt.Tables, names *scope.Nam
 		reason := err.Error()
 		res.Result, res.Reason = "failed", &reason
 		e.applyErr = &reason
+		if e.stream == "" {
+			// 기동 직후처럼 앞 판이 없어도 지난 실행이 남긴 위치 파일이 그 스트림에 있을 수 있다. 어디인지 적어 둬야 규칙을
+			// 지울 때 위치 파일도 지워 보류가 풀린다.
+			e.stream = r.Stream
+		}
 		a.log.Warn("전송 규칙을 적용하지 못해 앞 판을 유지한다", "rule_id", r.RuleID, "reason", reason)
 		return res
 	}
@@ -142,7 +147,12 @@ func (a *App) applyRule(r snapshot.Rule, tables *msgfmt.Tables, names *scope.Nam
 			e.runner.Stop()
 			e.runner = nil
 		}
-		if e.stream == "" {
+		if e.stream != r.Stream {
+			// 꺼 둔 채 스트림을 바꿨다: 옛 스트림의 위치는 새 스트림에서 뜻이 없다(켜 있을 때 바꾼 것과 같다). 옛 위치 파일을
+			// 남기면 아무도 읽지 않는 소비자가 옛 스트림의 보류를 잡는다.
+			if e.stream != "" {
+				a.deleteOffset(e.stream, r.RuleID)
+			}
 			e.stream = r.Stream
 		}
 		return res

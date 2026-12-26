@@ -216,3 +216,33 @@ func TestDropWhenBackedUp(t *testing.T) {
 		t.Fatal("버린 줄을 세지 않았다")
 	}
 }
+
+// TestCandidateLimit: 격리 후보 수에 상한이 있다. 넘는 새 후보의 줄은 디렉터리를 만들지 않고 dropped로 센다. 이미 있는 후보는
+// 계속 쓰고, 후보가 지워져 자리가 나면 새 후보를 다시 받는다.
+func TestCandidateLimit(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	s, err := Open(Config{Dir: dir, MaxBytes: 1 << 30, MaxCandidates: 2, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, s, cand(1), now.Add(-8*24*time.Hour), 1, "a")
+	write(t, s, cand(2), now, 1, "b")
+	write(t, s, cand(3), now, 2, "c") // 상한을 넘는 새 후보
+	write(t, s, cand(1), now, 1, "a2")
+	u := s.Usage()
+	if u.Dropped != 2 || u.WrittenLines != 3 || s.CandidateSummary(cand(3)).Lines != 0 || s.CandidateSummary(cand(1)).Lines != 2 {
+		t.Fatalf("상한 뒤 %+v", u)
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil || len(ents) != 2 {
+		t.Fatalf("후보 디렉터리 %d개, 기대 2 (%v)", len(ents), err)
+	}
+	// 후보 1의 옛 파일만 지워져도 후보 1은 남는다. 후보 2를 기간 규칙으로 지우면 자리가 난다.
+	now = now.Add(8 * 24 * time.Hour)
+	s.Sweep()
+	write(t, s, cand(3), now, 1, "c2")
+	if got := s.CandidateSummary(cand(3)).Lines; got != 1 {
+		t.Fatalf("자리가 난 뒤 새 후보 %d줄, 기대 1", got)
+	}
+}

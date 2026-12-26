@@ -16,8 +16,13 @@ import (
 )
 
 // reconcileCloseTimeout은 설정 교체로 리스너를 닫을 때 연결 고루틴을 기다리는 상한이다. 역압 중이면 Submit이 막혀
-// 오래 걸릴 수 있다.
-const reconcileCloseTimeout = 30 * time.Second
+// 오래 걸릴 수 있다. 넘으면 그 리스너의 수신 ctx를 끊는다(closeListener). 시험이 줄인다.
+var reconcileCloseTimeout = 30 * time.Second
+
+// closeCancelGrace는 수신 ctx를 끊은 뒤 수신 고루틴이 끝나기를 더 기다리는 상한이다. 끊으면 Submit은 바로 풀리고 읽기는
+// 비우기 시한(drainMax) 안에 끝나므로 보통 바로 끝난다. 그래도 끝나지 않으면 기다리지 않고 넘어간다 — 리스너 교체 전체를
+// 붙잡지 않는 것이 고루틴 하나를 잃는 것보다 낫다.
+const closeCancelGrace = 10 * time.Second
 
 // liveListener는 리스너 하나다. 만든 뒤에는 바꾸지 않는다(닫으면 집합에서 뺀다). 열지 못한 리스너도 err와 함께 둔다 —
 // 목록에서 status error로 보인다(ops-metrics.yaml ListenerStatus).
@@ -30,6 +35,8 @@ type liveListener struct {
 	// close는 새 입력을 막는다. Serve 고루틴은 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝나고 done을 닫는다.
 	close func(ctx context.Context) error
 	done  chan struct{}
+	// cancel은 이 리스너의 수신 ctx(Serve·Submit)를 끊는다. 닫기가 시한을 넘을 때와 다 닫은 뒤에 부른다.
+	cancel context.CancelFunc
 }
 
 // listenerSet은 리스너 집합이다.
@@ -173,31 +180,37 @@ func openError(l config.Listener, err error) string {
 // 실패하면 아무것도 남기지 않는다(열린 소켓·카운터·집합 항목 없음).
 func (a *App) openListener(l config.Listener) (*liveListener, error) {
 	ep := recv.NewEndpoint(l, a.cfg.Ingest, a.registry, a.pipe)
-	ll := &liveListener{cfg: l, ep: ep, done: make(chan struct{})}
+	// 리스너마다 수신 ctx를 따로 둔다: 역압으로 닫기가 끝나지 않을 때 이 리스너의 Submit만 끊는다(다른 리스너는 계속 받는다).
+	rctx, cancel := context.WithCancel(a.recvCtx)
+	ll := &liveListener{cfg: l, ep: ep, done: make(chan struct{}), cancel: cancel}
 	var serve func() error
 	switch l.Protocol {
 	case "udp":
 		u, err := recv.ListenUDP(ep)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 		ll.addr, ll.close = u.Addr(), func(context.Context) error { return u.Close() }
-		serve = func() error { return u.Serve(a.recvCtx) }
+		serve = func() error { return u.Serve(rctx) }
 	case "tcp":
 		t, err := recv.ListenTCP(ep, a.log)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 		ll.addr, ll.close = t.Addr(), func(context.Context) error { return t.Close() }
-		serve = func() error { return t.Serve(a.recvCtx) }
+		serve = func() error { return t.Serve(rctx) }
 	case "http":
 		h, err := recv.ListenHTTP(ep, a.log)
 		if err != nil {
+			cancel()
 			return nil, err
 		}
 		ll.addr, ll.close = h.Addr(), h.Close
 		serve = h.Serve
 	default:
+		cancel()
 		return nil, fmt.Errorf("리스너 %s: 지원하지 않는 protocol %q", l.ID, l.Protocol)
 	}
 	ll.since = time.Now().UTC()
@@ -213,6 +226,9 @@ func (a *App) openListener(l config.Listener) (*liveListener, error) {
 
 // closeListener는 리스너를 닫고 Serve가 이미 읽은 메시지를 파이프라인에 넘길 때까지(ctx까지) 기다린 뒤
 // 집합과 지표에서 뺀다. 호출자는 listeners.ops를 잡고 있다.
+//
+// ctx가 먼저 끝나면(역압으로 파이프라인이 받지 못한다) 이 리스너의 수신 ctx를 끊는다 — 넘기지 못한 배치는 잃지만 설정 교체와
+// 종료가 끝없이 멈추지 않는다. TCP는 송신자가 보냈다고 센 데이터일 수 있어 오류로 남긴다.
 func (a *App) closeListener(ctx context.Context, ll *liveListener) error {
 	if ll.close == nil { // 열지 못한 리스너
 		a.listeners.remove(ll.cfg.ID)
@@ -222,8 +238,17 @@ func (a *App) closeListener(ctx context.Context, ll *liveListener) error {
 	select {
 	case <-ll.done:
 	case <-ctx.Done():
-		err = errors.Join(err, fmt.Errorf("리스너 %s: 수신 고루틴이 끝나기를 기다리다 멈췄다: %w", ll.cfg.ID, ctx.Err()))
+		ll.cancel()
+		err = errors.Join(err, fmt.Errorf("리스너 %s: 시한 안에 수신을 끝내지 못해 넘기지 못한 입력을 버리고 닫았다: %w", ll.cfg.ID, ctx.Err()))
+		t := time.NewTimer(closeCancelGrace)
+		select {
+		case <-ll.done:
+		case <-t.C:
+			err = errors.Join(err, fmt.Errorf("리스너 %s: 수신을 끊은 뒤에도 수신 고루틴이 끝나지 않았다", ll.cfg.ID))
+		}
+		t.Stop()
 	}
+	ll.cancel()
 	a.listeners.remove(ll.cfg.ID)
 	a.registry.RemoveListener(ll.ep.Metrics)
 	a.log.Info("리스너를 닫았다", "id", ll.cfg.ID, "protocol", ll.cfg.Protocol, "addr", ll.addr.String())

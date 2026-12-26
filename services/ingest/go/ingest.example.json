@@ -15,6 +15,7 @@
     "data.ingest.http.max_line_bytes": "256KiB",
     "data.ingest.syslog.max_message_bytes": "65536",
     "data.ingest.tcp.max_connections": "1024",
+    "data.ingest.tcp.max_connections_per_source": "64",
     "data.ingest.tcp.idle_timeout": "5m",
     "data.ingest.udp.recv_buffer_bytes": "8MiB",
     "data.ingest.quarantine.retention": "168h",

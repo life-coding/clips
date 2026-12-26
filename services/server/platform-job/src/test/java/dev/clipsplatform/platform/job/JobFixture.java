@@ -11,8 +11,11 @@ import org.postgresql.ds.PGSimpleDataSource;
 /** 테스트용 데이터 소스. */
 final class JobFixture {
 
-    /** 이 작업의 DB. 다른 이름이면 테스트가 스키마를 지우지 않고 멈춘다(다른 흐름의 DB를 지우지 않는다). */
-    static final String DATABASE = "clips_p1";
+    /**
+     * 이 작업의 DB. 다른 이름이면 테스트가 스키마를 지우지 않고 멈춘다(다른 흐름의 DB를 지우지 않는다). 수정 작업마다 자기 DB를
+     * {@code JOB_IT_DATABASE}로 줄 수 있다(AGENTS.md §6).
+     */
+    static final String DATABASE = System.getenv().getOrDefault("JOB_IT_DATABASE", "clips_p1");
 
     private JobFixture() {
     }

@@ -157,35 +157,91 @@ final class JobStore {
         }
     }
 
-    /** 끝났다고 적는다. 끝난 시각을 함께 넣어야 표 제약({@code job_finished_consistent})을 지킨다. */
-    static void finish(Connection tx, String id, JobState state, String resultJson, String errorCode,
+    /**
+     * 끝났다고 적는다. 끝난 시각을 함께 넣어야 표 제약({@code job_finished_consistent})을 지킨다.
+     *
+     * <p><b>임대를 쥔 실행기만 적는다</b>({@code lease_owner}·{@code running} 조건). 임대를 잃은 늦은 실행이 다른 실행기가 이어받아
+     * 낸 결과를 덮어쓰지 않게 하기 위해서다.
+     *
+     * @param owner 임대 주인(이 실행기)
+     * @return 적었나. 거짓이면 임대를 잃었다
+     */
+    static boolean finish(Connection tx, String id, String owner, JobState state, String resultJson, String errorCode,
             String errorMessage) throws SQLException {
         String sql = "UPDATE platform.job SET state = ?, finished_at = now(), lease_until = NULL, lease_owner = NULL,"
-                + " result = ?::jsonb, error_code = ?, error_message = ? WHERE id = ?";
+                + " result = ?::jsonb, error_code = ?, error_message = ?"
+                + " WHERE id = ? AND lease_owner = ? AND state = 'running'";
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
             statement.setString(1, state.wire());
             setNullable(statement, 2, resultJson);
             setNullable(statement, 3, errorCode);
             setNullable(statement, 4, errorMessage);
             statement.setString(5, id);
-            statement.executeUpdate();
+            statement.setString(6, owner);
+            return statement.executeUpdate() == 1;
         }
     }
 
     /**
      * 다시 큐에 넣는다. 실패했지만 시도가 남았을 때 쓴다.
      *
-     * <p>임대를 비우는 것이 핵심이다 — 비우지 않으면 임대가 끝날 때까지 아무도 못 집는다.
+     * <p>임대를 비우는 것이 핵심이다 — 비우지 않으면 임대가 끝날 때까지 아무도 못 집는다. {@link #finish}처럼 임대를 쥔
+     * 실행기만 되돌린다.
+     *
+     * @return 되돌렸나. 거짓이면 임대를 잃었다
      */
-    static void requeue(Connection tx, String id, String errorCode, String errorMessage) throws SQLException {
+    static boolean requeue(Connection tx, String id, String owner, String errorCode, String errorMessage)
+            throws SQLException {
         String sql = "UPDATE platform.job SET state = 'pending', lease_until = NULL, lease_owner = NULL,"
-                + " error_code = ?, error_message = ? WHERE id = ?";
+                + " error_code = ?, error_message = ? WHERE id = ? AND lease_owner = ? AND state = 'running'";
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
             setNullable(statement, 1, errorCode);
             setNullable(statement, 2, errorMessage);
             statement.setString(3, id);
-            statement.executeUpdate();
+            statement.setString(4, owner);
+            return statement.executeUpdate() == 1;
         }
+    }
+
+    /**
+     * 집었지만 돌리지 못한 작업을 돌려준다(종류별 동시 상한이 그 사이 찼다). 시도를 되돌린다 — 돌지 않았는데 시도를 세면
+     * 마지막 시도가 돌기도 전에 시도를 다 쓴 것으로 마감된다({@link #failExhausted}).
+     *
+     * @return 돌려줬나. 거짓이면 임대를 잃었다
+     */
+    static boolean release(Connection tx, String id, String owner) throws SQLException {
+        String sql = "UPDATE platform.job SET state = 'pending', lease_until = NULL, lease_owner = NULL,"
+                + " attempt = greatest(attempt - 1, 0) WHERE id = ? AND lease_owner = ? AND state = 'running'";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setString(1, id);
+            statement.setString(2, owner);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    /**
+     * 시도를 다 쓴 채 멈춘 작업을 실패로 마감한다.
+     *
+     * <p>{@link #claim}은 시도가 남은 것만 집는다. 그래서 <b>마지막 시도 중에</b> 실행기가 죽거나(임대 만료) 끊겨 큐로 돌아간
+     * 작업은 다시 집히지도 끝나지도 않아 영원히 도는 중·기다리는 중으로 남는다 — 같은 종류를 "하나만"으로 막는 곳(감사 무결성
+     * 검사)은 계속 409를 낸다. 집기 전에 이것들을 먼저 끝낸다.
+     *
+     * @return 마감한 작업(감사 "끝남"을 남기려고 돌려준다)
+     */
+    static List<Job> failExhausted(Connection tx) throws SQLException {
+        String sql = "UPDATE platform.job SET state = 'failed', finished_at = now(), lease_until = NULL,"
+                + " lease_owner = NULL, error_code = 'platform.job.attempts-exhausted',"
+                + " error_message = '시도를 다 썼는데 마지막 실행이 끝나지 못했다(서버 재시작 등)'"
+                + " WHERE attempt >= max_attempts"
+                + "   AND (state = 'pending' OR (state = 'running' AND lease_until < now()))"
+                + " RETURNING " + COLUMNS;
+        List<Job> failed = new ArrayList<>();
+        try (PreparedStatement statement = tx.prepareStatement(sql); ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                failed.add(read(rows));
+            }
+        }
+        return failed;
     }
 
     /**
@@ -219,26 +275,33 @@ final class JobStore {
         }
     }
 
-    /** 최근 순 목록. 커서는 {@code created_at}과 {@code id}를 함께 본다(같은 시각이 여럿일 수 있다). */
-    static List<Job> list(Connection tx, long tenantId, String kind, List<JobState> states, int limit)
-            throws SQLException {
+    /**
+     * 최근 순 목록. 커서는 {@code created_at}과 {@code id}를 함께 본다(같은 시각이 여럿일 수 있다).
+     *
+     * @param createdBy 만든 주체로 거르기. {@code null}이면 전부
+     */
+    static List<Job> list(Connection tx, long tenantId, String createdBy, String kind, List<JobState> states,
+            int limit) throws SQLException {
         // SQL이 상수다. 거르개를 켜고 끄는 것은 문자열을 잇는 대신 **값으로** 한다 —
         // `? IS NULL OR 칸 = ?` 꼴이면 거르개가 없을 때 조건이 통째로 참이 된다.
         // 조립식보다 읽기는 조금 어렵지만, 가변 SQL이 코드 경로에서 아예 사라진다.
         String sql = "SELECT " + COLUMNS + " FROM platform.job"
                 + " WHERE tenant_id = ?"
+                + "   AND (?::text IS NULL OR created_by = ?)"
                 + "   AND (?::text IS NULL OR kind = ?)"
                 + "   AND (cardinality(?::text[]) = 0 OR state = ANY(?))"
                 + " ORDER BY created_at DESC, id DESC LIMIT ?";
         String[] wanted = states.stream().map(JobState::wire).toArray(String[]::new);
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
             statement.setLong(1, tenantId);
-            setNullable(statement, 2, kind);
-            setNullable(statement, 3, kind);
+            setNullable(statement, 2, createdBy);
+            setNullable(statement, 3, createdBy);
+            setNullable(statement, 4, kind);
+            setNullable(statement, 5, kind);
             java.sql.Array stateArray = tx.createArrayOf("text", wanted);
-            statement.setArray(4, stateArray);
-            statement.setArray(5, stateArray);
-            statement.setInt(6, limit);
+            statement.setArray(6, stateArray);
+            statement.setArray(7, stateArray);
+            statement.setInt(8, limit);
             List<Job> jobs = new ArrayList<>();
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {

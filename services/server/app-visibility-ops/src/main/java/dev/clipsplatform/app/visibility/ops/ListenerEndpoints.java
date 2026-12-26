@@ -56,16 +56,16 @@ final class ListenerEndpoints {
     }
 
     /** {@code POST /api/v1/ops/listeners}. */
-    ApiResponse create(ApiRequest request, String requestId, String actor) {
+    ApiResponse create(ApiRequest request, String requestId, Caller caller) {
         Spec spec = spec(request, requestId);
         if (spec.rejected().isPresent()) {
             return spec.rejected().get();
         }
         try {
-            StoredListener created = audit.change(who(actor, requestId), StoredListener.class,
+            StoredListener created = audit.change(who(caller), StoredListener.class,
                     stored -> Optional.of(entry("ingest.listener.create", stored.id(), Optional.empty(),
                             Optional.of(view(stored).audit()))),
-                    () -> config.listeners().create(spec.value().orElseThrow(), actor));
+                    () -> config.listeners().create(spec.value().orElseThrow(), caller.actor()));
             JsonViews view = view(created);
             Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
             headers.put("Location", OpsApi.LISTENER_PREFIX + created.id());
@@ -76,16 +76,16 @@ final class ListenerEndpoints {
     }
 
     /** {@code PUT /api/v1/ops/listeners/{id}}. 없는 id는 404(PUT으로 새로 만들지 않는다). */
-    ApiResponse update(String id, ApiRequest request, String requestId, String actor) {
+    ApiResponse update(String id, ApiRequest request, String requestId, Caller caller) {
         Spec spec = spec(request, requestId);
         if (spec.rejected().isPresent()) {
             return spec.rejected().get();
         }
         try {
-            Listeners.Change change = audit.change(who(actor, requestId), Listeners.Change.class,
+            Listeners.Change change = audit.change(who(caller), Listeners.Change.class,
                     result -> Optional.of(entry("ingest.listener.update", id, Optional.of(view(result.before()).audit()),
                             Optional.of(view(result.after()).audit()))),
-                    () -> config.listeners().update(id, spec.value().orElseThrow(), actor));
+                    () -> config.listeners().update(id, spec.value().orElseThrow(), caller.actor()));
             JsonViews after = view(change.after());
             return OpsProblems.json(200, after.response(), requestId);
         } catch (ConfigRejection e) {
@@ -94,19 +94,19 @@ final class ListenerEndpoints {
     }
 
     /** {@code DELETE /api/v1/ops/listeners/{id}}. 멱등이다. */
-    ApiResponse delete(String id, String requestId, String actor) {
+    ApiResponse delete(String id, String requestId, Caller caller) {
         if (!Listeners.ID.matcher(id).matches()) {
             return OpsProblems.problem(OpsProblems.BAD_REQUEST, "리스너 id 규칙에 맞지 않는다", requestId);
         }
-        audit.changeOptional(who(actor, requestId), StoredListener.class,
+        audit.changeOptional(who(caller), StoredListener.class,
                 before -> entry("ingest.listener.delete", id, Optional.of(view(before).audit()), Optional.empty()),
-                () -> config.listeners().delete(id, actor));
+                () -> config.listeners().delete(id, caller.actor()));
         return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(requestId), "");
     }
 
     /** 리스너는 테넌트에 속하지 않는다(어플라이언스 하나의 수신 포트) — 감사 범위는 기본 테넌트 0이다(ADR-0002). */
-    private static ChangeAudit.Who who(String actor, String requestId) {
-        return new ChangeAudit.Who(0, actor, requestId);
+    private static ChangeAudit.Who who(Caller caller) {
+        return new ChangeAudit.Who(0, caller.actor(), caller.sourceIp(), caller.requestId());
     }
 
     private static ChangeAudit.Entry entry(String legacy, String id, Optional<Json> before, Optional<Json> after) {

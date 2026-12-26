@@ -260,7 +260,7 @@ final class DeviceEndpoints {
     }
 
     private static ChangeAudit.Who who(Caller caller) {
-        return new ChangeAudit.Who(caller.tenantId(), caller.actor(), caller.requestId());
+        return caller.who();
     }
 
     private static ChangeAudit.Entry entry(String legacy, String type, String id, Optional<Json> before,
