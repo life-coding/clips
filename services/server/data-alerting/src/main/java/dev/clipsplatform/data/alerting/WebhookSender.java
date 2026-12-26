@@ -4,11 +4,14 @@ package dev.clipsplatform.data.alerting;
 //
 // - 서명: X-Webhook-Signature = "v1=" + hex(HMAC-SHA256(채널 서명 키, X-Webhook-Timestamp + "." + 본문 바이트)).
 // - 안전: 보낼 때마다 이름을 풀어 링크 로컬·루프백·미지정이면 보내지 않는다(address_blocked). 리다이렉트를 따라가지 않는다
-//   (3xx = 실패). 시간 상한 3초. 응답 본문은 읽지 않고 버린다(상태 코드·시간만).
+//   (3xx = 실패). 시간 상한 3초는 시도 전체(연결·요청·응답 머리)에 건다. 응답 본문은 읽지 않는다 — 머리를 받으면 바로 닫는다.
+//   HttpRequest.timeout은 응답 머리까지만 걸리고 BodyHandlers.discarding()은 본문 끝까지 읽어, 본문을 끝없이 흘리는 상대에게
+//   통지 스레드가 영영 묶인다(재시도·실패 기록·sys.notify_failure가 멈춘다).
 // - 이름 풀이와 실제 연결 사이에 DNS가 바뀌는 경우(DNS rebinding)는 JDK HttpClient가 연결 주소를 고정하게 해 주지 않아 막지
 //   못한다. 대상 등록이 관리자 권한(감사)이라 이 위험을 받아들인다 — TODO(H30-후속): 소켓 계층에서 연결 주소를 검사한다.
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.URI;
@@ -25,6 +28,10 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.OptionalInt;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLException;
@@ -45,13 +52,20 @@ final class WebhookSender {
     private final HttpClient client;
     private final AddressPolicy addresses;
     private final Clock clock;
+    private final Duration timeout;
 
     WebhookSender(AddressPolicy addresses, Clock clock) {
+        this(addresses, clock, TIMEOUT);
+    }
+
+    /** @param timeout 시도 전체 시간 상한(시험이 줄인다) */
+    WebhookSender(AddressPolicy addresses, Clock clock, Duration timeout) {
         this.addresses = addresses;
         this.clock = clock;
+        this.timeout = timeout;
         this.client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(TIMEOUT)
+                .connectTimeout(timeout)
                 .build();
     }
 
@@ -86,7 +100,7 @@ final class WebhookSender {
         }
         String timestamp = Long.toString(clock.instant().getEpochSecond());
         HttpRequest.Builder request = HttpRequest.newBuilder(uri)
-                .timeout(TIMEOUT)
+                .timeout(timeout)
                 .header("Content-Type", "application/json")
                 .header(HEADER_ID, deliveryId)
                 .header(HEADER_TIMESTAMP, timestamp)
@@ -95,25 +109,59 @@ final class WebhookSender {
         for (Map.Entry<String, String> header : channel.headers().entrySet()) {
             request.header(header.getKey(), header.getValue());
         }
+        // ofInputStream: 응답 머리가 오면 끝난다(본문은 스트림으로 남는다). 시도 전체 마감은 get(timeout) — 넘으면 교환을 취소한다.
+        CompletableFuture<HttpResponse<InputStream>> exchange = client.sendAsync(request.build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        long remaining = timeout.toNanos() - (System.nanoTime() - started);
         try {
-            HttpResponse<Void> response = client.send(request.build(), HttpResponse.BodyHandlers.discarding());
+            HttpResponse<InputStream> response = exchange.get(Math.max(1, remaining), TimeUnit.NANOSECONDS);
+            // 본문을 읽지 않고 닫는다 — 닫으면 남은 본문 때문에 연결이 묶이지 않는다(연결은 버려진다).
+            closeQuietly(response.body());
             int status = response.statusCode();
             return status >= 200 && status < 300 ? Delivery.ok(OptionalInt.of(status), elapsed(started))
                     : Delivery.failed("http_status", OptionalInt.of(status), elapsed(started),
                             "2xx가 아닌 응답이다(3xx는 따라가지 않는다)");
-        } catch (HttpTimeoutException e) {
-            // 연결 시간 초과(HttpConnectTimeoutException)도 여기 온다 — 그 하위 클래스다.
+        } catch (TimeoutException e) {
+            exchange.cancel(true);
             return Delivery.failed("timeout", OptionalInt.empty(), elapsed(started), "3초 안에 답이 없다");
-        } catch (ConnectException e) {
-            return Delivery.failed("connect_refused", OptionalInt.empty(), elapsed(started), "연결할 수 없다");
-        } catch (SSLException e) {
-            return Delivery.failed("tls", OptionalInt.empty(), elapsed(started), "TLS 인증서를 확인할 수 없다");
-        } catch (IOException e) {
-            return Delivery.failed("network", OptionalInt.empty(), elapsed(started), "전송 중 연결이 끊겼다");
+        } catch (ExecutionException e) {
+            return failure(e.getCause(), started);
         } catch (InterruptedException e) {
             // server가 닫히는 중이다. 끊김 표시를 되살리고 실패로 남긴다.
+            exchange.cancel(true);
             Thread.currentThread().interrupt();
             return Delivery.failed("network", OptionalInt.empty(), elapsed(started), "server가 닫히는 중이다");
+        }
+    }
+
+    private static Delivery failure(Throwable thrown, long started) {
+        // sendAsync는 원인을 한두 겹 감싸 줄 수 있다(IOException 안의 ConnectException 등). 가장 안쪽에 가까운 알려진 종류로 가른다.
+        Throwable cause = thrown;
+        for (int depth = 0; cause != null && depth < 4; depth++, cause = cause.getCause()) {
+            if (cause instanceof HttpTimeoutException || cause instanceof ConnectException
+                    || cause instanceof SSLException) {
+                break;
+            }
+        }
+        if (cause instanceof HttpTimeoutException) {
+            // 연결 시간 초과(HttpConnectTimeoutException)도 여기 온다 — 그 하위 클래스다.
+            return Delivery.failed("timeout", OptionalInt.empty(), elapsed(started), "3초 안에 답이 없다");
+        }
+        if (cause instanceof ConnectException) {
+            return Delivery.failed("connect_refused", OptionalInt.empty(), elapsed(started), "연결할 수 없다");
+        }
+        if (cause instanceof SSLException) {
+            return Delivery.failed("tls", OptionalInt.empty(), elapsed(started), "TLS 인증서를 확인할 수 없다");
+        }
+        return Delivery.failed("network", OptionalInt.empty(), elapsed(started), "전송 중 연결이 끊겼다");
+    }
+
+    private static void closeQuietly(InputStream body) {
+        try {
+            body.close();
+        } catch (IOException e) {
+            // 결과는 이미 상태 코드로 정해졌다. 버릴 연결을 닫다가 난 실패는 결과를 바꾸지 않는다.
+            return;
         }
     }
 

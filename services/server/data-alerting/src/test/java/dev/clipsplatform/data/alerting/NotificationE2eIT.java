@@ -9,6 +9,7 @@ import static dev.clipsplatform.data.alerting.AlertingFixture.firing;
 import static dev.clipsplatform.data.alerting.AlertingFixture.json;
 import static dev.clipsplatform.data.alerting.AlertingFixture.outcomes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,11 +36,12 @@ class NotificationE2eIT {
 
     private WebhookReceiver receiver;
     private Alerting alerting;
+    private DataSource dataSource;
     private final List<String> console = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void open() throws Exception {
-        DataSource dataSource = AlertingFixture.fresh();
+        dataSource = AlertingFixture.fresh();
         receiver = new WebhookReceiver();
         alerting = AlertingFixture.open(dataSource, Clock.systemUTC(), (tenant, body) -> console.add(body));
     }
@@ -88,7 +90,7 @@ class NotificationE2eIT {
         assertEquals(request.headers().get("X-Webhook-Id"), Fields.text(body, "delivery_id").orElseThrow());
         JsonObject alert = Fields.object(body, "alert").orElseThrow();
         assertEquals(alertId, Fields.text(alert, "id").orElseThrow());
-        assertEquals("https://console.example.test/alerts/" + alertId, Fields.text(alert, "console_url").orElseThrow());
+        assertEquals("https://console.example.test/#/monitor/alerts?alert=" + alertId, Fields.text(alert, "console_url").orElseThrow());
         assertTrue(request.body().contains("203.0.113.7"));
 
         // 통지 기록: 화면 + Webhook 둘 다 delivered, 지연(받은 때부터) 기록. 지표에 첫 넘김이 하나.
@@ -147,6 +149,40 @@ class NotificationE2eIT {
         assertEquals(429, call(alerting, "POST", "/api/v1/notification-channels/" + channel + "/test", "").status());
         JsonObject stored = json(call(alerting, "GET", "/api/v1/notification-channels/" + channel, ""));
         assertEquals("delivered", Fields.text(Fields.object(stored, "last_test").orElseThrow(), "result").orElseThrow());
+    }
+
+    @Test
+    void channelTestIsAuditedWithTargetBeforeSending() throws Exception {
+        String channel = webhookChannel();
+        // 감사를 남길 수 없으면 보내지 않는다(503).
+        try (java.sql.Connection connection = dataSource.getConnection();
+                java.sql.Statement statement = connection.createStatement()) {
+            statement.execute("ALTER TABLE platform.audit_outbox RENAME TO audit_outbox_off");
+        }
+        try {
+            AlertingApi.Response refused = call(alerting, "POST", "/api/v1/notification-channels/" + channel + "/test",
+                    "");
+            assertEquals(503, refused.status(), refused.body());
+            assertEquals(null, receiver.next(1), "감사 없이 보내지 않는다");
+        } finally {
+            try (java.sql.Connection connection = dataSource.getConnection();
+                    java.sql.Statement statement = connection.createStatement()) {
+                statement.execute("ALTER TABLE platform.audit_outbox_off RENAME TO audit_outbox");
+            }
+        }
+        assertEquals(200, call(alerting, "POST", "/api/v1/notification-channels/" + channel + "/test", "").status());
+        try (java.sql.Connection connection = dataSource.getConnection();
+                java.sql.PreparedStatement statement = connection.prepareStatement("SELECT change_after::text FROM "
+                        + "platform.audit_outbox WHERE resource_id = ? ORDER BY seq DESC LIMIT 1")) {
+            statement.setString(1, channel);
+            try (java.sql.ResultSet rows = statement.executeQuery()) {
+                assertTrue(rows.next());
+                String after = rows.getString(1);
+                assertTrue(after.contains(Channels.origin(receiver.url())), after);
+                assertTrue(after.contains("\"test\""), after);
+                assertFalse(after.contains(SECRET), "서명 키는 감사에 없다");
+            }
+        }
     }
 
     private JsonArray notifications(String alertId) {

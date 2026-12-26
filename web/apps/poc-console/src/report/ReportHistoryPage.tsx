@@ -6,7 +6,7 @@
  *   · 동작: **받기**, **같은 조건으로 열기**(숫자는 지금 다시 계산), **다시 시도**(실패·건너뜀), **다시 보내기**(이미 만든 파일, 이번만 쓸 받는 사람).
  * - 주소 `?run=<id>`면 그 줄의 패널을 연다 — 보고서 메일의 콘솔 링크가 이 주소다(server `ReportMailer`, J40에서 화면 경로로 정함).
  * - 도는 줄이 있으면 3초마다 다시 읽는다(`X-Background: 1`). 시각은 시스템 시간대(RP-D3)로 적는다.
- * - 읽기 관리자: 목록·상세 보기만. 받기·다시 시도·다시 보내기를 숨긴다(RP-D8 ②). 막는 것은 server다.
+ * - 읽기 관리자: 목록·상세 보기와 만들어진 파일 받기(access.md §4.2). 다시 시도·다시 보내기를 숨긴다. 막는 것은 server다.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -139,7 +139,7 @@ export function ReportHistoryPage() {
             title="보고서 이력"
             meta={`${list.length}부`}
             hint="만든 보고서 한 부가 한 줄이다. 덮어쓰지 않는다 — 다시 시도·다시 보내기도 남는다. 파일은 1년 보관(영역 상한 5 GiB)하고 지운 뒤에도 줄은 남는다."
-            actions={!rights.canChange && !rights.canDownload ? <span className="acc-readonly">읽기 관리자 — 보기만</span> : undefined}
+            actions={!rights.canChange ? <span className="acc-readonly">읽기 관리자 — 보기·받기만</span> : undefined}
           >
             {runs.data !== null && list.length === 0 ? (
               <EmptyState title="아직 만든 보고서가 없다" detail="Report 화면 머리의 PDF·Excel 받기나 예약이 만든 보고서가 여기에 쌓인다." icon="file-text" />
@@ -353,7 +353,7 @@ function RunPanel({
           <a href={`#${PATHS.reportSchedules}?schedule=${encodeURIComponent(run.trigger.schedule_id)}`}>예약 보기 — {scheduleNames.get(run.trigger.schedule_id) ?? run.trigger.schedule_id}</a>
         </p>
       )}
-      {!canChange && !canDownload && <p className="acc-readonly">읽기 관리자 — 보기만. 받기·다시 시도·다시 보내기는 일반 관리자 이상이다.</p>}
+      {!canChange && <p className="acc-readonly">읽기 관리자 — 보기·받기만. 다시 시도·다시 보내기는 일반 관리자 이상이다.</p>}
     </Flyout>
   );
 }

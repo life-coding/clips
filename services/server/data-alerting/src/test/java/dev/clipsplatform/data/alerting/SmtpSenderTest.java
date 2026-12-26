@@ -199,4 +199,39 @@ class SmtpSenderTest {
         Delivery result = new SmtpSender().send(channel(port, Optional.empty()), new SmtpSender.Mail("s", "b", "m"));
         assertEquals("connect_refused", result.category().orElseThrow());
     }
+    @Test
+    void tricklingRelayIsCutAtConversationDeadline() throws Exception {
+        // 3초 안에 한 바이트씩 흘리는 릴레이: 응답 하나의 시간 상한은 매번 지키지만 대화 전체 마감에서 끊어야 한다.
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Thread peer = Thread.ofVirtual().start(() -> {
+                try (Socket socket = server.accept(); OutputStream out = socket.getOutputStream()) {
+                    for (int i = 0; i < 2000; i++) {
+                        out.write(i < 3 ? '2' : 'x');
+                        out.flush();
+                        Thread.sleep(200);
+                    }
+                } catch (Exception e) {
+                    return;
+                }
+            });
+            long started = System.nanoTime();
+            Delivery result = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(15),
+                    () -> new SmtpSender(java.time.Duration.ofSeconds(2), AddressPolicy.relay())
+                            .send(channel(server.getLocalPort(), Optional.empty()), new SmtpSender.Mail("s", "b", "m-3")));
+            assertEquals("timeout", result.category().orElseThrow());
+            assertTrue(java.time.Duration.ofNanos(System.nanoTime() - started).toSeconds() < 8);
+            peer.interrupt();
+        }
+    }
+
+    @Test
+    void linkLocalRelayIsBlockedBeforeConnecting() {
+        JsonObject config = JsonObject.builder().put("smtp_host", "169.254.169.254").put("smtp_port", 25)
+                .put("starttls", false).put("from_address", "alerts@example.test")
+                .put("recipients", Fields.textArray(List.of("soc@example.test"))).build();
+        Channels.Channel metadata = new Channels.Channel("ch-mail", 0, "mail", Channels.EMAIL, true, config,
+                Optional.empty(), Optional.empty(), Map.of(), Optional.empty(), Instant.EPOCH, Instant.EPOCH);
+        Delivery result = new SmtpSender().send(metadata, new SmtpSender.Mail("s", "b", "m-4"));
+        assertEquals("address_blocked", result.category().orElseThrow());
+    }
 }

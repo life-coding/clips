@@ -34,11 +34,6 @@ final class MemoryBudget {
         return true;
     }
 
-    /** 넘어도 잡는다 — 룰마다 처음 잡는 작은 표(몇 KB)는 거절할 수 없다(룰을 아예 못 세게 된다). */
-    void forceReserve(long bytes) {
-        used.addAndGet(bytes);
-    }
-
     void release(long bytes) {
         used.updateAndGet(value -> Math.max(0, value - bytes));
     }

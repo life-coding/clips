@@ -5,7 +5,7 @@
  * - 받기: 지금 탭 보드·기간 그대로 `POST /reports/runs` → 작업 진행 → 결과 줄.
  * - 예약: `?new=1&template=&preset=`이면 주기 기본값(지난주 → 매주 월 09:00)·받는 사람 = 내 메일로 채운 새 예약. 저장 본문은 계약 그대로.
  * - 이력: `?run=` = 그 줄의 옆 패널(메일 링크). 다시 시도·받기·같은 조건으로 열기.
- * - 읽기 관리자: 보기만(받기·예약·다시 시도·다시 보내기 숨김).
+ * - 읽기 관리자: 보기·만들어진 파일 받기만(새로 만들기·예약·다시 시도·다시 보내기 숨김 — access.md §4.2).
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -313,8 +313,8 @@ describe('Report › 예약', () => {
   });
 });
 
-describe('읽기 관리자 — 보기만 (RP-D8 ②)', () => {
-  it('이력: 목록·상세는 보이고 받기·다시 시도·다시 보내기는 없다. 예약: 새 예약·저장·보내 보기 없음, 폼 잠금', async () => {
+describe('읽기 관리자 — 보기·받기만 (access.md §4.2)', () => {
+  it('이력: 목록·상세·만들어진 파일 받기는 보이고 다시 시도·다시 보내기는 없다. 예약: 새 예약·저장·보내 보기 없음, 폼 잠금', async () => {
     globalThis.location.hash = '#/report/history?run=run4';
     serve((call) => {
       if (call.path.startsWith('/api/v1/reports/runs?')) return { status: 200, body: { runs: [runOf({ id: 'run4', state: 'failed', files: [{ format: 'pdf', size_bytes: 10, sha256: 'b'.repeat(64), available: true, deleted_at: null }] })], page: { next_cursor: null, has_more: false } } };
@@ -328,8 +328,8 @@ describe('읽기 관리자 — 보기만 (RP-D8 ②)', () => {
     expect(within(panel).getByRole('link', { name: '같은 조건으로 열기' })).toBeTruthy();
     expect(within(panel).queryByRole('button', { name: '다시 시도' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: '다시 보내기' })).toBeNull();
-    expect(within(panel).queryByRole('link', { name: '받기' })).toBeNull();
-    expect(within(panel).getByText(/읽기 관리자 — 보기만/)).toBeTruthy();
+    expect(within(panel).getByRole('link', { name: '받기' }).getAttribute('href')).toBe('/api/v1/reports/runs/run4/files/pdf');
+    expect(within(panel).getByText(/읽기 관리자 — 보기·받기만/)).toBeTruthy();
 
     await act(async () => {
       globalThis.location.hash = '#/report/schedules?schedule=sch1';

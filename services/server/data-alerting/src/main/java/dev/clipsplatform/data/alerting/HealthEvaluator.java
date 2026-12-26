@@ -43,6 +43,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * 상태 평가기. {@link #start()}로 1초 주기를 시작하고 {@link #close()}로 멈춘다.
@@ -137,6 +138,8 @@ public final class HealthEvaluator implements AutoCloseable {
     }
 
     private final GapThreshold gapThreshold;
+    /** 끝까지 돈 회차를 알릴 곳(EngineStatus). 평가 스레드만 부른다. */
+    private volatile Consumer<Instant> rounds = at -> { };
 
     HealthEvaluator(Source source, RuleSource rules, Sink sink, Clock clock) {
         this(source, rules, sink, clock, GapThreshold.FIXED);
@@ -149,6 +152,11 @@ public final class HealthEvaluator implements AutoCloseable {
         this.clock = clock;
         this.gapThreshold = gapThreshold;
         this.firingPrefix = "hl-" + Long.toString(clock.millis(), 36) + "-";
+    }
+
+    /** 끝까지 돈 판정 회차(판정 결과를 넘기지 못한 회차는 빼고)를 알릴 곳을 정한다. {@link #start()} 전에 부른다. */
+    void reportRoundsTo(Consumer<Instant> listener) {
+        this.rounds = listener;
     }
 
     /** 1초 주기를 시작한다. 두 번 부르면 예외. */
@@ -192,6 +200,7 @@ public final class HealthEvaluator implements AutoCloseable {
         reading.forwarder().ifPresent(forwarder -> forwardChecks(forwarder, system, now, byTenant, changes));
         reading.audit().ifPresent(audit -> auditChecks(audit, system, now, changes));
         if (changes.isEmpty()) {
+            rounds.accept(now);
             return List.of();
         }
         List<Firing> firings = changes.stream().map(Change::firing).toList();
@@ -202,6 +211,7 @@ public final class HealthEvaluator implements AutoCloseable {
             return List.of();
         }
         changes.forEach(change -> change.apply().run());
+        rounds.accept(now);
         return firings;
     }
 
