@@ -627,7 +627,7 @@ function VizBody(props: VizBodyProps) {
     case 'stacked_bar':
     case 'mirror_area': {
       const spanMs = bucketSpan(data);
-      const shaped = shapeTimeSeries(viz, rows, data.range, spanMs, measureIndex, labeler);
+      const shaped = shapeTimeSeries(viz, rows, data.range, spanMs, measureIndex, labeler, data.zone ?? null);
       if (asTable) {
         return (
           <ScrollTable

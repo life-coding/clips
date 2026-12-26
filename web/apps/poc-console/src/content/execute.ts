@@ -29,6 +29,7 @@ import {
   type ResultRow,
 } from './model.ts';
 import { isAbortError, type QueryQueue } from './queue.ts';
+import { bucketZoneFor } from './report.ts';
 import type { ContentBoard } from '@web/api-client';
 
 /** then 기본 상한(§4.21). */
@@ -197,9 +198,15 @@ function isUnsupported(error: unknown): boolean {
   return error instanceof ApiError && error.problem?.type === PROBLEM_TYPES.unsupportedCapability;
 }
 
+/** FX12: 보고서 보드의 시계열에는 시스템 시간대를 버킷 원점으로 넣는다(report.ts `bucketZoneFor`, spec/content README §4.3). */
+function withBucketZone(series: Record<string, unknown>, board: Pick<ContentBoard, 'menu'>): Record<string, unknown> {
+  const zone = bucketZoneFor(board);
+  return zone === null ? series : { ...series, time_zone: zone };
+}
+
 export interface MultiInputs {
   readonly widget: ContentWidget;
-  readonly board: Pick<ContentBoard, 'params' | 'device_types'>;
+  readonly board: Pick<ContentBoard, 'params' | 'device_types' | 'menu'>;
   readonly conditions: DynamicConditions;
   readonly paramFields: ParamFields;
   readonly queue: QueryQueue;
@@ -294,7 +301,7 @@ export async function runQueries(inputs: MultiInputs, signal: AbortSignal, inter
     void _drop;
     const body =
       spec.kind === 'stats'
-        ? { ir: { ...rest, time_range: timeRange(range), ...(filter === undefined ? {} : { filter }), aggregation: series === null ? aggregation : { ...series, interval: useInterval } } }
+        ? { ir: { ...rest, time_range: timeRange(range), ...(filter === undefined ? {} : { filter }), aggregation: series === null ? aggregation : withBucketZone({ ...series, interval: useInterval }, inputs.board) } }
         : { ir: { ...rest, ...(aggregation === undefined ? {} : { aggregation }), time_range: timeRange(range), ...(filter === undefined ? {} : { filter }) } };
     try {
       if (spec.kind === 'stats') {

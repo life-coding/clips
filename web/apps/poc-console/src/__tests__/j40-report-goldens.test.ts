@@ -37,7 +37,7 @@ interface GoldenCase {
   readonly range: { readonly from: string; readonly to: string };
   readonly results: readonly GoldenResult[];
   readonly expect: {
-    readonly requests: readonly { readonly time_range: { readonly from: string; readonly to: string }; readonly interval: string | null }[];
+    readonly requests: readonly { readonly time_range: { readonly from: string; readonly to: string }; readonly interval: string | null; readonly time_zone?: string }[];
     readonly view: Record<string, unknown>;
   };
 }
@@ -136,7 +136,7 @@ function view(widget: ContentWidget, data: WidgetData): Record<string, unknown> 
     case 'bar': {
       if (viz.kind === 'bar') throw new Error('보고서 골든에 bar 사례가 생기면 여기에 더한다');
       const interval = data.interval ?? '1m';
-      const shaped = shapeTimeSeries(viz, data.rows, data.range, intervalMs(interval), 0, makeLabeler(new Map()));
+      const shaped = shapeTimeSeries(viz, data.rows, data.range, intervalMs(interval), 0, makeLabeler(new Map()), data.zone ?? null);
       const last = shaped.bucketsMs.length - 1;
       const lines = shaped.series
         .filter((series) => shaped.origins.get(series.key)?.seriesValue !== null)
@@ -174,8 +174,9 @@ function view(widget: ContentWidget, data: WidgetData): Record<string, unknown> 
 function isAuxQuery(widget: ContentWidget, ir: Record<string, unknown>): boolean {
   if (widget.source.kind !== 'stats') return false;
   const aggregationOf = (node: unknown): string => {
-    const { interval: _interval, ...others } = (node ?? {}) as Record<string, unknown>;
+    const { interval: _interval, time_zone: _zone, ...others } = (node ?? {}) as Record<string, unknown>;
     void _interval;
+    void _zone;
     return JSON.stringify(others);
   };
   const sent = aggregationOf(ir['aggregation']);
@@ -187,8 +188,9 @@ function isAuxQuery(widget: ContentWidget, ir: Record<string, unknown>): boolean
 function rest(ir: Record<string, unknown>): Record<string, unknown> {
   const { time_range: _time, aggregation, ...others } = ir;
   void _time;
-  const { interval: _interval, ...aggregationRest } = (aggregation ?? {}) as Record<string, unknown>;
+  const { interval: _interval, time_zone: _zone, ...aggregationRest } = (aggregation ?? {}) as Record<string, unknown>;
   void _interval;
+  void _zone;
   return { ...others, aggregation: aggregationRest };
 }
 
@@ -227,6 +229,8 @@ describe('보고서 위젯 해석 골든 (server와 같은 파일)', () => {
         const aggregation = ir['aggregation'] as Record<string, unknown>;
         const interval = typeof aggregation['interval'] === 'string' && aggregation['kind'] === 'time_series' ? aggregation['interval'] : null;
         expect(interval, `질의 ${at + 1}의 간격`).toBe(expected.interval);
+        // FX12: 보고서 보드의 시계열은 시스템 시간대를 버킷 원점으로 넣는다(spec/content README §4.3 "버킷 시간대").
+        expect(aggregation['time_zone'] ?? null, `질의 ${at + 1}의 버킷 시간대`).toBe(expected.time_zone ?? null);
         expect(rest(ir), `질의 ${at + 1}의 나머지 IR`).toEqual(rest(request));
       });
       expect(view(widget, data)).toEqual(golden.expect.view);

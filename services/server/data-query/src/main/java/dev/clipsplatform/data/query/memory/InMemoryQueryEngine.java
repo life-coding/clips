@@ -518,15 +518,14 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
     private Table timeSeriesTable(List<MemoryRecord> matched, Aggregation.TimeSeries aggregation,
             TimeRange timeRange) {
-        Interval interval = aggregation.interval();
         List<Metric> metrics = aggregation.metrics();
         Map<List<Object>, Group> buckets = new LinkedHashMap<>();
         Map<List<Object>, Group> seriesTotals = new LinkedHashMap<>();
         for (MemoryRecord record : matched) {
             // 공격 행의 버킷은 시작 시각이다(§3.3 시계열). 레코드는 질의의 시간 축.
             long micros = rowTime(record, timeRange);
-            // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (§3.8).
-            long bucket = Math.floorDiv(micros, interval.micros()) * interval.micros();
+            // 버킷 경계: 시간대가 없으면 UTC 내림(§3.8), 있으면 그 시간대 자정에서 간격씩(§3.8a).
+            long bucket = aggregation.bucketStartMicros(micros);
             group(buckets, List.of(bucket), record, aggregation.groupBy()).accumulator.addAll(record, metrics);
             group(seriesTotals, List.of(), record, aggregation.groupBy()).accumulator.add(record, metrics.get(0));
         }

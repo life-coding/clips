@@ -326,11 +326,24 @@ public final class IrReader {
     }
 
     private static Aggregation readTimeSeries(JsonObject node, String pointer) throws IrException {
-        allowOnly(node, pointer, Set.of("kind", "interval", "metrics", "group_by", "limit"));
+        allowOnly(node, pointer, Set.of("kind", "interval", "time_zone", "metrics", "group_by", "limit"));
         String interval = requiredString(node, "interval", pointer);
         if (!INTERVAL.matcher(interval).matches()) {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/interval",
                     "간격 표기가 아니다(<양수><s|m|h|d>): " + SafeText.safe(interval));
+        }
+        Optional<java.time.ZoneId> timeZone = Optional.empty();
+        if (node.has("time_zone")) {
+            String name = requiredString(node, "time_zone", pointer);
+            timeZone = TimeBuckets.parseZone(name);
+            if (timeZone.isEmpty()) {
+                throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/time_zone",
+                        "모르는 시간대다(IANA 이름, 4.21): " + SafeText.safe(name));
+            }
+            if (!TimeBuckets.dividesDay(Interval.parse(interval))) {
+                throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/interval",
+                        "시간대가 있으면 간격이 하루를 나눠떨어뜨려야 한다(4.21): " + interval);
+            }
         }
         List<Metric> metrics = readMetrics(node, pointer);
         List<String> groupBy = new ArrayList<>();
@@ -345,7 +358,7 @@ public final class IrReader {
                 ? Optional.of(integer(node.members().get("limit"), pointer + "/limit",
                         1, IrSchema.TIME_SERIES_LIMIT_MAX))
                 : Optional.empty();
-        return new Aggregation.TimeSeries(Interval.parse(interval), metrics, groupBy, limit);
+        return new Aggregation.TimeSeries(Interval.parse(interval), metrics, groupBy, limit, timeZone);
     }
 
     private static Aggregation readGroupBy(JsonObject node, String pointer) throws IrException {

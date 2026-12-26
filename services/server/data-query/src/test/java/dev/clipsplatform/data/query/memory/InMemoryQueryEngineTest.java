@@ -352,6 +352,20 @@ class InMemoryQueryEngineTest {
     }
 
     @Test
+    @DisplayName("FX12: time_zone이 있으면 1일 버킷이 그 시간대 자정에서 시작한다(Asia/Seoul → 15:00Z), 없으면 UTC 날 그대로")
+    void timeSeriesLocalDays() throws QueryException {
+        // 11-30 22시·23시(UTC) 레코드는 서울로 12-01 07·08시다 — 서울 날 버킷 하나(11-30T15:00Z).
+        AggregationOutcome local = aggregate(new Aggregation.TimeSeries(Interval.parse("1d"), List.of(Metric.count()),
+                List.of(), Optional.empty(), Optional.of(java.time.ZoneId.of("Asia/Seoul"))));
+        assertEquals(1, local.rows().size(), local.rows().toString());
+        assertEquals("2026-11-30T15:00:00Z", local.rows().get(0).get(0));
+        AggregationOutcome utc = aggregate(new Aggregation.TimeSeries(Interval.parse("1d"), List.of(Metric.count()),
+                List.of(), Optional.empty()));
+        assertEquals("2026-11-30T00:00:00Z", utc.rows().get(0).get(0), "시간대가 없는 옛 질의는 그대로다");
+        assertEquals(utc.rows().get(0).get(1), local.rows().get(0).get(1));
+    }
+
+    @Test
     @DisplayName("sum 지표의 기본 컬럼 이름은 sum_<field>다")
     void sumMetricName() throws QueryException {
         AggregationOutcome outcome = aggregate(new Aggregation.GroupBy(List.of("action"),

@@ -90,7 +90,8 @@ class ReportGoldenTest {
             }
             return new WidgetData.StatsResult(Js.texts(result, "columns"), rows, false, Optional.empty());
         };
-        WidgetData data = WidgetRunner.run(widget, range, ReportPeriods.compare(range, ReportFixture.SEOUL), stats);
+        WidgetData data = WidgetRunner.run(widget, range, ReportPeriods.compare(range, ReportFixture.SEOUL),
+                ReportFixture.SEOUL, stats);
         JsonObject expect = Js.object(golden, "expect");
         JsonObject request = Js.object(Js.object(widget, "source"), "request");
         List<Json> expectedRequests = Js.array(expect, "requests");
@@ -111,6 +112,9 @@ class ReportGoldenTest {
         Json interval = expected.find("interval").orElse(JsonNull.INSTANCE);
         assertEquals(interval, aggregation.find("interval").filter(ignored -> WidgetQuery.isTimeSeries(aggregation))
                 .orElse(JsonNull.INSTANCE), "간격");
+        // FX12: 시계열이면 시스템 시간대를 버킷 원점으로 넣는다(spec/content README §4.3 "버킷 시간대").
+        assertEquals(expected.find("time_zone").orElse(JsonNull.INSTANCE), aggregation.find("time_zone")
+                .orElse(JsonNull.INSTANCE), "버킷 시간대");
         Map<String, Json> rest = new LinkedHashMap<>(actual.members());
         rest.remove("time_range");
         Map<String, Json> original = new LinkedHashMap<>(request.members());
@@ -124,6 +128,7 @@ class ReportGoldenTest {
         Map<String, Json> writtenAggregation = new LinkedHashMap<>(Js.object(request, "aggregation").members());
         sentAggregation.remove("interval");
         writtenAggregation.remove("interval");
+        sentAggregation.remove("time_zone");
         assertEquals(writtenAggregation, sentAggregation, "집계의 간격 밖 칸");
     }
 

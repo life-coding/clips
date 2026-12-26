@@ -156,7 +156,7 @@ final class ReportGenerator {
         }
         try {
             WidgetData data = isOutages(widget) ? outageData(widget, range, outageTotals)
-                    : WidgetRunner.run(widget, range, compare, stats);
+                    : WidgetRunner.run(widget, range, compare, labels.zone(), stats);
             ItemView view = ItemShaper.shape(widget, data);
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.of(view), Optional.empty(),
                     data.rollupInterval(), data.truncated());
@@ -198,7 +198,7 @@ final class ReportGenerator {
             rows.add(row);
         }
         return new WidgetData(rows, Optional.empty(), Optional.empty(), range,
-                totals.get().devices().size() > limit, Optional.empty());
+                totals.get().devices().size() > limit, Optional.empty(), java.time.ZoneOffset.UTC);
     }
 
     /** 장비 끊긴 시간 원천 이름(spec/content/widget.schema.json DeviceOutagesSource). */

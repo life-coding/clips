@@ -262,7 +262,7 @@ final class ItemShaper {
         // 화면 shapeTimeSeries: rate면 버킷마다 값 × 배수 ÷ 버킷 초(예: 바이트 합 → bps).
         Optional<Double> rate = Js.optionalObject(measure, "rate").map(object -> object.find("multiplier")
                 .filter(JsonNumber.class::isInstance).map(number -> ((JsonNumber) number).doubleValue()).orElse(1.0));
-        List<Instant> buckets = WidgetQuery.bucketStarts(data.range(), step);
+        List<Instant> buckets = WidgetQuery.bucketStarts(data.range(), data.interval().get(), data.zone());
         Map<Long, Integer> index = new HashMap<>();
         for (int i = 0; i < buckets.size(); i++) {
             index.put(buckets.get(i).toEpochMilli(), i);

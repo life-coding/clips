@@ -44,7 +44,7 @@ import {
   type ResultRow,
 } from './model.ts';
 import { isAbortError, type QueryQueue } from './queue.ts';
-import { compareRangeFor } from './report.ts';
+import { bucketZoneFor, compareRangeFor } from './report.ts';
 import { loadBaseline, runWithInterval, type BaselineData, type QueryResult } from './execute.ts';
 import type { AnchorWindow } from './compute/phase.ts';
 import { readViz } from '@web/api-client';
@@ -72,6 +72,8 @@ export interface WidgetData {
   readonly limitedTo?: number | null;
   /** S12 화면 기간(되돌아보기로 `range`가 길어졌을 때 `within_range`가 쓴다). 없으면 `range`. */
   readonly screenRange?: ResolvedRange;
+  /** 시계열 버킷의 원점 시간대(FX12 — 보고서 보드는 시스템 시간대, 질의에 넣은 값). 없거나 `null`이면 UTC 내림. */
+  readonly zone?: string | null;
 }
 
 /** 자리 조건 중 S11 보조 질의에 쓰는 것(BoardGrid가 만든다, README §4.21). */
@@ -156,7 +158,7 @@ async function fetchMulti(inputs: WidgetDataInputs, range: ResolvedRange, signal
   const baseline = viz === null ? null : await loadBaseline(multi, viz, result.main.interval, signal);
   let previous: ResultRow[] | null = null;
   if (source.compare === 'previous_period' && result.main.rows !== null && (source.then?.length ?? 0) === 0 && (source.bind?.length ?? 0) === 0) {
-    const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), result.main.interval, paramFields);
+    const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), result.main.interval, paramFields, bucketZoneFor(board));
     try {
       const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
       previous = statsRows(old.result);
@@ -178,6 +180,7 @@ async function fetchMulti(inputs: WidgetDataInputs, range: ResolvedRange, signal
     baseline,
     limitedTo: result.limitedTo,
     screenRange: range,
+    zone: bucketZoneFor(board),
   };
 }
 
@@ -208,14 +211,15 @@ async function fetchStats(inputs: WidgetDataInputs, range: ResolvedRange, signal
   const auto = source.auto_interval && written !== null;
   const skip = new Set<string>();
   let interval = auto ? pickInterval(range.toMs - range.fromMs, new Set(), maxBuckets) : written;
+  const zone = bucketZoneFor(board);
 
   for (let attempt = 0; ; attempt += 1) {
-    const body = buildStatsRequest(source, board, conditions, range, interval, paramFields);
+    const body = buildStatsRequest(source, board, conditions, range, interval, paramFields, zone);
     try {
       const response = await queue.run(JSON.stringify(body), (taskSignal) => queryStats(body, { signal: taskSignal }), signal);
       let previous: ResultRow[] | null = null;
       if (source.compare === 'previous_period') {
-        const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), interval, paramFields);
+        const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), interval, paramFields, zone);
         try {
           const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
           previous = statsRows(old.result);
@@ -225,7 +229,7 @@ async function fetchStats(inputs: WidgetDataInputs, range: ResolvedRange, signal
           previous = null;
         }
       }
-      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated };
+      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated, zone };
     } catch (cause) {
       const next = interval === null ? null : nextInterval(interval);
       if (auto && isUnsupported(cause) && next !== null && attempt < MAX_INTERVAL_RETRIES && interval !== null) {
