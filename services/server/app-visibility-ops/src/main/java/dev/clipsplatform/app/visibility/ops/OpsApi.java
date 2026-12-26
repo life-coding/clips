@@ -246,18 +246,30 @@ public final class OpsApi implements AutoCloseable {
      * @throws IOException 출력이 실패했다(클라이언트가 끊었거나, 읽지 않아 끊었다)
      */
     public void handle(ApiRequest request, StreamSink sink) throws IOException {
+        // 사람 없이 들어온 요청(시험)은 개발 주체로 남긴다 — HTTP 바인딩은 아래 handle(request, who, sink)를 쓴다.
+        handle(request, OpsActor.development(), sink);
+    }
+
+    /**
+     * 요청 하나를 사람과 함께 처리한다 — 설정 변경 감사의 주체·출발지 IP가 된다(AC-R15). HTTP 바인딩이 쓰는 입구다.
+     *
+     * @param who 세션의 주체와 연결의 출발지(바인딩이 만든다, 본문에서 받지 않는다)
+     * @throws IOException 출력이 실패했다
+     */
+    public void handle(ApiRequest request, OpsActor who, StreamSink sink) throws IOException {
+        java.util.Objects.requireNonNull(who, "who");
         String requestId = OpsProblems.requestId(request);
         if ("GET".equals(request.method()) && STREAM_PATH.equals(request.path())) {
             stream(requestId, sink);
             return;
         }
         if ("GET".equals(request.method()) && UnmatchedStream.PATH.equals(request.path())) {
-            unmatchedStream(request, requestId, sink);
+            unmatchedStream(request, requestId, who, sink);
             return;
         }
         ApiResponse response;
         try {
-            response = route(request, requestId);
+            response = route(request, requestId, who);
         } catch (dev.clipsplatform.platform.audit.AuditStorageException e) {
             // 감사 아웃박스를 못 써 변경을 되돌렸다(AC-D13). 원인에 접속 정보가 섞일 수 있어 종류만 남긴다.
             LOG.log(System.Logger.Level.WARNING, "감사 기록 실패로 변경을 되돌렸다: request_id={0}, 원인={1}", requestId,
@@ -292,7 +304,8 @@ public final class OpsApi implements AutoCloseable {
     }
 
     /** {@code GET /api/v1/ingest/unmatched/stream} (H13). */
-    private void unmatchedStream(ApiRequest request, String requestId, StreamSink sink) throws IOException {
+    private void unmatchedStream(ApiRequest request, String requestId, OpsActor who, StreamSink sink)
+            throws IOException {
         Optional<String> candidate = request.queryParameter("candidate_id");
         ApiResponse rejected = null;
         if (configApis.isEmpty()) {
@@ -301,7 +314,7 @@ public final class OpsApi implements AutoCloseable {
             rejected = Parameters.badRequest(List.of("candidate_id"), requestId);
         }
         Optional<UnmatchedStream.Connection> connection = rejected == null
-                ? configApis.get().unmatched().open(candidate, Caller.of(identity, request, requestId))
+                ? configApis.get().unmatched().open(candidate, Caller.of(identity, request, requestId, who))
                 : Optional.empty();
         if (rejected == null && connection.isEmpty()) {
             rejected = OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE, "원본 스트림 연결이 상한("
@@ -316,7 +329,7 @@ public final class OpsApi implements AutoCloseable {
         connection.get().run(sink, headers);
     }
 
-    private ApiResponse route(ApiRequest request, String requestId) {
+    private ApiResponse route(ApiRequest request, String requestId, OpsActor who) {
         String path = request.path();
         String method = request.method();
         if (PIPELINE_PATH.equals(path) && "GET".equals(method)) {
@@ -329,7 +342,7 @@ public final class OpsApi implements AutoCloseable {
             return StorageDailyEndpoint.handle(request, storageUsage.get(), clock, requestId);
         }
         if (LISTENERS_PATH.equals(path) || path.startsWith(LISTENER_PREFIX)) {
-            return listeners(request, requestId);
+            return listeners(request, requestId, who);
         }
         if (LOADGEN_PATH.equals(path) && loadgen.isPresent()) {
             if ("GET".equals(method)) {
@@ -343,7 +356,8 @@ public final class OpsApi implements AutoCloseable {
             if (configApis.isEmpty()) {
                 return ConfigProblems.notConfigured(requestId);
             }
-            Optional<ApiResponse> response = configApis.get().route(request, Caller.of(identity, request, requestId));
+            Optional<ApiResponse> response = configApis.get().route(request,
+                    Caller.of(identity, request, requestId, who));
             if (response.isPresent()) {
                 return response.get();
             }
@@ -352,18 +366,18 @@ public final class OpsApi implements AutoCloseable {
     }
 
     /** {@code /api/v1/ops/listeners*} (S5: 저장한다). */
-    private ApiResponse listeners(ApiRequest request, String requestId) {
+    private ApiResponse listeners(ApiRequest request, String requestId, OpsActor who) {
         if (configApis.isEmpty()) {
             return ConfigProblems.notConfigured(requestId);
         }
         ListenerEndpoints endpoints = configApis.get().listeners();
-        Caller caller = Caller.of(identity, request, requestId);
+        Caller caller = Caller.of(identity, request, requestId, who);
         String path = request.path();
         String method = request.method();
         if (LISTENERS_PATH.equals(path)) {
             return switch (method) {
                 case "GET" -> endpoints.list(requestId);
-                case "POST" -> endpoints.create(request, requestId, caller.actor());
+                case "POST" -> endpoints.create(request, requestId, caller);
                 default -> notFound(requestId);
             };
         }
@@ -379,8 +393,8 @@ public final class OpsApi implements AutoCloseable {
         }
         return switch (method) {
             case "GET" -> endpoints.get(rest, requestId);
-            case "PUT" -> endpoints.update(rest, request, requestId, caller.actor());
-            case "DELETE" -> endpoints.delete(rest, requestId, caller.actor());
+            case "PUT" -> endpoints.update(rest, request, requestId, caller);
+            case "DELETE" -> endpoints.delete(rest, requestId, caller);
             default -> notFound(requestId);
         };
     }

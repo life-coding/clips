@@ -40,6 +40,29 @@ class PeriodicEvaluatorTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("룰 하나가 예상 밖 예외를 내도 다른 룰은 평가하고 회차가 끝나지 않는다")
+    void unexpectedFailureInOneRuleDoesNotStopOthers() {
+        List<MemoryRecord> records = List.of(deny("10.0.0.1", 7, NOW.minusSeconds(30)),
+                deny("10.0.0.1", 7, NOW.minusSeconds(20)), deny("10.0.0.1", 7, NOW.minusSeconds(15)));
+        PeriodicEvaluator.Queries real = PeriodicFixture.queries(PeriodicFixture.executor(records));
+        // 테넌트 1의 룰만 깨진다(질의 경로가 예상 밖 RuntimeException을 낸다).
+        PeriodicEvaluator.Queries flaky = (tenantId, query, timeout) -> {
+            if (tenantId == 1) {
+                throw new IllegalStateException("깨진 룰");
+            }
+            return real.aggregate(tenantId, query, timeout);
+        };
+        PeriodicEvaluator evaluator = new PeriodicEvaluator(flaky, rules::get, submitted::addAll,
+                PeriodicFixture.CODES, clock);
+        RuleDefinition rule = PeriodicFixture.thresholdRule("user.1", 1, "1m", 3, List.of("src_ip"), "tenant", "15m");
+        rules.set(List.of(new Rules.TenantRule(1, rule), new Rules.TenantRule(0, rule)));
+
+        assertEquals(2, evaluator.evaluateDue(Optional.empty()));
+        assertEquals(1, submitted.size(), "깨지지 않은 테넌트 0의 룰은 발동한다");
+        assertEquals("0", submitted.get(0).scopeId());
+    }
+
+    @Test
     void firesOncePerKeyAndSuppressesUntilWindowEnds() {
         List<MemoryRecord> records = List.of(deny("10.0.0.1", 7, NOW.minusSeconds(30)),
                 deny("10.0.0.1", 7, NOW.minusSeconds(20)), deny("10.0.0.1", 7, NOW.minusSeconds(15)),

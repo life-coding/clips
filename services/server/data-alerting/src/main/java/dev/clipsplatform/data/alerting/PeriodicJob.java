@@ -7,6 +7,7 @@ package dev.clipsplatform.data.alerting;
 // 그 server가 죽으면 임대가 끝난 뒤 다른 실행기가 이어받는다(ADR-0007 §결정 3·4). server가 닫힐 때는 작업을 큐로 되돌려(InterruptedException —
 // JobExecutor가 requeue) 다음 기동이 이어서 돈다.
 
+import dev.clipsplatform.platform.job.JobActor;
 import dev.clipsplatform.platform.job.JobContext;
 import dev.clipsplatform.platform.job.JobHandler;
 import dev.clipsplatform.platform.job.JobOutcome;
@@ -68,7 +69,9 @@ public final class PeriodicJob implements JobHandler {
     }
 
     /**
-     * 멈출 때까지 돈다. 취소 요청(사람이 작업 API로 취소)이면 끝낸다 — 다음 server 기동이 새 작업을 만든다({@link #ensureScheduled}).
+     * 멈출 때까지 돈다. 평가가 실패해도 끝내지 않는다 — 끝나면 모든 주기 룰이 다음 기동까지 멈춘다. 시스템이 만든 작업이라 사람은 작업 API로
+     * 취소할 수 없다(만든 사람만 취소한다 — jobs.yaml "권한"). 취소 깃발이 서면(운영자가 DB로 직접) 끝내고 다음 server 기동이 새 작업을
+     * 만든다({@link #ensureScheduled}).
      *
      * @throws InterruptedException {@link #stop()} 또는 실행기 종료 — 실행기가 작업을 큐로 되돌린다
      */
@@ -88,6 +91,12 @@ public final class PeriodicJob implements JobHandler {
                 if (!failing) {
                     LOG.log(System.Logger.Level.WARNING, "주기 룰 평가가 알람 저장소를 쓰지 못했다: 원인={0}",
                             e.getCause() == null ? "-" : e.getCause().getClass().getName());
+                }
+                failing = true;
+            } catch (RuntimeException e) {
+                // 예상 밖 실패(룰 목록 해석 등)로 작업이 끝나면 주기 룰이 재기동까지 모두 멈춘다. 남기고 다음 박자에 다시 한다.
+                if (!failing) {
+                    LOG.log(System.Logger.Level.WARNING, "주기 룰 평가 중 예상 밖 실패: 원인={0}", e.getClass().getName());
                 }
                 failing = true;
             }
@@ -141,7 +150,7 @@ public final class PeriodicJob implements JobHandler {
      */
     public static void ensureScheduled(JobService jobs) {
         if (jobs.list(0, Optional.of(KIND), List.of(JobState.PENDING, JobState.RUNNING), 1).isEmpty()) {
-            jobs.create(new JobService.NewJob(0, KIND, "{}", "system", JobProgress.Unit.ROWS, Optional.empty(),
+            jobs.create(new JobService.NewJob(0, KIND, "{}", JobActor.SYSTEM, JobProgress.Unit.ROWS, Optional.empty(),
                     MAX_ATTEMPTS));
         }
     }

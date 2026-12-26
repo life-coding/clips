@@ -40,6 +40,7 @@ import {
   resolveAuthBypass,
   type GateDecision,
 } from './model.ts';
+import { forgetSearchOwner, setSearchOwner } from '../search/owner.ts';
 import './access.css';
 
 /** 들어간 뒤 화면들이 쓰는 내 세션. */
@@ -77,6 +78,10 @@ export function AuthGate({ children, devEntry }: AuthGateProps) {
   const [expired, setExpired] = useState(false);
   const [dialog, setDialog] = useState<'password' | 'permissions' | null>(null);
 
+  // 검색 기록(최근 검색·검색 탭)은 사용자마다 따로 둔다 — 세션을 받으면 그 사용자를 주인으로 정한다(search/owner.ts).
+  const session = state.kind === 'main' || state.kind === 'bypass' || state.kind === 'password' ? state.session : null;
+  if (session !== null) setSearchOwner(session.user.id);
+
   useEffect(() => {
     const controller = new AbortController();
     getSession({ signal: controller.signal }).then(
@@ -103,6 +108,8 @@ export function AuthGate({ children, devEntry }: AuthGateProps) {
   }, []);
 
   const doLogout = useCallback(() => {
+    // 공용 PC에서 다음 사람에게 조사 대상이 보이지 않게 내 검색 기록을 지운다.
+    forgetSearchOwner();
     // 로그아웃이 실패해도(이미 끊긴 세션) 로그인 화면으로 간다 — 화면에 남아 있으면 안 된다.
     void logout().catch(() => undefined).finally(() => setState({ kind: 'login', note: '로그아웃했다.' }));
   }, []);

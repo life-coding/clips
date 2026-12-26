@@ -74,6 +74,11 @@ public record Job(
         }
     }
 
+    /** 작업 종류 문자열로 맞는가(jobs.yaml {@code JobKind} — 64자 이하, {@code <도메인>.<동작>}). 질의 값 검사에 쓴다. */
+    public static boolean isKind(String kind) {
+        return kind != null && kind.length() <= 64 && KIND.matcher(kind).matches();
+    }
+
     /** jobs.yaml {@code JobKind}와 같은 무늬. */
     private static final java.util.regex.Pattern KIND =
             java.util.regex.Pattern.compile("^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$");

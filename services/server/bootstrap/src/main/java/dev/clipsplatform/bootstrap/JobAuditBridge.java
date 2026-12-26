@@ -12,8 +12,10 @@ import dev.clipsplatform.platform.audit.AuditEvent;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.audit.AuditOutcome;
 import dev.clipsplatform.platform.job.Job;
+import dev.clipsplatform.platform.job.JobActor;
 import dev.clipsplatform.platform.job.JobAuditSink;
 import java.sql.Connection;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -21,24 +23,31 @@ import java.util.OptionalLong;
 final class JobAuditBridge implements JobAuditSink {
 
     private final AuditLog audit;
+    private final Clock clock;
 
     JobAuditBridge(AuditLog audit) {
+        this(audit, Clock.systemUTC());
+    }
+
+    JobAuditBridge(AuditLog audit, Clock clock) {
         this.audit = java.util.Objects.requireNonNull(audit, "audit");
+        this.clock = java.util.Objects.requireNonNull(clock, "clock");
     }
 
     @Override
-    public void record(Connection tx, Event event, Job job) {
+    public void record(Connection tx, Event event, Job job, JobActor actor) {
         // 작업 생성·취소·완료는 모두 상태를 바꾸는 일이다. 그래서 **같은 트랜잭션**에 넣는다
         // (ADR-0006 §결정 3) — 작업은 생겼는데 감사는 없는 상태가 생기지 않는다.
-        audit.recordInTransaction(tx, toEvent(event, job));
+        audit.recordInTransaction(tx, toEvent(event, job, actor));
     }
 
-    private AuditEvent toEvent(Event event, Job job) {
+    private AuditEvent toEvent(Event event, Job job, JobActor actor) {
         boolean failed = job.error().isPresent();
         return new AuditEvent(
                 audit.newEventId(),
-                job.finishedAt().orElse(job.createdAt()),
-                actorOf(job),
+                // 일어난 때다. 작업의 만든·끝난 시각을 쓰면 도는 중 취소가 만든 시각으로 찍힌다.
+                clock.instant(),
+                actorOf(actor),
                 event.action(),
                 Optional.of("job"),
                 Optional.of(job.id()),
@@ -54,12 +63,11 @@ final class JobAuditBridge implements JobAuditSink {
     }
 
     /**
-     * 작업을 만든 주체.
-     *
-     * <p>작업이 <b>끝났을 때</b>는 사람이 아니라 실행기가 부른다. 그래도 주체는 만든 사람으로 적는다 —
-     * "누가 이 내보내기를 했나"의 답은 실행기가 아니라 요청한 사람이다.
+     * 감사의 주체. 부르는 쪽이 정한다 — 만들기는 만든 사람, 취소는 취소한 사람, 끝남은 만든 사람이다
+     * (끝남은 실행기가 부르지만 "누가 이 내보내기를 했나"의 답은 요청한 사람이다).
      */
-    private static AuditActor actorOf(Job job) {
-        return AuditActor.user(job.createdBy());
+    private static AuditActor actorOf(JobActor actor) {
+        return new AuditActor(actor.system() ? AuditActor.Type.SYSTEM : AuditActor.Type.USER, actor.id(),
+                Optional.empty(), actor.sourceIp(), Optional.empty());
     }
 }

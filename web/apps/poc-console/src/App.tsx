@@ -5,10 +5,12 @@
  * 정리 함수에서 닫는다 (usePipelineStream 계약). 전역 바의 알림 벨은 앱 수준 구독 하나를 쓴다(useAlerts).
  */
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { BACKGROUND_HEADERS, getSystemInfo } from '@web/api-client';
 import { AppShell, PATHS, buildNavSections, contentBoardId, useHashRoute, type NavSection } from '@web/shell';
 import { BoardPage } from './content/BoardPage.tsx';
 import { ContentEnvContext, useContentEnvLoader } from './content/environment.tsx';
 import { mergeContentMenu } from './content/menu.ts';
+import { learnSystemTimeZone, systemTimeZone } from './content/report.ts';
 import { entityOfPage, rewriteBoardHref } from './content/routes.ts';
 import { DashboardScreen, InvestigateScreen, ReportScreen, SecurityMonitorScreen } from './content/screens.tsx';
 import { describeContext, readContext, subscribeContext } from './context/console-context.ts';
@@ -135,7 +137,28 @@ export function App({ authBypass }: { readonly authBypass?: boolean } = {}) {
   );
 }
 
+/**
+ * 시스템 시간대를 앱을 열 때 한 번 받는다(`GET /system/info`). 보고서 기간·"어제·지난주"·알람 "오늘 해결"·기준선의 날 경계가 모두
+ * 이 시간대다 — Report 이력을 들르기 전후로 같은 링크의 결과가 달라지지 않게. 못 읽으면 기본값(보고서 API가 알려 주면 그때 바뀐다).
+ * 바뀌면 그 값을 돌려줘 화면을 새 시간대로 다시 그리게 한다.
+ */
+function useSystemTimeZone(): string {
+  const [zone, setZone] = useState(systemTimeZone);
+  useEffect(() => {
+    const controller = new AbortController();
+    getSystemInfo({ signal: controller.signal, headers: BACKGROUND_HEADERS }).then(
+      (info) => {
+        if (!controller.signal.aborted && learnSystemTimeZone(info.time_zone?.id)) setZone(systemTimeZone());
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, []);
+  return zone;
+}
+
 function Console({ auth, overlay }: { readonly auth: Auth; readonly overlay: ReactNode }) {
+  const zone = useSystemTimeZone();
   const { path, navigate } = useHashRoute();
   // 메뉴 트리(J10). Users·보안 정책은 최상위 관리자(`account`)에게만 보인다(J34, AF-D1).
   const accountAdmin = has(auth.session, 'account');
@@ -224,7 +247,8 @@ function Console({ auth, overlay }: { readonly auth: Auth; readonly overlay: Rea
       }
     >
       <ContentEnvContext.Provider value={env}>
-        <Route path={path} />
+        {/* 시스템 시간대가 바뀌면(앱을 연 직후 한 번) 화면을 새로 그려 날 경계를 다시 계산한다. */}
+        <Route key={zone} path={path} />
       </ContentEnvContext.Provider>
       {toast !== null && (
         <div className="ds-toast" role="status">
