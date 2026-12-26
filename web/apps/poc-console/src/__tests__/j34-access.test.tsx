@@ -17,7 +17,7 @@ import { SNAPSHOT } from './fixtures.ts';
 import { StrictMode } from 'react';
 import { App } from '../App.tsx';
 import { AuditPage } from '../access/AuditPage.tsx';
-import { auditDiff, decideGate, loginIdProblem, passwordAcceptable, passwordChecks, policyChanges, resolveAuthBypass, DEFAULT_PASSWORD_POLICY } from '../access/model.ts';
+import { auditActions, auditCategoryOf, auditDiff, decideGate, loginIdProblem, passwordAcceptable, passwordChecks, policyChanges, resolveAuthBypass, DEFAULT_PASSWORD_POLICY } from '../access/model.ts';
 
 interface Reply {
   readonly status: number;
@@ -331,6 +331,13 @@ describe('규칙 (access/model.ts)', () => {
     expect(loginIdProblem('kim sec', new Set())).toMatch(/영문/);
     expect(loginIdProblem('Old.Ops', new Set(['old.ops']))).toMatch(/이미 쓴 ID/);
     expect(loginIdProblem('new.ops', new Set(['old.ops']))).toBeNull();
+  });
+
+  it('감사 분류: 로그인·내보내기가 있다(access.md AC-D18) — 로그인은 계정 관리와 따로다', () => {
+    expect(auditCategoryOf('platform:session:login')?.label).toBe('로그인');
+    expect(auditCategoryOf('logs:event:export')?.label).toBe('내보내기');
+    expect(auditCategoryOf('platform:user:manage')?.label).toBe('계정 관리');
+    expect(auditActions(new Set(['login', 'export']))).toEqual(['platform:session:*', 'logs:event:export']);
   });
 
   it('감사 전후: 바뀐 칸 표시, 한 단계 아래는 a.b, 가린 칸은 이름만', () => {
