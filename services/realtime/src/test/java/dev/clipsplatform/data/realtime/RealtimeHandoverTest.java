@@ -123,6 +123,30 @@ class RealtimeHandoverTest {
         }
     }
 
+    @Test
+    void restartResumesFromCommittedPositionNotLatest() throws Exception {
+        // 재시작(업그레이드·OOM) 동안 쌓인 레코드도 평가한다: 커밋 위치부터 읽는다(latest부터 읽으면 그 구간을 건너뛴다).
+        try (FakeAlertingServer server = new FakeAlertingServer(TestRecords.snapshot(1, 10_000, RULE), 1);
+                TestJournal journal = new TestJournal(base)) {
+            try (RealtimeService first = start(server, journal)) {
+                journal.firewall(nowMicros(), 0, "allow", "10.3.0.1");
+                journal.commit();
+                long written = journal.writer.nextOffset();
+                await("첫 실행이 위치를 확정", () -> first.metrics().snapshot().committedNextOffset() == written);
+            }
+            // 멈춘 동안 들어온 세 건 — 다음 실행이 읽어야 발동한다.
+            for (int i = 0; i < 3; i++) {
+                journal.firewall(nowMicros(), 0, "deny", "10.3.0.9");
+            }
+            journal.commit();
+            try (RealtimeService second = start(server, journal)) {
+                await("멈춘 동안 쌓인 레코드로 발동", () -> find(server, "src_ip=10.3.0.9").isPresent());
+                assertEquals("fire", find(server, "src_ip=10.3.0.9").orElseThrow().kind());
+                assertTrue(second.engine().appliedRevision().isPresent());
+            }
+        }
+    }
+
     private static Optional<FakeAlertingServer.Received> find(FakeAlertingServer server, String groupValue) {
         return server.firings.stream().filter(f -> f.groupValues().contains(groupValue)).findFirst();
     }
