@@ -186,6 +186,43 @@ func (s offsetStore) restoreConsumerCopies(warn func(msg string, args ...any)) (
 	return restored, nil
 }
 
+// rewindConsumerCopies는 next보다 앞선 소비자 위치 사본을 next로 되돌린다(segment-format.md §6 7번을 사본에도, §9.1).
+// writer가 열 때 원본을 되돌린 **뒤** 부른다. durable 모드(사본 없음)면 아무것도 하지 않는다. 깨진 사본은 그대로 두고
+// warn으로 알린다 — §9.2 복원이 깨진 사본을 건너뛴다.
+func (s offsetStore) rewindConsumerCopies(next uint64, nowUS int64, warn func(msg string, args ...any)) error {
+	dir := s.lay.consumerCopyDir()
+	if dir == "" {
+		return nil
+	}
+	names, err := listOffsetNames(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		raw, err := readFile(s.lay.offsetCopyPath(name)) //nolint:gosec // 이름은 listOffsetNames가 ValidateConsumerName으로 거른다
+		if err != nil {
+			warn("소비자 위치 사본을 읽을 수 없다. 그대로 둔다", "consumer", name, "error", err)
+			continue
+		}
+		var offset format.ConsumerOffset
+		if err := offset.Unmarshal(raw); err != nil {
+			warn("소비자 위치 사본이 깨졌다. 그대로 둔다", "consumer", name, "error", err)
+			continue
+		}
+		if offset.CommittedNextOffset <= next {
+			continue
+		}
+		warn("소비자 위치 사본이 복구된 next_offset보다 앞서 있다. 되돌린다",
+			"consumer", name, "copy_committed_next_offset", offset.CommittedNextOffset, "recovered_next_offset", next)
+		offset.CommittedNextOffset = next
+		offset.CommitTimeUS = nowUS
+		if err := s.writeConsumerCopy(name, offset); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // listConsumers는 offset 파일이 있는 소비자 이름을 돌려준다.
 //
 // 아직 한 번도 커밋하지 않은 소비자는 파일이 없으므로 나오지 않는다.

@@ -319,6 +319,23 @@ public final class JournalWriter implements AutoCloseable {
                     .formatted(consumer, offset.committedNextOffset(), nextOffset));
             offsets.writeConsumer(consumer, new ConsumerOffset(nextOffset, nowUs(), offset.lastEventTimeUs()));
         }
+        // 사본도 같이 되돌린다(§9.1 "사본은 원본과 같거나 뒤처진다"). 원본만 되돌리면 tmpfs를 한 번 더 잃었을 때 앞선 사본이
+        // 되살아나, 되돌린 뒤 같은 offset으로 새로 쓰인 구간을 소비자가 조용히 건너뛴다. 원본을 먼저 바꿨다.
+        for (String consumer : offsets.listConsumerCopies()) {
+            ConsumerOffset copy;
+            try {
+                copy = offsets.readConsumerCopy(consumer).orElse(null);
+            } catch (IOException e) {
+                warn("소비자 위치 사본을 읽을 수 없다. 그대로 둔다 consumer=%s error=%s".formatted(consumer, e.getMessage()));
+                continue;
+            }
+            if (copy == null || Long.compareUnsigned(copy.committedNextOffset(), nextOffset) <= 0) {
+                continue;
+            }
+            warn("소비자 위치 사본이 복구된 next_offset보다 앞서 있다. 되돌린다 consumer=%s copy_committed_next_offset=%d recovered_next_offset=%d"
+                    .formatted(consumer, copy.committedNextOffset(), nextOffset));
+            offsets.writeConsumerCopy(consumer, new ConsumerOffset(nextOffset, nowUs(), copy.lastEventTimeUs()));
+        }
     }
 
     private void createSegmentLocked(long baseOffset) throws IOException {

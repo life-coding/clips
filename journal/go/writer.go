@@ -361,7 +361,9 @@ func (w *StreamWriter) reconcileDurablePositions() error {
 			return err
 		}
 	}
-	return nil
+	// 사본도 같이 되돌린다(segment-format.md §9.1 "사본은 원본과 같거나 뒤처진다"). 원본만 되돌리면 tmpfs를 한 번 더 잃었을 때
+	// 앞선 사본이 되살아나, 되돌린 뒤 같은 offset으로 새로 쓰인 구간을 소비자가 조용히 건너뛴다. 원본을 먼저 바꿨다.
+	return w.offsets.rewindConsumerCopies(w.nextOffset, w.nowUS(), w.log.Warn)
 }
 
 // createSegmentLocked은 baseOffset으로 시작하는 세그먼트와 색인을 만든다.
