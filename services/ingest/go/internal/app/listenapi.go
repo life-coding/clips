@@ -143,6 +143,10 @@ func view(ll *liveListener) listenerView {
 		v.Since = &since
 		cnt := ll.ep.Metrics.Counters()
 		v.Counters = &cnt
+		// 소켓은 열렸지만 연결을 받지 못하고 있다(fd 한도 등). 수신이 멈췄으므로 error로 보인다. 다시 받으면 listening이다.
+		if msg := ll.ep.AcceptError(); msg != "" {
+			v.Status, v.Error = "error", &msg
+		}
 	}
 	if v.Bind == "" && ll.addr != nil {
 		// 설정에서 bind를 생략하면 모든 인터페이스에 묶인다. 실제 주소를 보여 준다.

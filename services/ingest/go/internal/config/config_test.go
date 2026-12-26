@@ -44,6 +44,7 @@ func TestParseRejects(t *testing.T) {
 		"씨앗 장비 유형 없음":           `{"devices": [{"id": 1, "source_ips": ["10.0.0.1"]}]}`,
 		"server 주소 모양":          `{"settings": {"data.ingest.config.server_url": "file:///etc/passwd"}}`,
 		"long-poll 60초 초과":      `{"settings": {"data.ingest.config.wait": "61s"}}`,
+		"long-poll 1초 미만":       `{"settings": {"data.ingest.config.wait": "500ms"}}`,
 		"격리 용량 범위":              `{"settings": {"data.ingest.quarantine.max_bytes": "1KiB"}}`,
 		"잘못된 id":                `{"listeners": [{"id": "A/../b", "protocol": "udp", "port": 1, "device_type": "NGFW"}]}`,
 		"같은 포트":                 `{"listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "NGFW"}, {"id": "b", "protocol": "udp", "port": 1, "device_type": "DDOS"}]}`,
