@@ -21,6 +21,8 @@ export type ContentSearchSource = Schemas['SearchWidgetSource'];
 export type ContentDeviceStatusSource = Schemas['DeviceStatusWidgetSource'];
 /** 알람 원천(CC1, spec/content/README.md §4.35) — `queries`마다 `GET /api/v1/alerts` 하나. */
 export type ContentAlertsSource = Schemas['AlertsWidgetSource'];
+/** 기간 알람 요약 원천(FX12, spec/content/README.md §4.36) — `GET /api/v1/alerts/summary` 하나(비교면 둘). */
+export type ContentAlertSummarySource = Schemas['AlertSummaryWidgetSource'];
 export type ContentDrilldown = Schemas['WidgetDrilldown'];
 export type ContentLayoutItem = Schemas['LayoutItem'];
 export type ContentBoardParam = Schemas['BoardParam'];

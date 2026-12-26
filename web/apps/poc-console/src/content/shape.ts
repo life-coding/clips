@@ -29,7 +29,8 @@ import {
 } from '@web/design-system';
 import { palette, type SeriesPaint } from './colors.ts';
 import { CONDITION_LABEL, HANDLING_LABEL } from '../alerts/model.ts';
-import { bucketStarts, numeric, toRate, type ResolvedRange, type ResultRow } from './model.ts';
+import { numeric, toRate, type ResolvedRange, type ResultRow } from './model.ts';
+import { bucketList } from './report.ts';
 
 /** 칸 이름 → (값 → 표시 이름, 사전 순서). */
 export interface Labeler {
@@ -150,10 +151,12 @@ export function shapeTimeSeries(
   spanMs: number,
   measureIndex: number,
   labeler: Labeler,
+  zone: string | null = null,
 ): ShapedTimeSeries {
   const measure = viz.measures[measureIndex] ?? viz.measures[0];
   const unit: VizUnit = measure?.unit ?? 'count';
-  const buckets = bucketStarts(range, spanMs);
+  // 질의에 넣은 버킷 시간대와 같은 경계로 채운다(FX12 — 보고서는 시스템 시간대 자정, 그 밖은 UTC 내림).
+  const buckets = bucketList(range, spanMs, zone);
   const index = new Map(buckets.map((startMs, at) => [startMs, at]));
   const split = viz.kind === 'mirror_area' ? viz.split : null;
 

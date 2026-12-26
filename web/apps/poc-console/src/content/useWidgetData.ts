@@ -17,11 +17,13 @@ import {
   ApiError,
   PROBLEM_TYPES,
   listAlerts,
+  summarizeAlerts,
   listDeviceOutages,
   listDeviceReceiveStatus,
   queryStats,
   type Alert,
   type ContentAlertsSource,
+  type ContentAlertSummarySource,
   searchLogs,
   type ContentBoard,
   type ContentWidget,
@@ -44,7 +46,7 @@ import {
   type ResultRow,
 } from './model.ts';
 import { isAbortError, type QueryQueue } from './queue.ts';
-import { compareRangeFor } from './report.ts';
+import { bucketZoneFor, compareRangeFor } from './report.ts';
 import { loadBaseline, runWithInterval, type BaselineData, type QueryResult } from './execute.ts';
 import type { AnchorWindow } from './compute/phase.ts';
 import { readViz } from '@web/api-client';
@@ -72,6 +74,8 @@ export interface WidgetData {
   readonly limitedTo?: number | null;
   /** S12 화면 기간(되돌아보기로 `range`가 길어졌을 때 `within_range`가 쓴다). 없으면 `range`. */
   readonly screenRange?: ResolvedRange;
+  /** 시계열 버킷의 원점 시간대(FX12 — 보고서 보드는 시스템 시간대, 질의에 넣은 값). 없거나 `null`이면 UTC 내림. */
+  readonly zone?: string | null;
 }
 
 /** 자리 조건 중 S11 보조 질의에 쓰는 것(BoardGrid가 만든다, README §4.21). */
@@ -156,7 +160,7 @@ async function fetchMulti(inputs: WidgetDataInputs, range: ResolvedRange, signal
   const baseline = viz === null ? null : await loadBaseline(multi, viz, result.main.interval, signal);
   let previous: ResultRow[] | null = null;
   if (source.compare === 'previous_period' && result.main.rows !== null && (source.then?.length ?? 0) === 0 && (source.bind?.length ?? 0) === 0) {
-    const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), result.main.interval, paramFields);
+    const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), result.main.interval, paramFields, bucketZoneFor(board));
     try {
       const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
       previous = statsRows(old.result);
@@ -178,6 +182,7 @@ async function fetchMulti(inputs: WidgetDataInputs, range: ResolvedRange, signal
     baseline,
     limitedTo: result.limitedTo,
     screenRange: range,
+    zone: bucketZoneFor(board),
   };
 }
 
@@ -208,14 +213,15 @@ async function fetchStats(inputs: WidgetDataInputs, range: ResolvedRange, signal
   const auto = source.auto_interval && written !== null;
   const skip = new Set<string>();
   let interval = auto ? pickInterval(range.toMs - range.fromMs, new Set(), maxBuckets) : written;
+  const zone = bucketZoneFor(board);
 
   for (let attempt = 0; ; attempt += 1) {
-    const body = buildStatsRequest(source, board, conditions, range, interval, paramFields);
+    const body = buildStatsRequest(source, board, conditions, range, interval, paramFields, zone);
     try {
       const response = await queue.run(JSON.stringify(body), (taskSignal) => queryStats(body, { signal: taskSignal }), signal);
       let previous: ResultRow[] | null = null;
       if (source.compare === 'previous_period') {
-        const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), interval, paramFields);
+        const before = buildStatsRequest(source, board, conditions, compareRangeFor(board, range), interval, paramFields, zone);
         try {
           const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
           previous = statsRows(old.result);
@@ -225,7 +231,7 @@ async function fetchStats(inputs: WidgetDataInputs, range: ResolvedRange, signal
           previous = null;
         }
       }
-      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated };
+      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated, zone };
     } catch (cause) {
       const next = interval === null ? null : nextInterval(interval);
       if (auto && isUnsupported(cause) && next !== null && attempt < MAX_INTERVAL_RETRIES && interval !== null) {
@@ -302,6 +308,35 @@ export function sharedNow(): number {
   return sharedEpoch;
 }
 
+/**
+ * 기간 알람 요약(FX12, README §4.36): 화면 기간을 `from`·`to`로, 보기·탭 보드의 유형을 `device_type_code`로. 결과는 한 행이다.
+ * `compare: previous_period`면 비교 기간(보고서는 달력 단위 RP-D4)으로 한 번 더 — 실패해도 지금 값은 보인다("비교 불가").
+ * 같은 기간을 쓰는 네 타일은 같은 열쇠라 요청 하나를 같이 쓴다(§4.7).
+ */
+async function fetchAlertSummary(source: ContentAlertSummarySource, inputs: WidgetDataInputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+  const codes = inputs.slot?.typeCodes ?? [];
+  const ask = (asked: ResolvedRange) => {
+    const filter = {
+      from: new Date(asked.fromMs).toISOString(),
+      to: new Date(asked.toMs).toISOString(),
+      ...(source.query.kind === undefined ? {} : { kinds: source.query.kind }),
+      ...(codes.length === 0 ? {} : { deviceTypeCodes: codes }),
+    };
+    return inputs.queue.run(`alert_summary:${JSON.stringify(filter)}`, (taskSignal) => summarizeAlerts(filter, { signal: taskSignal }), signal);
+  };
+  const current = await ask(range);
+  let previous: ResultRow[] | null = null;
+  if (source.compare === 'previous_period') {
+    try {
+      previous = [await ask(compareRangeFor(inputs.board, range))];
+    } catch (cause) {
+      if (isAbortError(cause)) throw cause;
+      previous = null;
+    }
+  }
+  return { rows: [current], previous, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: false };
+}
+
 /** 위젯 하나를 한 번 읽는다(훅 밖 — 보고서 골든 시험 `j40-report-goldens`가 화면과 같은 경로로 부른다). */
 export function loadWidgetData(inputs: WidgetDataInputs, signal: AbortSignal): Promise<WidgetData> {
   return load(inputs, signal);
@@ -337,6 +372,8 @@ async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<Widg
     }
     case 'alerts':
       return fetchAlerts(widget.source, inputs, range, signal);
+    case 'alert_summary':
+      return fetchAlertSummary(widget.source, inputs, range, signal);
     case 'device_outages': {
       // H39: 화면 기간을 from·to로, 보기의 유형(§4.2 7번)을 device_type_code로. 다른 조건은 그 API에 없다.
       const codes = inputs.slot?.typeCodes ?? [];
@@ -344,9 +381,6 @@ async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<Widg
       const response = await queue.run(`device_outages:${JSON.stringify(filter)}`, (taskSignal) => listDeviceOutages(filter, { signal: taskSignal }), signal);
       return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: response.has_more };
     }
-    case 'alert_summary':
-      // TODO(FX12): 기간 알람 요약 원천(alerting.yaml summarizeAlerts)은 구현 PR이 그린다. 이 판의 콘텐츠에는 이 원천이 없다.
-      throw new Error('기간 알람 요약 원천은 아직 그리지 않는다');
     default: {
       const exhaustive: never = widget.source;
       throw new Error(`모르는 원천: ${String(exhaustive)}`);

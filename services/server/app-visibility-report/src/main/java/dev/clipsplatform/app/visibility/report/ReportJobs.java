@@ -107,6 +107,14 @@ final class ReportJobs {
         outages.set(Optional.of(java.util.Objects.requireNonNull(store, "store")));
     }
 
+    /** 기간 알람 요약(FX12). 기본은 없음 — 그 항목은 "쓸 수 없음"이다. */
+    private final java.util.concurrent.atomic.AtomicReference<Optional<Reports.AlertSummarySource>> alertSummaries =
+            new java.util.concurrent.atomic.AtomicReference<>(Optional.empty());
+
+    void useAlertSummaries(Reports.AlertSummarySource source) {
+        alertSummaries.set(Optional.of(java.util.Objects.requireNonNull(source, "source")));
+    }
+
     /** 실행 계층 질의(QueryStats)로 만든다. */
     static WidgetStatsFactory executorStats(QueryExecutor executor, Duration timeout) {
         return (tenantId, runId) -> new QueryStats(executor, tenantId, "report-" + runId, timeout);
@@ -188,7 +196,10 @@ final class ReportJobs {
                 settings.maxParallelQueries(), clock, storeLag.get(), outages.get()
                         .<ReportGenerator.Outages>map(recorded -> outageRange -> Optional.of(recorded.totals(tenantId,
                                 outageRange.from(), outageRange.to(), java.util.Set.of(), clock.instant())))
-                        .orElse(ReportGenerator.NO_OUTAGES));
+                        .orElse(ReportGenerator.NO_OUTAGES), alertSummaries.get()
+                        .<ReportGenerator.AlertSummaries>map(source -> summaryRange -> source.summarize(tenantId,
+                                summaryRange.from(), summaryRange.to()))
+                        .orElse(ReportGenerator.NO_ALERT_SUMMARIES));
         ReportGenerator.Generated generated = generator.generate(template.get(), range,
                 new HashSet<>(run.disabledItems()), stats.forRun(tenantId, runId),
                 () -> context.cancelRequested() || clock.instant().isAfter(deadline));

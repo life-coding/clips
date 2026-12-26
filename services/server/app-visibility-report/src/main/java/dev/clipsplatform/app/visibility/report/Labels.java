@@ -96,10 +96,29 @@ final class Labels {
             case "pps" -> plain(v) + " pps";
             case "percent" -> plain(v) + "%";
             case "ms" -> plain(v) + " ms";
-            case "seconds" -> plain(v) + " s";
+            case "seconds" -> seconds(v);
             case "timestamp" -> time(Instant.ofEpochMilli((long) v));
             default -> plain(v);
         };
+    }
+
+    /**
+     * 걸린 시간(초) 글자: 1분 안은 초, 1시간 안은 분, 하루 안은 시간(소수 한 자리), 그 위는 일. 화면 formatSeconds(design-system
+     * viz/shared.tsx)와 같은 규칙이다 — 평균 처리 시간이 "5400 s"로 보이지 않게(FX12).
+     */
+    static String seconds(double value) {
+        double abs = Math.abs(value);
+        String sign = value < 0 ? "-" : "";
+        if (abs < 60) {
+            return sign + Math.round(abs) + "초";
+        }
+        if (abs < 3600) {
+            return sign + Math.round(abs / 60) + "분";
+        }
+        if (abs < 86_400) {
+            return sign + plain(Math.round(abs / 360) / 10.0) + "시간";
+        }
+        return sign + plain(Math.round(abs / 8640) / 10.0) + "일";
     }
 
     /** 시각 글자(시스템 시간대, 분까지). */

@@ -621,6 +621,11 @@ async function handle(
     sendJson(response, 200, alerts.list(url.searchParams, nowMs), requestId);
     return;
   }
+  // FX12: 기간 알람 요약 — 알람 ID(22자 무작위)와 겹치지 않는다. 상세보다 먼저 본다.
+  if (path === '/api/v1/alerts/summary' && method === 'GET') {
+    sendJson(response, 200, alerts.summary(url.searchParams, nowMs), requestId);
+    return;
+  }
   const alertMatch = /^\/api\/v1\/alerts\/([^/]+)(?:\/(ack|assign|resolve|reopen|memos))?$/.exec(path);
   if (alertMatch !== null) {
     const alertId = decodeURIComponent(alertMatch[1] ?? '');

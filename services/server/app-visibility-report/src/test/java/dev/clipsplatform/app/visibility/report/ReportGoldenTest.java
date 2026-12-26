@@ -72,6 +72,11 @@ class ReportGoldenTest {
         WidgetQuery.Range range = new WidgetQuery.Range(Instant.parse(Js.text(rangeJson, "from").orElseThrow()),
                 Instant.parse(Js.text(rangeJson, "to").orElseThrow()));
         List<Json> results = Js.array(golden, "results");
+        if (Js.optionalObject(widget, "source").flatMap(source -> Js.text(source, "kind"))
+                .filter(ReportGenerator.ALERT_SUMMARY::equals).isPresent()) {
+            checkAlertSummary(golden, widget, range, results);
+            return;
+        }
         List<JsonObject> requests = new ArrayList<>();
         WidgetRunner.Stats stats = ir -> {
             JsonObject result = (JsonObject) results.get(requests.size());
@@ -90,13 +95,50 @@ class ReportGoldenTest {
             }
             return new WidgetData.StatsResult(Js.texts(result, "columns"), rows, false, Optional.empty());
         };
-        WidgetData data = WidgetRunner.run(widget, range, ReportPeriods.compare(range, ReportFixture.SEOUL), stats);
+        WidgetData data = WidgetRunner.run(widget, range, ReportPeriods.compare(range, ReportFixture.SEOUL),
+                ReportFixture.SEOUL, stats);
         JsonObject expect = Js.object(golden, "expect");
         JsonObject request = Js.object(Js.object(widget, "source"), "request");
         List<Json> expectedRequests = Js.array(expect, "requests");
         assertEquals(expectedRequests.size(), requests.size(), "부른 질의 수");
         for (int i = 0; i < requests.size(); i++) {
             checkRequest(request, (JsonObject) expectedRequests.get(i), requests.get(i));
+        }
+        assertEquals(Js.object(expect, "view"), view(ItemShaper.shape(widget, data)));
+    }
+
+    /**
+     * FX12 기간 알람 요약(원천 alert_summary): 통계 질의가 아니라 알람 요약 API다. 부른 기간(지금 → 비교)과 타일 값이 화면과 같은지 본다 —
+     * 같은 결과로 화면(j40-report-goldens)과 PDF·Excel이 같은 숫자를 낸다(RP-R12).
+     */
+    private static void checkAlertSummary(JsonObject golden, JsonObject widget, WidgetQuery.Range range, List<Json> results)
+            throws Exception {
+        List<WidgetQuery.Range> asked = new ArrayList<>();
+        ReportGenerator.AlertSummaries summaries = summaryRange -> {
+            JsonObject result = (JsonObject) results.get(asked.size());
+            asked.add(summaryRange);
+            if (Js.text(result, "error").isPresent()) {
+                throw new dev.clipsplatform.data.alerting.AlertingStorageException("골든 실패 결과", new IllegalStateException());
+            }
+            JsonObject summary = Js.object(result, "summary");
+            Optional<Json> mean = summary.find("mean_resolve_seconds").filter(value -> !(value instanceof JsonNull));
+            return new dev.clipsplatform.data.alerting.AlertPeriodSummary(summaryRange.from(), summaryRange.to(),
+                    ((dev.clipsplatform.data.query.json.JsonNumber) summary.find("raised").orElseThrow()).longValue(),
+                    ((dev.clipsplatform.data.query.json.JsonNumber) summary.find("resolved").orElseThrow()).longValue(),
+                    ((dev.clipsplatform.data.query.json.JsonNumber) summary.find("open_at_end").orElseThrow()).longValue(),
+                    mean.isPresent() ? java.util.OptionalDouble.of(
+                            ((dev.clipsplatform.data.query.json.JsonNumber) mean.get()).doubleValue())
+                            : java.util.OptionalDouble.empty());
+        };
+        WidgetData data = ReportGenerator.alertSummaryData(widget, range, ReportPeriods.compare(range, ReportFixture.SEOUL),
+                summaries, ReportFixture.SEOUL);
+        JsonObject expect = Js.object(golden, "expect");
+        List<Json> expectedRequests = Js.array(expect, "requests");
+        assertEquals(expectedRequests.size(), asked.size(), "부른 요약 수");
+        for (int i = 0; i < asked.size(); i++) {
+            JsonObject time = Js.object((JsonObject) expectedRequests.get(i), "time_range");
+            assertEquals(Instant.parse(Js.text(time, "from").orElseThrow()), asked.get(i).from(), "요약 " + (i + 1) + " 시작");
+            assertEquals(Instant.parse(Js.text(time, "to").orElseThrow()), asked.get(i).to(), "요약 " + (i + 1) + " 끝");
         }
         assertEquals(Js.object(expect, "view"), view(ItemShaper.shape(widget, data)));
     }
@@ -111,6 +153,9 @@ class ReportGoldenTest {
         Json interval = expected.find("interval").orElse(JsonNull.INSTANCE);
         assertEquals(interval, aggregation.find("interval").filter(ignored -> WidgetQuery.isTimeSeries(aggregation))
                 .orElse(JsonNull.INSTANCE), "간격");
+        // FX12: 시계열이면 시스템 시간대를 버킷 원점으로 넣는다(spec/content README §4.3 "버킷 시간대").
+        assertEquals(expected.find("time_zone").orElse(JsonNull.INSTANCE), aggregation.find("time_zone")
+                .orElse(JsonNull.INSTANCE), "버킷 시간대");
         Map<String, Json> rest = new LinkedHashMap<>(actual.members());
         rest.remove("time_range");
         Map<String, Json> original = new LinkedHashMap<>(request.members());
@@ -124,6 +169,7 @@ class ReportGoldenTest {
         Map<String, Json> writtenAggregation = new LinkedHashMap<>(Js.object(request, "aggregation").members());
         sentAggregation.remove("interval");
         writtenAggregation.remove("interval");
+        sentAggregation.remove("time_zone");
         assertEquals(writtenAggregation, sentAggregation, "집계의 간격 밖 칸");
     }
 

@@ -60,19 +60,34 @@ public sealed interface Aggregation {
     }
 
     /**
-     * 시계열. 버킷 경계는 UTC 기준으로 내림하고, 비어 있는 버킷은 돌려주지 않는다.
+     * 시계열. 버킷 경계는 {@code timeZone}이 없으면 UTC 기준으로 내림하고, 있으면 그 시간대의 자정에서 간격씩 자른다
+     * (spec/ir README §3.8·3.8a, {@link TimeBuckets}). 비어 있는 버킷은 돌려주지 않는다.
      *
      * @param interval 간격
      * @param metrics 지표 1~8개
      * @param groupBy 계열을 나누는 차원. 비어 있으면 계열이 하나다
      * @param limit {@code groupBy}가 있을 때 계열 수 상한
+     * @param timeZone 버킷 원점의 시간대(FX12). 비어 있으면 옛 뜻(UTC 내림)
      */
-    record TimeSeries(Interval interval, List<Metric> metrics, List<String> groupBy, Optional<Integer> limit)
-            implements Aggregation {
+    record TimeSeries(Interval interval, List<Metric> metrics, List<String> groupBy, Optional<Integer> limit,
+            Optional<java.time.ZoneId> timeZone) implements Aggregation {
 
         public TimeSeries {
             metrics = List.copyOf(metrics);
             groupBy = List.copyOf(groupBy);
+            if (timeZone.isPresent() && !TimeBuckets.dividesDay(interval)) {
+                throw new IllegalArgumentException("시간대가 있으면 간격이 하루를 나눠떨어뜨려야 한다: " + interval.wireName());
+            }
+        }
+
+        /** 시간대 없는 시계열(옛 뜻 — UTC 내림). */
+        public TimeSeries(Interval interval, List<Metric> metrics, List<String> groupBy, Optional<Integer> limit) {
+            this(interval, metrics, groupBy, limit, Optional.empty());
+        }
+
+        /** 행 시각이 든 버킷의 시작(마이크로초). */
+        public long bucketStartMicros(long micros) {
+            return TimeBuckets.startMicros(micros, interval, timeZone);
         }
 
         @Override

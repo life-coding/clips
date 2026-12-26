@@ -8,6 +8,7 @@
 import type { DataQueryComponents } from '@web/api-client';
 import { KNOWN_FIELDS, type FieldValue, type MockEvent } from './log-store.ts';
 import { badRequest, unknownField, unsupportedCapability } from './problems.ts';
+import { bucketStartMs, readBucketZone } from './bucket-zone.ts';
 
 type StatsResult = DataQueryComponents['schemas']['StatsResult'];
 type StatsColumn = DataQueryComponents['schemas']['StatsColumn'];
@@ -297,11 +298,12 @@ function timeSeries(spec: Record<string, unknown>, rows: readonly MockEvent[]): 
   const metrics = readMetrics(spec['metrics']);
   const dimensions = spec['group_by'] === undefined ? [] : readFields(spec['group_by'], 'group_by');
   const seriesLimit = typeof spec['limit'] === 'number' ? spec['limit'] : undefined;
+  const zone = readBucketZone(spec, stepMs);
 
-  // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (aggregation.schema.json TimeSeries).
+  // 버킷 경계: time_zone이 없으면 UTC 내림, 있으면 그 시간대 자정에서 간격씩(spec/ir §3.8·3.8a, FX12).
   const buckets = new Map<string, MockEvent[]>();
   for (const row of rows) {
-    const start = Math.floor(Date.parse(String(row['event_time'])) / stepMs) * stepMs;
+    const start = bucketStartMs(Date.parse(String(row['event_time'])), stepMs, zone);
     const key = `${start}${KEY_SEPARATOR}${groupKey(row, dimensions)}`;
     const bucket = buckets.get(key);
     if (bucket) bucket.push(row);
@@ -309,7 +311,7 @@ function timeSeries(spec: Record<string, unknown>, rows: readonly MockEvent[]): 
   }
 
   let entries = [...buckets.values()].map((bucketRows) => ({
-    start: Math.floor(Date.parse(String(bucketRows[0]?.['event_time'])) / stepMs) * stepMs,
+    start: bucketStartMs(Date.parse(String(bucketRows[0]?.['event_time'])), stepMs, zone),
     dimensions: dimensions.map((field) => bucketRows[0]?.[field] ?? null),
     values: metrics.map((metric) => computeMetric(metric, bucketRows)),
   }));

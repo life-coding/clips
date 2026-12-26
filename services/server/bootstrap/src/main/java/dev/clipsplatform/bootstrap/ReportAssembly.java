@@ -53,6 +53,7 @@ final class ReportAssembly implements AutoCloseable {
                 defaults.missedRunLimit(), defaults.renderLimits());
         Reports reports = Reports.open(dataSource, boards::board, executor, fields, dictionaries, alerting.mail(),
                 alerting::reportAlarm, jobs.jobs(), new AuditLog(dataSource), settings, clock);
+        reports.useAlertSummaries(alerting::summarizeAlerts);
         for (JobHandler handler : reports.handlers()) {
             jobs.register(handler, 1);
         }

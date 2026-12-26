@@ -1,0 +1,33 @@
+{
+  "$comment": "Report 보안 요약의 기간 알람 요약(FX12, docs/spec/report.md RP-G1, spec/content README §4.36): 고른 기간 [from, to)에 무슨 일이 있었나 — Monitor › 알람의 '지금 열린 알람'과 뜻이 겹치지 않는 기간 숫자다. 알람 목록이 아니라 기간 요약 API(alerting.yaml summarizeAlerts)를 부르고, 네 타일이 요청 하나를 같이 쓴다. 화면과 PDF·Excel이 같은 API라 같은 숫자다(RP-R12). 지난 기간 대비는 보고서 비교 기간(RP-D4).",
+  "version": "v0",
+  "id": "report.alerts_raised",
+  "spec_ref": "RP-G1",
+  "title": "생긴 알람",
+  "question": "이 기간에 새로 생긴 알람은?",
+  "group": "any",
+  "source": {
+    "kind": "alert_summary",
+    "compare": "previous_period"
+  },
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "raised",
+      "unit": "count"
+    },
+    "delta_polarity": "up_bad"
+  },
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "Alerts 화면"
+      }
+    ],
+    "target": {
+      "screen": "alerts"
+    }
+  }
+}

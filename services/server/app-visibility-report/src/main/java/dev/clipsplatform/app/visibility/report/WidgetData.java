@@ -16,9 +16,11 @@ import java.util.Optional;
  * @param range 질의한 기간
  * @param truncated 실행 계층이 상한에서 잘랐다
  * @param rollupInterval 롤업에서 왔으면 그 단위(예 {@code 1h}). 원본이면 빈 값
+ * @param zone 시계열 버킷의 원점 시간대(질의에 넣은 것과 같다 — 빈 버킷 채우기가 같은 경계를 쓴다)
  */
 record WidgetData(List<Map<String, Object>> rows, Optional<List<Map<String, Object>>> previous,
-        Optional<String> interval, WidgetQuery.Range range, boolean truncated, Optional<String> rollupInterval) {
+        Optional<String> interval, WidgetQuery.Range range, boolean truncated, Optional<String> rollupInterval,
+        java.time.ZoneId zone) {
 
     WidgetData {
         rows = List.copyOf(rows);

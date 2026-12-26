@@ -75,6 +75,8 @@ public final class ContentPack {
 
     /** 알람 원천을 그릴 수 있는 부품(README §4.35 V10). */
     private static final Set<String> ALERT_VIZ = Set.of("list", "stat", "bar");
+    /** 기간 알람 요약 원천의 결과 칸(alerting.yaml AlertPeriodSummary, README §4.36 — FX12). 한 행이다. */
+    static final List<String> ALERT_SUMMARY_COLUMNS = List.of("raised", "resolved", "open_at_end", "mean_resolve_seconds");
 
     /** 알람 룰 {@code applies_to}의 "모든 유형"(alert-rule.schema.json). */
     static final String APPLIES_TO_ANY = "*";
@@ -516,6 +518,10 @@ public final class ContentPack {
                 checkAlertsWidget(widget, source, where);
                 return;
             }
+            if ("alert_summary".equals(kind)) {
+                checkAlertSummaryWidget(widget, where);
+                return;
+            }
             Allowed allowed = allowedFor(widget, where);
             List<String> columns = switch (kind) {
                 case "stats" -> statsColumns(source, where + " / source", allowed);
@@ -618,6 +624,53 @@ public final class ContentPack {
             }
             if (drill.has("default") && !"open".equals(drill.path("default").asText())) {
                 throw new IllegalStateException(dWhere + " / default: 알람 원천은 open만(README §4.35, V35)");
+            }
+        }
+
+        /**
+         * 기간 알람 요약 원천(README §4.36, FX12). IR이 아니라 조건·범위·기능 전제를 받지 않는다. 숫자 타일만(V10) — 값 칸은
+         * {@link #ALERT_SUMMARY_COLUMNS}(V5), 화면 계산 칸은 쓰지 않는다. 누르면 Alerts 화면으로만 간다(알람 원천과 같다).
+         */
+        void checkAlertSummaryWidget(JsonNode widget, String where) {
+            for (String field : List.of("scope", "requires", "basis")) {
+                if (widget.has(field)) {
+                    throw new IllegalStateException(where + ": 기간 알람 요약 원천에는 " + field + "를 두지 않는다 — 그 API는 IR이 아니다"
+                            + "(README §4.36)");
+                }
+            }
+            checkGroup(widget, where);
+            JsonNode viz = Content.requireNode(widget, "viz", where);
+            String vWhere = where + " / viz";
+            if (!"stat".equals(Content.requireText(viz, "kind", vWhere))) {
+                throw new IllegalStateException(vWhere + ": 기간 알람 요약 원천은 stat으로만 그린다(README §4.36, V10)");
+            }
+            for (String computed : List.of("derive", "baseline", "ref_lines", "row_filter", "spark")) {
+                if (viz.has(computed)) {
+                    throw new IllegalStateException(vWhere + ": 기간 알람 요약 원천에는 " + computed + "를 쓰지 않는다(README §4.36, V10)");
+                }
+            }
+            String column = viz.path("value").path("column").asText();
+            if (!ALERT_SUMMARY_COLUMNS.contains(column)) {
+                throw new IllegalStateException(vWhere + " / value: '" + column + "'은 기간 알람 요약의 결과 칸이 아니다. 있는 칸: "
+                        + ALERT_SUMMARY_COLUMNS + "(README §4.36, V5)");
+            }
+            JsonNode drill = widget.get("drilldown");
+            if (drill == null || drill.isNull()) {
+                return;
+            }
+            String dWhere = where + " / drilldown";
+            if (!"alerts".equals(drill.path("target").path("screen").asText())) {
+                throw new IllegalStateException(dWhere + ": 기간 알람 요약의 대상은 screen alerts(Alerts 화면)뿐이다(README §4.36)");
+            }
+            for (String field : List.of("pass", "filter", "routes", "time")) {
+                if (drill.has(field) && !(drill.get(field).isArray() && drill.get(field).isEmpty())) {
+                    throw new IllegalStateException(dWhere + ": 기간 알람 요약의 드릴다운에는 " + field + "를 두지 않는다(README §4.36)");
+                }
+            }
+            for (JsonNode action : drill.path("actions")) {
+                if (!"open".equals(action.path("kind").asText())) {
+                    throw new IllegalStateException(dWhere + " / actions: 기간 알람 요약은 open만(README §4.36)");
+                }
             }
         }
 
@@ -2630,7 +2683,8 @@ public final class ContentPack {
                 place(grid, item, iWhere);
                 // 장비 상태·끊긴 시간 원천은 IR이 아니라 필드 전제(allowed)를 보지 않는다.
                 String placedKind = widget.path("source").path("kind").asText();
-                boolean status = "device_status".equals(placedKind) || "device_outages".equals(placedKind);
+                boolean status = "device_status".equals(placedKind) || "device_outages".equals(placedKind)
+                        || "alert_summary".equals(placedKind);
                 out.add(new Placement(iWhere, item, status || alerts ? null : allowedFor(widget, iWhere)));
             }
             return out;

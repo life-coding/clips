@@ -204,6 +204,106 @@ final class AlertQueries {
         });
     }
 
+    /** 기간 요약의 기간 상한(alerting.yaml summarizeAlerts — 400일). 보고서 최대 기간(90일)보다 넉넉하다. */
+    static final java.time.Duration MAX_SUMMARY_RANGE = java.time.Duration.ofDays(400);
+
+    /**
+     * {@code GET /api/v1/alerts/summary}(alerting.yaml summarizeAlerts, FX12). 인자를 읽어 {@link #summarize}를 부른다.
+     *
+     * @throws Rejection 400(from·to가 없거나 틀렸다, 기간이 거꾸로이거나 400일을 넘는다, kind·device_type_code가 틀렸다)
+     */
+    JsonObject summary(Operator operator, Map<String, List<String>> query) throws Rejection {
+        Instant from = requiredTime(query, "from");
+        Instant to = requiredTime(query, "to");
+        List<String> kinds = query.getOrDefault("kind", List.of());
+        if (kinds.size() > 3) {
+            throw Rejection.badRequest("kind는 3개까지다");
+        }
+        for (String kind : kinds) {
+            if (Wire.RuleKind.of(kind).isEmpty()) {
+                throw Rejection.badRequest("모르는 kind 값이다");
+            }
+        }
+        return summarize(operator.tenantId(), from, to, Set.copyOf(kinds), deviceTypeCodes(query)).toJson();
+    }
+
+    private static Instant requiredTime(Map<String, List<String>> query, String name) throws Rejection {
+        Optional<String> text = single(query, name);
+        if (text.isEmpty()) {
+            throw Rejection.badRequest(name + "가 없다(기간 요약은 기간이 필수다)");
+        }
+        Instant at = parseTime(text.get());
+        if (at.equals(Instant.EPOCH.minusSeconds(1))) {
+            throw Rejection.badRequest(name + "는 RFC 3339 시각이다");
+        }
+        return at;
+    }
+
+    /**
+     * 기간 알람 요약. 칸의 뜻은 {@link AlertPeriodSummary}. 알람 행의 지금 값으로 센다 — 기간 끝 전에 해결됐다가 뒤에 다시 열린 알람은
+     * 끝에 남은 알람으로 센다(해결 이력을 행 하나에 다 담지 않는다, alerting.yaml summarizeAlerts 표).
+     *
+     * @param kinds 룰 종류(비어 있으면 모두)
+     * @param codes 장비 유형 코드(비어 있으면 모두, 있으면 목록과 같은 FC1 규칙 — 룰 applies_to로 고른다)
+     * @throws Rejection 400(기간이 거꾸로이거나 400일을 넘는다)
+     * @throws AlertingStorageException 저장소를 읽지 못했다
+     */
+    AlertPeriodSummary summarize(long tenantId, Instant from, Instant to, Set<String> kinds, Set<Long> codes)
+            throws Rejection {
+        if (!to.isAfter(from)) {
+            throw Rejection.badRequest("to는 from보다 뒤다");
+        }
+        if (java.time.Duration.between(from, to).compareTo(MAX_SUMMARY_RANGE) > 0) {
+            throw Rejection.badRequest("기간은 400일 이하다");
+        }
+        Timestamp start = Timestamp.from(from);
+        Timestamp end = Timestamp.from(to);
+        // 한 번 훑어 네 값을 같이 센다. 기간에 걸린 알람만 읽는다: first_at < to이고, 해결됐으면 from 뒤에 해결됐다.
+        StringBuilder sql = new StringBuilder("SELECT "
+                + "count(*) FILTER (WHERE first_at >= ? AND first_at < ?), "
+                + "count(*) FILTER (WHERE resolved_at >= ? AND resolved_at < ?), "
+                + "count(*) FILTER (WHERE resolved_at IS NULL OR resolved_at >= ?), "
+                + "avg(EXTRACT(EPOCH FROM (resolved_at - first_at))) FILTER (WHERE resolved_at >= ? AND resolved_at < ?) "
+                + "FROM data.alert WHERE tenant_id = ? AND first_at < ? AND (resolved_at IS NULL OR resolved_at >= ?)");
+        List<Object> values = new ArrayList<>(List.<Object>of(start, end, start, end, end, start, end, tenantId, end,
+                start));
+        if (!kinds.isEmpty()) {
+            sql.append(" AND kind IN (");
+            int i = 0;
+            for (String kind : kinds) {
+                sql.append(i++ == 0 ? "?" : ", ?");
+                values.add(kind);
+            }
+            sql.append(')');
+        }
+        if (!codes.isEmpty()) {
+            Set<String> ruleIds = ruleScope.ruleIds(tenantId, codes);
+            if (ruleIds.isEmpty()) {
+                // 그 유형에 걸린 룰이 없다 — 알람도 없다(목록과 같다). 빈 IN ()은 SQL 문법 오류라 묻지 않는다.
+                return new AlertPeriodSummary(from, to, 0, 0, 0, java.util.OptionalDouble.empty());
+            }
+            sql.append(" AND rule_id IN (");
+            int i = 0;
+            for (String ruleId : ruleIds) {
+                sql.append(i++ == 0 ? "?" : ", ?");
+                values.add(ruleId);
+            }
+            sql.append(')');
+        }
+        return Tx.plain(dataSource, "기간 알람 요약", tx -> {
+            try (PreparedStatement statement = tx.prepareStatement(sql.toString())) {
+                bind(statement, values);
+                try (ResultSet row = statement.executeQuery()) {
+                    row.next();
+                    double mean = row.getDouble(4);
+                    java.util.OptionalDouble meanSeconds = row.wasNull() ? java.util.OptionalDouble.empty()
+                            : java.util.OptionalDouble.of(Math.max(0.0, mean));
+                    return new AlertPeriodSummary(from, to, row.getLong(1), row.getLong(2), row.getLong(3), meanSeconds);
+                }
+            }
+        });
+    }
+
     /** {@code device_type_code}(여러 번). 정수 1 ~ uint32 최대, 16개까지. 모르는 코드는 오류가 아니다(걸린 룰이 없을 뿐). */
     private static Set<Long> deviceTypeCodes(Map<String, List<String>> query) throws Rejection {
         List<String> given = query.getOrDefault("device_type_code", List.of());

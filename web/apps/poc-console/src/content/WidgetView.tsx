@@ -581,7 +581,8 @@ function statModel(
   const spark = viz.spark === true ? tileSpark(data, measure.column) : null;
   const unit = measure.unit ?? 'count';
   const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
-  const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
+  // 기간 알람 요약(§4.36)도 지난 기간과 비교한다(stats와 같은 규칙).
+  const comparing = (widget.source.kind === 'stats' || widget.source.kind === 'alert_summary') && widget.source.compare === 'previous_period';
   const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
   // 변화 배지: 기준선이 있으면 지난주 같은 시각 대비, 없으면 이전 기간 대비 — 좋고 나쁨 색은 delta_polarity(§4.22).
   const delta = tile.delta ?? (comparing && viz.delta_polarity !== undefined ? deltaBadge(current, read(previousRows), unit, viz.delta_polarity, '이전 기간 대비') : null);
@@ -627,7 +628,7 @@ function VizBody(props: VizBodyProps) {
     case 'stacked_bar':
     case 'mirror_area': {
       const spanMs = bucketSpan(data);
-      const shaped = shapeTimeSeries(viz, rows, data.range, spanMs, measureIndex, labeler);
+      const shaped = shapeTimeSeries(viz, rows, data.range, spanMs, measureIndex, labeler, data.zone ?? null);
       if (asTable) {
         return (
           <ScrollTable
@@ -1035,6 +1036,8 @@ function unitWord(unit: string | undefined, devices: boolean): string {
     case 'bps':
     case 'pps':
       return '속도';
+    case 'seconds':
+      return '시간';
     default:
       return '건';
   }

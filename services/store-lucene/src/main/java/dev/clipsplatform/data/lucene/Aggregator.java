@@ -157,9 +157,8 @@ final class Aggregator {
                 group(groups, List.of(), List.of(topN.field()), doc).add(doc, topN.effectiveMetric());
             }
             case Aggregation.TimeSeries timeSeries -> {
-                long width = timeSeries.interval().micros();
-                // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (§3.8).
-                long bucket = Math.floorDiv(doc.timeMicros(), width) * width;
+                // 버킷 경계: 시간대가 없으면 UTC 내림(§3.8), 있으면 그 시간대 자정에서 간격씩(§3.8a).
+                long bucket = timeSeries.bucketStartMicros(doc.timeMicros());
                 group(groups, List.of(bucket), timeSeries.groupBy(), doc).addAll(doc, timeSeries.metrics());
                 group(seriesTotals, List.of(), timeSeries.groupBy(), doc).add(doc, timeSeries.metrics().get(0));
             }
