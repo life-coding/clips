@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # upgrade-test.sh가 컨테이너 안에서 부른다(작업 OP2 완료 기준). 판 B1이 깔린 장비에서:
-#   설정 백업(화면 API·명령) → B2로 업그레이드(서명 검사·성공) → B3(깨진 판)로 업그레이드 → 건강 확인 실패 → 자동 되돌림 →
-#   수동 되돌림(--rollback, B2 → B1, PostgreSQL 덤프 복원) → 백업 복원(미리 보기 → 실행 → 세션 끊김 → 다시 로그인) → 로그 상한 →
-#   비밀 값이 로그에 없음. 실패하면 0이 아닌 코드로 끝난다.
+#   설정 백업(화면 API·명령) → B2로 업그레이드(서명 검사·성공, 일반 계정 번들 디렉터리를 검사 뒤 바꿈·SIGHUP) → B3(깨진 판)로
+#   업그레이드 → 건강 확인 실패 → 자동 되돌림 → 한 번 더, 되돌림 도중 끊김(반쯤 복원) → 다시 실행이 되돌림부터 끝냄 →
+#   수동 되돌림(--rollback, B2 → B1, 도중 끊김 → 다시 실행, PostgreSQL 덤프 복원) → 백업 복원(미리 보기 → 실행 → 세션 끊김 →
+#   다시 로그인) → 로그 상한 → 비밀 값이 로그에 없음. 실패하면 0이 아닌 코드로 끝난다.
 #
 #   in-container-upgrade-check.sh <B1 판> <B2 판> <B3 판>
 set -euo pipefail
@@ -61,6 +62,47 @@ wait_ready() {
     sleep 2
   done
   fail "server가 뜨지 않았다"
+}
+
+# 로그 파일에 문구가 나올 때까지 기다린다(초). 0이면 나왔다.
+wait_log() {
+  local _
+  for _ in $(seq 1 "$3"); do
+    if grep -q -- "$2" "$1" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# clips-upgrade를 뒤에서 돌리고 되돌림이 시작되면(문구 "되돌린다") 프로세스 무리째 SIGKILL — 되돌림 도중 ssh가 끊겨 죽은 것과 같다.
+# 그다음 되돌림이 반쯤 된 상태를 만든다: 서비스 멈춤, DB는 지운 뒤 빈 것(덤프 복원 전), /etc/clips는 옮긴 뒤(사본 풀기 전).
+# 사용: cut_rollback <로그> <clips-upgrade 인자…>
+cut_rollback() {
+  local log="$1" pid unit
+  shift
+  set -m # 뒤 작업을 제 프로세스 무리로 — 무리째 죽인다(tee·자식 포함).
+  clips-upgrade "$@" >"$log" 2>&1 &
+  pid=$!
+  set +m
+  wait_log "$log" '되돌린다' 600 || { tail -40 "$log"; fail "되돌림이 시작되지 않았다: $*"; }
+  kill -KILL -- "-$pid"
+  wait "$pid" 2>/dev/null || true
+  for unit in clips-server clips-forwarder clips-realtime clips-ingest; do systemctl stop "$unit" || true; done
+  runuser -u postgres -- /usr/pgsql-18/bin/dropdb --if-exists config
+  runuser -u postgres -- /usr/pgsql-18/bin/createdb -O config_svc -E UTF8 -T template0 config
+  rm -rf /root/etc-clips-cut
+  mv /etc/clips /root/etc-clips-cut
+  grep -q '^PHASE=rolling-back$' /var/lib/clips/upgrade/state.env || fail "되돌림을 시작하고도 상태가 rolling-back이 아니다: $(cat /var/lib/clips/upgrade/state.env)"
+}
+
+# 끊긴 되돌림을 다시 실행한 뒤 장비가 온전한가: 상태 파일·임시 자리 정리, /etc/clips 비밀 파일 권한.
+check_after_resume() {
+  [ ! -e /var/lib/clips/upgrade/state.env ] || fail "되돌림을 끝내고도 state.env가 남았다"
+  [ ! -e /etc/clips.restore ] || fail "/etc/clips.restore가 남았다"
+  [ "$(stat -c '%a %U' /etc/clips/secrets/server.env)" = "600 root" ] || fail "복원한 server.env 권한"
+  [ "$(stat -c '%a %U' /etc/clips/secrets)" = "700 root" ] || fail "복원한 secrets 권한"
+  [ "$(stat -c '%a %U %G' /etc/clips)" = "750 root clips" ] || fail "복원한 /etc/clips 권한"
+  rm -rf /root/etc-clips-cut
 }
 
 device_count() {
@@ -135,9 +177,28 @@ login
 ok "이전 판 흉내: 감사 계정 없음(B1 server는 저장소 계정 + 경고)"
 upgrade_since="$(date '+%Y-%m-%d %H:%M:%S')"
 
-# ---- 3. B2로 업그레이드(서명된 번들) → 성공
+# ---- 3. B2로 업그레이드(서명된 번들, **일반 계정이 쓸 수 있는 번들 디렉터리**) → 성공
+#      사전 점검(서명·체크섬)이 끝난 뒤 원래 자리의 RPM을 일반 계정으로 바꾸고, 접속 끊김(SIGHUP)을 프로세스 무리에 보낸다.
+#      검사한 사본으로 깔고 SIGHUP을 무시하므로 그대로 성공해야 한다.
 add_device dev-before-b2
-clips-upgrade /root/bundles/b2.tar --trusted-key /root/bundle-key.gpg --yes --health-timeout 300
+id tester >/dev/null 2>&1 || useradd -m tester
+rm -rf /home/tester/bundle
+install -d -o tester -g tester /home/tester/bundle
+tar -C /home/tester/bundle -xf /root/bundles/b2.tar
+chown -R tester:tester /home/tester/bundle
+b2_dir="$(find /home/tester/bundle -mindepth 1 -maxdepth 1 -type d -name 'clips-bundle-*')"
+set -m
+clips-upgrade "$b2_dir" --trusted-key /root/bundle-key.gpg --yes --health-timeout 300 >/root/b2.log 2>&1 &
+upgrade_pid=$!
+set +m
+wait_log /root/b2.log '사전 점검 통과' 300 || { tail -40 /root/b2.log; fail "B2 사전 점검"; }
+runuser -u tester -- sh -c 'for f in "$1"/repo/clips-*.rpm; do printf x >"$f"; done' _ "$b2_dir"
+kill -HUP -- "-$upgrade_pid"
+wait "$upgrade_pid" || { tail -40 /root/b2.log; fail "B2 업그레이드(검사 뒤 원래 자리가 바뀜·SIGHUP)"; }
+grep -q '번들 디렉터리를 root 전용 자리로 복사했다' /root/b2.log || fail "번들 디렉터리를 복사하지 않았다"
+[ -z "$(find /var/tmp -maxdepth 1 -name 'clips-upgrade.*')" ] || fail "번들 사본이 남았다"
+rm -rf /home/tester/bundle
+ok "번들 디렉터리: 검사한 사본으로 깐다(검사 뒤 원래 자리를 바꿔도 그대로), SIGHUP에 멈추지 않는다"
 [ "$(readlink /opt/clips/current)" = "releases/$B2" ] || fail "B2 링크: $(readlink /opt/clips/current)"
 rpm -q "clips-server-$B1" "clips-server-$B2" >/dev/null || fail "옛 판이 나란히 남아 있지 않다"
 [ -d "/opt/clips/releases/$B1/server" ] || fail "옛 판 디렉터리"
@@ -196,8 +257,31 @@ login
 [ "$(device_count dev-before-b3)" = 1 ] || fail "되돌림이 업그레이드 직전 설정을 잃었다"
 ok "업그레이드 $B2 → $B3 실패 → 자동 되돌림(판·DB·설정 그대로, 결과 rolled_back)"
 
-# ---- 5. 수동 되돌림 B2 → B1: 업그레이드 직전(B2 올리기 전) 덤프로 돌아간다
-clips-upgrade --rollback --yes
+# ---- 4b. 자동 되돌림 도중 끊김(DB 지운 뒤·/etc/clips 옮긴 뒤) → 같은 명령을 다시 실행 → 되돌림부터 끝까지
+add_device dev-before-b3-cut
+cut_rollback /root/b3-cut.log /root/bundles/b3.tar --allow-unsigned --yes --health-timeout 60
+if clips-upgrade /root/bundles/b3.tar --allow-unsigned --yes --health-timeout 60 >/root/b3-resume.log 2>&1; then
+  fail "끊긴 되돌림을 이은 실행이 성공(업그레이드)으로 끝났다"
+fi
+grep -q '끊긴 되돌림을 이어서 한다' /root/b3-resume.log || { tail -40 /root/b3-resume.log; fail "되돌림부터 잇지 않았다"; }
+grep -q '되돌렸다' /root/b3-resume.log || { tail -40 /root/b3-resume.log; fail "이은 되돌림이 끝나지 않았다"; }
+[ "$(readlink /opt/clips/current)" = "releases/$B2" ] || fail "이은 되돌림 뒤 링크: $(readlink /opt/clips/current)"
+if rpm -q "clips-server-$B3" >/dev/null 2>&1; then fail "이은 되돌림 뒤 실패한 판 RPM이 남았다"; fi
+for unit in clips-ingest clips-server clips-realtime clips-forwarder; do systemctl is-active --quiet "$unit" || fail "이은 되돌림 뒤 $unit"; done
+check_after_resume
+wait_ready
+[ "$(device_count dev-before-b3-cut)" = 1 ] || fail "이은 되돌림이 업그레이드 직전 DB로 돌아가지 않았다"
+login
+[ "$(api GET /api/v1/system/info)" = 200 ] || fail "이은 되돌림 뒤 시스템 정보"
+[ "$(field /root/api.out version)" = "$B2" ] || fail "이은 되돌림 뒤 판"
+[ "$(field /root/api.out last_upgrade outcome)" = rolled_back ] || fail "이은 되돌림 결과: $(cat /root/api.out)"
+ok "자동 되돌림 도중 끊김 → 다시 실행: 되돌림부터 이어 $B2로(DB·/etc/clips 복원, 결과 rolled_back)"
+
+# ---- 5. 수동 되돌림 B2 → B1: 업그레이드 직전(B2 올리기 전) 덤프로 돌아간다. 도중에 끊기고(반쯤 복원) --rollback을 다시 실행해 끝낸다
+cut_rollback /root/rollback-cut.log --rollback --yes
+clips-upgrade --rollback --yes >/root/rollback-resume.log 2>&1 || { tail -40 /root/rollback-resume.log; fail "끊긴 수동 되돌림 잇기"; }
+grep -q '끊긴 되돌림을 이어서 한다' /root/rollback-resume.log || fail "수동 되돌림을 잇지 않았다"
+check_after_resume
 [ "$(readlink /opt/clips/current)" = "releases/$B1" ] || fail "수동 되돌림 링크"
 wait_ready
 [ "$(device_count dev-before-b2)" = 1 ] || fail "B2 직전 상태가 아니다"
@@ -205,7 +289,7 @@ wait_ready
 login
 [ "$(api GET /api/v1/system/info)" = 200 ] && [ "$(field /root/api.out version)" = "$B1" ] || fail "수동 되돌림 판"
 if clips-upgrade --rollback --yes >/dev/null 2>&1; then fail "두 번 되돌렸다"; fi
-ok "수동 되돌림 $B2 → $B1(PostgreSQL 덤프 복원, 두 번은 거절)"
+ok "수동 되돌림 $B2 → $B1(도중 끊김 → --rollback 다시 실행으로 끝냄, PostgreSQL 덤프 복원, 두 번은 거절)"
 
 # ---- 6. 백업 복원: 2의 백업(dev-before-backup만 있음)으로 미리 보기 → 실행 → 세션 끊김 → 다시 로그인
 add_device dev-after-backup
