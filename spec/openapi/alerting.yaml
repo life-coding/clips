@@ -59,7 +59,8 @@ info:
     | `POST .../reopen` | `resolved` | `new`(담당자 유지, `reopen_count` +1) | – |
     | `POST .../memos` | 모든 상태 | 상태 그대로 | – |
 
-    표에 없는 요청(예: `resolved`에 `ack`)은 `409 data.alerting.invalid-transition`이다. 모든 전이·메모·담당 변경은 활동(`AlertActivity`)과
+    표에 없는 요청(예: `resolved`에 `ack`)은 `409 data.alerting.invalid-transition`이다. `reopen`은 **같은 묶음 키(룰·대상·묶음 값)에 이미 열린
+    알람이 있으면** 같은 `409`다 — 열린 알람은 키마다 하나다(§4.8). 모든 전이·메모·담당 변경은 활동(`AlertActivity`)과
     감사 이벤트(ADR-0006, AL-R8)를 남긴다. 메모는 고치거나 지우지 않는다.
 
     **조건 상태**는 `active` ⇄ `cleared`. 연속 2번 평가에서 조건이 사라지면 `cleared`(AL-D7). **자동 해결**은 장애 알람(`kind: health`) +
@@ -84,7 +85,8 @@ info:
       화면으로 보내는 WebSocket 메시지의 모양은 `AlertNotification`과 같게 한다 — 콘솔 WebSocket 자체의 계약은 아직 없다(S24 PR "남은 문제").
     - 지연 목표: 실시간 룰·장애 알람 p95 **5초**, 주기 룰 p95 **30초**(AL-D16). 화면 알림은 기존 콘솔 WebSocket 위에 얹는다(AL-D15).
     - **5초**(AL-N5·AL-D25)는 첫 채널에 **넘긴 시각**까지다: Webhook 2xx, SMTP `250`, 화면 송신. 첫 시도 시간 상한 3초, 실패하면 1·5·30초 뒤 재시도(3회),
-      끝내 실패하면 `sys.notify_failure` 장애 알람(화면으로만)을 낸다(AL-R14). 결과는 `NotificationRecord`로 남고 30일 보관(추정, §4.8).
+      끝내 실패하면 `sys.notify_failure` 장애 알람(화면으로만)을 낸다(AL-R14). 3초는 **시도 전체**(연결·요청·응답 머리)에 건다 — Webhook은 응답 머리를 받으면
+      본문을 읽지 않고 연결을 닫는다. 메일은 명령 대화 전체에 마감 시각(30초)을 두고, 본문 전송(DATA)만 크기에 비례해 늘린다(report.md §4.6). 결과는 `NotificationRecord`로 남고 30일 보관(추정, §4.8).
     - `sys.notify_failure` 알람은 룰의 `channels`·덮어쓰기와 관계없이 **화면으로만** 보낸다(같은 채널로 실패를 알리면 또 실패한다).
 
     # Webhook 발신 (§4.6, §4.9 #4)
@@ -105,7 +107,10 @@ info:
     **안전 규칙(§4.6, 설정은 일반 관리자 이상 — `change`):** URL은 `https`(HTTP는 채널 `allow_http: true`일 때만). 링크 로컬(`169.254.0.0/16`, `fe80::/10`)·루프백·미지정(`0.0.0.0`, `::`)
     대상은 저장 때와 **보낼 때마다**(이름 풀이 결과로) 거절한다 — 사설망은 허용한다(AL-N4·AL-D18). 리다이렉트를 따라가지 않는다(3xx = 실패). 응답 본문은
     저장하지 않고 상태 코드·시간만 남긴다. 본문에 원본 로그를 넣지 않는다 — 룰·심각도·묶음 키 값·건수·시각·콘솔 링크만. 본문 상한 16 KiB(묶음 키 값은
-    키당 256자에서 자른다).
+    키당 256자에서 자른다). 메일 채널의 `smtp_host`도 링크 로컬·미지정 주소는 저장 때와 보낼 때 거절한다(루프백은 같은 장비의 메일 릴레이라 허용한다).
+
+    **콘솔 링크(`console_url`).** `{platform.http.public_url}/#/monitor/alerts?alert={알람 id}` — 콘솔은 해시 라우팅이고, 알람 화면은 `?alert=`로 그 알람의
+    상세 패널을 연다. `public_url`이 없으면 `null`이고 메일 본문에는 링크 줄이 없다. 로그인해야 열린다.
 
     # 유지보수 창 (§4.8 `maintenance_window`, AL-R4·AL-D3, S28)
 
@@ -817,6 +822,7 @@ paths:
         | 거절 | 응답 |
         |---|---|
         | Webhook URL이 링크 로컬·루프백·미지정 주소, `http`인데 `allow_http` 아님, 메일 주소 모양이 틀림 | `422 data.alerting.channel-rejected` |
+        | `smtp_host`가 링크 로컬·미지정 주소 | `422 data.alerting.channel-rejected` |
         | `channel_type`이 `console`이거나 모르는 값 | `422 data.alerting.channel-rejected` |
         | 같은 이름의 채널이 있다 | `409 common.conflict` |
       x-permission: 'alerts:channel:write'
@@ -876,6 +882,10 @@ paths:
       description: |
         쓰기 전용 비밀 값(`email.password`, `webhook.signing_secret`, `webhook.headers`의 값)은 **생략하면 지금 값을 그대로 둔다** — 화면이 비밀 값을
         다시 받지 않아도 다른 칸을 고칠 수 있게. 지우려면 `email.password`에 빈 문자열을 보낸다. `channel_type`은 바꿀 수 없다(`422`).
+
+        **보내는 곳이 바뀌면 비밀 값을 이어 쓰지 않는다.** Webhook URL의 출처(scheme·host·port)가 바뀌었는데 저장된 추가 헤더가 있고 `headers`를 생략했거나,
+        `smtp_host`가 바뀌었는데 저장된 비밀번호가 있고 `password`를 생략했으면 `422 data.alerting.channel-rejected`(위치 `/webhook/headers`·
+        `/email/password`)다 — 비밀 값을 새 대상에 다시 넣거나(헤더는 `{}`로 지울 수 있다) 지운다. 서명 키는 대상에 보내지 않으므로(서명만 보낸다) 이어 쓴다.
       x-permission: 'alerts:channel:write'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -936,7 +946,8 @@ paths:
       description: |
         `event: channel.test`인 `AlertNotification`(Webhook) 또는 시험 메일을 **재시도 없이** 한 번 보내고 결과를 돌려준다. 시간 상한 3초(§4.6)라
         응답은 그 안에 온다. 받는 쪽 응답 본문은 돌려주지 않는다(내부 포트 탐색에 쓰이지 않게 — 분류·상태 코드·시간만).
-        채널당 5초에 한 번(`429 common.rate-limited`). 감사 이벤트를 남긴다(어디로 보냈나).
+        채널당 5초에 한 번(`429 common.rate-limited`). **보내기 전에** 감사 이벤트를 남긴다 — 대상(Webhook URL의 출처, 메일 릴레이 `host:port`와 받는 사람 수)을
+        담는다. 감사를 남기지 못하면 보내지 않고 `503`이다(시간 초과·연결 끊김으로 끝난 시험도 기록에 남게).
       x-permission: 'alerts:channel:write'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -955,6 +966,8 @@ paths:
           $ref: 'common.yaml#/components/responses/NotFound'
         '429':
           $ref: 'common.yaml#/components/responses/TooManyRequests'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 
   # ---------------------------------------------------------------- 유지보수 창 (S28)
 
@@ -1540,6 +1553,34 @@ components:
             $ref: '#/components/schemas/Alert'
         page:
           $ref: 'common.yaml#/components/schemas/PageInfo'
+        engine:
+          $ref: '#/components/schemas/AlertEngineStatus'
+
+    AlertEngineStatus:
+      title: 알람 엔진이 살아 있나 (알람 경로 자체의 멈춤을 화면에)
+      description: |
+        server의 장애 판정 평가기(1초 주기, §4.4.1 — realtime 지연·수신 적체·통지 실패도 여기서 판정한다)가 **마지막으로 끝까지 돈** 시각이다. 판정 결과를
+        PostgreSQL에 넘기지 못한 회차는 끝까지 돈 것으로 치지 않는다. 화면은 알람 목록 머리에 "마지막 판정 n초 전"을 보이고, `stale`이면 경고 색으로
+        "알람 판정이 멈췄다 — 새 알람이 나지 않을 수 있다"를 보인다("알람이 없어 평온하다"로 읽지 않게). server 자신이 멈추면 이 API도 답하지 않으므로
+        화면은 목록 요청 실패를 같은 경고로 보인다. 외부 감시 통지(server가 죽었을 때 밖으로 알리기)는 MVP 다음이다.
+        server 판이 이 칸을 모르면(옛 판) 칸이 없다 — 화면은 표시를 숨긴다.
+      type: object
+      additionalProperties: false
+      required: [evaluated_at, interval_seconds, stale]
+      properties:
+        evaluated_at:
+          description: 마지막으로 끝까지 돈 판정 회차의 시각. server가 뜬 뒤 아직 한 번도 끝나지 않았으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        interval_seconds:
+          description: 판정 주기(초). 지금 1.
+          type: integer
+          minimum: 1
+        stale:
+          description: |
+            `evaluated_at`이 주기의 10배(지금 10초)보다 오래됐거나, server가 뜬 지 10초가 지났는데 아직 `null`이다.
+          type: boolean
 
     AlertEvidence:
       title: 근거 구간 (AL-R13)
@@ -2432,7 +2473,7 @@ components:
         late_evaluated:
           type: boolean
         console_url:
-          description: 콘솔의 알람 상세 주소(server 설정 `platform.http.public_url` 기준). 설정이 없으면 `null`.
+          description: 콘솔의 알람 상세 주소 `{platform.http.public_url}/#/monitor/alerts?alert={id}`(info.description "콘솔 링크"). 설정이 없으면 `null`.
           type: ['string', 'null']
           maxLength: 2048
 
