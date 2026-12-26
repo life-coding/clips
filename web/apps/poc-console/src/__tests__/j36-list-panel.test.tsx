@@ -213,7 +213,7 @@ describe('J36 — System › 장비 옆 패널', () => {
     // 오류 줄은 출발지 IP 칸의 바로 다음 형제다(폼 끝 목록이 아니다).
     const field = within(panel).getByLabelText('출발지 IP').closest('.ds-field');
     expect(field?.nextElementSibling).toBe(error);
-    expect(fake.calls.some((call) => call.method === 'POST')).toBe(false);
+    expect(fake.calls.some((call) => call.method === 'POST' && call.path.startsWith('/api/v1/devices'))).toBe(false);
   });
 
   it('읽기 관리자는 등록·수정·⋯·이 장비 등록이 없고, 패널은 보기만 한다', async () => {

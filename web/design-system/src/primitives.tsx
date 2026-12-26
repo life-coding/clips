@@ -105,6 +105,14 @@ export interface StatTileProps {
    * 색만으로 알리지 않는다: 라벨 글자가 상태 이름이다.
    */
   readonly accent?: TileAccent;
+  /** 숫자 오른쪽에 둘 작은 그림(추이선 등). 추이가 뜻을 가질 때만 준다 — 늘 같은 값의 추이선은 그리지 않는다. */
+  readonly aside?: ReactNode;
+  /**
+   * 타일을 단추로 만든다(예: 누르면 아래 표를 그 상태로 거른다). `pressed`가 지금 고른 상태다.
+   * 단추 안에는 다른 단추를 둘 수 없어서, 이때 `hint`는 ⓘ가 아니라 타일의 툴팁(title)이 된다.
+   */
+  readonly onActivate?: () => void;
+  readonly pressed?: boolean;
   /** 평소 대비 편차 같은 보조 수치(예: "5분 평균의 3.2배"). 값 아래에 작게 적는다. */
   readonly delta?: string;
   /** KPI 타일(숫자 단계 중 가장 큼). 화면 맨 위 KPI 줄에만 쓴다. */
@@ -125,6 +133,9 @@ export function StatTile({
   tone = 'neutral',
   toneLabel,
   accent,
+  aside,
+  onActivate,
+  pressed = false,
   delta,
   kpi = false,
   href,
@@ -136,11 +147,20 @@ export function StatTile({
   const shownTone = toneLabel === undefined ? 'neutral' : tone;
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   // KPI 줄(J35): 보조 글씨(단위·근거·내역)는 늘 펼치지 않고 라벨 옆 ⓘ로 — 숫자가 먼저 읽히게.
-  const helpHint = kpi && hint !== undefined;
-  return (
-    <div
-      className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}${accent === undefined ? '' : ` ds-tile--accent ds-tile--accent-${accent}`}`}
-    >
+  const button = onActivate !== undefined;
+  const helpHint = kpi && hint !== undefined && !button;
+  const className = [
+    'ds-tile',
+    `ds-tile--${shownTone}`,
+    kpi ? 'ds-tile--kpi' : '',
+    accent === undefined ? '' : `ds-tile--accent ds-tile--accent-${accent}`,
+    button ? 'ds-tile--button' : '',
+    button && pressed ? 'ds-tile--pressed' : '',
+  ]
+    .filter((name) => name !== '')
+    .join(' ');
+  const body = (
+    <>
       <span className="ds-tile__head">
         <span className="ds-tile__labelgroup">
           {accent !== undefined && accent !== 'none' && <span className="ds-tile__dot" aria-hidden="true" />}
@@ -155,19 +175,32 @@ export function StatTile({
           </span>
         )}
       </span>
-      <span className={missing ? 'ds-tile__value ds-tile__value--nodata' : 'ds-tile__value'}>
-        {missing ? '데이터 없음' : value}
+      <span className="ds-tile__main">
+        <span className="ds-tile__figures">
+          <span className={missing ? 'ds-tile__value ds-tile__value--nodata' : 'ds-tile__value'}>
+            {missing ? '데이터 없음' : value}
+          </span>
+          {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
+        </span>
+        {aside !== undefined && !missing && <span className="ds-tile__aside">{aside}</span>}
       </span>
-      {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
-      {hint !== undefined && !helpHint && <span className="ds-tile__hint">{hint}</span>}
+      {hint !== undefined && !helpHint && !button && <span className="ds-tile__hint">{hint}</span>}
       {link !== undefined && (
         <a className="ds-tile__link" href={link}>
           {hrefLabel ?? `${label} 근거 로그 보기`}
         </a>
       )}
       {children}
-    </div>
+    </>
   );
+  if (button) {
+    return (
+      <button type="button" className={className} aria-pressed={pressed} title={hint} onClick={onActivate}>
+        {body}
+      </button>
+    );
+  }
+  return <div className={className}>{body}</div>;
 }
 
 export interface EmptyStateProps {

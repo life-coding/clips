@@ -1254,10 +1254,18 @@ span.ds-pill__label {
   font: inherit;
 }
 
+/* 정렬 표시는 정렬 중인 열에만 보인다. 다른 열은 머리글에 마우스·포커스가 갈 때만 흐리게 — 화살표가 열마다 늘 보이면 표가 복잡해 보인다
+   (사용자 피드백 2026-12-27). 자리는 늘 차지해서 나타날 때 열 너비가 흔들리지 않는다. */
 .ds-table__sortmark {
   color: var(--text-muted);
-  font-size: var(--font-size-xs);
-  opacity: 0.5;
+  font-size: 9px;
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.ds-table__sort:hover .ds-table__sortmark,
+.ds-table__sort:focus-visible .ds-table__sortmark {
+  opacity: 0.55;
 }
 
 .ds-table__th[aria-sort] .ds-table__sortmark {

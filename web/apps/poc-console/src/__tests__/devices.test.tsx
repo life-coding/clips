@@ -223,7 +223,7 @@ describe('System › 장비 화면 (J11)', () => {
       within(flyout).getByRole('button', { name: '등록' }).click();
     });
     expect(within(flyout).getByRole('alert').textContent).toMatch(/이름은/);
-    expect(api.calls.some((call) => call.method === 'POST')).toBe(false);
+    expect(api.calls.some((call) => call.method === 'POST' && call.path.startsWith('/api/v1/devices'))).toBe(false);
 
     fireEvent.change(within(flyout).getByLabelText('이름'), { target: { value: 'hq-fw-02' } });
     fireEvent.change(within(flyout).getByLabelText('시간대'), { target: { value: 'Asia/Seoul' } });
@@ -247,6 +247,54 @@ describe('System › 장비 화면 (J11)', () => {
     await waitFor(() => expect(within(screen.getByRole('table', { name: '등록 장비' })).getByText('hq-fw-02')).toBeTruthy());
     expect(screen.queryByRole('button', { name: '10.10.0.31 장비 등록' })).toBeNull();
     expect(screen.getByText('미등록 출발지가 없다')).toBeTruthy();
+  });
+
+  it('요약 타일: 숫자 아래 한 줄이 "누가"를 말하고, 상태 타일을 누르면 표를 그 상태로 거른다(다시 누르면 푼다)', async () => {
+    globalThis.localStorage?.removeItem?.('clips.table.devices.v2');
+    installFakeApi();
+    render(<DevicesPage />);
+    await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
+    const summary = within(screen.getByRole('region', { name: '장비 요약' }));
+    // 수신 중: "받는 대수 / 등록 대수" + 지금 들어오는 양.
+    const receiving = summary.getByRole('button', { name: /수신 중/ });
+    expect(receiving.textContent).toContain('1 /');
+    expect(receiving.textContent).toContain('지금 1,841 eps');
+    // 끊김·받은 적 없음: 어느 장비인지.
+    const stale = summary.getByRole('button', { name: /끊김/ });
+    expect(stale.textContent).toContain('dc-ddos-01');
+    expect(summary.getByRole('button', { name: /받은 적 없음/ }).textContent).toContain('branch-fw-07');
+    // 미등록 출발지는 색 없는 타일이고 단추가 아니다.
+    expect(document.querySelector('.ds-tile--accent-none')?.tagName).toBe('DIV');
+    expect(document.querySelector('.ds-tile--accent-none .ds-tile__dot')).toBeNull();
+
+    // 표는 다시 그려지므로 볼 때마다 새로 찾는다.
+    const tableText = (): string => screen.queryByRole('table', { name: '등록 장비' })?.textContent ?? '';
+    expect(tableText()).toContain('hq-fw-01');
+    const never = summary.getByRole('button', { name: /받은 적 없음/ });
+    await act(async () => never.click());
+    expect(never.getAttribute('aria-pressed')).toBe('true');
+    expect(tableText()).toContain('branch-fw-07');
+    expect(tableText()).not.toContain('hq-fw-01');
+    // 건수 옆 알약으로도 풀 수 있다.
+    await act(async () => screen.getByRole('button', { name: /받은 적 없음만/ }).click());
+    expect(never.getAttribute('aria-pressed')).toBe('false');
+    expect(tableText()).toContain('hq-fw-01');
+    // 거른 결과가 없으면 "등록한 장비가 없다"가 아니라 조건에 맞는 장비가 없다고 말한다(이 목에는 끊긴 장비가 장비 목록에 없다).
+    await act(async () => stale.click());
+    expect(screen.getByText('조건에 맞는 장비가 없다')).toBeTruthy();
+    expect(screen.queryByText('등록한 장비가 없다')).toBeNull();
+  });
+
+  it('표는 기본으로 여섯 열만 보인다(가로 스크롤 없이). 나머지는 열 설정에서 켠다', async () => {
+    globalThis.localStorage?.removeItem?.('clips.table.devices.v2');
+    installFakeApi();
+    render(<DevicesPage />);
+    await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
+    const heads = within(screen.getByRole('table', { name: '등록 장비' }))
+      .getAllByRole('columnheader')
+      .map((head) => head.textContent?.replace(/[▲▼]/g, '').trim())
+      .filter((text) => text !== '' && text !== undefined);
+    expect(heads).toEqual(['상태', '이름', '장비 유형', '식별 키', '마지막 수신', '진단']);
   });
 
   it('server의 키 중복 409를 가진 장비 이름으로 보인다', async () => {

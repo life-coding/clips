@@ -384,6 +384,41 @@ a {
   padding: var(--panel-pad-y) var(--panel-pad-x);
 }
 
+/* --- 목록 카드(도구 줄이 있는 표) ---
+   제목 줄을 표에서 떼어 표 위에 따로 둔다(사용자 피드백 2026-12-27: 제목과 그리드가 붙어 있어 답답했다).
+   왼쪽에 제목 · 건수, 오른쪽에 검색·열 설정·주 단추. 테두리 상자는 표만 감싼다.
+   화면마다 고치지 않게 "머리줄에 목록 도구 줄(ListToolbar)이 있는 카드"를 목록 카드로 본다. */
+.ds-card:has(> .ds-card__head .ds-listtoolbar) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.ds-card:has(> .ds-card__head .ds-listtoolbar) > .ds-card__head {
+  height: auto;
+  min-height: var(--panel-head-height);
+  padding: 0 0 var(--space-2);
+  border-bottom: 0;
+}
+
+/* 건수는 제목 바로 옆에 둔다(오른쪽 끝으로 밀지 않는다). 도구는 오른쪽 끝. */
+.ds-card:has(> .ds-card__head .ds-listtoolbar) > .ds-card__head > .ds-card__meta {
+  margin-left: var(--space-1);
+  flex: none;
+  font-size: var(--font-size-sm);
+}
+
+.ds-card:has(> .ds-card__head .ds-listtoolbar) > .ds-card__head > .ds-card__actions {
+  margin-left: auto;
+}
+
+.ds-card:has(> .ds-card__head .ds-listtoolbar) > .ds-card__body {
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
 /* --- 아이콘·도움말 (J6) ------------------------------------------------- */
 
 .ds-icon {
@@ -987,6 +1022,60 @@ a {
 .ds-tile__tone {
   font-size: var(--font-size-xs);
   padding: 0 6px;
+}
+
+/* 숫자(와 그 아래 한 줄) + 오른쪽 작은 그림(추이선). */
+.ds-tile__main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ds-tile__figures {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ds-tile__figures .ds-tile__delta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-tile__aside {
+  flex: none;
+  display: inline-flex;
+  align-items: flex-end;
+  padding-bottom: 2px;
+}
+
+/* 누르는 타일(표 거르기). 단추 기본 모양을 지우고 타일 모양을 그대로 쓴다. 고른 타일은 메인 색 테두리 + 옅은 바탕. */
+button.ds-tile {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+button.ds-tile:hover {
+  border-color: var(--border-strong);
+}
+
+button.ds-tile:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.ds-tile--pressed,
+button.ds-tile.ds-tile--pressed:hover {
+  border-color: var(--accent);
+  background: var(--nav-selected-bg);
 }
 
 /* 상태 요약 타일(accent): 그 상태의 색을 라벨 앞 점과 왼쪽 막대로 늘 칠한다 — 아래 표의 상태 점과 같은 색.

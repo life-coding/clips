@@ -184,3 +184,20 @@
 @media (prefers-reduced-motion: reduce) {
   .devices-step--live::before { animation: none; }
 }
+
+/* 등록 장비 표: 요약 타일로 고른 상태 거르기를 건수 옆에 알약으로 보이고, 누르면 푼다. */
+.devices-statefilter {
+  margin-left: var(--space-2);
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--nav-selected-bg);
+  color: var(--nav-selected-fg);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.devices-statefilter:hover {
+  background: var(--surface-hover);
+}
