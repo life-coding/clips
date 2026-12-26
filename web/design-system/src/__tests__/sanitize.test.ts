@@ -70,4 +70,10 @@ describe('safeHttpUrl (로그 값으로 링크를 만들 때)', () => {
   it('제어문자가 섞인 주소는 거절한다', () => {
     expect(safeHttpUrl(`http://example.com/${NUL}evil`)).toBeNull();
   });
+
+  it('연달아 검사해도 제어문자를 놓치지 않는다(앞 검사의 위치가 남지 않는다)', () => {
+    expect(safeHttpUrl(`http://example.com/long/path/${NUL}a`)).toBeNull();
+    expect(safeHttpUrl(`http://b.example/${NUL}`)).toBeNull();
+    expect(safeHttpUrl(`http://c.example/${NUL}`)).toBeNull();
+  });
 });

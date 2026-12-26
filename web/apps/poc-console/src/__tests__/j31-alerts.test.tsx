@@ -149,6 +149,8 @@ interface Fake {
   alerts: Alert[];
   /** 이 알람들의 상세는 영영 오지 않는다(`hang`) 또는 500으로 실패한다(`fail`). */
   detail: Map<string, 'hang' | 'fail'>;
+  /** 참이면 검색·집계가 끊길 때까지 답하지 않는다(끊기면 AbortError). */
+  holdQueries: boolean;
 }
 
 function detailOf(row: Alert): AlertDetail {
@@ -172,7 +174,7 @@ function detailOf(row: Alert): AlertDetail {
 }
 
 function installFake(session: SessionKind): Fake {
-  const fake: Fake = { calls: [], detail: new Map(), alerts: [alert('A-1042'), alert('A-1041', { severity: 'critical', handling_state: 'assigned', assignee: { kind: 'user', id: 'u-102', display_name: 'lee.soc' }, group_values: [{ field: 'dst_ip', value: '10.10.0.20' }] })] };
+  const fake: Fake = { calls: [], detail: new Map(), holdQueries: false, alerts: [alert('A-1042'), alert('A-1041', { severity: 'critical', handling_state: 'assigned', assignee: { kind: 'user', id: 'u-102', display_name: 'lee.soc' }, group_values: [{ field: 'dst_ip', value: '10.10.0.20' }] })] };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } });
   const problem = (status: number, type: string) => json(status, { type, title: type, status });
   vi.stubGlobal(
@@ -225,6 +227,11 @@ function installFake(session: SessionKind): Fake {
       }
       if (path === '/api/v1/devices/status') return json(200, { collected_at: '2026-12-21T10:08:00Z', stale_after_seconds: 300, history_available: true, devices: [{ device_id: 1, name: 'hq-fw-01', device_type_code: 1, state: 'receiving', eps: 10, last_received_at: '2026-12-21T10:07:59Z', last_received_date: '2026-12-21' }], page: { has_more: false, next_cursor: null } });
       if (path === '/api/v1/device-types') return json(200, { device_types: [{ code: 1, name: 'FIREWALL', display_name: '방화벽', origin: 'builtin', retired: false, default_log_type_id: null }] });
+      if (fake.holdQueries && (path === '/api/v1/stats/query' || path === '/api/v1/logs/search')) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }
       if (path === '/api/v1/stats/query') return json(200, { meta: { engine: 'clickhouse', took_ms: 1, returned_rows: 0, truncated: false }, result: { columns: [{ name: 'action', role: 'dimension' }, { name: 'n', role: 'metric' }], rows: [] } });
       if (path === '/api/v1/logs/search') return json(200, { meta: { engine: 'clickhouse', took_ms: 1, returned_rows: 0, truncated: false }, rows: [], page: { has_more: false, next_cursor: null } });
       return problem(404, 'urn:problem:common.not-found');
@@ -344,6 +351,30 @@ describe('Monitor › 알람 — 처리 대상과 주소(FX7)', () => {
       expect(posts).toEqual(['/api/v1/alerts/A-1041/assign']);
     });
   }
+
+  it('질의가 도는 중에 패널을 닫아도 처리 안 된 거절(AbortError)을 남기지 않는다', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const fake = installFake('admin');
+      fake.holdQueries = true;
+      renderPage();
+      const table = await screen.findByRole('table', { name: '알람 목록' });
+      await openRow(table, 'A-1042');
+      await screen.findByRole('note', { name: '주의' });
+      await waitFor(() => expect(fake.calls.some((call) => call.path === '/api/v1/stats/query')).toBe(true));
+      await waitFor(() => expect(fake.calls.some((call) => call.path === '/api/v1/logs/search')).toBe(true));
+      fireEvent.click(screen.getByRole('button', { name: '옆 패널 닫기' }));
+      await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 
   it('패널을 열고 닫으면 주소의 ?alert=가 따라간다(열기는 기록을 쌓는다)', async () => {
     globalThis.history.replaceState(null, '', '#/monitor/alerts');

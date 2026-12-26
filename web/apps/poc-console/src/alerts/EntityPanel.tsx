@@ -114,6 +114,8 @@ export function EntityBody({ entity, value, fromAlert, range, onWiden }: EntityP
   // 최근 로그 10: 드문 처분 먼저(최대 3줄).
   const recent = useAsync<readonly LogRow[]>(filter === null ? null : `recent|${key}`, async (signal) => {
     const latest = search(filter, range, { limit: 10 }, signal);
+    // 아래 질의를 기다리는 동안 끊기면 이 약속이 먼저 거절된다 — 처리 안 된 거절로 남지 않게 표시만 한다(실패는 끝의 await가 받는다).
+    latest.catch(() => undefined);
     const counts = await stats(filter, range, { kind: 'group_by', fields: ['action'], metrics: [{ op: 'count', alias: 'n' }], limit: 10 }, signal);
     const order = rareFirst(new Map(counts.map((row) => [String(row['action'] ?? ''), Number(row['n'] ?? 0)] as const)));
     const rare = order.length > 1 ? order[0] : undefined;
