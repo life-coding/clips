@@ -1,0 +1,17 @@
+{
+  "$comment": "보관 기간보다 일찍 지움 기본 알람(작업 FX11, mvp-goals ST-G3, spec/openapi/system.yaml §7). 디스크 사용률이 상한(disk_max_used_ratio)에 닿으면 가장 오래된 날을 모든 원본 표에서 지운다 — 그 날이 어느 표의 보관 기간(표 TTL) 안이었으면 고객이 아는 보관 기간과 실제가 달라진다. 판정 입력은 ingest io.store_retention_early_deleted_days_total의 증가(건수 = 늘어난 날 수). 자동 해결하지 않는다: 지운 날은 되돌릴 수 없다 — 사람이 디스크를 늘리거나 보관 기간을 줄인다.",
+  "version": "v0",
+  "id": "sys.retention_early_delete",
+  "rule_version": 1,
+  "spec_ref": "ST-G3",
+  "kind": "health",
+  "title": "보관 기간보다 일찍 지움",
+  "help": "디스크가 상한에 닿아 보관 기간이 지나지 않은 날의 로그를 지웠다. 실제 보관 일수는 Monitor › System의 보관 기간 카드에서 본다. 디스크를 늘리거나 보관 기간을 줄인다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": { "check": "store.retention_early_delete" },
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": false,
+  "default_enabled": true
+}
