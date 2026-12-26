@@ -35,7 +35,14 @@ export type PillDraft =
 export type PlannedAction =
   | { readonly kind: 'filter' | 'exclude'; readonly label: string; readonly pills: readonly PillDraft[] }
   | { readonly kind: 'peek'; readonly label: string; readonly entity: string; readonly value: string; readonly drawer: string; readonly field: string }
-  | { readonly kind: 'search' | 'open'; readonly label: string; readonly href: string | null; readonly log?: ResultRow }
+  | {
+      readonly kind: 'search' | 'open';
+      readonly label: string;
+      readonly href: string | null;
+      readonly log?: ResultRow;
+      /** 알람 행(R3-24): 그냥 누르면 옆 패널, 새 탭이면 `href`(알람 화면). */
+      readonly alert?: { readonly id: string; readonly row: ResultRow };
+    }
   | { readonly kind: 'time_zoom'; readonly label: string; readonly fromMs: number; readonly toMs: number }
   | { readonly kind: 'expand'; readonly label: string; readonly row: ResultRow };
 
@@ -147,7 +154,13 @@ export function planActions(target: ClickTarget, context: PlanContext): PlannedA
         const drill = target.bucket === undefined ? context.drill : { ...context.drill, bucket: target.bucket };
         const result = drillAction(context.widget.drilldown, target.row, drill);
         if (result === null) break;
-        plans.push(result.kind === 'log' ? { kind: 'open', label, href: null, log: result.row } : { kind: 'open', label, href: rewrite(result.href) });
+        plans.push(
+          result.kind === 'log'
+            ? { kind: 'open', label, href: null, log: result.row }
+            : result.kind === 'alert'
+              ? { kind: 'open', label, href: result.href, alert: { id: result.id, row: result.row } }
+              : { kind: 'open', label, href: rewrite(result.href) },
+        );
         break;
       }
       case 'time_zoom':
