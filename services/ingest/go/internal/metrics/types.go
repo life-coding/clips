@@ -261,6 +261,8 @@ type IOMetrics struct {
 	// StoreRollupErrorsTotal은 롤업(MV) 오류로 롤업에 빠진 INSERT 수다(H39 PA-4). 모르면 null로 낸다 — 0이면 "오류 없음"으로 읽힌다.
 	StoreRollupErrorsTotal   *uint64 `json:"store_rollup_errors_total"`
 	StoreRollupLastErrorView *string `json:"store_rollup_last_error_view"`
+	// StoreRetentionEarlyDeletedDaysTotal은 디스크 상한이 보관 기간 안의 날을 지운 수다(FX11). 상한을 쓰지 않으면 null이다.
+	StoreRetentionEarlyDeletedDaysTotal *uint64 `json:"store_retention_early_deleted_days_total"`
 }
 
 type latencyMetrics struct {

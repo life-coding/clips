@@ -274,7 +274,7 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         try {
             for (int step = 0; step < tables.size(); step++) {
                 StorageLayout.Table table = tables.get((retentionCursor + step) % tables.size());
-                LocalDate cutoff = now.atZone(ZoneOffset.UTC).toLocalDate().minusDays(table.retentionDays());
+                LocalDate cutoff = now.atZone(ZoneOffset.UTC).toLocalDate().minusDays(retentionDays(table));
                 List<String[]> expired = expiredPartitions(table.name(), cutoff);
                 if (expired.isEmpty()) {
                     continue;
@@ -401,9 +401,20 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         return expired;
     }
 
+    /**
+     * 표의 지금 보관 일수. 운영 중에 화면·API가 표의 TTL을 바꾼다(FX11, system.yaml §7) — 빌드 기본값으로 지우면 고객이 늘린 기간의 로그를
+     * 지운다. 표 정의에서 읽지 못하면 빌드 기본값이다.
+     */
+    private int retentionDays(StorageLayout.Table table) throws IOException {
+        String definition = connection.execute("SELECT engine_full FROM system.tables WHERE database = currentDatabase() "
+                + "AND name = {t:String}", Map.of("t", table.name()), Map.of(), Duration.ofSeconds(30));
+        return dev.clipsplatform.data.store.clickhouse.retention.LogRetention.ttlDays(definition)
+                .orElse(table.retentionDays());
+    }
+
     private boolean hasMoreExpired(List<StorageLayout.Table> tables, Instant now) throws IOException {
         for (StorageLayout.Table table : tables) {
-            LocalDate cutoff = now.atZone(ZoneOffset.UTC).toLocalDate().minusDays(table.retentionDays());
+            LocalDate cutoff = now.atZone(ZoneOffset.UTC).toLocalDate().minusDays(retentionDays(table));
             if (!expiredPartitions(table.name(), cutoff).isEmpty()) {
                 return true;
             }

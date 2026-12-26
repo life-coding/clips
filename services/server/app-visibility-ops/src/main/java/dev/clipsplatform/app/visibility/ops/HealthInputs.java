@@ -11,6 +11,7 @@ package dev.clipsplatform.app.visibility.ops;
 // | store·realtime 지연 | consumers[] 중 consumer = store·realtime 행의 lag_seconds |
 // | 역압·UDP 버림 | stages[].backpressure, ingest.listeners[].udp_dropped_total의 합이 지난 회차보다 늘었나 |
 // | 롤업 오류 누적 | io.store_rollup_errors_total(H39 PA-4). null이면 모른다 |
+// | 보관 기간보다 일찍 지운 날 | io.store_retention_early_deleted_days_total(FX11). null이면 모른다(디스크 상한 없음) |
 // | 장비 마지막 수신 | IngestTables(5초 주기, 신선한 표만) — 여러 ingest면 늦은 쪽 |
 
 import dev.clipsplatform.data.alerting.HealthReading;
@@ -75,6 +76,9 @@ final class HealthInputs {
                     metrics.flatMap(m -> dropping(target.label(), m)),
                     metrics.map(m -> consumerLag(m, "realtime")).orElse(OptionalDouble.empty()),
                     metrics.flatMap(m -> object(m, "io")).map(io -> count(io, "store_rollup_errors_total"))
+                            .orElse(OptionalLong.empty()),
+                    metrics.flatMap(m -> object(m, "io"))
+                            .map(io -> count(io, "store_retention_early_deleted_days_total"))
                             .orElse(OptionalLong.empty())));
         }
         return new HealthReading.ProcessRound(snapshot.sequence(), out);

@@ -46,6 +46,7 @@ import { LogExportStore } from './log-export.ts';
 import { AlertStore } from './alerts.ts';
 import { AlertSettingsStore } from './alert-settings.ts';
 import { routeAlertSettings } from './alert-settings-routes.ts';
+import { RetentionStore } from './retention.ts';
 
 type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
 type DictionaryListResponse = DataQueryComponents['schemas']['DictionaryListResponse'];
@@ -461,6 +462,8 @@ export function createMockServer(options: MockServerOptions): Server {
   const saved = new SavedSearchStore();
   const logExports = new LogExportStore(() => ready.events);
   const reports = new ReportStore(startMs, { currentUser: () => access.currentUser(), audit: (entry) => audit.record(entry), channels: () => settings.listChannels().channels });
+  // FX11: 원본 보관 기간(프로세스 메모리).
+  const retention = new RetentionStore();
 
   return createServer((request, response) => {
     const requestId = request.headers['x-request-id'];
@@ -480,7 +483,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id, saved, logExports).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id, saved, logExports, retention).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -508,6 +511,7 @@ async function handle(
   requestId: string,
   saved: SavedSearchStore,
   logExports: LogExportStore,
+  retention: RetentionStore,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const path = url.pathname;
@@ -581,6 +585,26 @@ async function handle(
   }
   if (path === '/api/v1/system/backups' && method === 'GET') {
     sendJson(response, 200, { items: [], keep: 10 }, requestId);
+    return;
+  }
+  // 원본 보관 기간(system.yaml §7, FX11): 보기는 view, 미리 보기·바꾸기는 account. 바꾸기는 감사 목에 남는다.
+  if (path === '/api/v1/system/retention' && method === 'GET') {
+    j34.access.require('view', '원본 보관 기간');
+    sendJson(response, 200, retention.settings(nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/system/retention/preview' && method === 'POST') {
+    j34.access.require('account', '원본 보관 기간 미리 보기');
+    sendJson(response, 200, retention.preview(await readBody(request), nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/system/retention' && method === 'PUT') {
+    const me = j34.access.require('account', '원본 보관 기간 바꾸기');
+    const before = retention.settings(nowMs);
+    const after = retention.update(await readBody(request), nowMs);
+    const days = (s: typeof before): Record<string, number | null> => Object.fromEntries(s.logs.map((g) => [g.group, g.retention_days]));
+    j34.audit.record({ action: 'data:retention:write', actorId: me.id, target: { resource_type: 'log_retention', resource_id: 'logs', name: '원본 보관 기간' }, before: { logs: days(before) }, after: { logs: days(after) } });
+    sendJson(response, 200, after, requestId);
     return;
   }
   if (path.startsWith('/api/v1/system/')) {

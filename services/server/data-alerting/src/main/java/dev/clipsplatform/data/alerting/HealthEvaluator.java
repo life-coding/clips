@@ -17,6 +17,7 @@ package dev.clipsplatform.data.alerting;
 // | forward.hold          | hold_ratio가 levels의 gte 이상                                                     | process × rule_id         |
 // | forward.gap           | gaps_total이 늘었다(첫 관측·되감김은 기준만 잡는다)                                | process × rule_id         |
 // | store.rollup_error    | io.store_rollup_errors_total이 늘었다(첫 관측·되감김은 기준만 잡는다, H39 PA-4)      | process(ingest)           |
+// | store.retention_early_delete | io.store_retention_early_deleted_days_total이 늘었다(같은 규칙, FX11 ST-G3) | process(ingest)           |
 // | audit.backlog         | 감사 아웃박스 적체 ≥ max_pending, 또는 가장 오래된 것이 max_age보다 오래됐다(AC-R21) | process(server)           |
 // notify.failure는 여기서 판정하지 않는다 — 통지 발송기가 실패한 그 자리에서 낸다(Alerting.notifyFailure).
 //
@@ -71,6 +72,7 @@ public final class HealthEvaluator implements AutoCloseable {
     static final String FORWARD_GAP = "forward.gap";
     static final String AUDIT_BACKLOG = "audit.backlog";
     static final String STORE_ROLLUP_ERROR = "store.rollup_error";
+    static final String STORE_RETENTION_EARLY_DELETE = "store.retention_early_delete";
 
     /** 감사 적체 알람의 대상 이름. 감사 아웃박스는 server 프로세스의 것이다(ops-metrics.yaml ProcessName). */
     static final String AUDIT_SCOPE = "server";
@@ -117,7 +119,7 @@ public final class HealthEvaluator implements AutoCloseable {
     private final Map<Key, Instant> heldSince = new HashMap<>();
     /** 프로세스 → 연속 수집 실패 수. */
     private final Map<String, Integer> failures = new HashMap<>();
-    /** (테넌트, 규칙) → 마지막으로 알린 누적 수(forward.gap의 gaps_total, store.rollup_error의 store_rollup_errors_total). */
+    /** (테넌트, 규칙) → 마지막으로 알린 누적 수(forward.gap의 gaps_total, store.rollup_error·store.retention_early_delete의 누적 수). */
     private final Map<Key, Long> gapBaseline = new HashMap<>();
     private final Map<Long, CachedRules> ruleCache = new HashMap<>();
     private long lastSequence = Long.MIN_VALUE;
@@ -212,6 +214,7 @@ public final class HealthEvaluator implements AutoCloseable {
         Optional<RuleDefinition> backlog = Optional.ofNullable(system.get(INGEST_BACKLOG));
         Optional<RuleDefinition> realtime = Optional.ofNullable(system.get(REALTIME_LAG));
         Optional<RuleDefinition> rollupError = Optional.ofNullable(system.get(STORE_ROLLUP_ERROR));
+        Optional<RuleDefinition> earlyDelete = Optional.ofNullable(system.get(STORE_RETENTION_EARLY_DELETE));
         for (HealthReading.ProcessReading process : round.processes()) {
             String label = process.label();
             int failed = process.failed() ? failures.merge(label, 1, Integer::sum) : 0;
@@ -232,6 +235,9 @@ public final class HealthEvaluator implements AutoCloseable {
             backlog.ifPresent(rule -> backlog(rule, process, now, changes));
             // 롤업 오류(H39): 원본은 저장됐고 롤업만 빠졌다 — 지나간 일이라 늘어난 만큼 발동만 한다(콘텐츠 auto_resolve false).
             rollupError.ifPresent(rule -> process.rollupErrorsTotal().ifPresent(total ->
+                    increased(rule, SYSTEM_TENANT, label, "", List.of(), total, now, changes)));
+            // 보관 기간보다 일찍 지움(FX11): 지운 날은 되돌릴 수 없다 — 늘어난 날 수만큼 발동만 한다(콘텐츠 auto_resolve false).
+            earlyDelete.ifPresent(rule -> process.retentionEarlyDeletedDaysTotal().ifPresent(total ->
                     increased(rule, SYSTEM_TENANT, label, "", List.of(), total, now, changes)));
             realtime.ifPresent(rule -> process.realtimeLagSeconds().ifPresent(lag -> {
                 Key key = key(rule, SYSTEM_TENANT, label, List.of());
