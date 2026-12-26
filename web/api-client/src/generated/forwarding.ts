@@ -170,7 +170,8 @@ export interface paths {
          * 초안 테스트 전송 — 대상에 지금 연결해 미리 보기 메시지를 보낸다 (FW-R6)
          * @description server → forwarder `POST /internal/forwarding/test`. 맨 앞에 테스트 표시 한 줄(`forward test rule=<이름>`)을 보내고 미리 보기 메시지를 이어 보낸다.
          *     결과는 성공·실패 모두 `200`이고 **분류**(`category`)로 다음 행동을 알려 준다(forwarding.md §2.3). 상한: 사용자 × 대상마다 5초에 1번, 최대 10건(`429`).
-         *     감사 이벤트를 남긴다(어디로 보냈나, 키 제외).
+         *     감사 이벤트를 **보내기 전에** 남긴다(어디로 보내나, 키 제외) — 남기지 못하면 보내지 않고 `503`이다. 시간 초과·연결 끊김으로 끝난 시험도 기록에 남게.
+         *     결과(분류·보낸 건수)는 끝난 뒤 같은 동작의 감사 이벤트로 하나 더 남긴다(이것은 남기지 못해도 결과를 돌려준다).
          *
          */
         post: operations["testForwardRule"];
@@ -340,7 +341,10 @@ export interface components {
         };
         /** 대상 (FW-R2) */
         ForwardDestination: {
-            /** @description IP 또는 이름. 연결할 때마다 다시 푼다(forwarding.md §4.4). 고객 내부망 주소가 주 대상이다. */
+            /** @description IP 또는 이름. 연결할 때마다 다시 푼다(forwarding.md §4.4). 고객 내부망 주소가 주 대상이다. 링크 로컬(`169.254.0.0/16`, `fe80::/10`)·미지정
+             *     (`0.0.0.0`, `::`) 주소는 거절한다(`422 data.forwarding.rule-rejected`, 이름이면 저장 때 푼 결과로 본다 — 풀 수 없으면 받는다). 루프백은 같은 장비의
+             *     수집기로 보내는 쓰임이 있어 받는다.
+             *      */
             host: string;
             /** @description 생략하면 `udp`·`tcp` 514, `tls` 6514. */
             port?: number;

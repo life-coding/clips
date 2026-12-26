@@ -28,6 +28,10 @@ const NEW_WIDGETS: ReadonlyArray<readonly [string, string, boolean]> = [
   ['ddos.inbound_baseline', 'dashboard.ddos', true],
   ['ddos.port_status', 'monitor.ddos', true],
   ['security.high_severity_feed', 'monitor.overview', true],
+  // FX8: Dashboard 유형 탭에서 공통 위젯을 뺀 자리를 채운 유형 고유 숫자(type-tabs T4).
+  ['audit.vpn_tunnel_fail_count', 'dashboard.firewall', true],
+  ['ips.unblocked_high_count', 'dashboard.ips', true],
+  ['ddos.attacked_zones', 'dashboard.ddos', true],
 ];
 
 /** 그리는 법이 결과에서 읽는 칸(꼬리표·단계 잇기처럼 화면이 만드는 칸은 뺀다). */
@@ -38,6 +42,10 @@ function drawnColumns(widget: Widget): string[] {
   for (const col of (viz['columns'] as Array<{ column: string }> | undefined) ?? []) if (col.column !== tags) out.push(col.column);
   for (const key of ['category', 'series']) if (typeof viz[key] === 'string') out.push(viz[key] as string);
   for (const m of (viz['measures'] as Array<{ column: string }> | undefined) ?? []) out.push(m.column);
+  // 숫자 타일은 value 칸을 읽는다(derive가 만든 칸은 화면이 계산한다).
+  const value = (viz['value'] as { column?: string } | undefined)?.column;
+  const derived = ((viz['derive'] as { columns?: Array<{ name: string }> } | undefined)?.columns ?? []).map((c) => c.name);
+  if (value !== undefined && !derived.includes(value)) out.push(value);
   return out;
 }
 
@@ -87,7 +95,7 @@ describe('A27 알람 원천(CC1) — 목 알람 목록', () => {
   const context = state.contentContext();
 
   it('통합 탭: 룰 없이 열린 알람 셋(new·acknowledged·assigned), 요청 하나', () => {
-    const widget = state.content.get('monitor.overview', context).widgets['alerts.open_count'];
+    const widget = state.content.get('monitor.overview', context).widgets['alerts.open_list'];
     expect(widget?.source).toEqual({
       kind: 'alerts',
       queries: [{ handling_state: ['new', 'acknowledged', 'assigned'] }],

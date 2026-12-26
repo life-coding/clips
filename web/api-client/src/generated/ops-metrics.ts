@@ -811,6 +811,13 @@ export interface components {
             store_merges_running?: components["schemas"]["Count"];
             /** @description 근실시간 저장소의 검색기 새로 고침이 실패한 누적 횟수(S18). 늘고 있으면 검색 결과가 멈춰 있을 수 있다. 해당 없으면 `null`. */
             store_refresh_failures_total?: components["schemas"]["Count"];
+            /** @description 디스크 상한(`data.store.clickhouse.disk_max_used_ratio`)이 **보관 기간 안의** 날을 지운 횟수(일 파티션 수, 누적, 이 프로세스 기동 뒤 —
+             *     FX11, system.yaml §7). 상한은 가장 오래된 날을 모든 원본 표에서 함께 지운다 — 그 날이 어느 표의 보관 기간(표 TTL) 안이고 그 표에
+             *     행이 있었으면 센다. 보관 기간이 이미 지난 날(삭제가 병합을 기다리던 것)은 세지 않는다. 늘었으면 고객이 아는 보관 기간보다 데이터가
+             *     일찍 사라졌다 — 디스크를 늘리거나 보관 기간을 줄인다. 디스크 상한을 쓰지 않는 저장소는 `null`이다.
+             *     판정 `store.retention_early_delete`의 입력이다.
+             *      */
+            store_retention_early_deleted_days_total?: components["schemas"]["Count"];
             /** @description 롤업(Materialized View)이 오류를 내 **롤업에 반영되지 않은** 원본 INSERT 수(누적, 이 프로세스 기동 뒤 — H39 PA-4).
              *     원본 저장은 멈추지 않는다: 저장 소비자는 `materialized_views_ignore_errors=1`로 INSERT하고 원본은 그대로 들어간다.
              *     ClickHouse `system.query_views_log`에서 이 DB의 오류 행을 센다(1분마다). 늘었으면 그 시각 무렵의 롤업 숫자가 모자라다 —

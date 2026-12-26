@@ -41,7 +41,6 @@ DDoS 구역(공격 목록·시작 추이·존별 통계) → `report.ddos`. 통�
 | `analysis.target` (Analysis 10) | A-T1 대상 조사: 장비별 시간축, 장비·카테고리·조치, 공격명, 목적지 포트 |
 | `analysis.ddos_history` (Analysis 20, DDOS) | A-DD3 공격 이력: 공격 목록·존별 공격 수(공격 단위 행, A14), 공격 유형 |
 | `analysis.attack_detail` (메뉴 없음, DDOS) | A-DD1 공격 상세(A14): 요약 카드, 공격 속도 추이(dpxIps `attack_rate`), 단계 로그, 상위 출발지·국가·포트, 공격 유형, 장비 전체 트래픽(`ignore_params`). 인자 `attack` = `attack_id`·`threat_attack_id` |
-| `analysis.ips_block_detect` (메뉴 없음) | A-IPS1 차단 vs 탐지만(A15): 탐지 추이, 공격명 × 조치 × 위험도. D2 타일에서 연다 |
 
 빠진 것과 이유는 [docs/plan/tasks/A13.md](../../docs/plan/tasks/A13.md)·[A13b.md](../../docs/plan/tasks/A13b.md)·[A14.md](../../docs/plan/tasks/A14.md)·[A15.md](../../docs/plan/tasks/A15.md)에 있다.
 
@@ -66,6 +65,7 @@ DDoS 구역(공격 목록·시작 추이·존별 통계) → `report.ddos`. 통�
 | `ddos.attack_start` | realtime | DDOS `attack_phase = start`, 1건, zone별. 종료(`end`)는 `clear_filter` | #9. Attack_Start·Attack_End 매핑 |
 | `sys.forward_disconnected`·`sys.forward_hold_high`·`sys.forward_gap`·`sys.forwarder_down` | health | 전송 기본 알람 4 | forwarding.md §4.12·FW-D11 |
 | `sys.audit_backlog` | health | 감사 기록 적체(아웃박스 10,000건 또는 10분, `audit.backlog`) | access.md §4.4.3·AC-R21 (P5) |
+| `sys.retention_early_delete` | health | 디스크 상한이 보관 기간이 지나지 않은 날의 로그를 지움(`store.retention_early_delete`, 자동 해결 안 함 — 디스크를 늘리거나 보관 기간을 줄인다) | mvp-goals ST-G3 (FX11) |
 | `sys.rollup_error` | health | 롤업(MV) 오류로 통계 숫자에 빠진 블록이 생김(`store.rollup_error`, 자동 해결 안 함 — `clips-ctl rollup recompute`로 고친다) | mvp-gap PA-4 (H39) |
 
 **새 장비 유형을 더할 때 코드 변경이 필요 없다(AN-K3, ADR-0009).** 장비 지식은 `applies_to`(장비 유형 이름)와 IR의 필드·값에만 있다.

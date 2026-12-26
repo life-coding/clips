@@ -84,7 +84,14 @@ public final class OpsApi implements AutoCloseable {
      * @param databases server가 쓰는 DB의 상태 행(ops-metrics.yaml DatabaseStatus)
      */
     public record ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
-            Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox) {
+            Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox,
+            DeviceStaleThreshold staleThreshold) {
+
+        /** 장비별 학습 기준 없이(모든 장비가 기본 끊김 기준). 알람의 학습 문턱을 꽂는 것은 조립(bootstrap)이다. */
+        public ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
+                Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox) {
+            this(config, executor, deviceStaleAfter, databases, auditOutbox, DeviceStaleThreshold.fixed());
+        }
 
         /**
          * 감사 아웃박스 없이(수신 설정·장비 변경의 감사를 전용 로거에 남긴다). 아웃박스를 꽂는 것은 조립(bootstrap)이다 — 작업 P5.
@@ -118,7 +125,7 @@ public final class OpsApi implements AutoCloseable {
         }
         AuditLog audit = AuditLog.logger(clock);
         this.configApis = wiring.map(w -> new ConfigApis(w.config(), settings.targets(), collector::latest,
-                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), audit,
+                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), w.staleThreshold(), audit,
                 new ChangeAudit(w.auditOutbox(), audit, clock), clock, settings.streamWriteTimeout()));
     }
 
