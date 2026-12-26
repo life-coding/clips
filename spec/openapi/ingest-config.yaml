@@ -64,6 +64,7 @@ info:
     | 미등록 출발지(ingest 하나가 기억하는 수) | **65,536** | – (기존 `maxUnregisteredTracked`) | ingest. 넘으면 가장 오래 안 보인 것을 잊고 센다 |
     | 처음 보는 로그 종류 후보 | **1,000** | `data.ingest.candidates.max` | ingest. 넘으면 가장 오래 안 보인 것을 잊고 센다 |
     | 격리 보관 | **7일**, **1 GiB**(ingest 하나당) | `data.ingest.quarantine.retention`, `data.ingest.quarantine.max_bytes` | ingest. 넘으면 오래된 파일부터 지우고 센다 |
+    | 발생 시각이 수신 시각에서 벗어날 수 있는 폭(FX2) | 과거 **90일**, 미래 **1일** | `data.ingest.event_time.max_past`, `data.ingest.event_time.max_future` | ingest. 넘으면 수신 시각으로 바꿔 저장하고 센다(journal README §2.2) |
     | 스냅샷 본문 | **64 MiB** | `data.ingest.config.max_snapshot_bytes` | ingest가 읽을 때. 넘으면 적용하지 않고 `snapshot_too_large`로 보고 |
     | 적용 보고 본문 | 64 KiB, `problems[]` 100개 | – | server → `413` / `400` |
 
