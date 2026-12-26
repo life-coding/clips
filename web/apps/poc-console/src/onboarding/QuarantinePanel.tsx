@@ -66,10 +66,13 @@ export function reprocessBlocked(candidate: Pick<Candidate, 'status' | 'quaranti
 
 export function QuarantinePanel({
   candidate,
+  canChange = true,
   onReload,
   renderSamples,
 }: {
   readonly candidate: Candidate;
+  /** 읽기 관리자면 재처리 단추를 끈다(server가 403). 격리분 보기는 읽기 권한이라 그대로 둔다. */
+  readonly canChange?: boolean;
   /** 재처리 상태를 보려고 후보를 다시 읽는다. */
   readonly onReload: () => void;
   /** 원본 표(Workbench의 SampleTable — 샘플 고르기 포함). 같은 표를 써야 실시간 원본과 고르는 법이 같다. */
@@ -124,7 +127,7 @@ export function QuarantinePanel({
           }}>
             {load.pending && pages.length === 0 ? '불러오는 중' : pages.length === 0 ? '격리분 불러오기' : '처음부터 다시'}
           </Button>
-          <Button disabled={blocked !== null || reprocess.pending} title={blocked ?? '격리 원본을 적용된 로그 유형으로 다시 읽어 저장한다'} onClick={() => void reprocess.run()}>
+          <Button disabled={!canChange || blocked !== null || reprocess.pending} title={!canChange ? '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)' : (blocked ?? '격리 원본을 적용된 로그 유형으로 다시 읽어 저장한다')} onClick={() => void reprocess.run()}>
             {reprocess.pending ? '시작하는 중' : '격리분 재처리'}
           </Button>
         </span>

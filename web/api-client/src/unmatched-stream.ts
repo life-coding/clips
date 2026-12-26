@@ -2,12 +2,13 @@
  * 미등록 로그 원본 SSE 구독 (`GET /api/v1/ingest/unmatched/stream`, log-onboarding.yaml 초안).
  *
  * 파이프라인 스트림(pipeline-stream.ts)과 같은 규칙이다: `event: unmatched` 하나, keep-alive 주석, 재연결은
- * 클라이언트가 한다. 다른 점은 **놓친 원본이 다시 오지 않는다**는 것이다 — server가 원본을 저장하지 않는다.
+ * 클라이언트가 한다(브라우저가 아주 닫으면 백오프로 다시 연다 — sse-reopen.ts). 다른 점은 **놓친 원본이 다시 오지 않는다**는 것이다 — server가 원본을 저장하지 않는다.
  * 그래서 이 모듈은 받은 묶음을 그대로 넘기기만 하고, 모으는 것(버퍼)은 화면이 한다.
  */
 import { apiConfig, apiUrl, type ApiConfig } from './config.js';
 import { unmatchedStreamPath, type UnmatchedBatch } from './log-onboarding.js';
 import type { EventSourceLike, StreamState } from './pipeline-stream.js';
+import { EVENT_SOURCE_CLOSED, reopenDelay } from './sse-reopen.js';
 
 export interface UnmatchedStreamHandlers {
   readonly onBatch: (batch: UnmatchedBatch) => void;
@@ -36,15 +37,17 @@ export function subscribeUnmatched(
   const factory =
     options.eventSourceFactory ?? ((url, init) => new EventSource(url, init) as unknown as EventSourceLike);
   let closed = false;
-  const source = factory(apiUrl(unmatchedStreamPath(options.candidateId), config), {
-    withCredentials: config.credentials === 'include',
-  });
-  handlers.onState('connecting');
+  let reopenTimer: ReturnType<typeof setTimeout> | undefined;
+  let attempt = 0;
+  const url = apiUrl(unmatchedStreamPath(options.candidateId), config);
+  const init = { withCredentials: config.credentials === 'include' };
 
-  source.addEventListener('open', () => {
-    if (!closed) handlers.onState('live');
-  });
-  source.addEventListener('unmatched', (event: MessageEvent) => {
+  const onOpen = (): void => {
+    if (closed) return;
+    attempt = 0;
+    handlers.onState('live');
+  };
+  const onUnmatched = (event: MessageEvent): void => {
     if (closed) return;
     let batch: UnmatchedBatch;
     try {
@@ -59,15 +62,35 @@ export function subscribeUnmatched(
     }
     handlers.onState('live');
     handlers.onBatch(batch);
-  });
-  source.onerror = () => {
-    if (!closed) handlers.onState('disconnected');
   };
+  let source: EventSourceLike;
+  const onError = (): void => {
+    if (closed) return;
+    handlers.onState('disconnected');
+    if (source.readyState === EVENT_SOURCE_CLOSED && reopenTimer === undefined) {
+      source.onerror = null;
+      source.close();
+      reopenTimer = setTimeout(() => {
+        reopenTimer = undefined;
+        if (!closed) connect();
+      }, reopenDelay(attempt));
+      attempt += 1;
+    }
+  };
+  const connect = (): void => {
+    source = factory(url, init);
+    source.addEventListener('open', onOpen);
+    source.addEventListener('unmatched', onUnmatched);
+    source.onerror = onError;
+  };
+  connect();
+  handlers.onState('connecting');
 
   return {
     close: () => {
       if (closed) return;
       closed = true;
+      if (reopenTimer !== undefined) clearTimeout(reopenTimer);
       source.onerror = null;
       source.close();
     },

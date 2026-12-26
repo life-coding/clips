@@ -125,6 +125,8 @@ export interface ScreenRoute {
   readonly header?: ReactNode;
   /** 인자 입력 줄을 숨긴다(조사 화면은 머리의 값 입력이 인자다). */
   readonly hideParamForm?: boolean;
+  /** 질의 줄을 화면 밖(탭 화면)과 함께 쓴다 — 탭 머리 숫자와 같은 질의를 한 번만 보낸다. 없으면 이 화면이 하나 만든다. */
+  readonly queue?: QueryQueue;
   /**
    * 탭 보드 화면(J39, README §4.34)의 탭 줄. 있으면 화면 단축키 1~9와 관제 순환(J23)이 보기 대신 이 탭을 돈다 —
    * 탭 줄은 보드 바깥(탭 화면)에 있지만 패널·메뉴가 열렸는지는 이 화면만 안다.
@@ -213,6 +215,18 @@ export function screenHash(
   return `#${route.base}?${search.toString()}`;
 }
 
+/**
+ * 주소가 이미 이 화면을 떠났나(다른 탭·다른 고정 칸). 주소가 바뀐 직후 탭 화면이 이 화면을 내리기 전에 이 화면이 먼저 새 주소로
+ * 다시 그려질 수 있다 — 그때 이 화면이 주소를 쓰면(보고서 기간 프리셋) 자기 탭으로 되돌려 새 탭 요청을 지운다.
+ */
+export function addressLeftScreen(route: Pick<ScreenRoute, 'fixed' | 'tabs'>, query: URLSearchParams): boolean {
+  if ((route.fixed ?? []).some(([key, value]) => query.get(key) !== value)) return true;
+  const tabs = route.tabs;
+  if (tabs === undefined) return false;
+  const requested = query.get('tab') ?? query.get('view');
+  return requested !== null && requested !== tabs.current && tabs.ids.includes(requested);
+}
+
 /** 화면의 탭 패널 id. 탭 화면(J39)의 탭 줄 `aria-controls`가 같은 값을 쓴다. */
 export function boardPanelId(boardId: string): string {
   return `cb-panel-${boardId.replace(/\./g, '-')}`;
@@ -255,7 +269,8 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const peek = useMemo(() => decodePeek(query.get('peek'), entities), [query, entities]);
   const { conditions, invalid } = useMemo(() => dynamicConditions(board, state), [board, state]);
   const missing = missingRequiredParams(board, conditions);
-  const queue = useMemo(() => new QueryQueue(), []);
+  const sharedQueue = route.queue;
+  const queue = useMemo(() => sharedQueue ?? new QueryQueue(), [sharedQueue]);
   const [reloadToken, setReloadToken] = useState(0);
   // J46 0건 이유: 장비 수신 상태는 보드에서 한 번(0건 카드가 생길 때) 읽는다. 다시 읽기를 누르면 새로 읽는다.
   const probeKey = `${board.id}|${reloadToken}`;
@@ -276,7 +291,10 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const pillBar = useRef<PillBarHandle | null>(null);
   const asOf = useAsOf();
 
-  useEffect(() => () => queue.clear(), [queue]);
+  // 함께 쓰는 줄은 주인(탭 화면)이 비운다. 이 화면이 떠나면 기다리던 쪽이 끊겨(신호) 아무도 기다리지 않는 질의는 버려진다.
+  useEffect(() => () => {
+    if (sharedQueue === undefined) queue.clear();
+  }, [queue, sharedQueue]);
 
   // 옆 패널 스택은 주소 `peek`(마지막 것)를 따른다 — 뒤로 가기·공유 링크로 바뀌면 스택을 그 하나로 맞춘다.
   useEffect(() => {
@@ -347,10 +365,11 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const preset: ReportPreset | null = report ? reportPreset(board) : null;
   const presetPending = preset !== null && query.get('range') === null && query.get('from') === null;
   const asked = parsePreset(query.get('preset'));
+  const left = addressLeftScreen(route, query);
   useEffect(() => {
-    if (!presetPending || preset === null) return;
+    if (!presetPending || preset === null || left) return;
     write({ state: { ...state, range: { kind: 'absolute', ...presetRange(asked ?? preset, Date.now()) } } }, 'replace');
-  }, [presetPending, preset, asked, state, write]);
+  }, [presetPending, preset, asked, state, write, left]);
   // 인쇄(J24): 보고서가 떠 있는 동안 표시를 달고(인쇄 CSS가 셸을 숨긴다), 인쇄할 때만 라이트 색으로 바꿨다가 되돌린다.
   useEffect(() => {
     if (!report) return undefined;
@@ -729,6 +748,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   }, [menu, help, undo, doUndo, stack, closePeek, pills, changePills, tabIds, selectTab, state, board, conditions, pillNodesAll]);
 
   // 보고서가 프리셋 기간을 적기 전에는 질의하지 않는다(굴러가는 기본 기간으로 한 번 더 읽지 않게).
+  const collapse = useCallback(() => setExpanded(null), []);
   const blocked = !board.enabled || missing.length > 0 || presetPending;
   const items = layoutOf(board, view);
   const refresh = Math.min(...items.map((item) => item.refresh_s).filter((s) => s > 0), Infinity);
@@ -851,7 +871,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             onFetched={asOf.report}
             makeInteractor={makeInteractor}
             expanded={expanded}
-            onCollapse={() => setExpanded(null)}
+            onCollapse={collapse}
           />
           </DeviceProbeContext.Provider>
         </div>
