@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/life-coding/clips/journal/go/store"
@@ -65,6 +66,9 @@ type Config struct {
 	DiskWarnUsedRatio float64
 	// ObserveDisk는 ApplyRetention이 잰 디스크 상태를 받는다(지표 io.store_disk_*). nil이면 쓰지 않는다.
 	ObserveDisk func(DiskStatus)
+	// EarlyDeleted는 디스크 상한이 보관 기간 안의 날을 지운 횟수를 세는 곳이다(diskguard.go EarlyDeletedDays). 감독이 런너를
+	// 다시 띄워 writer가 바뀌어도 수가 0으로 돌아가지 않게 부르는 쪽이 하나를 넘긴다. nil이면 writer가 제 것을 만든다.
+	EarlyDeleted *atomic.Uint64
 	// Logger는 디스크 경고·삭제를 남긴다. nil이면 slog.Default()다.
 	Logger *slog.Logger
 	// Modules는 빌드 표에 없는 module_id(실행 중 등록한 사용자 로그 유형, module_id 10억 이상)의 모양이다. nil이면 그런
@@ -198,6 +202,8 @@ type Writer struct {
 	lastDiskWarn time.Time
 	// diskProbe는 시험이 끼우는 디스크 측정이다. nil이면 ClickHouse에 묻는다.
 	diskProbe diskProbe
+	// earlyDeleted는 디스크 상한이 보관 기간 안의 날을 지운 횟수다(diskguard.go EarlyDeletedDays, Config.EarlyDeleted). 지표 스레드가 읽는다.
+	earlyDeleted *atomic.Uint64
 }
 
 // New는 writer를 만든다. 테이블을 만들지 않는다 — EnsureSchema가 한다.
@@ -210,18 +216,22 @@ func New(cfg Config) (*Writer, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.EarlyDeleted == nil {
+		cfg.EarlyDeleted = new(atomic.Uint64)
+	}
 	w := &Writer{
-		cfg:      cfg,
-		client:   &http.Client{Timeout: cfg.Timeout},
-		tables:   tables,
-		layouts:  layouts,
-		dynamic:  map[uint32]*moduleLayout{},
-		bodies:   map[*table][]byte{},
-		counts:   map[*table]int{},
-		firstOff: map[*table]uint64{},
-		lastOff:  map[*table]uint64{},
-		existing: map[uint64]struct{}{},
-		log:      cfg.Logger,
+		earlyDeleted: cfg.EarlyDeleted,
+		cfg:          cfg,
+		client:       &http.Client{Timeout: cfg.Timeout},
+		tables:       tables,
+		layouts:      layouts,
+		dynamic:      map[uint32]*moduleLayout{},
+		bodies:       map[*table][]byte{},
+		counts:       map[*table]int{},
+		firstOff:     map[*table]uint64{},
+		lastOff:      map[*table]uint64{},
+		existing:     map[uint64]struct{}{},
+		log:          cfg.Logger,
 	}
 	if w.log == nil {
 		w.log = slog.Default()

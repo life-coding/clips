@@ -52,17 +52,20 @@ final class SystemApi {
 
     private final SystemInfoReader info;
     private final Optional<Backups> backups;
+    /** 원본 보관 기간(system.yaml §7, FX11). */
+    private final RetentionApi retention;
     private final Clock clock;
 
-    SystemApi(SystemInfoReader info, Optional<Backups> backups, Clock clock) {
+    SystemApi(SystemInfoReader info, Optional<Backups> backups, RetentionApi retention, Clock clock) {
         this.info = info;
         this.backups = backups;
+        this.retention = retention;
         this.clock = clock;
     }
 
     static boolean handles(String path) {
         return path.equals(INFO_PATH) || path.equals(RESTORE_PATH) || path.equals(BACKUPS_PATH)
-                || path.startsWith(BACKUPS_PATH + "/");
+                || path.startsWith(BACKUPS_PATH + "/") || RetentionApi.handles(path);
     }
 
     /** 본문을 문자열로 읽기 전에 넘겨야 하는 요청(이진 파일 올리기). */
@@ -97,6 +100,9 @@ final class SystemApi {
 
     /** 나머지 경로. */
     ApiResponse handle(ApiRequest request, Optional<Principal> principal, Optional<String> sourceIp) {
+        if (RetentionApi.handles(request.path())) {
+            return retention.handle(request, principal, sourceIp);
+        }
         String requestId = Problems.requestId(request);
         try {
             return route(request, principal, sourceIp, requestId);

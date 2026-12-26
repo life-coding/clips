@@ -129,7 +129,9 @@ export function deviceHealth(
   // 이유마다 그 이유가 만드는 상태를 붙여 두고, 가장 나쁜 이유가 먼저 오게 한다(표의 "원인" 칸은 첫 줄만 보인다).
   const found: { readonly level: DeviceHealth; readonly text: string }[] = [];
   let health = RECEIVE_BASE[device.state];
-  if (device.state === 'stale') found.push({ level: 'stale', text: `로그 끊김 — 기준 ${formatSeconds(staleAfterSeconds)} 넘게 안 들어옴` });
+  // 끊김 기준은 장비마다다(학습한 평소 간격 — 알람과 같은 문턱, device-registry.yaml). 옛 server는 장비 칸이 없어 응답의 기본 기준.
+  const deviceStaleAfter = device.stale_after_seconds ?? staleAfterSeconds;
+  if (device.state === 'stale') found.push({ level: 'stale', text: `로그 끊김 — 기준 ${formatSeconds(deviceStaleAfter)} 넘게 안 들어옴` });
   if (device.state === 'unknown') found.push({ level: 'unknown', text: '수신 지표를 못 받는 중(끊김이 아니다)' });
   if (device.state === 'never') found.push({ level: 'never', text: '등록 뒤 아직 한 줄도 안 왔다' });
 

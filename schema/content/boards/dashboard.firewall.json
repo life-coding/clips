@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다. A27: F17 VPN 로그인 실패 수를 타일 줄에(type-content §4.4 D 칸). F21 터널 실패 목록은 관제 방화벽 탭(대시보드·관제 중복 없음).",
+  "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다. A27: F17 VPN 로그인 실패 수를 타일 줄에(type-content §4.4 D 칸). F21 터널 실패 목록은 관제 방화벽 탭(대시보드·관제 중복 없음). FX8(type-tabs T4, 사용자 결정 2026-12-26): 통합 탭과 겹치던 공통 위젯과 '수신이 끊긴 장비'를 뺐다(통합 탭에만) — 이 유형 고유 위젯으로 채우고 빈칸 없이 다시 배치했다. 차단 비율은 관제 방화벽 탭에서 옮겼다(관제는 EPS — §4.4 M 칸).",
   "version": "v0",
   "id": "dashboard.firewall",
   "title": "대시보드 — 방화벽",
@@ -28,7 +28,7 @@
     "columns": 12,
     "items": [
       {
-        "widget": "dashboard.blocked_count",
+        "widget": "fw.block_ratio",
         "x": 0,
         "y": 0,
         "w": 3,
@@ -49,7 +49,7 @@
         "h": 2
       },
       {
-        "widget": "dashboard.disconnected_devices",
+        "widget": "audit.vpn_tunnel_fail_count",
         "x": 9,
         "y": 0,
         "w": 3,
@@ -70,24 +70,17 @@
         "h": 5
       },
       {
-        "widget": "dashboard.top_src_countries",
+        "widget": "fw.new_apps",
         "x": 0,
         "y": 7,
         "w": 4,
         "h": 4
       },
       {
-        "widget": "fw.new_apps",
+        "widget": "fw.app_bytes_p95",
         "x": 4,
         "y": 7,
         "w": 8,
-        "h": 4
-      },
-      {
-        "widget": "fw.app_bytes_p95",
-        "x": 0,
-        "y": 11,
-        "w": 12,
         "h": 4,
         "refresh_s": 300
       }

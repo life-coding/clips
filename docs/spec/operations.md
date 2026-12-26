@@ -76,7 +76,7 @@
 | # | 시스템 | 관리자 | 근거 |
 |---|---|---|---|
 | 1 | 데이터 파티션 85% → 기본 알람 `sys.disk_low` 중간, 95% → 심각(메일·Webhook) | System 상태 화면에서 어느 파티션(ClickHouse·Journal spill·로그)이 찼는지, 남은 일수를 본다 | alerting.md §4 룰 2, [H32 `HealthEvaluator`](../../services/server/data-alerting/src/main/java/dev/clipsplatform/data/alerting/HealthEvaluator.java) |
-| 2 | ClickHouse 사용률이 상한(`disk_max_used_ratio`, §3.3 기본 추천 0.90)에 닿으면 **오늘보다 오래된 가장 오래된 하루치 원본**을 지운다. 롤업은 남는다. 수신은 멈추지 않는다 | 보관 기간을 줄이거나 디스크를 늘릴지 판단 | D7 §2 |
+| 2 | ClickHouse 사용률이 상한(`disk_max_used_ratio`, §3.3 기본 추천 0.90)에 닿으면 **오늘보다 오래된 가장 오래된 하루치 원본**을 지운다. 롤업은 남는다. 수신은 멈추지 않는다. 지운 날이 어느 원본 표의 **보관 기간 안**이었으면 ingest가 `io.store_retention_early_deleted_days_total`을 올리고 기본 알람 `sys.retention_early_delete`(높음, 자동 해결 없음)가 뜬다 | Monitor › System "원본 보관 기간" 카드에서 묶음마다 설정 일수와 **실제 보관 일수**를 본다. 보관 기간을 줄이거나(같은 카드 — 최상위 관리자, 지울 양 미리 보기 → 확인, 감사) 디스크를 늘린다 | D7 §2, system.yaml §7 (FX11) |
 | 3 | Journal spill이 한도에 닿으면 필수 소비자가 지나간 것부터 지우고, 그래도 넘으면 뒤처진 소비자를 강제 삭제·경고 | 적체 원인(저장 멈춤 등)을 본다 | architecture.md §4.3 "삭제", journal README |
 | 4 | 로그 파일(`/var/log/clips`)은 로테이션 상한 안 | – | OP-N6 |
 
@@ -200,6 +200,7 @@
 | 운영 설정(사람) | PostgreSQL `device`·`data`·`platform` | 장비·장비 유형·리스너·로그 유형, 알람 룰·덮어쓰기·채널·유지보수 창, 전송 규칙, 계정·보안 정책 | 화면·API | **넣는다**(§4.6.1) |
 | 운영 상태(기계) | PostgreSQL | 세션, 알람·활동·통지 기록, 발동 멱등 표, 감사 아웃박스, 작업(job), 후보 장부 | – | 넣지 않는다 |
 | 로그 데이터 | ClickHouse, Journal | 원본·롤업 | – | 넣지 않는다(아카이브는 store.md) |
+| 원본 보관 기간 | ClickHouse 원본 표의 TTL(묶음마다) | 트래픽 90일, 위협 180일 | 화면(Monitor › System)·API `/api/v1/system/retention`(최상위 관리자, 감사). 기본값은 `storage.properties` | **넣지 않는다** — 디스크 크기에 묶인 값이라 새 장비의 프로파일·디스크로 다시 정한다(OP-Q7과 같은 이유). 표의 TTL이 단일 기준이라 따로 저장하지 않는다 |
 | 빌드 콘텐츠 | `/opt/clips/current/schema` | 파서 정의·매핑·기본 알람 룰(`alert-rules.json`) | 판 올리기 | 넣지 않는다(판이 가져온다) |
 
 - IC-R12(수신 설정의 단일 기준은 PostgreSQL, 파일은 부트스트랩 + 첫 기동 씨앗)와 같은 선을 전체로 넓힌 것이다.
@@ -362,6 +363,7 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | 모드 전환 때 옛 자리 | `data.journal.previous_root`·`previous_spill_root` | C10 |
 | ClickHouse INSERT 확정 | 서버 설정 `fsync_after_insert=1`·`fsync_part_directory=1`, 꺼져 있으면 ingest 경고 | D7 §4 |
 | ClickHouse 디스크 상한 동작 | 상한에서 오늘보다 오래된 가장 오래된 하루치 원본을 지움, 롤업 유지 | D7 §2 |
+| 원본 보관 기간 설정 | 원본 묶음마다 화면·API로 바꾼다(1~3650일 — 기술 범위). 롤업 보관은 보기만. server가 저장소 계정으로 `MODIFY TTL`(권한을 넓히지 않는다). 감사를 먼저 쓰고 적용. 보관 기간 안의 날을 디스크 상한이 지우면 알람 | FX11 (lead 추천안, 2026-12-26). 최소 보관 일수·기본값은 사용자 결정 대기 |
 | 첫 관리자 | 1회용 무작위 비밀번호 파일, 첫 로그인 변경 강제, root 복구 명령 `clips-server reset-admin-password` | AC-D10, P3 |
 | 콘솔 HTTPS | MVP 다음. MVP는 HTTP + 설치 안내로 위험 알림 | AC-D11 |
 | 설정 백업·복원은 MVP | IC-N10 단계 2 → MVP | IC-D17, MG SY-G4 |
@@ -397,3 +399,4 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | 판 | 날짜 | 내용 | 출처 |
 |---|---|---|---|
 | v0 | 2026-12-22 | 초안. 시나리오 4개, OP-R1~R20, OP-N1~N8, 프로파일 기본값, 패키지·디렉터리·설정 경계·공유 Journal 설정·업그레이드·백업 형식, 차이 14·작업 후보 T1~T12, 미결정 OP-Q1~Q11 | S32 (#353) |
+| v1.1 | 2026-12-26 | S4·§4.3·§6: 원본 보관 기간 설정(화면·API, 감사), 실제 보관 일수, 보관 기간보다 일찍 지움 알람 | FX11 |

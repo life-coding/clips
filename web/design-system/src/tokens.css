@@ -635,6 +635,18 @@ a {
   }
 }
 
+/* 타일 다섯(장비 상태 요약: 장애·끊김·받은 적 없음·경고·정상). 타일이 짧아 1280까지 한 줄, 더 좁으면 3 + 2(외톨이 없음). */
+.ds-grid--tiles-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--panel-gap);
+}
+
+@media (max-width: 1280px) {
+  .ds-grid--tiles-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 /* 나란히 두 칸(좁으면 한 칸). */
 .ds-grid--halves {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));

@@ -43,20 +43,22 @@ final class ConfigApis implements AutoCloseable {
      * @param targets 수집 대상(ingest만 쓴다)
      * @param latest 1초 수집의 최신 스냅샷
      * @param history 장비별 마지막 수신 날짜(ClickHouse 일 요약). 없으면 날짜를 모른다
-     * @param deviceStaleAfter 장비 "수신 중"과 "끊김"의 경계(device-registry.yaml stale_after_seconds)
+     * @param deviceStaleAfter 기본 끊김 기준(device-registry.yaml 응답 stale_after_seconds)
+     * @param staleThreshold 장비별 끊김 기준 — 수신 상태와 끊김 기록이 같은 것을 쓴다(알람과 같은 학습 문턱)
      * @param changes 수신 설정·장비 변경의 감사(변경과 같은 트랜잭션, 작업 P5)
      * @param streamWriteTimeout SSE 쓰기 하나가 막혀도 되는 시간(실시간 원본 스트림)
      */
     ConfigApis(IngestConfig config, List<ScrapeTarget> targets, Supplier<Optional<CollectedSnapshot>> latest,
-            Optional<DeviceHistory> history, Duration deviceStaleAfter, AuditLog audit, ChangeAudit changes, Clock clock,
-            Duration streamWriteTimeout) {
+            Optional<DeviceHistory> history, Duration deviceStaleAfter, DeviceStaleThreshold staleThreshold, AuditLog audit,
+            ChangeAudit changes, Clock clock, Duration streamWriteTimeout) {
         this.config = config;
         this.latest = latest;
         this.tables = new IngestTables(targets, clock);
         this.testLogs = new TestLogSender(config, latest, audit, clock);
         this.listeners = new ListenerEndpoints(config, latest, changes, testLogs);
-        this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, changes, clock);
-        this.outages = new OutageRecorder(OutageRecorder.Store.of(config.registry()), tables::latest, deviceStaleAfter, clock);
+        this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, staleThreshold, changes, clock);
+        this.outages = new OutageRecorder(OutageRecorder.Store.of(config.registry()), tables::latest, deviceStaleAfter,
+                staleThreshold, clock);
         this.deviceTypes = new DeviceTypeEndpoints(config, changes);
         this.candidates = new CandidateEndpoints(config, tables, audit, clock);
         this.logTypes = new LogTypeEndpoints(config, changes, clock);

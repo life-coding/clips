@@ -183,7 +183,7 @@ describe('콘텐츠 화면 목록·화면 하나 (content.yaml)', () => {
     const routes = dashboard.widgets['dashboard.device_type_activity']?.drilldown?.routes;
     expect(routes?.column).toBe('device_type');
     expect(routes?.cases.map((entry) => [entry.in, entry.target])).toContainEqual([[4], { board: 'monitor.ddos' }]);
-    const ratio = state.content.get('monitor.firewall', context).widgets['fw.block_ratio']?.viz as { derive: { columns: { numerator: { where: unknown } }[] } };
+    const ratio = state.content.get('dashboard.firewall', context).widgets['fw.block_ratio']?.viz as { derive: { columns: { numerator: { where: unknown } }[] } };
     expect(ratio.derive.columns[0]?.numerator.where).toEqual({ column: 'action', in: ['deny', 'reset', 'rate_limit', 'quarantine'] });
   });
 

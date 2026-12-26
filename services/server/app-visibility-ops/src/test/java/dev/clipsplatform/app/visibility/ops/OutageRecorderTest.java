@@ -22,7 +22,10 @@ class OutageRecorderTest {
     private final AtomicReference<Instant> now = new AtomicReference<>(T0);
     private final AtomicReference<List<IngestTables.Tables>> tables = new AtomicReference<>(List.of());
     private final FakeStore store = new FakeStore();
-    private final OutageRecorder recorder = new OutageRecorder(store, tables::get, STALE, new Clock() {
+    /** 장비별 끊김 기준(알람의 학습 문턱 자리). 기본은 고정 — 시험마다 바꾼다. */
+    private final AtomicReference<DeviceStaleThreshold> threshold = new AtomicReference<>(DeviceStaleThreshold.fixed());
+    private final OutageRecorder recorder = new OutageRecorder(store, tables::get, STALE,
+            (tenant, device, fallback, at) -> threshold.get().of(tenant, device, fallback, at), new Clock() {
         @Override
         public ZoneOffset getZone() {
             return ZoneOffset.UTC;
@@ -57,6 +60,37 @@ class OutageRecorderTest {
         received(T0.plusSeconds(900), T0.plusSeconds(898), T0.plusSeconds(899));
         recorder.tick();
         assertEquals("close 1 " + T0.plusSeconds(898), store.calls.get(2), "끝 = 다시 받은 것을 본 시각");
+    }
+
+    @Test
+    void usesThePerDeviceLearnedThresholdLikeTheAlarm() {
+        // 장비 1은 10분마다 보내 평소 간격을 배웠다(기준 20분), 장비 2는 못 배웠다(기본 5분) — 알람 sys.device_log_gap과 같은 문턱.
+        threshold.set((tenant, device, fallback, at) -> device == 1 ? Duration.ofMinutes(20) : fallback);
+        store.live.addAll(List.of(1L, 2L));
+        now.set(T0.plusSeconds(600));
+        received(T0.plusSeconds(600), T0, T0);
+        recorder.tick();
+        assertEquals(List.of("started", "open 2 " + T0), store.calls,
+                "10분 동안 안 온 장비 1은 학습 기준(20분) 안이라 끊김이 아니다 — 못 배운 장비 2만 연다");
+
+        now.set(T0.plusSeconds(1201));
+        received(T0.plusSeconds(1201), T0, T0);
+        recorder.tick();
+        assertEquals("open 1 " + T0, store.calls.get(2), "학습 기준을 넘으면 연다");
+    }
+
+    @Test
+    void shorterOrFailingThresholdFallsBackToTheDefault() {
+        threshold.set((tenant, device, fallback, at) -> {
+            if (device == 1) {
+                return Duration.ofSeconds(1);
+            }
+            throw new IllegalStateException("저장소 없음");
+        });
+        store.live.addAll(List.of(1L, 2L));
+        received(T0, T0.minusSeconds(10), T0.minusSeconds(10));
+        recorder.tick();
+        assertEquals(List.of("started"), store.calls, "기본 기준보다 짧은 값·예외는 기본 기준(5분)으로 판정한다");
     }
 
     @Test

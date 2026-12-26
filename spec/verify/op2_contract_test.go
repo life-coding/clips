@@ -30,8 +30,9 @@ func TestOP2BackupRoutesAreAccountOnly(t *testing.T) {
 			t.Errorf("%s: 분류가 %s다 — 시스템 정보는 view", where, op.class)
 		}
 	}
-	if seen != 8 {
-		t.Errorf("system.yaml 사용자 연산이 %d개다(8개를 기대)", seen)
+	// 8 = 정보 1 + 백업·복원 7. 원본 보관 기간 3개(FX11)는 fx11_contract_test.go가 분류를 본다.
+	if seen != 11 {
+		t.Errorf("system.yaml 사용자 연산이 %d개다(11개를 기대)", seen)
 	}
 }
 

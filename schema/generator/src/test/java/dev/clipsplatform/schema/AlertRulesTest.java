@@ -66,10 +66,14 @@ class AlertRulesTest {
     }
 
     @Test
-    @DisplayName("실제 기본 알람 17개(시스템 6 + 위협 3 + 전송 4 + 보고서 2 + 감사 1 + 롤업 1)가 통과한다")
+    @DisplayName("실제 기본 알람 18개(시스템 6 + 위협 3 + 전송 4 + 보고서 2 + 감사 1 + 롤업 1 + 보관 1)가 통과한다")
     void realContentPasses() {
         AlertRules rules = AlertRules.load(contentDir(), TestSchema.registry(), index());
-        assertEquals(17, rules.size());
+        assertEquals(18, rules.size());
+        // FX11(ST-G3): 보관 기간보다 일찍 지움 — 대상 process(ingest), 지운 날은 되돌릴 수 없어 자동 해결하지 않는다.
+        assertEquals("store.retention_early_delete",
+                rules.rules().get("sys.retention_early_delete").path("health").path("check").asText());
+        assertEquals(false, rules.rules().get("sys.retention_early_delete").path("auto_resolve").asBoolean(true));
         // H39(PA-4): 롤업 오류 — 대상 process(ingest), 지나간 일이라 자동 해결하지 않는다.
         assertEquals("store.rollup_error", rules.rules().get("sys.rollup_error").path("health").path("check").asText());
         assertEquals(false, rules.rules().get("sys.rollup_error").path("auto_resolve").asBoolean(true));

@@ -176,7 +176,13 @@ export function DevicePanel({ row, typeLabel, staleAfterSeconds, lastReceived, o
           items={[
             { label: '수신', value: device.eps == null ? '모름' : `${formatValue(device.eps, 'count')} EPS` },
             { label: '마지막 수신', value: lastReceived },
-            { label: '끊김 기준', value: `${staleAfterSeconds}초 넘게 안 들어오면` },
+            {
+              label: '끊김 기준',
+              value:
+                row.device.stale_after_seconds !== undefined && row.device.stale_after_seconds > staleAfterSeconds
+                  ? `${row.device.stale_after_seconds}초 넘게 안 들어오면 (평소 간격으로 배운 기준 — 알람과 같다, 기본 ${staleAfterSeconds}초)`
+                  : `${row.device.stale_after_seconds ?? staleAfterSeconds}초 넘게 안 들어오면`,
+            },
             { label: 'CPU·메모리 최고(15분)', value: row.resources === null ? '읽지 못함(장비 상태 로그 없음)' : `${row.resources.cpu === null ? '—' : `${row.resources.cpu.toFixed(0)}%`} · ${row.resources.memory === null ? '—' : `${row.resources.memory.toFixed(0)}%`}` },
             { label: '열린 알람', value: row.alerts.open === 0 ? '없음' : `${row.alerts.open}건` },
           ]}
