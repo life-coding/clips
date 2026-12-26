@@ -44,7 +44,7 @@
 | `spec_ref` | | 명세 번호(추적용) | `M-FW1` |
 | `title`, `question` | 예 | 제목, 답하는 질문(ⓘ). 번역은 화면 몫 | |
 | `scope` | | `category`·`device_type`(이름)·`module`(키). **질의 조건**이자 **쓸 수 있는 필드의 범위**(§4.2, V3) | `{ "category": "traffic" }` |
-| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태) · `alerts`(알람 목록, CC1 §4.35) · `device_outages`(기간 안 장비별 끊긴 시간, H39). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
+| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태) · `alerts`(알람 목록, CC1 §4.35) · `device_outages`(기간 안 장비별 끊긴 시간, H39) · `alert_summary`(기간 알람 요약, FX12 §4.36). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
 | `basis` | | `rollup` / `raw`. 작성자의 기대(SC-N1 "원본" 표시). 실제는 응답 `meta.from_rollup` | `rollup` |
 | `requires` | | 질의 모양으로 알 수 없는 전제 기능(§4.5) | `["store.category.metrics"]` |
 | `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` · S11 `heatmap_week`·`chain`·`phase_compare`·`layers` + 칸 묶기. 화면 계산 `derive`(§4.12), 기준선 `ref_lines`(§4.14), S11 기준선 띠 `baseline`·`delta_polarity`(§4.22), 점수 `score`(§4.23), 행 추이 `row_trend`·`rank_change`(§4.26) | `line`, `series: action` |
@@ -60,6 +60,7 @@
 | `search` | `from`, `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
 | `device_status` | `state`, `limit` 1~1000(목록은 100 이하 권장) | device-registry.yaml `DeviceReceiveStatus` 속성. 숫자 타일이면 + `row_count`(§4.13) |
 | `alerts` (CC1) | `handling_state`(기본 열린 알람), `condition_state`, `severity`, `rule_kind`, `rule_ids` ≤ 3, `sort`, `range`, `limit` 1~1000 | alerting.yaml `Alert`의 홑값 속성(§4.35). 숫자 타일·막대면 + `row_count` |
+| `alert_summary` (FX12) | `rule_kind`, `compare` | alerting.yaml `AlertPeriodSummary`의 `raised`, `resolved`, `open_at_end`, `mean_resolve_seconds` — 한 행(§4.36) |
 | `device_outages` (H39) | `limit` 1~1000 | device-registry.yaml `DeviceOutage`(`device_id`·`name`·`device_type_code`·`outage_seconds`·`outages`·`open`), 끊긴 시간 긴 장비부터. 화면 기간을 `from`·`to`로, 보기의 장비 유형(7번)을 `device_type_code`로 넘긴다. 1~6·8은 적용하지 않는다 |
 
 ### 3.2 화면 (`boards/<id>.json`)
@@ -133,6 +134,8 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 
 - 1m·1h·1d는 롤업 단위다(spec/ir common `Interval`: 엔진은 1m·5m·1h·1d를 반드시 지원). 15m·6h를 엔진이 거절하면(`unsupported-capability`) 화면은 다음 칸으로 올린다.
 - 예: 24시간 → 5m(288개), 7일 → 1h(168개), 30일 → 6h(120개; 거절되면 1d).
+
+**버킷 시간대 (FX12).** 보고서 구역(`menu.section = report`) 보드의 시계열은 화면과 server 보고서(PDF·Excel) 모두 `aggregation.time_zone`에 **시스템 시간대**(docs/spec/report.md RP-N9, 보고서 API `time_zone`)를 넣는다 — 1일·6시간 막대가 그 시간대의 달력 하루에서 시작한다(spec/ir README §3.8 3.8a). 빈 버킷을 0으로 채우는 버킷 목록도 같은 규칙(그 시간대 자정에서 간격씩)으로 만든다. 위젯 정의에 `time_zone`을 적지 않는다(설치마다 다르다). 보고서 밖 보드(대시보드·관제·분석)는 넣지 않는다 — 지금처럼 UTC 내림이고, 짧은 간격(1m·5m·15m·1h)은 정시 오프셋 시간대에서 결과가 같다.
 
 **`compare: previous_period`**(stat 전용, V10)면 화면이 같은 요청을 `[from − (to − from), from)`으로 한 번 더 보낸다. 표시: 변화 건수·%; 비교 값이 0이거나 없으면 "비교 불가"(SC-R2).
 
@@ -917,6 +920,21 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | 장비가 보낸 문자열 | 알람에는 묶음 키 값처럼 장비 문자열이 들어갈 수 있다 — 글자로만 그린다(SC-N5) |
 | 옛 화면·server | 이 원천을 모르는 화면은 "이 콘솔이 그릴 수 없는 위젯"(§8). 모르는 server는 위젯을 펼치지 못해 실패하므로 콘텐츠(A)는 이 원천을 펼치는 server(H)와 함께 나간다(H → A 순서, 콘텐츠 팩이 server 안에 함께 배포된다) |
 
+### 4.36 원천 `alert_summary` — 기간 알람 요약 (FX12, docs/spec/report.md RP-G1)
+
+> 쉬운 요약: 보안 요약 보고서에 "이 기간에 알람이 몇 건 생기고, 몇 건 해결됐고, 끝에 몇 건 남았고, 해결까지 평균 얼마 걸렸나"를 큰 숫자 타일로 보인다. Monitor › 알람이 "지금 열린 알람"이라면 이것은 **기간 요약**이다.
+
+| 규칙 | 내용 |
+|---|---|
+| 부르는 API | alerting.yaml `summarizeAlerts`(`GET /api/v1/alerts/summary`). 권한은 그 API의 것(`alerts:alert:read`) — 없으면 그 위젯만 "권한 없음"(§6) |
+| 인자 | 화면 기간을 늘 `from`·`to`로(기간 없는 요약은 없다). `rule_kind` → API `kind`. 장비 유형 보기(7번)·장비 유형 탭 보드(§4.34)에서는 `alerts`와 같이 유형 코드를 `device_type_code`로 넣는다(룰 `applies_to`로 고른다). §4.2의 IR 조건(1~6·8)은 적용하지 않는다 |
+| 결과 | 한 행: `raised`(기간에 새로 생김), `resolved`(기간에 해결), `open_at_end`(기간 끝에 남음), `mean_resolve_seconds`(해결된 알람의 평균 처리 시간, 없으면 `null`). 뜻은 alerting.yaml `summarizeAlerts` 표 |
+| 그리는 법 | `stat`만(`value.column`이 위 칸 중 하나). 처리 시간은 `unit: seconds`. 같은 요청을 쓰는 타일끼리는 한 번만 부른다(§4.7) — 네 타일이 요청 하나다 |
+| 비교 | `compare: previous_period`면 비교 기간(보고서는 RP-D4 달력 단위)으로 한 번 더 부른다. 비교 값이 없거나 0이면 "비교 불가"(§4.3과 같다) |
+| 보고서 | server 보고서(PDF·Excel)도 같은 경로·같은 인자로 부른다 — 화면과 파일의 숫자가 같다(RP-R12). 골든 사례 `alert_summary_*`(report-goldens.json) |
+| 드릴다운 | `open`으로 내장 화면 `alerts`만. `pass`·`filter` 없음 |
+| 옛 화면·server | 모르는 화면은 "그릴 수 없는 위젯"(§8). 모르는 server는 위젯을 펼치지 못하므로 콘텐츠(A)는 이 원천을 펼치는 server(H)와 함께 나간다(H → A 순서) |
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -932,7 +950,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | V7 | 드릴다운: 대상 화면이 있다, `pass.to`가 대상 인자(화면) 또는 범위 안 필드(검색)다, 대상의 필수 인자를 모두 넘긴다, `filter`는 검색 대상에만, `clicked_bucket`은 시계열에만, `log_detail`은 검색 원천에만 | 생성기 |
 | V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다. 인자 적용 범위(§4.10 ①~④): 필드마다 쓰는 위젯이 하나 이상, 적용 필드가 비는 자리는 `ignore_params`에 적는다, `ignore_params`는 화면 인자 이름 | 생성기 |
 | V9 | `requires`가 §4.5 목록에 있다 | 생성기 |
-| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색 원천은 `list`로만, 장비 상태 원천은 `list` 또는 `stat`(`value.column = row_count`, §4.13), 알람 원천은 `list`·`stat`·`bar`(`value.column = row_count`, §4.35). `stat`의 `row_filter`는 장비 상태·알람 원천에만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만. `from`이 `records` 밖이면 그 원천의 `aggregation_kinds`(spec/ir/sources.json)만 — `attacks`는 S13부터 `time_series`(버킷 = 공격 시작 시각, spec/ir §3.3), `entities`는 `time_series` 없음(§4.11·§4.30) | 생성기 |
+| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색 원천은 `list`로만, 장비 상태 원천은 `list` 또는 `stat`(`value.column = row_count`, §4.13), 알람 원천은 `list`·`stat`·`bar`(`value.column = row_count`, §4.35), 기간 알람 요약 원천은 `stat`만(`value.column` = 결과 칸, §4.36). `stat`의 `row_filter`는 장비 상태·알람 원천에만. `compare`는 `stat`에만(원천 `stats`·`alert_summary`). `auto_interval`은 `time_series`에만. `from`이 `records` 밖이면 그 원천의 `aggregation_kinds`(spec/ir/sources.json)만 — `attacks`는 S13부터 `time_series`(버킷 = 공격 시작 시각, spec/ir §3.3), `entities`는 `time_series` 없음(§4.11·§4.30) | 생성기 |
 | V11 | 형식 키·값에 제품명이 없다(ADR-0008) | Go `TestContentSchemasHaveNoProductName` |
 | V12 | 상수의 필드가 색인에 있고 주입 필드가 아니다(범위는 쓰는 위젯에서 V4로 다시 본다) | 생성기 |
 | V13 | `derive`(§4.12): `stats` 원천이고 `top_n`이 아니다. `per`·`numerator`/`denominator.column`·`where.column`이 원천 결과 칸이다. 시계열이면 `per`에 `bucket_start`. 계산한 칸 이름이 원천 칸·`per`·서로와 겹치지 않는다. `where` 칸이 `per`에 없다. `where.const_ref` 상수는 `eq`·`in` 노드 하나이고 리터럴이 문자열·수(`string`·`int64`·`double`·`ip`·`country`)다. 계산한 칸에 `rate`를 쓰지 않는다 | 생성기 |
@@ -998,6 +1016,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 ## 8. 버전과 변경 규칙
 
 - 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
+- **FX12 (2026-12-26)** — 추가라 **v0 그대로**: 위젯 원천 `alert_summary`(§4.36, content.yaml `AlertSummaryWidgetSource`, alerting.yaml `summarizeAlerts`)와 보고서 시계열의 버킷 시간대(§4.3 — 보고서 구역 보드는 `time_series.time_zone`에 시스템 시간대, spec/ir §3.8 3.8a). 위젯 정의는 바뀌지 않는다(시간대는 화면·server가 넣는다).
 - **FX8 (2026-12-26)** — 형식은 그대로(**v0 그대로**), 뜻 검사만 더했다: 같은 구역의 통합 탭과 장비 유형 탭에 같은 위젯을 두지 않는다(§4.34 V34). 장비 상태 원천(`device_status`·`device_outages`)의 끊김 기준이 장비별(학습한 평소 간격, 없으면 기본 300초 — device-registry.yaml)이 됐다 — 원천 모양은 그대로다.
 - **CC1 알람 원천 (2026-12-25, A27)** — 새 `source.kind`·내장 `screen` 값 추가라 **v0 그대로**: 위젯 원천 `alerts`(§4.35, docs/spec/type-content.md §4.7 CC1), 드릴다운 `screen: alerts`, content.yaml `AlertsWidgetSource`·`AlertsWidgetQuery`. 알람 목록 API(alerting.yaml)는 바꾸지 않는다. §4.2 조립 순서도 그대로다(알람 원천에는 적용하지 않는다). 화면은 모르는 원천을 "그릴 수 없는 위젯"으로 둔다. CC2(행 단위 파생 값)는 이 판에 넣지 않았다 — 쓰는 질문(DD11)이 P2라 A27 MVP 밖이다.
 - **J39 탭 보드 (2026-12-25)** — 선택 칸 추가라 **v0 그대로**: 화면 `menu.tab`·`menu.tab_label`·`badge`(§4.34), content.yaml `Menu.tab`·`tab_label`·`Board.badge`. §4.2 조립 순서는 그대로이고, 장비 유형 탭 보드의 `device_status` 원천에 `device_type_code`를 넣는 것만 더했다(H37 인자를 그대로 쓴다). 탭 보드를 모르는 server는 `menu.tab`을 버려 화면이 v1 메뉴 줄로 그린다 — 그래서 탭 보드 콘텐츠(A)는 `menu.tab`·`badge`를 옮기는 server(H)와 함께 나간다(H → A 순서, J39 3단계가 한 PR로 한다).

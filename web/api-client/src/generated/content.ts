@@ -103,6 +103,26 @@ export interface components {
          */
         AlertRuleKind: "realtime" | "periodic" | "health";
         /**
+         * 기간 알람 요약 원천(펼친 것) — FX12, RP-G1
+         * @description `GET /api/v1/alerts/summary`(alerting.yaml `summarizeAlerts`)의 질의 인자. 화면 기간을 `from`·`to`로 더하고, 장비 유형 보기의
+         *     `global`이 아닌 자리와 장비 유형 탭 보드에서는 유형 코드를 `device_type_code`로 넣는다(`alerts`와 같다). 결과는 한 행이고 칸은
+         *     `AlertPeriodSummary`의 `raised`·`resolved`·`open_at_end`·`mean_resolve_seconds`다(spec/content/README.md §4.36).
+         *
+         */
+        AlertSummaryWidgetSource: {
+            /** @enum {string} */
+            compare: "none" | "previous_period";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "alert_summary";
+            query: {
+                /** @description 룰 종류(콘텐츠 `rule_kind`). 없으면 모두. */
+                kind?: components["schemas"]["AlertRuleKind"][];
+            };
+        };
+        /**
          * 알람 목록 요청 하나
          * @description `GET /api/v1/alerts`의 질의 인자(배열은 `explode` — 값마다 한 번). `sort`·`limit`은 `AlertsWidgetSource`에 있다.
          */
@@ -734,7 +754,7 @@ export interface components {
             };
         };
         /** 데이터 원천(펼친 것) */
-        WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"] | components["schemas"]["AlertsWidgetSource"] | components["schemas"]["DeviceOutagesWidgetSource"];
+        WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"] | components["schemas"]["AlertsWidgetSource"] | components["schemas"]["DeviceOutagesWidgetSource"] | components["schemas"]["AlertSummaryWidgetSource"];
     };
     responses: {
         /** @description 요청이 명세와 맞지 않다 */
