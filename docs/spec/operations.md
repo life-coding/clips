@@ -317,6 +317,7 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | `DATA_ALERTING_SECRET_KEY` | 32바이트 `/dev/urandom` → Base64 | server(알람 채널·전송 TLS 키 SecretBox) | `/etc/clips/secrets/server.env` |
 | PostgreSQL 서비스 계정 | 32자 무작위. 역할은 우리 스키마만 소유(슈퍼유저 아님) | server `PLATFORM_DB_POSTGRESQL_PASSWORD` | `server.env` |
 | ClickHouse 서비스 계정 | 32자 무작위. `default` 사용자는 지우거나 루프백·비밀번호 필수로(compose가 하는 것과 같다 — [docker-compose.yml](../../deploy/compose/docker-compose.yml) 주석) | server `DATA_STORE_CLICKHOUSE_PASSWORD`, ingest `data.store.clickhouse.password_env`가 가리키는 변수 | `server.env`, `ingest.env` |
+| **내부 API 공유 토큰**(`PLATFORM_INTERNAL_TOKEN`) | 32바이트 난수(64자). **설치가 만들고**(`lib.sh ensure_internal_token`), **업그레이드는 정지 단계에서** 토큰이 없는 앞 판 장비에 만든다(실패하면 되돌림, 다시 실행해도 같은 값, 끊긴 뒤 다시 하면 빠진 파일만 채운다) | server·ingest·realtime·forwarder의 내부 API 요청·검사(`X-Internal-Token`, access.md §4.5.2) | `/etc/clips/secrets/{server,ingest,realtime,forwarder}.env`에 **같은 값**(0600 root — `clips` 계정은 못 읽는다). 설치물 단위는 `PLATFORM_INTERNAL_TOKEN_REQUIRED=true`라 없거나 개발 기본값이면 기동을 거절한다. realtime·forwarder 단위는 `EnvironmentFile=-`라 되돌린 옛 판도 뜬다 |
 | 최상위 관리자 1회용 비밀번호 | **server가** 첫 기동에 만든다(20자, P3) | 첫 로그인 | `/var/lib/clips/server/initial-admin-password` 0600 |
 
 - 재설치·업그레이드는 있는 값을 **덮지 않는다**(OP-N8 멱등). 비밀 파일이 없을 때만 만든다.

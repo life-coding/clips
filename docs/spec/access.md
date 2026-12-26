@@ -382,7 +382,7 @@
 | `data-query.yaml` | 바꿀 것 없음 — 원본(`LogRow.raw`)은 세 종류 모두 받는다(AC-D3). 내보내기 경로의 `logs:event:export`가 `export` 분류다 |
 | `ops-metrics.yaml`·`log-onboarding.yaml`·`content.yaml` 등 | `x-permission` 빠진 사용자 경로를 채운다(status-review §3 분포표) — 기본 거부를 켜려면 모든 경로에 있어야 한다 |
 | 알람·전송 계약(S24) | 붙은 문자열이 §4.5.3 규칙으로 맞는 분류가 되는지 본다. 알람 처리(`alerts:alert:manage`)는 `change` |
-| `/internal/*`, `ingest.yaml`, `remote-query.yaml` | 사용자 권한 대상이 아니다(루프백·mTLS). 사용자 세션으로 부를 수 없게 다른 포트에 둔다(지금 `InternalServer`) |
+| `/internal/*`, `ingest.yaml`, `remote-query.yaml` | 사용자 권한 대상이 아니다. 사용자 세션으로 부를 수 없게 **다른 포트(루프백)**에 두고(`InternalServer`), **설치 때 만든 공유 토큰**을 헤더 `X-Internal-Token`으로 요구한다(FX10 #469·#472) — 없음·틀림은 같은 `401 common.unauthorized`(본문을 읽기 전, 상수 시간 비교). 토큰은 환경 변수 `PLATFORM_INTERNAL_TOKEN`으로만 받고(설정 파일·인자 금지) 값은 로그·응답에 나오지 않는다. **`/internal/metrics`만 토큰 없이 연다**(카운터·상태뿐, 건강 확인·측정 도구가 본다). 대상: server 8081 `/internal/config|alerting|forwarding/*`, ingest `/internal/listeners*`·`/internal/quarantine*`, forwarder `/internal/forwarding/preview·test`, realtime `/internal/alerting/state`. **mTLS는 MVP 다음**(여러 장비로 나뉘는 구성이 생길 때) |
 
 #### 4.5.3 서버에서 검사하는 법
 
