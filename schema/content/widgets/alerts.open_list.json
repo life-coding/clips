@@ -1,5 +1,5 @@
 {
-  "$comment": "통합 탭 알람 요약(CC1): 열린 알람 목록, 심각도 → 마지막 발생 순(AL-R6). 모든 룰·장비(사용자 룰 포함).",
+  "$comment": "통합 탭 알람 요약(CC1): 열린 알람 목록, 심각도 → 마지막 발생 순(AL-R6). 모든 룰·장비(사용자 룰 포함). FX8: 관제 통합 탭의 '열린 알람' 숫자 카드(alerts.open_count)를 이 목록에 합쳤다 — 목록 머리의 'N개 중' 숫자가 열린 알람 전체 수가 되도록 open_count와 같은 상한 1000.",
   "version": "v0",
   "id": "alerts.open_list",
   "spec_ref": "CC1",
@@ -8,7 +8,7 @@
   "group": "integrated",
   "source": {
     "kind": "alerts",
-    "limit": 20
+    "limit": 1000
   },
   "viz": {
     "kind": "list",

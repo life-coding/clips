@@ -1,0 +1,39 @@
+{
+  "version": "v0",
+  "$comment": "DD3 '어느 존이 피해를 받나'의 숫자. 공격 단위 행(source attacks)의 존 고유 수 = 기간과 겹친 공격이 노린 존 수. FX8: Dashboard DDoS 탭의 공통 위젯(끊긴 장비·출발지 국가·요일×시간)을 빼고 이 유형 고유 숫자로 채웠다.",
+  "id": "ddos.attacked_zones",
+  "spec_ref": "DD3",
+  "title": "공격받은 존",
+  "question": "이 기간에 공격받은 존이 몇 개인가? 이전 기간보다 늘었나?",
+  "group": "any",
+  "source": {
+    "kind": "stats",
+    "from": "attacks",
+    "aggregation": {
+      "kind": "distinct_count",
+      "field": "zone"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "distinct_zone",
+      "label": "공격받은 존",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "DDoS 공격 이력"
+      }
+    ],
+    "target": {
+      "board": "analysis.ddos_history"
+    }
+  }
+}
