@@ -49,6 +49,8 @@ type ingestMetrics struct {
 	// ShapeUnmatchedTotal은 형식 묶음의 어떤 정의에도 맞지 않아 거절한 줄(S16, ops-metrics.yaml IngestMetrics.shape_unmatched_total).
 	ShapeUnmatchedTotal *uint64 `json:"shape_unmatched_total,omitempty"`
 	ParsePartialTotal   *uint64 `json:"parse_partial_total"`
+	// EventTimeOutOfRangeTotal은 발생 시각을 수신 시각으로 바꾼 줄이다(FX2, spec/journal/README.md §2.2).
+	EventTimeOutOfRangeTotal *uint64 `json:"event_time_out_of_range_total"`
 }
 
 // by_device_mode 값(ops-metrics.yaml IngestMetrics.by_device_mode).

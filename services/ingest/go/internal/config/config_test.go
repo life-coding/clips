@@ -44,6 +44,7 @@ func TestParseRejects(t *testing.T) {
 		"씨앗 장비 유형 없음":           `{"devices": [{"id": 1, "source_ips": ["10.0.0.1"]}]}`,
 		"server 주소 모양":          `{"settings": {"data.ingest.config.server_url": "file:///etc/passwd"}}`,
 		"long-poll 60초 초과":      `{"settings": {"data.ingest.config.wait": "61s"}}`,
+		"long-poll 1초 미만":       `{"settings": {"data.ingest.config.wait": "500ms"}}`,
 		"격리 용량 범위":              `{"settings": {"data.ingest.quarantine.max_bytes": "1KiB"}}`,
 		"잘못된 id":                `{"listeners": [{"id": "A/../b", "protocol": "udp", "port": 1, "device_type": "NGFW"}]}`,
 		"같은 포트":                 `{"listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "NGFW"}, {"id": "b", "protocol": "udp", "port": 1, "device_type": "DDOS"}]}`,
@@ -71,5 +72,26 @@ func TestParseRejects(t *testing.T) {
 func TestExampleConfigLoads(t *testing.T) {
 	if _, err := Load("../../ingest.example.json"); err != nil {
 		t.Fatalf("ingest.example.json: %v", err)
+	}
+}
+
+// TestEventTimeBounds: 발생 시각 폭의 기본값은 과거 90일·미래 1일이고 설정 키로 바꾼다(spec/journal/README.md §2.2).
+func TestEventTimeBounds(t *testing.T) {
+	c, err := Parse([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Ingest.EventTimeMaxPast != 90*24*time.Hour || c.Ingest.EventTimeMaxFuture != 24*time.Hour {
+		t.Fatalf("기본값 %v %v", c.Ingest.EventTimeMaxPast, c.Ingest.EventTimeMaxFuture)
+	}
+	c, err = Parse([]byte(`{"settings": {"data.ingest.event_time.max_past": "4320h", "data.ingest.event_time.max_future": "2h"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Ingest.EventTimeMaxPast != 180*24*time.Hour || c.Ingest.EventTimeMaxFuture != 2*time.Hour {
+		t.Fatalf("설정 값 %v %v", c.Ingest.EventTimeMaxPast, c.Ingest.EventTimeMaxFuture)
+	}
+	if _, err := Parse([]byte(`{"settings": {"data.ingest.event_time.max_future": "0s"}}`)); err == nil {
+		t.Fatal("0은 받지 않는다")
 	}
 }

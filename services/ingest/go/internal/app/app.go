@@ -150,7 +150,7 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		qdir = siblingDir(configuredRoot, "ingest-quarantine")
 	}
 	if a.quarantine, err = quarantine.Open(quarantine.Config{Dir: qdir, Retention: cfg.Ingest.QuarantineRetention,
-		MaxBytes: cfg.Ingest.QuarantineMaxBytes, Logger: log}); err != nil {
+		MaxBytes: cfg.Ingest.QuarantineMaxBytes, MaxCandidates: cfg.Ingest.CandidatesMax, Logger: log}); err != nil {
 		return a, err
 	}
 	qctx, qcancel := context.WithCancel(context.Background())
@@ -165,6 +165,7 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		Catalog: cat, Active: a.active, Unmatched: a.candidates, Quarantine: a.quarantine,
 		Writer: w, Metrics: reg, Workers: workers,
 		QueueBatches: cfg.Ingest.QueueBatches, MaxRawBytes: cfg.Ingest.MaxRawBytes, Logger: log,
+		EventTimeMaxPast: cfg.Ingest.EventTimeMaxPast, EventTimeMaxFuture: cfg.Ingest.EventTimeMaxFuture,
 		// 레코드 기준 역압(expand.md §5): 펼치기가 없을 때 큐가 담는 양(배치 수 × 배치 줄 수)만큼의 레코드로 묶는다.
 		MaxQueuedRecords: cfg.Ingest.QueueBatches * cfg.Ingest.BatchMaxLines,
 	})
@@ -530,14 +531,16 @@ func (a *App) JournalConfig() journal.Config { return a.jcfg }
 // 레코드가 사라졌는지 모른다 (journal.Writer Close 계약).
 func (a *App) Stop(ctx context.Context) error {
 	var errs []error
-	// 0. 설정 따라가기를 멈춘다(이 뒤로 리스너를 바꾸지 않는다).
+	// 파이프라인이 막혀 넘기지 못하는 채로 ctx(종료 상한)가 끝나면 수신 ctx를 끊어 종료를 붙잡지 않는다. 설정 따라가기를
+	// 기다리기 전에 건다 — 따라가기가 리스너 교체 중이면 그 닫기도 수신 ctx에 막혀 있을 수 있다.
+	releaseRecv := context.AfterFunc(ctx, a.recvCancel)
+	// 0. 설정 따라가기를 멈춘다(이 뒤로 리스너를 바꾸지 않는다). 교체 중인 닫기는 따라가기 ctx가 끝나 바로 수신을 끊는다.
 	a.cancel()
 	if a.syncDone != nil {
 		<-a.syncDone
 	}
 	// 1. 새 입력을 막는다. TCP·UDP는 커널 수신 버퍼에 남은 것까지 읽어 파이프라인에 넘긴 뒤, HTTP는 받던 요청을 끝낸 뒤
-	// 닫는다(ST-K3). 파이프라인이 막혀 넘기지 못하는 채로 ctx(종료 상한)가 끝나면 수신 ctx를 끊어 종료를 붙잡지 않는다.
-	releaseRecv := context.AfterFunc(ctx, a.recvCancel)
+	// 닫는다(ST-K3).
 	errs = append(errs, a.closeAllListeners(ctx))
 	releaseRecv()
 	a.recvCancel()

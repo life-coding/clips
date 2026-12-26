@@ -292,6 +292,7 @@ func (a *App) scanCore(ctx context.Context, c *rule.Compiled, visit func(v *reco
 	}
 	cutoff := time.Now().Add(-previewWindow).UnixMicro()
 	var v record.View
+	var pick rule.Picker
 	var msg []byte
 	for reader.NextReadOffset() < head {
 		ok, nerr := reader.Next(ctx)
@@ -305,11 +306,12 @@ func (a *App) scanCore(ctx context.Context, c *rule.Compiled, visit func(v *reco
 		if firstRecvUS == 0 || v.RecvTimeUS < firstRecvUS {
 			firstRecvUS = v.RecvTimeUS
 		}
-		if v.TenantID != c.Rule.TenantID || v.Flags&record.FlagSkipForward != 0 || !c.Filter.Eval(&v) || c.Encoder.Skip(&v) {
+		out, off, send, _ := pick.Pick(c, &v, reader.RecordBytes(), reader.Offset())
+		if !send {
 			continue
 		}
-		msg = c.Encoder.Append(msg[:0], &v, reader.Offset())
-		visit(&v, msg)
+		msg = c.Encoder.Append(msg[:0], out, off)
+		visit(out, msg)
 	}
 	return scanned, firstRecvUS, nil
 }

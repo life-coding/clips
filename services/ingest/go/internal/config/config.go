@@ -50,8 +50,10 @@ const (
 
 	KeySyslogMaxMessageBytes = KeyPrefix + "syslog.max_message_bytes"
 	KeyTCPMaxConnections     = KeyPrefix + "tcp.max_connections"
-	KeyTCPIdleTimeout        = KeyPrefix + "tcp.idle_timeout"
-	KeyUDPRecvBufferBytes    = KeyPrefix + "udp.recv_buffer_bytes"
+	// KeyTCPMaxConnectionsPerSource는 리스너 하나에 출발지 IP 하나가 열 수 있는 연결 수 상한이다(TCP syslog·HTTP 수집).
+	KeyTCPMaxConnectionsPerSource = KeyPrefix + "tcp.max_connections_per_source"
+	KeyTCPIdleTimeout             = KeyPrefix + "tcp.idle_timeout"
+	KeyUDPRecvBufferBytes         = KeyPrefix + "udp.recv_buffer_bytes"
 
 	// 설정 스냅샷(ingest-config.yaml). server_url이 비면 server에 묻지 않는다(로컬 스냅샷·씨앗만).
 	KeyConfigServerURL        = KeyPrefix + "config.server_url"
@@ -60,12 +62,16 @@ const (
 	KeyConfigMaxSnapshotBytes = KeyPrefix + "config.max_snapshot_bytes"
 	// KeyContentDir는 콘텐츠 팩 디렉터리(schema/)다. 사용자 로그 유형을 컴파일할 때 쓴다(mapcompile.LoadReference).
 	// 비면 사용자 로그 유형이 든 스냅샷을 적용하지 못한다(compile_failed).
-	KeyContentDir       = KeyPrefix + "content_dir"
-	KeyCandidatesMax    = KeyPrefix + "candidates.max"
-	KeyQuarantineDir    = KeyPrefix + "quarantine.dir"
-	KeyQuarantineRetain = KeyPrefix + "quarantine.retention"
-	KeyQuarantineBytes  = KeyPrefix + "quarantine.max_bytes"
-	KeyReprocessEPS     = KeyPrefix + "quarantine.reprocess_eps"
+	KeyContentDir    = KeyPrefix + "content_dir"
+	KeyCandidatesMax = KeyPrefix + "candidates.max"
+	// KeyEventTimeMaxPast·KeyEventTimeMaxFuture는 발생 시각이 수신 시각보다 이전·이후로 벗어날 수 있는 폭이다. 넘으면 장비
+	// 시계가 틀린 것으로 보고 수신 시각으로 저장한다(spec/journal/README.md §2.2).
+	KeyEventTimeMaxPast   = KeyPrefix + "event_time.max_past"
+	KeyEventTimeMaxFuture = KeyPrefix + "event_time.max_future"
+	KeyQuarantineDir      = KeyPrefix + "quarantine.dir"
+	KeyQuarantineRetain   = KeyPrefix + "quarantine.retention"
+	KeyQuarantineBytes    = KeyPrefix + "quarantine.max_bytes"
+	KeyReprocessEPS       = KeyPrefix + "quarantine.reprocess_eps"
 
 	KeyMaxRawBytes    = KeyPrefix + "max_raw_bytes"
 	KeyParseWorkers   = KeyPrefix + "parse_workers"
@@ -86,9 +92,14 @@ type Settings struct {
 	// SyslogMaxMessageBytes는 Syslog 메시지 하나(UDP 데이터그램, TCP 프레임)의 상한이다.
 	// 넘으면 세고 버린다. 파서 정의의 max_line_bytes(65536)와 같게 둔다.
 	SyslogMaxMessageBytes int
-	TCPMaxConnections     int           // 리스너 하나의 동시 연결 상한
-	TCPIdleTimeout        time.Duration // 이 시간 동안 아무것도 안 오면 연결을 닫는다(slowloris 방지)
-	UDPRecvBufferBytes    int           // SO_RCVBUF 기본값
+	TCPMaxConnections     int // 리스너 하나의 동시 연결 상한(TCP syslog·HTTP 수집)
+	// TCPMaxConnectionsPerSource는 리스너 하나에서 출발지 IP 하나의 동시 연결 상한이다. 한 출발지가 전체 상한을 다 채워
+	// 정상 장비의 연결이 거절되지 않게 한다.
+	TCPMaxConnectionsPerSource int
+	// TCPIdleTimeout은 TCP syslog 연결에서 완성 프레임 없이 지날 수 있는 시간이다. 넘으면 연결을 닫는다(slowloris 방지 —
+	// 바이트를 조금씩 보내기만 해서는 연결을 붙잡지 못한다).
+	TCPIdleTimeout     time.Duration
+	UDPRecvBufferBytes int // SO_RCVBUF 기본값
 
 	ConfigServerURL        string        // server 내부 포트(ingest-config.yaml servers). 비면 묻지 않는다
 	ConfigDir              string        // 로컬 스냅샷을 둘 디렉터리. 비면 Journal 옆 ingest-config
@@ -96,10 +107,12 @@ type Settings struct {
 	ConfigMaxSnapshotBytes int64
 	ContentDir             string
 	CandidatesMax          int
-	QuarantineDir          string // 비면 Journal 옆 ingest-quarantine
-	QuarantineRetention    time.Duration
-	QuarantineMaxBytes     int64
-	ReprocessEPS           int
+	// EventTimeMaxPast·EventTimeMaxFuture는 KeyEventTimeMaxPast·KeyEventTimeMaxFuture다.
+	EventTimeMaxPast, EventTimeMaxFuture time.Duration
+	QuarantineDir                        string // 비면 Journal 옆 ingest-quarantine
+	QuarantineRetention                  time.Duration
+	QuarantineMaxBytes                   int64
+	ReprocessEPS                         int
 
 	MaxRawBytes     int // JournalRecord.raw 상한 (segment-format.md §7)
 	ParseWorkers    int // 0이면 GOMAXPROCS
@@ -111,25 +124,31 @@ type Settings struct {
 // Defaults는 기본값이다.
 func Defaults() Settings {
 	return Settings{
-		MetricsAddr:            "127.0.0.1:9101", // ops-metrics.yaml /internal/metrics 기본 포트, 루프백만
-		ListenersMax:           32,
-		HTTPMaxRequestBytes:    8 << 20,
-		HTTPMaxLines:           10_000,
-		HTTPMaxLineBytes:       256 << 10,
-		SyslogMaxMessageBytes:  65536,
-		TCPMaxConnections:      1024,
-		TCPIdleTimeout:         5 * time.Minute,
-		UDPRecvBufferBytes:     8 << 20,
-		ConfigWait:             30 * time.Second, // ingest-config.yaml wait 권고값
-		ConfigMaxSnapshotBytes: 64 << 20,
-		CandidatesMax:          1000,
-		QuarantineRetention:    7 * 24 * time.Hour,
-		QuarantineMaxBytes:     1 << 30,
-		ReprocessEPS:           5000,
-		MaxRawBytes:            256 << 10, // HTTP 줄 상한과 같게: 받은 원문은 자르지 않는 것이 기본
-		QueueBatches:           64,
-		BatchMaxLines:          512,
-		ShutdownTimeout:        10 * time.Second,
+		MetricsAddr:           "127.0.0.1:9101", // ops-metrics.yaml /internal/metrics 기본 포트, 루프백만
+		ListenersMax:          32,
+		HTTPMaxRequestBytes:   8 << 20,
+		HTTPMaxLines:          10_000,
+		HTTPMaxLineBytes:      256 << 10,
+		SyslogMaxMessageBytes: 65536,
+		TCPMaxConnections:     1024,
+		// 한 장비가 연결을 여럿 여는 송신기(전달 장비, 다중 스레드 송신)를 막지 않을 만큼 넉넉하게 둔다.
+		TCPMaxConnectionsPerSource: 64,
+		TCPIdleTimeout:             5 * time.Minute,
+		UDPRecvBufferBytes:         8 << 20,
+		ConfigWait:                 30 * time.Second, // ingest-config.yaml wait 권고값
+		ConfigMaxSnapshotBytes:     64 << 20,
+		CandidatesMax:              1000,
+		// 과거 90일 = 트래픽 로그 보관 기간(schema/ddl/clickhouse/create.sql log_traffic TTL). 그보다 오래된 시각이면 저장하자마자
+		// 지워진다. 미래 1일은 시간대 설정 실수(최대 ±14시간)를 넘는 값이다.
+		EventTimeMaxPast:    90 * 24 * time.Hour,
+		EventTimeMaxFuture:  24 * time.Hour,
+		QuarantineRetention: 7 * 24 * time.Hour,
+		QuarantineMaxBytes:  1 << 30,
+		ReprocessEPS:        5000,
+		MaxRawBytes:         256 << 10, // HTTP 줄 상한과 같게: 받은 원문은 자르지 않는 것이 기본
+		QueueBatches:        64,
+		BatchMaxLines:       512,
+		ShutdownTimeout:     10 * time.Second,
 	}
 }
 
@@ -371,6 +390,7 @@ func parseSettings(raw map[string]string) (Settings, error) {
 	num(KeyHTTPMaxLineBytes, &s.HTTPMaxLineBytes, 1, 16<<20)
 	num(KeySyslogMaxMessageBytes, &s.SyslogMaxMessageBytes, 480, 1<<20) // RFC 5426 §3.2: 480 이상
 	num(KeyTCPMaxConnections, &s.TCPMaxConnections, 1, 1_000_000)
+	num(KeyTCPMaxConnectionsPerSource, &s.TCPMaxConnectionsPerSource, 1, 1_000_000)
 	dur(KeyTCPIdleTimeout, &s.TCPIdleTimeout)
 	num(KeyUDPRecvBufferBytes, &s.UDPRecvBufferBytes, 0, 1<<30)
 	str(KeyConfigServerURL, &s.ConfigServerURL)
@@ -378,8 +398,9 @@ func parseSettings(raw map[string]string) (Settings, error) {
 	str(KeyContentDir, &s.ContentDir)
 	str(KeyQuarantineDir, &s.QuarantineDir)
 	dur(KeyConfigWait, &s.ConfigWait)
-	if s.ConfigWait > 60*time.Second {
-		errs = append(errs, fmt.Errorf("%s: 60초 이하여야 한다(ingest-config.yaml wait maximum)", KeyConfigWait))
+	if s.ConfigWait > 60*time.Second || s.ConfigWait < time.Second {
+		// 1초 미만이면 요청의 wait가 0초가 되어 server가 기다리지 않고 바로 답한다 — long-poll이 바쁜 고리가 된다.
+		errs = append(errs, fmt.Errorf("%s: 1초 이상 60초 이하여야 한다(ingest-config.yaml wait maximum)", KeyConfigWait))
 	}
 	var snapMax, qMax int
 	num(KeyConfigMaxSnapshotBytes, &snapMax, 1<<20, 1<<30)
@@ -387,6 +408,8 @@ func parseSettings(raw map[string]string) (Settings, error) {
 		s.ConfigMaxSnapshotBytes = int64(snapMax)
 	}
 	num(KeyCandidatesMax, &s.CandidatesMax, 1, 100_000)
+	dur(KeyEventTimeMaxPast, &s.EventTimeMaxPast)
+	dur(KeyEventTimeMaxFuture, &s.EventTimeMaxFuture)
 	dur(KeyQuarantineRetain, &s.QuarantineRetention)
 	num(KeyQuarantineBytes, &qMax, 1<<20, 1<<40)
 	if qMax > 0 {
@@ -407,9 +430,9 @@ func parseSettings(raw map[string]string) (Settings, error) {
 func knownKey(k string) bool {
 	switch k {
 	case KeyMetricsAddr, KeyListenersMax, KeyHTTPMaxRequestBytes, KeyHTTPMaxLines, KeyHTTPMaxLineBytes,
-		KeySyslogMaxMessageBytes, KeyTCPMaxConnections, KeyTCPIdleTimeout, KeyUDPRecvBufferBytes,
+		KeySyslogMaxMessageBytes, KeyTCPMaxConnections, KeyTCPMaxConnectionsPerSource, KeyTCPIdleTimeout, KeyUDPRecvBufferBytes,
 		KeyMaxRawBytes, KeyParseWorkers, KeyQueueBatches, KeyBatchMaxLines, KeyShutdownTimout,
-		KeyConfigServerURL, KeyConfigDir, KeyConfigWait, KeyConfigMaxSnapshotBytes, KeyContentDir, KeyCandidatesMax,
+		KeyConfigServerURL, KeyConfigDir, KeyConfigWait, KeyConfigMaxSnapshotBytes, KeyContentDir, KeyCandidatesMax, KeyEventTimeMaxPast, KeyEventTimeMaxFuture,
 		KeyQuarantineDir, KeyQuarantineRetain, KeyQuarantineBytes, KeyReprocessEPS:
 		return true
 	}

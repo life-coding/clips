@@ -65,7 +65,10 @@ type Options struct {
 	// 넘으면 파싱 일꾼이 기다리고 → 파싱 큐가 차고 → 수신이 멈춘다. 0이면 QueueBatches × 512(기본 배치 줄 수)다.
 	MaxQueuedRecords int
 	MaxRawBytes      int
-	Logger           *slog.Logger
+	// EventTimeMaxPast·EventTimeMaxFuture는 믿을 수 있는 발생 시각의 폭이다(parse.Parser.SetEventTimeBounds). 넘으면
+	// 수신 시각으로 바꿔 저장하고 센다. 0이면 그쪽은 보지 않는다.
+	EventTimeMaxPast, EventTimeMaxFuture time.Duration
+	Logger                               *slog.Logger
 }
 
 // Pipeline은 배치 처리기다. 메서드는 여러 고루틴에서 동시에 불러도 안전하다.
@@ -238,6 +241,7 @@ func (p *Pipeline) parseLoop() {
 	defer p.workers.Done()
 	st := p.opt.Active.Load()
 	parser := parse.New(st.Catalog, p.opt.MaxRawBytes)
+	parser.SetEventTimeBounds(p.opt.EventTimeMaxPast, p.opt.EventTimeMaxFuture)
 	acc := newCounters(len(st.Catalog.Modules))
 	acc.unmatched = p.opt.Unmatched.NewLocal()
 	for b := range p.parseQ {

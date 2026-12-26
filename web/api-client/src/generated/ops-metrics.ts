@@ -731,6 +731,12 @@ export interface components {
             by_module?: components["schemas"]["ModuleCounter"][];
             /** @description 처음 보는 로그 종류 후보 표(S5, IC-R9·IC-D5). */
             candidates?: components["schemas"]["CandidateTable"];
+            /** @description (FX2) 장비가 보낸 발생 시각이 수신 시각에서 너무 벗어나(`data.ingest.event_time.max_past`보다 이전,
+             *     `max_future`보다 이후) **수신 시각으로 바꿔 저장한** 누적 줄 수(spec/journal/README.md §2.2). 그 줄의 레코드는
+             *     `FLAG_PARSE_PARTIAL`이 서고 원래 값은 `raw.<시각 칸>`에 있으며 `parse_partial_total`에도 센다(둘 다 줄마다 한 번).
+             *     **선택 항목** — 이 규칙 전의 ingest는 내놓지 않는다. 읽는 쪽은 없으면 0으로 본다.
+             *      */
+            event_time_out_of_range_total?: components["schemas"]["Count"];
             /** @description 리스너별 수신 건수·바이트. 리스너 설정은 `Listener`와 같은 `id`를 쓴다. */
             listeners?: components["schemas"]["ListenerCounters"][];
             /** @description 파싱 실패 누적 건수 (`FLAG_PARSE_FAILED`). */
