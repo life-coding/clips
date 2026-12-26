@@ -14,6 +14,7 @@ import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonParseException;
 import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.platform.job.Job;
+import dev.clipsplatform.platform.job.JobActor;
 import dev.clipsplatform.platform.job.JobProgress;
 import dev.clipsplatform.platform.job.JobService;
 import dev.clipsplatform.platform.job.JobState;
@@ -32,6 +33,12 @@ import java.util.Optional;
  * <b>만드는 것</b>은 도메인 경로({@code /api/v1/logs/export})이고 <b>보고 취소하는 것</b>은 공통 경로
  * ({@code /api/v1/jobs/*})다. 내보내기 전용으로 상태·취소를 만들면 보고서 생성·장비 설정 적용이 각자 또
  * 만든다 — ADR-0007 §배경이 막으려던 것이다.
+ *
+ * <h2>누구의 작업인가</h2>
+ *
+ * 작업은 <b>만든 사람에게만</b> 보인다(jobs.yaml "권한"). 조회·목록·취소·받기 모두 요청한 사람({@link JobActor})이 만든
+ * 작업만 다루고, 아니면 없는 것과 같은 404다 — 남의 작업이 있는지조차 알리지 않는다. 시스템 작업(주기 룰 등)도 사람에게는 없다.
+ * 주체는 바인딩이 세션에서 만든다(본문·헤더에서 받지 않는다).
  */
 public final class ExportEndpoints {
 
@@ -100,8 +107,10 @@ public final class ExportEndpoints {
      *
      * <p><b>언제나 작업을 만든다</b>(SS-D17). 작아도 동기로 돌려주지 않는다 — 크기에 따라 동작이 갈리면
      * 사용자가 어느 쪽인지 예측할 수 없다.
+     *
+     * @param requester 요청한 사람. 작업의 주인이 되고 감사 주체·출발지 IP가 된다
      */
-    public ApiResponse create(ApiRequest request, QueryCaller caller) {
+    public ApiResponse create(ApiRequest request, QueryCaller caller, JobActor requester) {
         ExportRequest parsed;
         try {
             parsed = readRequest(request.body());
@@ -133,12 +142,12 @@ public final class ExportEndpoints {
                 caller.tenantId(),
                 ExportJobHandler.KIND,
                 ExportRequestJson.toJson(parsed),
-                caller.requestId(),
+                requester.id(),
                 // 진행률 단위는 바이트다 — 상한이 바이트이므로 사용자가 보는 숫자와 단위가 같아야 한다.
                 JobProgress.Unit.BYTES,
                 idempotencyKey,
                 // 내보내기는 다시 돌려도 파일을 덮어쓰므로 재시도가 안전하다.
-                3));
+                3), requester.sourceIp());
         return new ApiResponse(202, ApiResponse.JSON,
                 java.util.Map.of("X-Request-Id", caller.requestId()), jobJson(job));
     }
@@ -189,22 +198,42 @@ public final class ExportEndpoints {
     }
 
     /** 작업 하나 ({@code GET /api/v1/jobs/{jobId}}). */
-    public ApiResponse job(String jobId, QueryCaller caller) {
-        Optional<Job> found = jobs.get(caller.tenantId(), jobId);
+    public ApiResponse job(String jobId, QueryCaller caller, JobActor requester) {
+        Optional<Job> found = jobs.getOwned(caller.tenantId(), jobId, requester.id());
         if (found.isEmpty()) {
             return notFound(caller.requestId());
         }
         return ApiResponse.json(jobJson(found.get()), caller.requestId());
     }
 
-    /** 작업 목록 ({@code GET /api/v1/jobs}). */
-    public ApiResponse list(ApiRequest request, QueryCaller caller) {
+    /** 작업 목록 ({@code GET /api/v1/jobs}). 요청한 사람이 만든 작업만이다. 질의 값이 틀리면 400이다. */
+    public ApiResponse list(ApiRequest request, QueryCaller caller, JobActor requester) {
         Optional<String> kind = first(request, "kind");
-        List<JobState> states = request.queryParameters().getOrDefault("state", List.of()).stream()
-                .map(JobState::of)
-                .toList();
-        int limit = first(request, "limit").map(Integer::parseInt).orElse(100);
-        List<Job> found = jobs.list(caller.tenantId(), kind, states, limit);
+        if (kind.isPresent() && !Job.isKind(kind.get())) {
+            return badRequest("kind가 <도메인>.<동작> 형식이 아니다", caller.requestId());
+        }
+        List<JobState> states = new java.util.ArrayList<>();
+        for (String state : request.queryParameters().getOrDefault("state", List.of())) {
+            Optional<JobState> parsed = state(state);
+            if (parsed.isEmpty()) {
+                return badRequest("state는 pending·running·succeeded·partially_succeeded·failed·cancelled 중 하나다",
+                        caller.requestId());
+            }
+            states.add(parsed.get());
+        }
+        Optional<String> limitText = first(request, "limit");
+        int limit = 100;
+        if (limitText.isPresent()) {
+            try {
+                limit = Integer.parseInt(limitText.get());
+            } catch (NumberFormatException e) {
+                limit = 0;
+            }
+            if (limit < 1 || limit > 1000) {
+                return badRequest("limit은 1~1000의 정수다", caller.requestId());
+            }
+        }
+        List<Job> found = jobs.listOwned(caller.tenantId(), requester.id(), kind, states, limit);
 
         StringBuilder json = new StringBuilder(256).append("{\"jobs\":[");
         for (int i = 0; i < found.size(); i++) {
@@ -218,11 +247,17 @@ public final class ExportEndpoints {
         return ApiResponse.json(json.toString(), caller.requestId());
     }
 
-    /** 작업 취소 ({@code DELETE /api/v1/jobs/{jobId}}). */
-    public ApiResponse cancel(String jobId, QueryCaller caller) {
-        Optional<Job> cancelled = jobs.cancel(caller.tenantId(), jobId);
+    /**
+     * 작업 취소 ({@code DELETE /api/v1/jobs/{jobId}}). 만든 사람만 취소한다 — 남의 작업·시스템 작업은 404다.
+     * 감사에는 취소한 사람이 남는다.
+     */
+    public ApiResponse cancel(String jobId, QueryCaller caller, JobActor requester) {
+        if (jobs.getOwned(caller.tenantId(), jobId, requester.id()).isEmpty()) {
+            return notFound(caller.requestId());
+        }
+        Optional<Job> cancelled = jobs.cancel(caller.tenantId(), jobId, requester);
         if (cancelled.isEmpty()) {
-            // 없거나 이미 끝났다. 둘을 가르려면 한 번 더 읽어야 한다 — 끝난 작업에 취소는 409다.
+            // 그 사이 끝났다(주인은 바뀌지 않는다). 끝난 작업에 취소는 409다.
             if (jobs.get(caller.tenantId(), jobId).isPresent()) {
                 return ApiResponse.problem(Problems.of("urn:problem:platform.job.already-finished",
                         "이미 끝난 작업은 취소할 수 없다", caller.requestId()));
@@ -238,8 +273,10 @@ public final class ExportEndpoints {
      *
      * <p>{@code partially_succeeded}여도 받을 수 있다 — 1 GiB까지는 제대로 된 파일이다.
      */
-    public ApiResponse download(String jobId, QueryCaller caller) {
-        Optional<Job> found = jobs.get(caller.tenantId(), jobId);
+    public ApiResponse download(String jobId, QueryCaller caller, JobActor requester) {
+        // 내보내기 작업만 받는다 — 다른 종류의 작업 ID로 이 경로를 부르면 없는 것과 같다.
+        Optional<Job> found = jobs.getOwned(caller.tenantId(), jobId, requester.id())
+                .filter(job -> ExportJobHandler.KIND.equals(job.kind()));
         if (found.isEmpty()) {
             return notFound(caller.requestId());
         }
@@ -297,6 +334,19 @@ public final class ExportEndpoints {
     private static Optional<String> first(ApiRequest request, String name) {
         List<String> values = request.queryParameters().get(name);
         return values == null || values.isEmpty() ? Optional.empty() : Optional.of(values.get(0));
+    }
+
+    private static ApiResponse badRequest(String detail, String requestId) {
+        return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST, detail,
+                requestId));
+    }
+
+    private static Optional<JobState> state(String wire) {
+        try {
+            return Optional.of(JobState.of(wire));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
     }
 
     private static ApiResponse notFound(String requestId) {

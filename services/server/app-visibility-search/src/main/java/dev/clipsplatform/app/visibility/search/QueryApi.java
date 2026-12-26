@@ -22,6 +22,7 @@ import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.presence.DeviceTypePresence;
 import dev.clipsplatform.data.query.suggest.ValueSuggestions;
+import dev.clipsplatform.platform.job.JobActor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
@@ -215,6 +216,73 @@ public final class QueryApi {
         }
     }
 
+    /** 이 경로가 내보내기·작업인가 — 바인딩이 주체를 붙여 {@link #jobs}로 넘긴다. */
+    public static boolean handlesJobs(String path) {
+        return ExportEndpoints.handles(path);
+    }
+
+    /**
+     * 내보내기·작업 요청(SS-R17, jobs.yaml). 작업은 만든 사람에게만 보이므로 사람이 필요해 {@link #handle}과 따로 둔다 —
+     * 테넌트는 여전히 {@link RequestIdentity}에서만 온다. 예외를 밖으로 내지 않는다.
+     *
+     * @param requester 세션의 주체에서 만든 요청자(바인딩이 만든다, 본문에서 받지 않는다)
+     */
+    public ApiResponse jobs(ApiRequest request, JobActor requester) {
+        String requestId = RequestIds.of(request);
+        if (export.get() == null) {
+            // PostgreSQL이 없어 작업 저장소를 못 만들었다. 수신 설정 API와 같은 방식으로 알린다.
+            return ApiResponse.problem(Problems.of(ProblemTypes.SERVICE_UNAVAILABLE,
+                    "내보내기를 쓸 수 없다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다", requestId));
+        }
+        try {
+            return jobRoute(request, identity.callerOf(request, requestId), requester)
+                    .orElseGet(() -> ApiResponse.problem(Problems.of(ProblemTypes.NOT_FOUND, "그런 엔드포인트가 없다",
+                            requestId)));
+        } catch (RuntimeException e) {
+            // 예상하지 못한 실패다. 원인을 응답에 담지 않는다(handle과 같다).
+            return ApiResponse.problem(unexpected(requestId));
+        }
+    }
+
+    private Optional<ApiResponse> jobRoute(ApiRequest request, QueryCaller caller,
+            JobActor requester) {
+        String path = request.path();
+        ExportEndpoints endpoints = exportEndpoints();
+        ApiResponse noId = ApiResponse.problem(Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", caller.requestId()));
+        switch (request.method()) {
+            case "POST":
+                if (ExportEndpoints.EXPORT_PATH.equals(path)) {
+                    return Optional.of(endpoints.create(request, caller, requester));
+                }
+                if (ExportEndpoints.ESTIMATE_PATH.equals(path)) {
+                    return Optional.of(endpoints.estimate(request, caller));
+                }
+                return Optional.empty();
+            case "GET":
+                if (ExportEndpoints.JOBS_PATH.equals(path)) {
+                    return Optional.of(endpoints.list(request, caller, requester));
+                }
+                if (ExportEndpoints.isDownload(path)) {
+                    return Optional.of(ExportEndpoints.jobIdOf(path)
+                            .map(id -> endpoints.download(id, caller, requester)).orElse(noId));
+                }
+                if (path.startsWith(ExportEndpoints.JOB_PREFIX)) {
+                    return Optional.of(ExportEndpoints.jobIdOf(path)
+                            .map(id -> endpoints.job(id, caller, requester)).orElse(noId));
+                }
+                return Optional.empty();
+            case "DELETE":
+                // 작업 취소(ADR-0007 §결정 4). DELETE를 쓰는 유일한 자리다.
+                if (path.startsWith(ExportEndpoints.JOB_PREFIX)) {
+                    return Optional.of(ExportEndpoints.jobIdOf(path)
+                            .map(id -> endpoints.cancel(id, caller, requester)).orElse(noId));
+                }
+                return Optional.empty();
+            default:
+                return Optional.empty();
+        }
+    }
+
     private ExportEndpoints exportEndpoints() {
         ExportEndpoints endpoints = export.get();
         if (endpoints == null) {
@@ -331,14 +399,9 @@ public final class QueryApi {
     private void route(ApiRequest request, String requestId, StreamingResponse response)
             throws QueryException, IOException {
         QueryCaller caller = identity.callerOf(request, requestId);
-        if (ExportEndpoints.handles(request.path()) && export.get() == null) {
-            // PostgreSQL이 없어 작업 저장소를 못 만들었다. 수신 설정 API와 같은 방식으로 알린다.
-            response.complete(ApiResponse.problem(Problems.of(ProblemTypes.SERVICE_UNAVAILABLE,
-                    "내보내기를 쓸 수 없다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다", requestId)));
-            return;
-        }
-        if (SavedSearchEndpoints.handles(request.path())) {
-            // 사람이 필요한 경로다. 바인딩은 savedSearches(request, actor)로 넘긴다 — 여기 오면 사람 없이 들어온 것이라 받지 않는다.
+        if (SavedSearchEndpoints.handles(request.path()) || ExportEndpoints.handles(request.path())) {
+            // 사람이 필요한 경로다. 바인딩은 savedSearches(request, actor)·jobs(request, requester)로 넘긴다 — 여기 오면 사람 없이
+            // 들어온 것이라 받지 않는다(작업 주인을 가를 수 없다).
             response.complete(ApiResponse.problem(Problems.of(ProblemTypes.NOT_FOUND,
                     "그런 엔드포인트가 없다", requestId)));
             return;
@@ -347,12 +410,6 @@ public final class QueryApi {
             switch (request.path()) {
                 case SEARCH_PATH:
                     search(request, caller, response);
-                    return;
-                case ExportEndpoints.EXPORT_PATH:
-                    response.complete(exportEndpoints().create(request, caller));
-                    return;
-                case ExportEndpoints.ESTIMATE_PATH:
-                    response.complete(exportEndpoints().estimate(request, caller));
                     return;
                 case STATS_PATH:
                     response.complete(stats(request, caller));
@@ -376,29 +433,10 @@ public final class QueryApi {
                 response.complete(found.get());
                 return;
             }
-        } else if ("DELETE".equals(request.method())) {
-            // 작업 취소(ADR-0007 §결정 4). DELETE를 쓰는 유일한 자리다.
-            Optional<ApiResponse> cancelled = cancelJob(request, caller);
-            if (cancelled.isPresent()) {
-                response.complete(cancelled.get());
-                return;
-            }
         }
         // 405를 쓰지 않는 이유: 문제 유형 등록부(spec/openapi/common.yaml §1)에 그 유형이 없다.
         response.complete(ApiResponse.problem(
                 Problems.of(ProblemTypes.NOT_FOUND, "그런 엔드포인트가 없다", requestId)));
-    }
-
-    /** 작업 취소. 취소 경로가 아니면 빈 값. */
-    private Optional<ApiResponse> cancelJob(ApiRequest request, QueryCaller caller) {
-        String path = request.path();
-        if (!path.startsWith(ExportEndpoints.JOB_PREFIX)) {
-            return Optional.empty();
-        }
-        return Optional.of(ExportEndpoints.jobIdOf(path)
-                .map(id -> exportEndpoints().cancel(id, caller))
-                .orElseGet(() -> ApiResponse.problem(
-                        Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", caller.requestId()))));
     }
 
     /** GET 엔드포인트. 경로가 GET 엔드포인트가 아니면 빈 값. */
@@ -424,21 +462,6 @@ public final class QueryApi {
         if (path.startsWith(ContentEndpoints.BOARD_PREFIX)) {
             // ID 검증(ContentId 규칙)은 ContentEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.
             return Optional.of(content.board(request, path.substring(ContentEndpoints.BOARD_PREFIX.length()), caller));
-        }
-        if (ExportEndpoints.JOBS_PATH.equals(path)) {
-            return Optional.of(exportEndpoints().list(request, caller));
-        }
-        if (ExportEndpoints.isDownload(path)) {
-            return Optional.of(ExportEndpoints.jobIdOf(path)
-                    .map(id -> exportEndpoints().download(id, caller))
-                    .orElseGet(() -> ApiResponse.problem(
-                            Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", requestId))));
-        }
-        if (path.startsWith(ExportEndpoints.JOB_PREFIX)) {
-            return Optional.of(ExportEndpoints.jobIdOf(path)
-                    .map(id -> exportEndpoints().job(id, caller))
-                    .orElseGet(() -> ApiResponse.problem(
-                            Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", requestId))));
         }
         if (path.startsWith(DICTIONARY_PREFIX)) {
             // 이름 검증(DictionaryName 규칙)은 CatalogEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.
