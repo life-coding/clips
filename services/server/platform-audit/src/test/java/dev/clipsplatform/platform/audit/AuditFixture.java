@@ -15,7 +15,8 @@ import org.postgresql.ds.PGSimpleDataSource;
 
 final class AuditFixture {
 
-    static final String DATABASE = "clips_p4";
+    /** 기본은 CI의 clips_p4. 같은 PC에서 다른 흐름과 겹치지 않게 AUDIT_IT_DATABASE로 바꿀 수 있다(POSTGRES_URL과 함께 준다). */
+    static final String DATABASE = System.getenv().getOrDefault("AUDIT_IT_DATABASE", "clips_p4");
 
     private AuditFixture() {
     }

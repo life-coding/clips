@@ -27,8 +27,8 @@ import java.util.Optional;
  * <h2>왜 전달기에서 계산하나</h2>
  *
  * 쓰는 쪽(아웃박스 INSERT)에서 계산하면 트랜잭션이 동시에 여럿 돌 때 순서를 정할 수 없다 — 누가 앞인지
- * 모르는데 앞의 해시를 품을 수 없다. 전달기는 진행 행을 잠가 한 번에 하나만 돌므로 순서가 정해진다
- * ({@code AuditOutbox.lockProgress}).
+ * 모르는데 앞의 해시를 품을 수 없다. 아웃박스 순번도 커밋 순서와 다를 수 있다. 그래서 전달기가 진행 행을 잠근 채
+ * 체인 순번을 빈틈 없이 매기고 해시를 계산한다({@code AuditDeliverer}, V5).
  */
 final class HashChain {
 

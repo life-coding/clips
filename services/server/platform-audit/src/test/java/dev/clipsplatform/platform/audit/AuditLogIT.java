@@ -106,6 +106,69 @@ class AuditLogIT {
         assertEquals(List.of("e0", "e1", "e2", "e3", "e4"), written);
     }
 
+    // 커밋 순서가 아웃박스 순번과 달라도 빠뜨리지 않는다: 먼저 INSERT한 트랜잭션(작은 순번)이 늦게 커밋하는 사이에 전달기가 돌아도
+    // 그 기록이 다음 주기에 나가고, 체인 순번은 빈틈 없이 이어진다.
+    @Test
+    void lateCommitIsStillDeliveredWithGaplessChain() throws Exception {
+        List<AuditDeliverer.Chained> seen = new ArrayList<>();
+        AuditDeliverer deliverer = new AuditDeliverer(dataSource, seen::addAll);
+        try (Connection slow = dataSource.getConnection()) {
+            slow.setAutoCommit(false);
+            audit.recordInTransaction(slow, AuditFixture.read("slow", "logs:event:read"));
+            audit.record(AuditFixture.read("fast", "logs:event:read"));
+            assertEquals(1, deliverer.deliverOnce(), "커밋된 것만 보인다");
+            slow.commit();
+        }
+        assertEquals(1, deliverer.deliverOnce(), "늦게 커밋한 기록도 다음 주기에 나간다");
+        assertEquals(List.of("fast", "slow"), seen.stream().map(c -> c.event().eventId()).toList());
+        assertEquals(List.of(1L, 2L), seen.stream().map(AuditDeliverer.Chained::seq).toList(), "체인 순번은 빈틈이 없다");
+        assertEquals(seen.get(0).hash(), seen.get(1).previousHash());
+        assertEquals(0, countOutbox());
+    }
+
+    // 되돌린 트랜잭션이 아웃박스 순번을 건너뛰어도 체인 순번에는 빈칸이 없다 — 검사가 거짓 빠짐을 내지 않게.
+    @Test
+    void rolledBackSequenceLeavesNoChainGap() throws Exception {
+        audit.record(AuditFixture.read("a", "logs:event:read"));
+        try (Connection tx = dataSource.getConnection()) {
+            tx.setAutoCommit(false);
+            audit.recordInTransaction(tx, AuditFixture.read("gone", "logs:event:read"));
+            tx.rollback();
+        }
+        audit.record(AuditFixture.read("b", "logs:event:read"));
+        List<AuditDeliverer.Chained> seen = new ArrayList<>();
+        new AuditDeliverer(dataSource, seen::addAll).deliverOnce();
+        assertEquals(List.of(1L, 2L), seen.stream().map(AuditDeliverer.Chained::seq).toList());
+    }
+
+    // 본체에 쓴 뒤 확인 전에 실패하면 다시 보낸다. 그 사이 늦게 커밋한 기록이 끼어도 다시 보내는 묶음은 처음과 같은 순번·해시다 —
+    // 같은 순번에 다른 이벤트가 붙으면 무결성 검사가 변조로 본다.
+    @Test
+    void retryResendsTheSameAssignmentEvenIfAnEarlierRowCommitsMeanwhile() throws Exception {
+        List<AuditDeliverer.Chained> seen = new ArrayList<>();
+        boolean[] fail = {true};
+        AuditDeliverer deliverer = new AuditDeliverer(dataSource, events -> {
+            seen.addAll(events);
+            if (fail[0]) {
+                throw new IllegalStateException("넣은 뒤 응답을 잃었다");
+            }
+        });
+        try (Connection slow = dataSource.getConnection()) {
+            slow.setAutoCommit(false);
+            audit.recordInTransaction(slow, AuditFixture.read("slow", "logs:event:read"));
+            audit.record(AuditFixture.read("fast", "logs:event:read"));
+            assertEquals(0, deliverer.deliverOnce());
+            slow.commit();
+        }
+        fail[0] = false;
+        assertEquals(1, deliverer.deliverOnce(), "배정된 묶음을 먼저 다시 보낸다");
+        assertEquals(1, deliverer.deliverOnce());
+        assertEquals(List.of("fast", "fast", "slow"), seen.stream().map(c -> c.event().eventId()).toList());
+        assertEquals(seen.get(0), seen.get(1), "다시 보낸 것은 처음과 같은 순번·해시다");
+        assertEquals(2L, seen.get(2).seq());
+        assertEquals(seen.get(1).hash(), seen.get(2).previousHash());
+    }
+
     // 본체 쓰기가 실패하면 진행 위치를 적지 않고 다음에 다시 보낸다 — 유실보다 중복을 고른다.
     @Test
     void retriesWhenTheSinkFails() {

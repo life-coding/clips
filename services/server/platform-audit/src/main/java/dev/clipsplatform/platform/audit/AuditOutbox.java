@@ -33,7 +33,7 @@ final class AuditOutbox {
      *
      * <p>같은 {@code event_id}를 두 번 넣으면 유니크 제약이 막는다 — 재시도로 같은 이벤트가 두 번 남지 않는다.
      *
-     * @return 매긴 순번. 해시체인의 순서다
+     * @return 아웃박스 순번(읽는 순서). 체인 순번은 전달기가 따로 매긴다(V5) — 커밋 순서가 이 순번과 다를 수 있어서다
      */
     static long append(Connection tx, AuditEvent event) throws SQLException {
         String sql = "INSERT INTO platform.audit_outbox (event_id, occurred_at, tenant_id, site_id, actor_type,"
@@ -74,15 +74,15 @@ final class AuditOutbox {
     }
 
     /**
-     * 아직 안 보낸 것을 순서대로 읽는다.
+     * 아직 체인 순번을 받지 않은 것을 읽는 순서(아웃박스 seq)대로 읽는다.
      *
-     * <p><b>순서가 중요하다</b> — 해시체인이 순번 순으로 이어진다. 건너뛰면 체인이 끊긴다.
+     * <p>진행 위치로 거르지 않는다 — 전달한 행은 지우므로 남은 것이 곧 안 보낸 것이다. seq로 거르면 늦게 커밋한 작은 seq를
+     * 영영 놓친다(커밋 순서는 seq 순서와 다를 수 있다).
      */
-    static List<Pending> unsent(Connection tx, long afterSeq, int limit) throws SQLException {
-        String sql = "SELECT " + COLUMNS + " FROM platform.audit_outbox WHERE seq > ? ORDER BY seq LIMIT ?";
+    static List<Pending> unassigned(Connection tx, int limit) throws SQLException {
+        String sql = "SELECT " + COLUMNS + " FROM platform.audit_outbox WHERE chain_seq IS NULL ORDER BY seq LIMIT ?";
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
-            statement.setLong(1, afterSeq);
-            statement.setInt(2, limit);
+            statement.setInt(1, limit);
             List<Pending> pending = new ArrayList<>();
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
@@ -90,6 +90,38 @@ final class AuditOutbox {
                 }
             }
             return pending;
+        }
+    }
+
+    /**
+     * 체인 순번을 받았지만 본체에 넣었다고 적지 못한 것(체인 순번 순). 다시 보낼 때 같은 순번·같은 해시가 나가야 한다.
+     */
+    static List<AuditDeliverer.Chained> assigned(Connection tx) throws SQLException {
+        String sql = "SELECT " + COLUMNS + ", chain_seq, prev_hash, hash FROM platform.audit_outbox"
+                + " WHERE chain_seq IS NOT NULL ORDER BY chain_seq";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            List<AuditDeliverer.Chained> chained = new ArrayList<>();
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    Pending pending = read(rows);
+                    chained.add(new AuditDeliverer.Chained(rows.getLong("chain_seq"), pending.event(),
+                            rows.getString("hash"), rows.getString("prev_hash")));
+                }
+            }
+            return chained;
+        }
+    }
+
+    /** 아웃박스 행 하나에 체인 순번과 해시를 적는다. 이미 받은 행이면 바꾸지 않는다(0을 돌려준다). */
+    static int assign(Connection tx, long outboxSeq, AuditDeliverer.Chained chained) throws SQLException {
+        String sql = "UPDATE platform.audit_outbox SET chain_seq = ?, prev_hash = ?, hash = ?"
+                + " WHERE seq = ? AND chain_seq IS NULL";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setLong(1, chained.seq());
+            statement.setString(2, chained.previousHash());
+            statement.setString(3, chained.hash());
+            statement.setLong(4, outboxSeq);
+            return statement.executeUpdate();
         }
     }
 
@@ -129,21 +161,20 @@ final class AuditOutbox {
      *
      * <p>본체는 ClickHouse에 있다. 여기 남겨 두면 PostgreSQL이 커져 §2의 "작게 유지"를 깬다.
      *
+     * @param throughChainSeq 이 체인 순번까지 본체에 넣었다
      * @return 지운 개수
      */
-    static int deleteDelivered(Connection tx, long throughSeq) throws SQLException {
+    static int deleteDelivered(Connection tx, long throughChainSeq) throws SQLException {
         try (PreparedStatement statement =
-                tx.prepareStatement("DELETE FROM platform.audit_outbox WHERE seq <= ?")) {
-            statement.setLong(1, throughSeq);
+                tx.prepareStatement("DELETE FROM platform.audit_outbox WHERE chain_seq <= ?")) {
+            statement.setLong(1, throughChainSeq);
             return statement.executeUpdate();
         }
     }
 
-    /** 아직 안 보낸 개수. 적체 감시용이다 — 전달이 멈추면 이 값이 는다. */
-    static long backlog(Connection tx, long deliveredSeq) throws SQLException {
-        try (PreparedStatement statement =
-                tx.prepareStatement("SELECT count(*) FROM platform.audit_outbox WHERE seq > ?")) {
-            statement.setLong(1, deliveredSeq);
+    /** 아직 안 보낸 개수. 적체 감시용이다 — 전달이 멈추면 이 값이 는다. 전달한 행은 지우므로 남은 행 수다. */
+    static long backlog(Connection tx) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement("SELECT count(*) FROM platform.audit_outbox")) {
             try (ResultSet rows = statement.executeQuery()) {
                 return rows.next() ? rows.getLong(1) : 0L;
             }
@@ -165,7 +196,7 @@ final class AuditOutbox {
         }
     }
 
-    /** 아웃박스 행 하나. */
+    /** 아웃박스 행 하나. {@code seq}는 아웃박스 순번(읽는 순서)이다. */
     record Pending(long seq, AuditEvent event) {
     }
 
