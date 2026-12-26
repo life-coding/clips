@@ -141,6 +141,7 @@ type counters struct {
 	byDevice      map[uint32]uint64
 	failed        uint64
 	partial       uint64
+	timeRange     uint64 // 발생 시각이 범위를 벗어나 수신 시각으로 바꾼 줄
 	rejects       [16]uint64
 	moduleTouched bool
 }
@@ -183,6 +184,9 @@ func (c *counters) observe(oc *parse.Outcome, deviceType uint32) {
 		c.byModule[oc.Module.Index]++
 		c.moduleTouched = true
 	}
+	if oc.EventTimeOutOfRange {
+		c.timeRange++
+	}
 	if oc.Flags&parse.FlagParsePartial != 0 {
 		c.partial++
 		if oc.Module != nil {
@@ -217,6 +221,7 @@ func (c *counters) flush(m *metrics.Registry, cat *catalog.Catalog) {
 	}
 	add(&m.ParseFailed, &c.failed)
 	add(&m.ParsePartial, &c.partial)
+	add(&m.EventTimeOutOfRange, &c.timeRange)
 	for i := range c.rejects {
 		add(&m.Rejects[i], &c.rejects[i])
 	}

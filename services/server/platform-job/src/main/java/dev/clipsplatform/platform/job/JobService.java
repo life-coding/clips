@@ -98,7 +98,7 @@ public final class JobService {
                 Job job = JobStore.find(tx, request.tenantId(), id)
                         .orElseThrow(() -> new JobStorageException("방금 만든 작업을 읽지 못했다: " + id));
                 // 같은 트랜잭션에서 감사를 남긴다 — 커밋되면 둘 다 남고, 되돌리면 둘 다 없다(ADR-0006 §결정 3).
-                audit.record(tx, JobAuditSink.Event.CREATED, job, actor);
+                audit.recordCreated(tx, job, actor, request.paramsJson());
                 tx.commit();
                 return job;
             } catch (SQLException | RuntimeException e) {

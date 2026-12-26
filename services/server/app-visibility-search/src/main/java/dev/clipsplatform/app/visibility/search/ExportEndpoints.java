@@ -64,6 +64,24 @@ public final class ExportEndpoints {
     private final ExportLimits limits;
     private final EstimateBytes estimate;
     private final ExportJobHandler.RetentionWindow retention;
+    private final DslCheck dslCheck;
+
+    /** 요청 본문에 올 수 있는 멤버(data-query.yaml {@code LogExportRequest} — additionalProperties: false). */
+    private static final java.util.Set<String> MEMBERS = java.util.Set.of("target", "format", "dsl", "ir", "time_range",
+            "engine", "include_meta_header");
+
+    /** DSL 길이 상한(data-query.yaml {@code LogExportRequest.dsl.maxLength}). */
+    static final int MAX_DSL_CHARS = 8192;
+
+    /** 만들 때 DSL을 해석해 본다 — 틀린 DSL이 작업으로 들어가 실행 중에야 실패하지 않게. */
+    @FunctionalInterface
+    public interface DslCheck {
+
+        /**
+         * @throws dev.clipsplatform.data.query.QueryException 해석할 수 없다(파싱 오류·복잡도 상한). 400으로 바뀐다
+         */
+        void check(String dsl) throws dev.clipsplatform.data.query.QueryException;
+    }
 
     /** 조건에 걸리는 바이트를 미리 어림한다. */
     @FunctionalInterface
@@ -83,12 +101,19 @@ public final class ExportEndpoints {
         this(jobs, store, limits, estimate, tenantId -> Long.MIN_VALUE);
     }
 
+    public ExportEndpoints(JobService jobs, ExportStore store, ExportLimits limits, EstimateBytes estimate,
+            ExportJobHandler.RetentionWindow retention) {
+        // DSL 검사가 없으면 실행기가 해석할 때 실패로 끝난다(작업 failed). 조립은 아래 생성자로 검사를 꽂는다.
+        this(jobs, store, limits, estimate, retention, dsl -> { });
+    }
+
     /**
      * @param retention 보관 시작 시각. 요청 기간 <b>전체</b>가 그 앞이면 작업을 만들기 전에
      *     {@code 422 logs.export.out-of-retention}으로 거절한다(SS-D15). 일부만 앞이면 핸들러가 잘라 내보낸다
      */
     public ExportEndpoints(JobService jobs, ExportStore store, ExportLimits limits, EstimateBytes estimate,
-            ExportJobHandler.RetentionWindow retention) {
+            ExportJobHandler.RetentionWindow retention, DslCheck dslCheck) {
+        this.dslCheck = java.util.Objects.requireNonNull(dslCheck, "dslCheck");
         this.jobs = java.util.Objects.requireNonNull(jobs, "jobs");
         this.store = java.util.Objects.requireNonNull(store, "store");
         this.limits = java.util.Objects.requireNonNull(limits, "limits");
@@ -117,6 +142,12 @@ public final class ExportEndpoints {
         } catch (IllegalArgumentException e) {
             return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST,
                     e.getMessage(), caller.requestId()));
+        } catch (UnsupportedTarget e) {
+            return unsupportedTarget(e, caller.requestId());
+        }
+        Optional<ApiResponse> badDsl = checkDsl(parsed, caller.requestId());
+        if (badDsl.isPresent()) {
+            return badDsl.get();
         }
 
         // 보관 기간(SS-D15). 전체가 밖이면 작업을 만들어 봐야 실패할 뿐이다 — 지금 알려 준다.
@@ -163,6 +194,12 @@ public final class ExportEndpoints {
         } catch (IllegalArgumentException e) {
             return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST,
                     e.getMessage(), caller.requestId()));
+        } catch (UnsupportedTarget e) {
+            return unsupportedTarget(e, caller.requestId());
+        }
+        Optional<ApiResponse> badDsl = checkDsl(parsed, caller.requestId());
+        if (badDsl.isPresent()) {
+            return badDsl.get();
         }
         long oldest = retention.oldestAvailableMicros(caller.tenantId());
         if (oldest != Long.MIN_VALUE && oldest >= parsed.toMicros()) {
@@ -179,6 +216,32 @@ public final class ExportEndpoints {
                 .put("range_clamped", oldest != Long.MIN_VALUE && oldest > parsed.fromMicros())
                 .build();
         return ApiResponse.json(body.toJson(), caller.requestId());
+    }
+
+    /**
+     * 내보낼 수 없는 대상. 모르는 값과 아직 실행하지 않는 값(격리분·log_raw — 실행기가 읽지 못한다)을 함께 422로 거절한다
+     * (data-query.yaml "대상"). 받아 두고 검색 레코드를 내보내면 머리줄과 내용이 어긋난다.
+     */
+    private static final class UnsupportedTarget extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        UnsupportedTarget(String message) {
+            super(message, null, false, false);
+        }
+    }
+
+    private static ApiResponse unsupportedTarget(UnsupportedTarget e, String requestId) {
+        return ApiResponse.problem(Problems.of("urn:problem:logs.export.unsupported-target", e.getMessage(), requestId));
+    }
+
+    private Optional<ApiResponse> checkDsl(ExportRequest parsed, String requestId) {
+        try {
+            dslCheck.check(parsed.dsl().orElse(""));
+            return Optional.empty();
+        } catch (dev.clipsplatform.data.query.QueryException e) {
+            // 검색과 같은 오류 본문이다(줄·열 위치 포함) — 화면이 같은 방식으로 보인다.
+            return Optional.of(ApiResponse.problem(Problems.of(e, requestId)));
+        }
     }
 
     private ApiResponse tooLarge(String requestId, long estimated) {
@@ -354,7 +417,7 @@ public final class ExportEndpoints {
                 "그런 작업이 없다", requestId));
     }
 
-    private ExportRequest readRequest(String body) {
+    private ExportRequest readRequest(String body) throws UnsupportedTarget {
         Json parsed;
         try {
             parsed = Json.parse(body);
@@ -364,19 +427,61 @@ public final class ExportEndpoints {
         if (!(parsed instanceof JsonObject object)) {
             throw new IllegalArgumentException("요청 본문이 객체가 아니다");
         }
+        for (String name : object.names()) {
+            if (!MEMBERS.contains(name)) {
+                // 모르는 멤버를 조용히 버리면 사용자가 건 조건이 빠진 채 내보낸다(additionalProperties: false).
+                throw new IllegalArgumentException("모르는 멤버: " + clip(name));
+            }
+        }
         if (object.has("dsl") && object.has("ir")) {
             // 검색과 같은 규칙이다 — 둘을 섞으면 어느 쪽을 쓸지 정할 수 없다.
             throw new IllegalArgumentException("dsl과 ir을 함께 보낼 수 없다");
         }
+        if (object.has("ir")) {
+            // 실행기는 DSL만 읽는다. 받아 두고 무시하면 조건 없이 기간 안 전부가 나간다 — 거절한다(data-query.yaml).
+            throw new IllegalArgumentException("ir은 아직 받지 않는다 — dsl을 쓴다");
+        }
+        Optional<String> dsl = text(object, "dsl");
+        if (object.has("dsl") && !(object.find("dsl").orElseThrow() instanceof JsonString)) {
+            throw new IllegalArgumentException("dsl은 문자열이다");
+        }
+        if (dsl.filter(value -> value.length() > MAX_DSL_CHARS).isPresent()) {
+            throw new IllegalArgumentException("dsl은 " + MAX_DSL_CHARS + "자까지다");
+        }
+        boolean metaHeader = true;
+        if (object.has("include_meta_header")) {
+            if (!(object.find("include_meta_header").orElseThrow() instanceof dev.clipsplatform.data.query.json.JsonBool
+                    flag)) {
+                throw new IllegalArgumentException("include_meta_header는 true 또는 false다");
+            }
+            metaHeader = flag.value();
+        }
+        String targetText = text(object, "target").orElse("search");
+        ExportRequest.Target target;
+        try {
+            target = ExportRequest.Target.of(targetText);
+        } catch (IllegalArgumentException e) {
+            throw new UnsupportedTarget("모르는 내보내기 대상: " + clip(targetText));
+        }
+        if (target != ExportRequest.Target.SEARCH) {
+            throw new UnsupportedTarget("이 대상은 아직 내보내지 않는다: " + target.wire() + " (지금은 search만)");
+        }
         TimeWindow window = timeRange(object);
         return new ExportRequest(
-                ExportRequest.Target.of(text(object, "target").orElse("search")),
+                target,
                 ExportFormat.of(text(object, "format").orElse("raw")),
-                text(object, "dsl"),
+                dsl,
                 window.fromMicros(),
                 window.toMicros(),
                 text(object, "engine"),
-                true);
+                metaHeader);
+    }
+
+    /** 오류 문장에 넣을 입력값. 길이를 자르고 제어 문자를 지운다(적대적 입력 — docs/coding-rules.md). */
+    private static String clip(String value) {
+        String cleaned = value.codePoints().filter(cp -> !Character.isISOControl(cp))
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+        return cleaned.length() > 40 ? cleaned.substring(0, 40) + "…" : cleaned;
     }
 
     private record TimeWindow(long fromMicros, long toMicros) {

@@ -172,7 +172,7 @@ final class AccessApi {
         allowOnly(body, Set.of("login_id", PW));
         String loginId = string(body, "login_id", 1, IamService.MAX_LOGIN_ID_CHARS);
         String password = string(body, PW, 1, IamService.MAX_PASSWORD_CHARS);
-        LoginResult result = iam.login(loginId, password, sourceIp, userAgent);
+        LoginResult result = iam.login(loginId, password, sourceIp, userAgent, Optional.of(requestId));
         return switch (result.status()) {
             case SUCCESS -> sessionResponse(result.session().orElseThrow(), requestId);
             case LOCKED -> Problems.of(403, "urn:problem:platform.iam.account-locked", "계정이 잠겼다",

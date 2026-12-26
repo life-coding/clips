@@ -61,6 +61,9 @@ type Outcome struct {
 	Records int
 	// Sanitized는 값에서 지운 제어문자 수다.
 	Sanitized int
+	// EventTimeOutOfRange면 장비가 보낸 발생 시각이 수신 시각에서 너무 벗어나 수신 시각으로 바꿨다(SetEventTimeBounds,
+	// spec/journal/README.md §2.2). FLAG_PARSE_PARTIAL과 raw.<시각 칸>도 섰다.
+	EventTimeOutOfRange bool
 }
 
 // span은 칸 하나의 위치다(scan.Span). Start < 0이면 값이 없다.
@@ -96,6 +99,10 @@ type Parser struct {
 	unknownTok span
 	// eventTimeKnown은 매핑이 event_time을 채웠는가다. 0도 올바른 시각이라 값으로 가를 수 없다.
 	eventTimeKnown bool
+	// maxPastUS·maxFutureUS는 발생 시각이 수신 시각에서 벗어날 수 있는 폭(µs)이다. 0이면 그쪽은 보지 않는다.
+	// timeOutOfRange는 지금 줄의 발생 시각이 그 폭을 넘어 버렸는가다.
+	maxPastUS, maxFutureUS int64
+	timeOutOfRange         bool
 	// tz는 지금 줄의 장비 시간대다(Source.TZ).
 	tz *time.Location
 	// selected는 지금 줄에서 고른 모듈이다(실패해도 남긴다).
@@ -120,6 +127,22 @@ func New(cat *catalog.Catalog, maxRawBytes int) *Parser {
 		rowOuts:     make([]outField, 0, 2*(schemagen.ExpandMaxDims+schemagen.ExpandMaxValues)),
 		ends:        make([]int, 0, schemagen.ExpandMaxRows),
 	}
+}
+
+// SetEventTimeBounds는 믿을 수 있는 발생 시각의 폭을 정한다: 수신 시각보다 maxPast 넘게 이전이거나 maxFuture 넘게 이후인
+// 발생 시각은 장비 시계가 틀린 것으로 보고 수신 시각으로 바꾼다(spec/journal/README.md §2.2). 0이면 그쪽은 보지 않는다 —
+// New의 기본값은 둘 다 0이다(골든 시험의 옛 시각 표본을 그대로 읽게).
+//
+// 왜 바꾸나: 저장소는 발생 시각으로 날짜 파티션과 보관 기간(TTL)을 정한다. 1970년·먼 미래로 찍힌 로그는 받자마자 지워지거나
+// 엉뚱한 파티션을 늘리고 검색 기간에 걸리지 않는다.
+func (p *Parser) SetEventTimeBounds(maxPast, maxFuture time.Duration) {
+	p.maxPastUS, p.maxFutureUS = maxPast.Microseconds(), maxFuture.Microseconds()
+}
+
+// eventTimeOutOfRange는 발생 시각 us가 수신 시각 recv에서 SetEventTimeBounds의 폭을 넘는가다. 뺄셈을 하지 않고 경계와
+// 견준다(적대적 입력의 극단 값으로 넘치지 않게 — 경계 계산은 수신 시각과 설정 값이라 넘치지 않는다).
+func (p *Parser) eventTimeOutOfRange(us, recv int64) bool {
+	return (p.maxPastUS > 0 && us < recv-p.maxPastUS) || (p.maxFutureUS > 0 && us > recv+p.maxFutureUS)
 }
 
 // RecordEnds는 마지막 AppendRecord가 dst에 붙인 레코드마다의 끝 위치다(돌려준 dst 기준, Outcome.Records개). 첫 레코드는
@@ -161,6 +184,7 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	p.partial = false
 	p.sanitized = 0
 	p.eventTimeKnown = false
+	p.timeOutOfRange = false
 	p.unknownTok = absent
 	p.tz = src.TZ
 	p.selected = nil
@@ -196,7 +220,7 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 		raw = raw[:p.maxRawBytes]
 		rawFlags = FlagRawTruncated
 	}
-	out.EventTimeUS = h.eventTimeUS
+	out.EventTimeUS, out.EventTimeOutOfRange = h.eventTimeUS, p.timeOutOfRange
 	if out.Module != nil && out.Module.Expand != nil {
 		dst, out.Records, out.Flags = p.appendExpanded(dst, &h, raw, rawFlags, out.Module.Expand)
 		return dst, out
