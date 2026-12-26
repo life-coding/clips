@@ -134,7 +134,31 @@ final class OffsetStore {
      * 아직 완성되지 않은 것이므로 무시한다.
      */
     List<String> listConsumers() throws IOException {
-        Path dir = layout.consumersDir();
+        return listOffsetNames(layout.consumersDir());
+    }
+
+    /**
+     * spill 쪽 소비자 위치 사본(§9.1)이 있는 소비자 이름들. spill이 없으면(durable 모드) 비어 있다. 이름 규칙은
+     * {@link #listConsumers}와 같다.
+     */
+    List<String> listConsumerCopies() throws IOException {
+        Path any = layout.spillOffsetPath(JournalNames.CONSUMER_STORE);
+        if (any == null) {
+            return new ArrayList<>();
+        }
+        return listOffsetNames(DurableFiles.parentOf(any));
+    }
+
+    /** spill 쪽 소비자 위치 사본을 읽는다. 없거나 spill이 없으면 빈 값이다. */
+    Optional<ConsumerOffset> readConsumerCopy(String consumer) throws IOException {
+        Path path = layout.spillOffsetPath(consumer);
+        if (path == null || !Files.isRegularFile(path)) {
+            return Optional.empty();
+        }
+        return Optional.of(ConsumerOffset.read(Files.readAllBytes(path)));
+    }
+
+    private static List<String> listOffsetNames(Path dir) throws IOException {
         List<String> names = new ArrayList<>();
         if (!Files.isDirectory(dir)) {
             return names;
