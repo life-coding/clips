@@ -1319,5 +1319,38 @@ export const IR_EXAMPLES: readonly IrExample[] = [
         "limit": 10
       }
     }
+  },
+  {
+    "id": "q29-daily-blocked-local-days",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q29-daily-blocked-local-days.json",
+    "comment": "FX12 시계열 시간대 — 보고서의 주간 일별 차단 건수. 기간은 Asia/Seoul 달력 한 주([12-20 00:00, 12-27 00:00) KST)이고, 버킷이 그 시간대 자정(15:00Z)에서 시작한다(README §3.8 3.8a). time_zone이 없으면 버킷이 00:00Z(09:00 KST)에서 잘려 양 끝 막대가 반쪽이 된다",
+    "querySetId": "Q29",
+    "ir": {
+      "$comment": "FX12 시계열 시간대 — 보고서의 주간 일별 차단 건수. 기간은 Asia/Seoul 달력 한 주([12-20 00:00, 12-27 00:00) KST)이고, 버킷이 그 시간대 자정(15:00Z)에서 시작한다(README §3.8 3.8a). time_zone이 없으면 버킷이 00:00Z(09:00 KST)에서 잘려 양 끝 막대가 반쪽이 된다",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-19T15:00:00Z",
+        "to": "2026-12-26T15:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "action",
+        "value": {
+          "type": "string",
+          "value": "deny"
+        }
+      },
+      "aggregation": {
+        "kind": "time_series",
+        "interval": "1d",
+        "time_zone": "Asia/Seoul",
+        "metrics": [
+          {
+            "op": "count"
+          }
+        ]
+      }
+    }
   }
 ] as const;

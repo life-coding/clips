@@ -258,6 +258,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 기간 알람 요약 — 발생·해결·기간 끝 미처리 건수, 평균 처리 시간 (FX12)
+         * @description 보안 요약 보고서의 "기간 알람 요약"(docs/spec/report.md RP-G1, 콘텐츠 원천 `alert_summary` — spec/content/README.md §4.36).
+         *     목록(`listAlerts`)이 "지금 열린 알람"을 보여 준다면, 이것은 **고른 기간 `[from, to)`에 무슨 일이 있었나**를 센다.
+         *     화면(Report)과 server 보고서(PDF·Excel)가 같은 경로를 불러 같은 숫자를 낸다(RP-R12).
+         *
+         *     | 칸 | 뜻 (알람 행의 지금 값으로 센다) |
+         *     |---|---|
+         *     | `raised` | 기간에 **새로 생긴** 알람 — `first_at ∈ [from, to)`. 해결 뒤 억제 창 안에서 다시 울려 같은 알람이 다시 열린 것(`reopen_count`)은 새로 세지 않는다 |
+         *     | `resolved` | 기간에 **해결된** 알람 — `resolved_at ∈ [from, to)`(사람 해결·자동 해소 모두). 그 뒤 다시 열려 지금 열린 알람은 들지 않는다 |
+         *     | `open_at_end` | **기간 끝에 남은** 알람 — `first_at < to`이고 지금 열려 있거나 `to` 뒤에 해결됐다. 기간 끝 전에 해결됐다가 `to` 뒤에 다시 열린 알람도 여기 든다(해결 이력을 행 하나로 다 담지 않아 근사다 — 지난 기간 보고서에서만 생긴다) |
+         *     | `mean_resolve_seconds` | `resolved`에 든 알람의 평균(`resolved_at − first_at`, 초). 해결된 알람이 없으면 `null`(0이 아니다) |
+         *
+         *     테넌트는 사용자의 권한 범위로 server가 거른다(목록과 같다). 유지보수 창 안 알람도 센다(목록과 같다).
+         *
+         */
+        get: operations["summarizeAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/maintenance-windows": {
         parameters: {
             query?: never;
@@ -581,7 +613,7 @@ export interface components {
             notifications: components["schemas"]["NotificationRecord"][];
         };
         /**
-         * 알람 엔진이 살아 있나 (R4-6 — 알람 경로 자체의 멈춤을 화면에)
+         * 알람 엔진이 살아 있나 (알람 경로 자체의 멈춤을 화면에)
          * @description server의 장애 판정 평가기(1초 주기, §4.4.1 — realtime 지연·수신 적체·통지 실패도 여기서 판정한다)가 **마지막으로 끝까지 돈** 시각이다. 판정 결과를
          *     PostgreSQL에 넘기지 못한 회차는 끝까지 돈 것으로 치지 않는다. 화면은 알람 목록 머리에 "마지막 판정 n초 전"을 보이고, `stale`이면 경고 색으로
          *     "알람 판정이 멈췄다 — 새 알람이 나지 않을 수 있다"를 보인다("알람이 없어 평온하다"로 읽지 않게). server 자신이 멈추면 이 API도 답하지 않으므로
@@ -658,7 +690,7 @@ export interface components {
             tenant_id: number;
             updated_at: components["schemas"]["Timestamp"];
         };
-        /** @description 알람 ID. 불투명 문자열. */
+        /** @description 알람 ID. 불투명 문자열. `summary`는 기간 요약 경로(`summarizeAlerts`, FX12)라 알람 ID가 되지 않는다(server는 22자 무작위 ID를 만든다). */
         AlertId: string;
         AlertListResponse: {
             alerts: components["schemas"]["Alert"][];
@@ -711,6 +743,31 @@ export interface components {
              */
             schema_version: 1;
             sent_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * 기간 알람 요약 (FX12)
+         * @description `summarizeAlerts`의 응답. 칸의 뜻은 그 경로 설명의 표다. 콘텐츠 원천 `alert_summary`의 결과 칸 이름이 이 속성 이름이다(spec/content/README.md §4.36).
+         */
+        AlertPeriodSummary: {
+            from: components["schemas"]["Timestamp"];
+            /** @description 기간에 해결된 알람의 평균 처리 시간(발생 → 해결, 초). 해결된 알람이 없으면 null */
+            mean_resolve_seconds: number | null;
+            /**
+             * Format: int64
+             * @description 기간 끝에 남은(해결되지 않은) 알람 수
+             */
+            open_at_end: number;
+            /**
+             * Format: int64
+             * @description 기간에 새로 생긴 알람 수
+             */
+            raised: number;
+            /**
+             * Format: int64
+             * @description 기간에 해결된 알람 수
+             */
+            resolved: number;
+            to: components["schemas"]["Timestamp"];
         };
         AlertResolution: {
             at: components["schemas"]["Timestamp"];
@@ -2098,6 +2155,46 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    summarizeAlerts: {
+        parameters: {
+            query: {
+                /** @description 목록(`listAlerts`)의 같은 인자와 같은 뜻이다(FC1 — 룰 `applies_to`로 고른다, `"*"` 룰의 알람은 들지 않는다).
+                 *     보고서의 장비 유형 탭 보드가 보드의 유형 코드를 넣는다.
+                 *      */
+                device_type_code?: components["schemas"]["DeviceTypeCode"][];
+                /** @description 기간 시작(포함). */
+                from: components["schemas"]["Timestamp"];
+                /** @description 룰 종류. 여러 번 줄 수 있다. 생략하면 모두. */
+                kind?: components["schemas"]["AlertRuleKind"][];
+                /** @description 기간 끝(제외). `from`보다 뒤이고, 기간은 400일 이하다(넘으면 400). */
+                to: components["schemas"]["Timestamp"];
+            };
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 기간 알람 요약 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertPeriodSummary"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listMaintenanceWindows: {

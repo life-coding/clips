@@ -95,13 +95,17 @@
 
     "TimeSeries": {
       "title": "시계열",
-      "description": "Q8(30일 일별 차단 건수, 1일 5분 단위 추이).\n버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다. **비어 있는 버킷은 돌려주지 않는다**(채우기는 호출자 몫).",
+      "description": "Q8(30일 일별 차단 건수, 1일 5분 단위 추이).\n버킷 경계는 `time_zone`이 없으면 UTC 기준으로 interval에 맞춰 내림하고(옛 뜻 그대로), 있으면 그 시간대의 자정부터 interval씩 자른다(README §3.8 3.8a). **비어 있는 버킷은 돌려주지 않는다**(채우기는 호출자 몫).",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "interval", "metrics"],
       "properties": {
         "kind": { "const": "time_series" },
         "interval": { "$ref": "common.schema.json#/$defs/Interval" },
+        "time_zone": {
+          "description": "FX12: 버킷 원점의 시간대. 생략하면 지금과 같다(UTC 내림, 3.8). 주면 버킷이 그 시간대의 자정에서 시작한다 — 보고서의 1일·6시간 막대가 달력 하루와 맞는다. 이때 `s`·`m`·`h` 간격은 하루(86400초)를 나눠떨어뜨려야 한다(4.21).",
+          "$ref": "common.schema.json#/$defs/TimeZone"
+        },
         "metrics": { "$ref": "#/$defs/MetricList" },
         "group_by": {
           "description": "계열을 나누는 차원. 생략하면 계열이 하나다.",
