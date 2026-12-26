@@ -62,9 +62,20 @@ type StreamWriter struct {
 	// 끼어들면 AppendBatch의 offset이 연속이 아니게 된다. commit·지표·보관은 이것을 잡지 않으므로 막히지 않는다.
 	appendMu sync.Mutex
 
+	// retentionMu는 주기 보관(RunRetention)끼리, 그리고 Close와 줄 세운다. 잠금 순서는 retentionMu → mu다. 주기 보관은
+	// spill 복사 동안 mu를 놓으므로(spillSegmentUnlocked) 두 보관이 같은 세그먼트를 같이 옮기거나, Close가 writer 잠금을
+	// 푼 뒤에 옮기기를 마치지 않게 한다. append 경로(ensureSpaceLocked)는 이것을 잡지 않는다.
+	retentionMu sync.Mutex
+
 	// mu가 아래 전부를 보호한다. 보관 고루틴과 호출자 고루틴이 같이 들어온다.
 	mu     sync.Mutex
 	closed bool
+
+	// spilling·spillingBase는 주기 보관이 mu를 놓고 복사 중인 세그먼트다. spillCancelled는 그 사이 그 세그먼트가
+	// 지워졌다는 뜻이다(append 경로의 보관·보류 해제가 지웠다) — 복사본을 공개하지 않고 버린다.
+	spilling       bool
+	spillingBase   uint64
+	spillCancelled bool
 
 	seg   *segmentFile
 	index *indexWriter
@@ -182,13 +193,13 @@ func OpenWriter(cfg Config) (w *StreamWriter, err error) {
 
 	logger := cfg.Logger.With("stream", cfg.Stream)
 	w = &StreamWriter{
-		lock:       lock,
-		cfg:        cfg,
-		lay:        lay,
-		offsets:    offsetStore{lay: lay},
-		log:        logger,
-		warner:     slogWarner{log: logger},
-		summaries:  make(map[uint64]segmentSummary),
+		lock:        lock,
+		cfg:         cfg,
+		lay:         lay,
+		offsets:     offsetStore{lay: lay},
+		log:         logger,
+		warner:      slogWarner{log: logger},
+		summaries:   make(map[uint64]segmentSummary),
 		stopCh:      make(chan struct{}),
 		doneCh:      make(chan struct{}),
 		flushDoneCh: make(chan struct{}),
@@ -857,6 +868,11 @@ func (w *StreamWriter) Close() error {
 	close(w.stopCh)
 	<-w.doneCh
 	<-w.flushDoneCh
+
+	// 다른 고루틴의 RunRetention이 mu를 놓고 spill 복사 중이면 끝나기를 기다린다. 파일을 닫고 writer 잠금을 푼 뒤에
+	// 옮기기를 마치면 다음 writer와 겹친다.
+	w.retentionMu.Lock()
+	defer w.retentionMu.Unlock()
 
 	w.mu.Lock()
 	defer w.mu.Unlock()

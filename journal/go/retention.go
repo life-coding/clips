@@ -102,11 +102,19 @@ type RetentionReport struct {
 // "지금 돌려라"가 필요할 때 직접 부를 수 있다.
 //
 // 여러 고루틴에서 동시에 불러도 안전하다(writer의 잠금을 쓴다).
+//
+// spill은 세그먼트를 복사·fdatasync하는 동안 writer 잠금을 놓는다(spillSegmentUnlocked). 세그먼트 하나가 수 초 걸려도
+// Append·Commit이 그동안 막히지 않는다.
 func (w *StreamWriter) RunRetention() (RetentionReport, error) {
+	w.retentionMu.Lock()
+	defer w.retentionMu.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return RetentionReport{}, ErrClosed
+	}
 	// 예약량 0: "지금 쓴 만큼"을 기준으로 임계값을 본다. 주기 실행은 이쪽이다.
-	return w.runRetentionLocked(0)
+	return w.runRetentionLocked(0, true)
 }
 
 // runRetentionLocked는 streams.md §3의 순서를 따른다.
@@ -120,8 +128,11 @@ func (w *StreamWriter) RunRetention() (RetentionReport, error) {
 // spill도 강제 삭제도 돌지 않아, 공간을 만들 수 있는데도 쓰기가 실패한다.
 // 주기 실행은 0을 넘겨 "지금" 기준으로 70%를 유지한다.
 //
+// unlockForCopy면 spill 복사 동안 mu를 놓는다(주기 보관). append 경로(ensureSpaceLocked)는 false다 — 쓰다 만 블록을
+// 내보내는 도중이라 mu를 놓을 수 없고, 어차피 그 append는 공간이 생겨야 진행한다.
+//
 // ensureSpaceLocked를 부르지 않는다. 그쪽이 이쪽을 부르므로 재귀가 된다.
-func (w *StreamWriter) runRetentionLocked(reserveBytes int64) (RetentionReport, error) {
+func (w *StreamWriter) runRetentionLocked(reserveBytes int64, unlockForCopy bool) (RetentionReport, error) {
 	var report RetentionReport
 
 	candidates, err := w.sealedCandidatesLocked()
@@ -144,7 +155,7 @@ func (w *StreamWriter) runRetentionLocked(reserveBytes int64) (RetentionReport, 
 
 	// 2. spill (streams.md §3.2 ①). performance 모드에서만 할 일이 있다.
 	if w.spillSpace != nil {
-		candidates, err = w.spillLocked(candidates, reserveBytes, &report)
+		candidates, err = w.spillLocked(candidates, reserveBytes, unlockForCopy, &report)
 		if err != nil {
 			return report, err
 		}
@@ -274,7 +285,10 @@ func (w *StreamWriter) normalDeletable(c retentionCandidate, committedFloor uint
 //
 // 돌려주는 슬라이스는 **아직 primary에 남아 있는** 후보다. spill된 세그먼트는
 // 디스크 쪽 후보로 바뀌므로 강제 삭제 단계에서 다시 평가된다.
-func (w *StreamWriter) spillLocked(candidates []retentionCandidate, reserveBytes int64, report *RetentionReport) ([]retentionCandidate, error) {
+//
+// 세그먼트 하나를 옮길 때마다 후보를 다시 모은다. unlockForCopy면 복사 동안 mu를 놓으므로 그 사이 append 경로의 보관이
+// 다른 세그먼트를 지우거나 옮겼을 수 있다.
+func (w *StreamWriter) spillLocked(candidates []retentionCandidate, reserveBytes int64, unlockForCopy bool, report *RetentionReport) ([]retentionCandidate, error) {
 	used, capacity, err := w.primarySpace.usage()
 	if err != nil {
 		return candidates, err
@@ -287,31 +301,37 @@ func (w *StreamWriter) spillLocked(candidates []retentionCandidate, reserveBytes
 		return candidates, nil
 	}
 
-	for i := range candidates {
-		if candidates[i].info.loc != locationPrimary {
-			continue
-		}
-		if usedRatio(used+reserveBytes, capacity) <= w.cfg.SpillLowRatio {
+	for usedRatio(used+reserveBytes, capacity) > w.cfg.SpillLowRatio {
+		c, ok := w.nextSpillCandidateLocked(candidates)
+		if !ok {
 			break
 		}
 		// spill 위치에 들어갈 자리가 없으면 옮기지 않는다. 옮기면 디스크 한도를
 		// 넘기고, 그 결과 디스크 쪽에서 강제 삭제가 돌아 더 많은 데이터를 잃는다.
 		// 자리가 없으면 아래 강제 삭제 단계가 primary에서 처리한다.
-		if room, err := w.spillHasRoomLocked(candidates[i].info.size); err != nil {
+		if room, err := w.spillHasRoomLocked(c.info.size); err != nil {
 			return candidates, err
 		} else if !room {
 			break
 		}
-		moved, err := w.spillSegmentLocked(candidates[i])
+		var moved int64
+		spilled := true
+		if unlockForCopy {
+			moved, spilled, err = w.spillSegmentUnlocked(c)
+		} else {
+			moved, err = w.spillSegmentLocked(c)
+		}
 		if err != nil {
 			return candidates, err
 		}
-		report.Spilled = append(report.Spilled, candidates[i].summary.baseOffset)
-		w.stats.spillEvents++
-		w.stats.spillBytes += uint64(moved)
-		candidates[i].info.loc = locationSpill
-		candidates[i].info.path = w.lay.segmentPath(locationSpill, candidates[i].summary.baseOffset)
-		candidates[i].info.indexPath = w.lay.indexPath(locationSpill, candidates[i].summary.baseOffset)
+		if spilled {
+			report.Spilled = append(report.Spilled, c.summary.baseOffset)
+			w.stats.spillEvents++
+			w.stats.spillBytes += uint64(moved)
+		}
+		if candidates, err = w.sealedCandidatesLocked(); err != nil {
+			return candidates, err
+		}
 
 		used, capacity, err = w.primarySpace.usage()
 		if err != nil {
@@ -324,7 +344,37 @@ func (w *StreamWriter) spillLocked(candidates []retentionCandidate, reserveBytes
 	return candidates, nil
 }
 
-// spillSegmentLocked는 세그먼트 하나를 디스크로 옮긴다.
+// nextSpillCandidateLocked는 옮길 다음 세그먼트다: primary에 있는 가장 오래된 sealed 세그먼트. 주기 보관이 mu를 놓고
+// 복사 중인 세그먼트는 건너뛴다(append 경로의 보관이 같은 임시 파일에 겹쳐 쓰지 않게).
+func (w *StreamWriter) nextSpillCandidateLocked(candidates []retentionCandidate) (retentionCandidate, bool) {
+	for _, c := range candidates {
+		if c.info.loc != locationPrimary {
+			continue
+		}
+		if w.spilling && c.summary.baseOffset == w.spillingBase {
+			continue
+		}
+		return c, true
+	}
+	return retentionCandidate{}, false
+}
+
+// spillCopyHook은 시험이 spill 복사 직전에 끼어드는 자리다(복사하는 동안 append가 막히지 않는지 본다). 운영에서는 nil이다.
+var spillCopyHook func(base uint64)
+
+// spillPaths는 세그먼트 하나를 옮길 때의 원본·대상 경로다.
+type spillPaths struct{ segSrc, segDst, idxSrc, idxDst string }
+
+func (w *StreamWriter) spillPathsFor(base uint64) spillPaths {
+	return spillPaths{
+		segSrc: w.lay.segmentPath(locationPrimary, base),
+		segDst: w.lay.segmentPath(locationSpill, base),
+		idxSrc: w.lay.indexPath(locationPrimary, base),
+		idxDst: w.lay.indexPath(locationSpill, base),
+	}
+}
+
+// spillSegmentLocked는 세그먼트 하나를 디스크로 옮긴다. mu를 쥔 채 복사한다(append 경로 전용, runRetentionLocked).
 //
 // 절차는 명세가 정한다 (segment-format.md §2.1 이동 절차):
 // 임시 이름으로 복사 → fdatasync → 최종 이름으로 rename → 원본 삭제.
@@ -334,36 +384,92 @@ func (w *StreamWriter) spillLocked(candidates []retentionCandidate, reserveBytes
 // .idx도 함께 옮긴다. 파생 파일이지만 spill 위치에서도 시간 기준 탐색이 되어야 한다.
 func (w *StreamWriter) spillSegmentLocked(c retentionCandidate) (int64, error) {
 	base := c.summary.baseOffset
-	segSrc := w.lay.segmentPath(locationPrimary, base)
-	segDst := w.lay.segmentPath(locationSpill, base)
-	idxSrc := w.lay.indexPath(locationPrimary, base)
-	idxDst := w.lay.indexPath(locationSpill, base)
-
-	moved, err := copyFileAtomic(segSrc, segDst)
+	p := w.spillPathsFor(base)
+	if spillCopyHook != nil {
+		spillCopyHook(base)
+	}
+	segTmp, moved, err := copyToTemp(p.segSrc, p.segDst)
 	if err != nil {
 		return 0, fmt.Errorf("세그먼트 %d spill 실패: %w", base, err)
 	}
-	if _, err := copyFileAtomic(idxSrc, idxDst); err != nil {
+	idxTmp, _, idxErr := copyToTemp(p.idxSrc, p.idxDst)
+	return moved, w.finishSpillLocked(base, p, segTmp, idxTmp, idxErr, moved)
+}
+
+// spillSegmentUnlocked는 spillSegmentLocked와 같은 절차인데 **복사·fdatasync 동안 mu를 놓는다**(주기 보관). 세그먼트는
+// 기본 256MiB라 HDD로 복사하는 데 수 초가 걸리고, 그동안 mu를 쥐면 모든 Append가 막혀 UDP 수신 큐가 넘친다. 공개
+// (rename)와 원본 삭제는 mu를 다시 잡고 한다.
+//
+// sealed 세그먼트는 바뀌지 않으므로 mu 없이 읽어도 된다. 그 사이 append 경로의 보관이 이 세그먼트를 지웠으면
+// (deleteSegmentLocked가 spillCancelled를 세운다) 복사본을 공개하지 않고 버린다 — 공개하면 지운 세그먼트가 spill에서
+// 되살아나 강제 삭제가 지켜야 할 "앞쪽 접두사" 규칙이 깨진다. 그때는 (0, false, nil)이다.
+func (w *StreamWriter) spillSegmentUnlocked(c retentionCandidate) (int64, bool, error) {
+	base := c.summary.baseOffset
+	p := w.spillPathsFor(base)
+	w.spilling, w.spillingBase, w.spillCancelled = true, base, false
+	w.mu.Unlock()
+
+	if spillCopyHook != nil {
+		spillCopyHook(base)
+	}
+	segTmp, moved, err := copyToTemp(p.segSrc, p.segDst)
+	idxTmp, idxErr := "", error(nil)
+	if err == nil {
+		idxTmp, _, idxErr = copyToTemp(p.idxSrc, p.idxDst)
+	}
+
+	w.mu.Lock()
+	cancelled := w.spillCancelled
+	w.spilling, w.spillCancelled = false, false
+	if cancelled {
+		removeTemp(segTmp)
+		removeTemp(idxTmp)
+		w.log.Info("옮기는 사이 세그먼트가 지워졌다. 복사본을 버린다", "base_offset", base)
+		return 0, false, nil
+	}
+	if err != nil {
+		removeTemp(idxTmp)
+		return 0, false, fmt.Errorf("세그먼트 %d spill 실패: %w", base, err)
+	}
+	if err := w.finishSpillLocked(base, p, segTmp, idxTmp, idxErr, moved); err != nil {
+		return moved, true, err
+	}
+	return moved, true, nil
+}
+
+// finishSpillLocked는 다 복사한 임시 파일을 공개하고(rename) 원본을 지운다. mu를 쥐고 부른다.
+func (w *StreamWriter) finishSpillLocked(base uint64, p spillPaths, segTmp, idxTmp string, idxErr error, moved int64) error {
+	if err := publishTemp(segTmp, p.segDst); err != nil {
+		removeTemp(idxTmp)
+		return fmt.Errorf("세그먼트 %d spill 실패: %w", base, err)
+	}
+	if idxErr == nil {
+		idxErr = publishTemp(idxTmp, p.idxDst)
+	} else {
+		removeTemp(idxTmp)
+	}
+	if idxErr != nil {
 		// 세그먼트는 이미 옮겼다. 색인은 재생성 가능하므로 경고만 남기고 계속한다.
 		w.log.Warn("spill 중 색인 복사 실패. 필요할 때 재생성한다",
-			"base_offset", base, "error", err)
+			"base_offset", base, "error", idxErr)
 	}
+	segSrc, idxSrc := p.segSrc, p.idxSrc
 
 	// 양쪽에 온전한 파일이 있는 지금 원본을 지운다.
 	if err := os.Remove(segSrc); err != nil && !errIsNotExist(err) { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
-		return moved, fmt.Errorf("spill 후 원본 %s 삭제 실패: %w", segSrc, err)
+		return fmt.Errorf("spill 후 원본 %s 삭제 실패: %w", segSrc, err)
 	}
 	if err := os.Remove(idxSrc); err != nil && !errIsNotExist(err) { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
-		return moved, fmt.Errorf("spill 후 원본 색인 %s 삭제 실패: %w", idxSrc, err)
+		return fmt.Errorf("spill 후 원본 색인 %s 삭제 실패: %w", idxSrc, err)
 	}
 	if err := syncDir(w.lay.segmentsDir(locationPrimary)); err != nil {
-		return moved, err
+		return err
 	}
 
 	w.log.Info("세그먼트를 디스크로 옮겼다(spill)",
 		"base_offset", base, "bytes", moved,
 		"from", locationPrimary.String(), "to", locationSpill.String())
-	return moved, nil
+	return nil
 }
 
 // forceDeleteLocked는 한도를 넘은 만큼 오래된 sealed 세그먼트를 지운다.
@@ -520,6 +626,10 @@ func (w *StreamWriter) laggingConsumersLocked(lastOffset uint64) ([]string, erro
 // 양쪽 위치에서 지운다. spill 중에 죽어 둘 다 남아 있을 수 있다.
 func (w *StreamWriter) deleteSegmentLocked(c retentionCandidate) (int64, error) {
 	base := c.summary.baseOffset
+	if w.spilling && w.spillingBase == base {
+		// 주기 보관이 mu 밖에서 이 세그먼트를 복사하는 중이다. 복사본을 공개하지 않게 알린다(spillSegmentUnlocked).
+		w.spillCancelled = true
+	}
 	var removed int64
 	for _, loc := range []location{locationPrimary, locationSpill} {
 		if w.lay.dir(loc) == "" {
@@ -557,7 +667,7 @@ func (w *StreamWriter) ensureSpaceLocked(need int64) error {
 
 	// 공간을 만들어 본다. 여기가 강제 삭제가 실제로 돌아야 하는 지점이다.
 	// need를 예약량으로 넘겨야 "곧 쓸 양까지 포함해" 임계값을 넘는지 보고 움직인다.
-	if _, rerr := w.runRetentionLocked(need); rerr != nil {
+	if _, rerr := w.runRetentionLocked(need, false); rerr != nil {
 		return rerr
 	}
 	// 보관을 돌린 **뒤**의 사용량을 오류 메시지에 담는다. 운영자가 보는 값은
@@ -592,10 +702,24 @@ func (w *StreamWriter) hasSpaceLocked(need int64) (ok bool, used, capacity int64
 // dst가 보이는 순간 그 파일은 **완전하다.** 그래서 reader가 spill 중의 반쪽
 // 파일을 읽을 수 없다 (segment-format.md §2.1).
 func copyFileAtomic(src, dst string) (int64, error) {
+	tmp, written, err := copyToTemp(src, dst)
+	if err != nil {
+		return 0, err
+	}
+	if err := publishTemp(tmp, dst); err != nil {
+		return 0, err
+	}
+	return written, nil
+}
+
+// copyToTemp는 src를 dst 옆의 임시 이름(dst + ".tmp")으로 복사하고 fdatasync한다. 임시 파일 경로와 바이트 수를 돌려준다.
+// 공개(rename)는 publishTemp가 한다 — 둘을 나눈 것은 오래 걸리는 복사를 writer 잠금 밖에서 하고 공개만 잠금 안에서 하기
+// 위해서다(spillSegmentUnlocked). 실패하면 임시 파일을 치운다.
+func copyToTemp(src, dst string) (string, int64, error) {
 	// src·dst는 layout이 base_offset(숫자)으로 만든 경로다.
 	in, err := openFile(src, os.O_RDONLY, 0) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
-		return 0, fmt.Errorf("%s 열기 실패: %w", src, err)
+		return "", 0, fmt.Errorf("%s 열기 실패: %w", src, err)
 	}
 	// 원본은 읽기만 한다. 쓴 것이 없으므로 Close가 알려줄 오류가 없다.
 	// 복사본의 지속성은 아래 datasync + Close 확인이 책임진다.
@@ -604,14 +728,14 @@ func copyFileAtomic(src, dst string) (int64, error) {
 	tmp := dst + ".tmp"
 	out, err := openFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 같음
 	if err != nil {
-		return 0, fmt.Errorf("임시 파일 %s 열기 실패: %w", tmp, err)
+		return "", 0, fmt.Errorf("임시 파일 %s 열기 실패: %w", tmp, err)
 	}
 	// 실패 정리. 이미 cause로 실패를 보고하는 중이므로 치우다 난 오류로
 	// **원인 오류를 덮지 않는다.** 임시 파일이 남아도 다음 복사가 O_TRUNC로 덮는다.
-	cleanup := func(cause error) (int64, error) {
-		_ = out.Close()    //nolint:errcheck // 실패 정리. 원인 오류를 덮지 않는다
-		_ = os.Remove(tmp) //nolint:errcheck,gosec // 같음
-		return 0, cause
+	cleanup := func(cause error) (string, int64, error) {
+		_ = out.Close() //nolint:errcheck // 실패 정리. 원인 오류를 덮지 않는다
+		removeTemp(tmp)
+		return "", 0, cause
 	}
 
 	buf := make([]byte, spillCopyBufferBytes)
@@ -623,17 +747,28 @@ func copyFileAtomic(src, dst string) (int64, error) {
 		return cleanup(fmt.Errorf("%s sync 실패: %w", tmp, err))
 	}
 	// 쓰기 경로이므로 Close 오류도 확인한다. 여기서 실패하면 복사본이 온전하지
-	// 않으므로 rename하지 않는다 — 원본은 아직 primary에 있다.
+	// 않으므로 공개하지 않는다 — 원본은 아직 그대로 있다.
 	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp) //nolint:errcheck,gosec // 실패 정리. 원인 오류를 덮지 않는다
-		return 0, fmt.Errorf("%s 닫기 실패: %w", tmp, err)
+		removeTemp(tmp)
+		return "", 0, fmt.Errorf("%s 닫기 실패: %w", tmp, err)
 	}
+	return tmp, written, nil
+}
+
+// publishTemp는 copyToTemp가 만든 임시 파일을 dst로 rename하고 디렉터리를 sync한다. rename이 실패하면 임시 파일을 치운다.
+func publishTemp(tmp, dst string) error {
 	if err := replaceFile(tmp, dst); err != nil {
-		_ = os.Remove(tmp) //nolint:errcheck,gosec // 같음
-		return 0, fmt.Errorf("%s -> %s rename 실패: %w", tmp, dst, err)
+		removeTemp(tmp)
+		return fmt.Errorf("%s -> %s rename 실패: %w", tmp, dst, err)
 	}
-	if err := syncDir(filepathDir(dst)); err != nil {
-		return written, err
+	return syncDir(filepathDir(dst))
+}
+
+// removeTemp는 실패·취소 정리로 임시 파일을 지운다. 빈 경로는 무시한다. 정리 중의 오류는 원인 오류를 덮지 않으려고
+// 버린다 — 남은 임시 파일은 다음 복사가 O_TRUNC로 덮는다.
+func removeTemp(tmp string) {
+	if tmp == "" {
+		return
 	}
-	return written, nil
+	_ = os.Remove(tmp) //nolint:errcheck,gosec // 실패 정리. 경로는 layout이 숫자로 조립한다
 }
