@@ -251,6 +251,11 @@ describe('장비 상태 판정(device-health.ts)', () => {
     expect(deviceHealth(never, undefined, undefined, 300).health).toBe('never');
   });
 
+  it('FX8: 끊김 이유는 그 장비의 기준(평소 간격으로 배운 기준 — 알람과 같다), 칸이 없으면 응답의 기본 기준', () => {
+    expect(deviceHealth({ ...ddos, stale_after_seconds: 1200 }, undefined, undefined, 300).reasons).toEqual(['로그 끊김 — 기준 20분 넘게 안 들어옴']);
+    expect(deviceHealth(ddos, undefined, undefined, 300).reasons).toEqual(['로그 끊김 — 기준 5분 넘게 안 들어옴']);
+  });
+
   it('열린 장비 알람만 센다(닫힌 것·장비가 아닌 대상은 뺀다), 표는 문제 있는 것이 위로', () => {
     const map = alertsByDevice([
       alert('A-1'),
@@ -318,6 +323,18 @@ describe('Monitor › Devices 한 표 + 옆 패널', () => {
     expect(names).toEqual(['hq-fw-01', 'dc-ddos-01', 'branch-fw-07']);
     expect(within(table).getByText('42%')).toBeTruthy();
     expect(within(table).getByText('열린 알람 1건 · 최고 심각도 심각')).toBeTruthy();
+  });
+
+  it('FX8: 받은 적 없음은 끊김과 따로 센다(요약 타일 다섯)', async () => {
+    stub(answer);
+    render(<MonitorDevicesPage />);
+    const tiles = await screen.findByRole('region', { name: '장비 상태 요약' });
+    await waitFor(() => expect(tiles.querySelectorAll('.ds-tile')).toHaveLength(5));
+    const tileOf = (label: string) =>
+      [...tiles.querySelectorAll('.ds-tile')].find((tile) => tile.querySelector('.ds-tile__label')?.textContent === label) as HTMLElement;
+    await waitFor(() => expect(tileOf('받은 적 없음').textContent).toContain('1'));
+    expect(tileOf('끊김').textContent).toContain('1');
+    expect(tiles.className).toContain('ds-grid--tiles-5');
   });
 
   it('행을 누르면 오른쪽 패널에 원인·상위 공격·차단·최근 알람이 열린다(화면을 떠나지 않는다)', async () => {

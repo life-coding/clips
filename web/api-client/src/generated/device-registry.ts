@@ -216,8 +216,8 @@ export interface paths {
          * 기간 안 장비별 수신 끊긴 시간 (RP-R10, H39)
          * @description 보고서 머리 "기간 안 n대 수신 끊김(합계 h시간)"과 장비별 끊긴 시간 위젯(콘텐츠 원천 `device_outages`)의 값.
          *
-         *     **끊김 기록:** server가 장비별 마지막 수신(`/devices/status`와 같은 값)을 보며, 마지막 수신 뒤 `stale_after_seconds`가
-         *     지나면 끊김 하나를 연다(시작 = 마지막 수신 시각). 다시 받으면 닫는다(끝 = 다시 받은 것을 본 시각, 수 초 늦을 수 있다).
+         *     **끊김 기록:** server가 장비별 마지막 수신(`/devices/status`와 같은 값)을 보며, 마지막 수신 뒤 그 장비의 끊김 기준
+         *     (`/devices/status`의 장비 행 `stale_after_seconds`와 같은 값 — 학습한 평소 간격, 없으면 기본 기준)이 지나면 끊김 하나를 연다(시작 = 마지막 수신 시각). 다시 받으면 닫는다(끝 = 다시 받은 것을 본 시각, 수 초 늦을 수 있다).
          *     끊김은 PostgreSQL(`device` 스키마)에 남고 400일 지나면 지운다. 기록을 시작하기 전(`recorded_since` 앞)의 끊김은 모른다.
          *     server가 멈춰 있던 동안 회복한 끊김은 다음 기동 때 그때 시각으로 닫는다(길게 잡힌다).
          *
@@ -248,9 +248,14 @@ export interface paths {
          *     | `eps`, 최근 `last_received_at` | ingest 지표(`IngestMetrics.by_device[]`, `include=devices`) → server 메모리. ingest 여럿은 EPS를 더하고 시각은 가장 늦은 것 |
          *     | `last_received_date` | ClickHouse 일 요약(`rollup_device_types_1d`의 `device_id`). 재기동 뒤에도 남는 "마지막으로 받은 날" (IC-D8) |
          *
-         *     `state` 판단(server): 메모리의 `last_received_at`이 `stale_after_seconds`(기본 300초, 설정
-         *     `data.ingest.device_status.stale_after`) 안이면 `receiving`, 그보다 오래됐거나 메모리에 없고 일 요약에 날짜가 있으면
-         *     `stale`(끊김), 둘 다 없으면 `never`(받은 적 없음). ingest 지표를 못 받는 동안은 `unknown`이다 — "끊김"으로 그리지 않는다.
+         *     `state` 판단(server): 메모리의 `last_received_at`이 **그 장비의 끊김 기준**(장비 행 `stale_after_seconds`) 안이면
+         *     `receiving`, 그보다 오래됐거나 메모리에 없고 일 요약에 날짜가 있으면 `stale`(끊김), 둘 다 없으면 `never`(받은 적 없음).
+         *     ingest 지표를 못 받는 동안은 `unknown`이다 — "끊김"으로 그리지 않는다.
+         *
+         *     **끊김 기준(한 정의):** 알람 `sys.device_log_gap`과 같은 문턱이다 — 평소 수신 간격을 배운 장비(본 지 1주 이상)는
+         *     `max(2 × 지금 요일·시각대의 평소 간격(최대 하루), 기본 기준)`, 아직 못 배운 장비는 기본 기준(응답 `stale_after_seconds`,
+         *     기본 300초, 설정 `data.ingest.device_status.stale_after`). 화면(Monitor·System Devices·Dashboard), 끊김 기록(`/devices/outages`),
+         *     알람이 모두 이 기준을 쓴다. `never`(받은 적 없음)는 끊김이 아니다 — 화면은 따로 세고, 끊김 기록·알람에도 들어가지 않는다.
          *
          *     삭제된 장비는 담지 않는다. 기본 정렬은 `device_id` 오름차순이다.
          *
@@ -368,7 +373,7 @@ export interface components {
             has_more: boolean;
             /** @description 끊김 기록을 시작한 시각(가장 이른 기록 또는 기록기가 처음 돈 시각). 이보다 앞의 끊김은 모른다. 모르면 `null`. */
             recorded_since: components["schemas"]["Timestamp"] | null;
-            /** @description 끊김으로 보는 기준(초) — `/devices/status`와 같다. */
+            /** @description 기본 끊김 기준(초) — `/devices/status`의 응답 `stale_after_seconds`와 같다. 평소 간격을 배운 장비는 그 장비의 기준(더 길 수 있다)으로 끊김을 연다. */
             stale_after_seconds: number;
             summary: {
                 /** @description 기간 안에 끊김이 있던 장비 수. */
@@ -397,6 +402,10 @@ export interface components {
              */
             last_received_date: string | null;
             name: string;
+            /** @description 이 장비의 끊김 기준(초) — `state` 판단에 쓴 값(위 "끊김 기준"). 평소 간격을 배운 장비는 기본 기준보다 길 수 있다.
+             *     없으면(옛 server) 응답의 `stale_after_seconds`를 쓴다.
+             *      */
+            stale_after_seconds?: number;
             state: components["schemas"]["DeviceReceiveState"];
         };
         /** 장비 등록·수정 본문 */
@@ -428,7 +437,7 @@ export interface components {
             /** @description ClickHouse 일 요약을 읽었는가. `false`면 `last_received_date`가 모두 `null`이다. */
             history_available?: boolean;
             page: components["schemas"]["PageInfo"];
-            /** @description `receiving`과 `stale`을 가르는 기준(초). 기본 300. */
+            /** @description 기본 끊김 기준(초) — 평소 간격을 아직 못 배운 장비의 기준이고 배운 장비 기준의 바닥값이다. 기본 300. 장비마다의 기준은 장비 행 `stale_after_seconds`. */
             stale_after_seconds: number;
         };
         /** 토큰 정보 (원문 없음) */

@@ -88,15 +88,22 @@ final class OutageRecorder {
     private final Store store;
     private final Supplier<List<IngestTables.Tables>> tables;
     private final Duration staleAfter;
+    private final DeviceStaleThreshold threshold;
     private final Clock clock;
     /** 장비 → 열린 끊김의 시작. DB와 같게 둔다(쓰기가 성공한 뒤에만 바꾼다). 첫 회차에 DB에서 읽는다. */
     private Map<Long, Instant> open;
     private Instant lastPurge = Instant.EPOCH;
 
-    OutageRecorder(Store store, Supplier<List<IngestTables.Tables>> tables, Duration staleAfter, Clock clock) {
+    /**
+     * @param staleAfter 기본 끊김 기준
+     * @param threshold 장비별 끊김 기준 — 화면의 수신 상태(DeviceEndpoints)와 같은 것을 꽂는다(device-registry.yaml "끊김 기준")
+     */
+    OutageRecorder(Store store, Supplier<List<IngestTables.Tables>> tables, Duration staleAfter,
+            DeviceStaleThreshold threshold, Clock clock) {
         this.store = store;
         this.tables = tables;
         this.staleAfter = staleAfter;
+        this.threshold = threshold;
         this.clock = clock;
     }
 
@@ -144,7 +151,8 @@ final class OutageRecorder {
             // 표에 없다 = 이 ingest가 뜬 뒤 받은 적 없다. 시작 시각을 모르므로 열지 않는다(열린 것은 그대로 둔다).
             return;
         }
-        boolean stale = Duration.between(last.get(), now).compareTo(staleAfter) > 0;
+        Duration deviceStaleAfter = DeviceStaleThreshold.resolve(threshold, TENANT, deviceId, staleAfter, now);
+        boolean stale = Duration.between(last.get(), now).compareTo(deviceStaleAfter) > 0;
         boolean isOpen = open.containsKey(deviceId);
         if (stale && !isOpen) {
             store.open(deviceId, last.get());
