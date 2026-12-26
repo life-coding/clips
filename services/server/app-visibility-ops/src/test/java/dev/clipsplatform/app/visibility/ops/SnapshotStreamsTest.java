@@ -57,6 +57,40 @@ class SnapshotStreamsTest {
     }
 
     @Test
+    @DisplayName("세션이 끝나면(다시 본 판정이 거짓) 더 보내지 않고 스트림을 정상 종료한다")
+    void endsWhenSessionEnds() throws Exception {
+        try (SnapshotStreams streams = new SnapshotStreams(4, Duration.ofSeconds(15), Duration.ofSeconds(10))) {
+            java.util.concurrent.atomic.AtomicBoolean alive = new java.util.concurrent.atomic.AtomicBoolean(true);
+            streams.publish(snapshot(1));
+            RecordingSink sink = new RecordingSink();
+            SnapshotStreams.Connection connection = streams.open().orElseThrow();
+            CompletableFuture<Void> running = CompletableFuture.runAsync(() -> {
+                try {
+                    connection.run(sink, new java.util.LinkedHashMap<>(), new SessionCheck(alive::get, Duration.ZERO));
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+            assertEquals("event: snapshot\nid: 1000\ndata: {\"seq\":1}\n\n", next(sink));
+            alive.set(false);
+            streams.publish(snapshot(2));
+            running.get(WAIT.toSeconds(), TimeUnit.SECONDS);
+            assertTrue(!sink.body.toString().contains("\"seq\":2"), "끝난 세션에는 보내지 않는다: " + sink.body);
+            assertEquals(0, streams.openConnections());
+        }
+    }
+
+    @Test
+    @DisplayName("세션 조회가 실패하면(저장소 오류) 끝낸다 — 다시 연결할 때 다시 판정한다")
+    void endsWhenSessionLookupFails() {
+        SessionCheck check = new SessionCheck(() -> {
+            throw new IllegalStateException("저장소 없음");
+        }, Duration.ZERO);
+        assertTrue(!check.stillAllowed());
+        assertTrue(SessionCheck.always().stillAllowed());
+    }
+
+    @Test
     @DisplayName("새 스냅샷이 없으면 keep-alive 주석 줄을 보낸다")
     void keepAlive() throws Exception {
         try (SnapshotStreams streams = new SnapshotStreams(4, Duration.ofMillis(50), Duration.ofSeconds(10))) {

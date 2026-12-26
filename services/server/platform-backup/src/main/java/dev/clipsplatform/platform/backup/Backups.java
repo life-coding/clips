@@ -441,6 +441,7 @@ public final class Backups {
                 long sealed = applyPlan(tx, archive, plan);
                 recordRestoreAudit(tx, actor, id, manifest);
                 tx.commit();
+                afterCommit(manifest);
                 markVerified(id, manifest);
                 LOG.log(System.Logger.Level.INFO, "설정을 복원했다: {0} (원본 판 {1}, 만든 시각 {2}). 모든 세션이 끊겼다", id,
                         manifest.productVersion(), manifest.createdAt());
@@ -451,6 +452,21 @@ public final class Backups {
             }
         } catch (SQLException e) {
             throw new BackupException(BackupException.Kind.STORAGE, "복원 중 DB 실패(아무것도 바뀌지 않았다): " + e.getSQLState(), e);
+        }
+    }
+
+    /** 복원한 범위들에 커밋을 알린다(메모리 설정 다시 읽기). 실패는 복원을 되돌리지 않는다 — 이미 커밋했다. */
+    private void afterCommit(BackupArchive.Manifest manifest) {
+        for (BackupSection section : sections) {
+            if (manifest.sections().stream().noneMatch(entry -> entry.name().equals(section.name()))) {
+                continue;
+            }
+            try {
+                section.afterCommit();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "복원 뒤 {0} 범위를 다시 읽지 못했다: {1}", section.name(),
+                        e.getClass().getName());
+            }
         }
     }
 

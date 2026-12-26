@@ -240,8 +240,9 @@ final class ServerApplication implements AutoCloseable {
         // 설정 백업(OP2): 모든 모듈의 이관이 끝난 뒤(표가 있어야 한다)에 연다. 비밀 값 상자는 알람 모듈의 것(채널·전송이 같은 키).
         Optional<Backups> backups;
         try {
+            AccessAssembly bound = access;
             backups = store.flatMap(opened -> alerting.map(assembly -> BackupAssembly.open(opened.dataSource(), config,
-                    assembly.secrets(), clock)));
+                    assembly.secrets(), clock, bound::reloadSecuritySettings)));
         } catch (RuntimeException e) {
             reports.ifPresent(ReportAssembly::close);
             ops.close();

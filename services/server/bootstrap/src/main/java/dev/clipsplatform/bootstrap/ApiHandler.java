@@ -6,6 +6,7 @@ package dev.clipsplatform.bootstrap;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import dev.clipsplatform.app.visibility.ops.OpsApi;
+import dev.clipsplatform.app.visibility.ops.SessionCheck;
 import dev.clipsplatform.app.visibility.report.ReportApi;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.ApiResponse;
@@ -165,7 +166,8 @@ final class ApiHandler implements HttpHandler {
         if (OpsApi.handles(request.path())) {
             // 운영 API — 설정 변경 감사의 주체·출발지 IP를 세션·연결에서 붙인다. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
             // 끊었다)는 IOException으로 HttpServer에 올라가 연결이 닫힌다 — 끊긴 스트림을 정상 종료로 보이지 않게.
-            ops.handle(request, AccessAssembly.opsActor(principal, sourceIp), sink);
+            ops.handle(request, AccessAssembly.opsActor(principal, sourceIp), sink,
+                    new SessionCheck(() -> access.stillAllowed(headersOnly), SessionCheck.DEFAULT_INTERVAL));
             sink.finish();
             return;
         }
