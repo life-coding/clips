@@ -6,6 +6,7 @@
 #      주기 룰 실행 규칙(간격 기본 10초·평가 구간·저장 지연 보정 — §4.2.4 #6), 미리보기 버킷
 # S30: 알람 상세의 주의 문장 `caution`(CF-D13 "주의 상자" — docs/ui/core-flow.md, 룰 콘텐츠 `caution` 칸)
 # S28: 유지보수 창 경로(§4.9 "GET·POST /api/v1/maintenance-windows", AL-R4·AL-D3, 반복은 MVP 밖 — AL-D27), 권한 분류(access.md 확정 v1)
+# FX12: 기간 알람 요약 `GET /api/v1/alerts/summary`(보안 요약 보고서의 발생·해결·기간 끝 미처리·평균 처리 시간 — RP-G1, 콘텐츠 원천 `alert_summary`)
 # FC1: 알람 목록 `device_type_code`(룰 `applies_to` 기준 — 유형 탭의 사용자 룰 알람, A27 남은 문제 ②), 룰 응답 `defaults`(기본 룰의 콘텐츠 값 — 칸 단위 되돌리기, J41)
 # 구현: H(server 알람 저장소·통지 발송기·상태 평가기·주기 룰), R(realtime 서비스 — 내부 경로), J(콘솔)
 # 룰 콘텐츠 형식: spec/content/alert-rule.schema.json. realtime ↔ server 규약: spec/interfaces/realtime-alerting.md
@@ -309,6 +310,82 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AlertListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/alerts/summary:
+    get:
+      tags: [alerts]
+      operationId: summarizeAlerts
+      summary: 기간 알람 요약 — 발생·해결·기간 끝 미처리 건수, 평균 처리 시간 (FX12)
+      description: |
+        보안 요약 보고서의 "기간 알람 요약"(docs/spec/report.md RP-G1, 콘텐츠 원천 `alert_summary` — spec/content/README.md §4.36).
+        목록(`listAlerts`)이 "지금 열린 알람"을 보여 준다면, 이것은 **고른 기간 `[from, to)`에 무슨 일이 있었나**를 센다.
+        화면(Report)과 server 보고서(PDF·Excel)가 같은 경로를 불러 같은 숫자를 낸다(RP-R12).
+
+        | 칸 | 뜻 (알람 행의 지금 값으로 센다) |
+        |---|---|
+        | `raised` | 기간에 **새로 생긴** 알람 — `first_at ∈ [from, to)`. 해결 뒤 억제 창 안에서 다시 울려 같은 알람이 다시 열린 것(`reopen_count`)은 새로 세지 않는다 |
+        | `resolved` | 기간에 **해결된** 알람 — `resolved_at ∈ [from, to)`(사람 해결·자동 해소 모두). 그 뒤 다시 열려 지금 열린 알람은 들지 않는다 |
+        | `open_at_end` | **기간 끝에 남은** 알람 — `first_at < to`이고 지금 열려 있거나 `to` 뒤에 해결됐다. 기간 끝 전에 해결됐다가 `to` 뒤에 다시 열린 알람도 여기 든다(해결 이력을 행 하나로 다 담지 않아 근사다 — 지난 기간 보고서에서만 생긴다) |
+        | `mean_resolve_seconds` | `resolved`에 든 알람의 평균(`resolved_at − first_at`, 초). 해결된 알람이 없으면 `null`(0이 아니다) |
+
+        테넌트는 사용자의 권한 범위로 server가 거른다(목록과 같다). 유지보수 창 안 알람도 센다(목록과 같다).
+      x-permission: 'alerts:alert:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: from
+          in: query
+          required: true
+          description: 기간 시작(포함).
+          schema:
+            $ref: 'common.yaml#/components/schemas/Timestamp'
+        - name: to
+          in: query
+          required: true
+          description: 기간 끝(제외). `from`보다 뒤이고, 기간은 400일 이하다(넘으면 400).
+          schema:
+            $ref: 'common.yaml#/components/schemas/Timestamp'
+        - name: kind
+          in: query
+          required: false
+          description: 룰 종류. 여러 번 줄 수 있다. 생략하면 모두.
+          explode: true
+          schema:
+            type: array
+            maxItems: 3
+            items:
+              $ref: '#/components/schemas/AlertRuleKind'
+        - name: device_type_code
+          in: query
+          required: false
+          description: |
+            목록(`listAlerts`)의 같은 인자와 같은 뜻이다(FC1 — 룰 `applies_to`로 고른다, `"*"` 룰의 알람은 들지 않는다).
+            보고서의 장비 유형 탭 보드가 보드의 유형 코드를 넣는다.
+          explode: true
+          schema:
+            type: array
+            maxItems: 16
+            items:
+              $ref: 'device-registry.yaml#/components/schemas/DeviceTypeCode'
+      responses:
+        '200':
+          description: 기간 알람 요약
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertPeriodSummary'
         '400':
           $ref: 'common.yaml#/components/responses/BadRequest'
         '401':
@@ -1340,7 +1417,7 @@ components:
     # ---------- 이름·값 ----------
 
     AlertId:
-      description: 알람 ID. 불투명 문자열.
+      description: 알람 ID. 불투명 문자열. `summary`는 기간 요약 경로(`summarizeAlerts`, FX12)라 알람 ID가 되지 않는다(server는 22자 무작위 ID를 만든다).
       type: string
       minLength: 1
       maxLength: 64
@@ -1566,6 +1643,37 @@ components:
           $ref: 'common.yaml#/components/schemas/PageInfo'
         engine:
           $ref: '#/components/schemas/AlertEngineStatus'
+
+    AlertPeriodSummary:
+      title: 기간 알람 요약 (FX12)
+      description: '`summarizeAlerts`의 응답. 칸의 뜻은 그 경로 설명의 표다. 콘텐츠 원천 `alert_summary`의 결과 칸 이름이 이 속성 이름이다(spec/content/README.md §4.36).'
+      type: object
+      additionalProperties: false
+      required: [from, to, raised, resolved, open_at_end, mean_resolve_seconds]
+      properties:
+        from:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        to:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        raised:
+          description: 기간에 새로 생긴 알람 수
+          type: integer
+          format: int64
+          minimum: 0
+        resolved:
+          description: 기간에 해결된 알람 수
+          type: integer
+          format: int64
+          minimum: 0
+        open_at_end:
+          description: 기간 끝에 남은(해결되지 않은) 알람 수
+          type: integer
+          format: int64
+          minimum: 0
+        mean_resolve_seconds:
+          description: 기간에 해결된 알람의 평균 처리 시간(발생 → 해결, 초). 해결된 알람이 없으면 null
+          type: [number, 'null']
+          minimum: 0
 
     AlertEngineStatus:
       title: 알람 엔진이 살아 있나 (알람 경로 자체의 멈춤을 화면에)
