@@ -254,6 +254,18 @@ public final class Alerting implements AutoCloseable {
     }
 
     /**
+     * 장비 하나의 로그 끊김 문턱 — 알람 {@code sys.device_log_gap}이 쓰는 학습 문턱과 같다(학습한 장비는
+     * {@code max(2 × 평소 간격, gap)}, 아니면 {@code gap}). 화면의 수신 상태와 끊김 기록이 알람과 같은 기준을 쓰게 내놓는다
+     * (device-registry.yaml "끊김 기준"). 학습 값은 1분 캐시에서 읽고, 저장소를 못 읽으면 앞 값이나 {@code gap}이다.
+     *
+     * @param gap 기본 기준. 학습 전 기준이자 학습 뒤 바닥값
+     * @return {@code gap} 이상
+     */
+    public Duration deviceGapThreshold(long tenantId, long deviceId, Duration gap, Instant now) {
+        return gapBaselines.threshold(tenantId, deviceId, true, gap, now);
+    }
+
+    /**
      * 작업 실행에 주기 룰(alerting.md §5.2 #9)과 7일 미리보기(§4.7)를 잇는다(작업 H33). 돌려준 핸들러를 실행기에 등록하고(각 동시 1개)
      * {@link PeriodicJob#ensureScheduled}로 주기 룰 작업을 큐에 넣는 것은 조립의 몫이다. 한 번만 부른다.
      *

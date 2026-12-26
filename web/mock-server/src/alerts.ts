@@ -285,7 +285,7 @@ export class AlertStore {
         history: [act(startMs - 70 * min, actorOf(root), 'state', 'new', 'acknowledged', '/data 87% — 다음 정기 점검 때 정리 예정')],
       },
       {
-        id: 'A-1037', ruleId: 'sys.device_log_gap', severity: 'high', scope: { type: 'device', id: '4', name: 'branch-fw-07', siteId: 2 }, groups: [],
+        id: 'A-1037', ruleId: 'sys.device_log_gap', severity: 'high', scope: { type: 'device', id: '3', name: 'dc-ddos-01', siteId: 1 }, groups: [],
         firstMs: startMs - 81 * min, lastMs: startMs - 81 * min, count: 1, fireCount: 1, handling: 'new', condition: 'active', assignee: null, filter: null,
       },
       {
