@@ -2,16 +2,16 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | **확정 v1** (2026-12-25) — 사용자 위임으로 lead가 §7을 결정. Q6 기준 OS는 **RHEL 9 계열(Rocky·Alma 포함)을 기준으로 만들고 실제 어플라이언스 OS는 설치 시험 때 확인**한다 |
-| 판 | v0 |
-| 갱신 | 2026-12-22 (S32, #353) |
+| 상태 | **확정(위임) v1** (2026-12-25) — 사용자 위임으로 lead가 §7을 결정. Q6 기준 OS는 **RHEL 9 계열(Rocky·Alma 포함)을 기준으로 만들고 실제 어플라이언스 OS는 설치 시험 때 확인**한다 |
+| 판 | v1.2 (판 이력 §끝) |
+| 갱신 | 2026-12-26 (FX3 되돌림 잇기·원격 실행·번들 자리, FX5 감사 관리 계정·타이머, FX2 수신 키 — FX9) · 이전 2026-12-22 (S32, #353) |
 | 접두어 | `OP` |
 | 기준 | [mvp-goals.md](mvp-goals.md) 확정 v3 §3.11 `MG-SY`(SY-G1~G4 ●, G5 ○, G6 –), [mvp-gap/a-datapath.md](mvp-gap/a-datapath.md) §5 SY 행 |
 | 관련 | [architecture.md](../architecture.md) §2·§4.3·§7.2·§9·§10·§11.1, [journal-mode-compare.md](../poc/journal-mode-compare.md) §5·§6(C8), 작업 [C10](../plan/tasks/C10.md)·[D7](../plan/tasks/D7.md)·[H30](../plan/tasks/H30.md)·[P3](../plan/tasks/P3.md)·[H32](../plan/tasks/H32.md), [access.md](access.md) 확정 v1(AC-D10·D11), [alerting.md](alerting.md) 확정 v2(시스템 장애 룰), [forwarding.md](forwarding.md) 확정 v1, [ingest-config.md](ingest-config.md) v2(IC-R12·IC-N10·IC-D17) |
 
 > 쉬운 요약: 이 문서는 **제품을 장비에 깔고, 판을 올리고, 설정을 옮기고, 아픈 곳을 스스로 알리는 일**을 정한다.
 > 기준 장비는 어플라이언스 S(4코어·16GB, SATA HDD RAID 5), 인터넷이 없는 망(폐쇄망)이다. Docker가 없을 수 있으므로
-> **RPM + systemd**로 깐다. 지금 저장소에는 개발용 compose만 있고 설치 패키지·systemd 단위·업그레이드·백업 코드는 없다.
+> **RPM + systemd**로 깐다. 설치(`clips-install`)·업그레이드(`clips-upgrade`)·설정 백업·복원·상태 화면은 구현됐다(작업 OP1 #392·OP2 #409, 판정은 [mvp-gap/final-2026-12.md](mvp-gap/final-2026-12.md) §2.5). **남은 것은 기준 장비에서 재는 일**(설치 30분·업그레이드 중 수신 정지 60초 — T10)이다. 아래 §5 표는 작성 시점(2026-12-22)의 기록이다.
 
 ---
 
@@ -27,7 +27,7 @@
 | SY-G1 시스템 상태 화면 + 기본 알람 연결 | 하드웨어(RAID·SMART·팬) 감시(`HardwareMonitor`) |
 | 설치 때 비밀 키 생성, 프로파일(S/M/L) 기본값 | 비밀 키 교체(rotation), KMS·HSM |
 | 여러 프로세스가 같은 Journal 설정을 쓰는 방법(C10 남은 문제 3) | 로그 데이터(ClickHouse 원본) 백업 — 원본 아카이브는 `store.md`(예정) |
-| | SY-G5 ○ NTP 상태·인증서 관리 — 표시만 작은 후보로 둔다(§5 T11). HTTPS는 AC-D11로 MVP 다음 |
+| | SY-G5 ○ NTP 상태·인증서 관리 — 표시만 작은 후보로 둔다(§5 T11). 콘솔 HTTPS는 **맨 마지막**(AC-D11, MG-D16) |
 | | SY-G6 HA |
 
 ---
@@ -142,6 +142,8 @@
 | cgroup `MemoryMax` | systemd | ingest 1.5G, realtime 2G, forwarder 0.7G, server 1G(`-Xmx768m`) | 추정 ×3 | 추정 ×6 | architecture.md §9.2 |
 | cgroup `CPUWeight` | systemd | ingest 1000 > ClickHouse 500 > realtime 300 > forwarder 200 > server 100 (추정 값) | 같음 | 같음 | architecture.md §9 "수신 > 저장 > 실시간 > 전송 > 검색" |
 
+**수신 보호 키 (FX2, 프로파일과 무관 — 설치가 기본값을 그대로 둔다. 뜻은 [ingest-config.md](ingest-config.md) IC-N14·N15):** `data.ingest.tcp.max_connections` 1,024 · **`data.ingest.tcp.max_connections_per_source` 64**(출발지 하나가 리스너 하나에 여는 연결 상한) · **`data.ingest.tcp.idle_timeout` 5분 — 마지막으로 완성된 프레임을 받은 뒤 지난 시간**(바이트만 흘려 보내도 늘지 않는다) · 리스너 교체·종료 때 연결을 기다리는 닫기 시한 **30초**(상수, 키 아님) · **장비 시계 규칙** `data.ingest.event_time.max_past` 2160h(90일)·`max_future` 24h — 발생 시각이 수신 시각보다 이 폭을 벗어나면 수신 시각으로 저장하고(원래 값 보존) 지표 `event_time_out_of_range_total`로 센다.
+
 ---
 
 ## 4. 설계 (SDS)
@@ -160,6 +162,7 @@
 | `clips-tools` (선택) | journal-cli 등 진단 도구 | – | – |
 | (3rd-party) ClickHouse 26.10.2.103, PostgreSQL 18.7 | 공식 RPM, 번들에 동봉 | 배포판 단위 + 우리 drop-in(`MemoryMax`, `After=`) | `clickhouse`, `postgres` |
 
+- **root 단위(FX5):** `clips-audit-upkeep.service`·`clips-audit-upkeep.timer`(root, **1시간마다** `clips-ctl audit upkeep`) — 감사 표 만들기와 감사 보관 기간(TTL) 적용을 root가 한다. 보관 기간 하한 183일은 root가 강제한다. 실패하면 단위가 `failed`가 되고 `journalctl -u clips-audit-upkeep`에 남으며 다음 주기에 다시 한다. RPM `%files`에 들어 있고 `%preun`이 지울 때 타이머를 끈다. server는 감사 관리 계정 키·환경 변수가 설정돼 있으면 **기동을 거절**한다(server에는 표를 바꿀 권한이 없다).
 - 버전 고정은 [deploy/compose/.env.example](../../deploy/compose/.env.example)과 같다(architecture.md §11.1 "3rd-party 버전").
 - ClickHouse 설정 조각은 compose와 **같은 파일**을 RPM에 넣는다: [02-insert-durability.xml](../../deploy/compose/clickhouse/config/config.d/02-insert-durability.xml)(주석에 "어플라이언스 패키징도 같은 파일을 config.d에 둔다"). 메모리·캐시는 프로파일 값으로 새로 만든다([01-dev-limits.xml](../../deploy/compose/clickhouse/config/config.d/01-dev-limits.xml)은 개발용).
 - **Lucene 저장(store-lucene)은 넣지 않는다**(PoC 비교용, 추정 — 엔진 비교 결과로 정한다).
@@ -175,7 +178,7 @@
 | `/opt/clips/releases/<판>/` | 바이너리·jar·런타임·콘솔 파일·`create.sql`·schema 콘텐츠 | root, 0755(읽기 전용) | 새 판 추가, 옛 판 **2개** 남김(되돌림용) |
 | `/opt/clips/current` → `releases/<판>` | systemd 단위가 가리키는 곳 | root | 링크 교체 |
 | `/etc/clips/` | 설정 파일: `server.properties`, `ingest.json`, `realtime.properties`, `forwarder.json`, **`journal.json`(공유, §4.4)**, `profile`(S/M/L) | root:clips, 0640 | 유지(새 판의 새 키는 기본값) |
-| `/etc/clips/secrets/` | `server.env`(`DATA_ALERTING_SECRET_KEY`, `PLATFORM_DB_POSTGRESQL_PASSWORD`, `DATA_STORE_CLICKHOUSE_PASSWORD`), `ingest.env` 등 — systemd `EnvironmentFile=` | root:root 0700 / 파일 0600(systemd가 root로 읽어 넘긴다) | 유지 |
+| `/etc/clips/secrets/` | `server.env`(`DATA_ALERTING_SECRET_KEY`, `PLATFORM_DB_POSTGRESQL_PASSWORD`, `DATA_STORE_CLICKHOUSE_PASSWORD`), `ingest.env` 등 — systemd `EnvironmentFile=`. **`audit-admin.env`**(감사 표 관리 계정 비밀번호)는 root 전용이라 **server가 읽지 못한다**(FX5) | root:root 0700 / 파일 0600(systemd가 root로 읽어 넘긴다) | 유지. 앞 판의 `server.env`에 있던 관리 비밀번호는 업그레이드가 같은 값으로 `audit-admin.env`로 옮긴다 |
 | `/var/lib/clips/journal/` | Journal spill(디스크) | clips, 0750 | 유지 |
 | `/run/clips/journal/` | Journal primary(tmpfs, 전용 마운트) | clips, 0750 | 유지(재부팅 때 비는 것은 성능 모드의 성질) |
 | `/var/lib/clips/ingest/` | 설정 스냅샷(`data.ingest.config.dir`)·격리 보관(`data.ingest.quarantine.dir`) | clips | 유지 |
@@ -240,10 +243,16 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | 1 | 사전 점검: 서명, 허용 경로(새 판의 `upgrade-from` 목록에 지금 판), 디스크 여유, 모든 프로세스 ready, 진행 중인 업그레이드 잠금 | 아무것도 안 바꾸고 끝 |
 | 2 | 백업: 설정 백업(장비 키로 암호화한 내부 백업 — 사용자 암호 없이, §4.6.3) + `pg_dump`(우리 스키마 3개) + `/etc/clips` tar | 끝 |
 | 3 | `/opt/clips/releases/<새 판>`에 설치(RPM `--relocate` 또는 tar 풀기 — OP-Q9) | 새 디렉터리 지우고 끝 |
-| 4 | 정지 순서: server → forwarder → realtime → **ingest 마지막**(가능한 오래 받는다). ClickHouse·PostgreSQL은 3rd-party 판이 바뀔 때만 | 옛 판으로 다시 기동 |
+| 4 | 정지 순서: server → forwarder → realtime → **ingest 마지막**(가능한 오래 받는다). ClickHouse·PostgreSQL은 3rd-party 판이 바뀔 때만. **정지 단계에서 root가 감사 표를 이관한다**(FX5): 앞 판 `audit_event` → 새 표 `audit_event_v2`로 (순번, 해시)가 없는 것만 복사하고 빠진 수를 확인한다. 다시 실행해도 같은 결과이고, 앞 판 표·권한은 남겨 되돌림(옛 판)이 그대로 돈다 | 옛 판으로 다시 기동 |
 | 5 | `current` 링크 교체. 설정 파일 이관(새 키는 기본값, 없어진 키는 주석 처리 — 모르는 키를 기동 거절하는 규칙 때문, [bootstrap README §2](../../services/server/bootstrap/README.md)) | 되돌림(7) |
 | 6 | 기동 순서: PostgreSQL·ClickHouse → ingest(Journal 복구·ClickHouse DDL은 여기, 추정) → server(Flyway) → realtime → forwarder. 건강 확인: 5분 안에 모두 `ready` + ingest 수신·저장 지표 증가(수신이 원래 0이면 수신 조건 생략) | 되돌림(7) |
-| 7 | 되돌림: 정지 → 링크를 옛 판으로 → **PostgreSQL을 2의 덤프로 복원**(Flyway는 앞으로만 가므로) → `/etc/clips` 복원 → 옛 판 기동 → 건강 확인. 감사에 남김 | 사람에게 넘김(복구 절차서) |
+| 7 | 되돌림: **되돌림 시작을 먼저 기록**(`rolling-back` + 자동/수동 종류)하고, 정지 → 링크를 옛 판으로 → **PostgreSQL을 2의 덤프로 복원**(Flyway는 앞으로만 가므로) → `/etc/clips` 복원(`/etc/clips.restore`에 다 푼 뒤 바꿔 끼운다) → 옛 판 기동 → 건강 확인. 감사에 남김. **되돌림 도중 끊긴 뒤 다시 실행하면**(번들로든 `--rollback`으로든) 업그레이드를 처음부터 하지 않고 **되돌림부터 이어 간다**(FX3) | 사람에게 넘김(복구 절차서) |
+
+**원격(ssh)으로 실행할 때 (FX3):** 연결이 끊겨도 설치·업그레이드가 죽지 않게 `systemd-run --unit=<이름> --collect`로 실행하고(`--pty`는 쓰지 않는다), 진행은 `journalctl -u <이름>`과 로그 파일로 본다. 끊기면 같은 명령을 다시 실행한다(설치·업그레이드·되돌림 모두 이어서 간다). `clips-install`·`clips-upgrade`는 SIGHUP을 무시한다. 자세한 명령은 [deploy/install/README.md](../../deploy/install/README.md) §1·§4.
+
+**번들을 푸는 자리 (FX3, lead 결정 — 안내로 둔다):** 번들은 **root만 쓸 수 있는 자리**(예: `/root`, root 소유 0700 디렉터리)에 푼다. 번들 디렉터리를 검사하는 동안 일반 계정이 RPM을 바꾸지 못하게 root 전용 사본(`/var/tmp/clips-upgrade.*`, 0700)만 검사·설치하고 번들 안 링크를 거절하지만, `clips-install`의 번들 단계는 **번들 디렉터리의 스크립트 자체**로 돈다 — 번들 자리를 다른 계정이 쓸 수 있으면 사본 복사로 막을 수 없다. 서명 없는 번들(`--allow-unsigned`)도 `VERSION`이 없거나 모양이 다르면 거절한다.
+
+**시험의 한계 (FX3):** 설치·업그레이드 컨테이너 시험(`deploy/packaging/test/`의 `install-test.sh`·`upgrade-test.sh` 등)은 **CI에서 돌지 않는다**(CI는 번들 생성까지). 릴리스 전에 사람이 돌린다. SELinux·RAID·재부팅이 있는 실제 장비는 T10이다.
 
 **이관 규칙 (판마다 지킬 것):**
 
@@ -330,7 +339,9 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 
 ## 5. 현재 구현과의 차이와 작업 후보
 
-> 쉬운 요약: 설치·업그레이드·백업은 **코드가 없다**. 상태 화면과 알람은 대부분 있다. 작업 후보 T1~T12.
+> **2026-12-26 표시.** 이 절은 2026-12-22 작성 시점의 기록이다. 그 뒤 **T1~T9·T12는 구현됐다**(설치 번들·`clips-install`·`clips-upgrade`·백업·복원·콘솔 정적 파일·상태 화면 "운영 정보", OP1 #392·OP2 #409). **T10(기준 장비에서 설치·업그레이드 측정)은 장비 측정 대기**, **T11(NTP)은 ○라 하지 않았다**. 지금 판정은 [mvp-gap/final-2026-12.md](mvp-gap/final-2026-12.md) §2.5가 최신이다(추정 — 칸마다 코드를 다시 확인하지는 않았다).
+
+> 쉬운 요약(작성 시점): 설치·업그레이드·백업은 **코드가 없다**. 상태 화면과 알람은 대부분 있다. 작업 후보 T1~T12.
 
 | # | 현재 | 문제 | 영향 | 바꿀 것 | 작업 후보 |
 |---|---|---|---|---|---|
@@ -365,7 +376,9 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | ClickHouse 디스크 상한 동작 | 상한에서 오늘보다 오래된 가장 오래된 하루치 원본을 지움, 롤업 유지 | D7 §2 |
 | 원본 보관 기간 설정 | 원본 묶음마다 화면·API로 바꾼다(1~3650일 — 기술 범위). 롤업 보관은 보기만. server가 저장소 계정으로 `MODIFY TTL`(권한을 넓히지 않는다). 감사를 먼저 쓰고 적용. 보관 기간 안의 날을 디스크 상한이 지우면 알람 | FX11 (lead 추천안, 2026-12-26). 최소 보관 일수·기본값은 사용자 결정 대기 |
 | 첫 관리자 | 1회용 무작위 비밀번호 파일, 첫 로그인 변경 강제, root 복구 명령 `clips-server reset-admin-password` | AC-D10, P3 |
-| 콘솔 HTTPS | MVP 다음. MVP는 HTTP + 설치 안내로 위험 알림 | AC-D11 |
+| 콘솔 HTTPS | **맨 마지막**에 한다. 지금 PoC 개발 단계는 HTTP만 고려한다. 그때까지는 설치 안내로 위험을 알린다 | AC-D11, MG-D16(사용자 2026-12-26) |
+| 감사 관리 계정 | server에서 빼고 root 타이머로 옮겼다(키 해시·외부 체크포인트는 넣지 않음) | FX5 lead 결정 2026-12-26 |
+| 번들 푸는 자리 | "root 전용 자리에 푼다"는 운영 안내로 둔다 | FX3 lead 결정 2026-12-26 |
 | 설정 백업·복원은 MVP | IC-N10 단계 2 → MVP | IC-D17, MG SY-G4 |
 | 업그레이드 형태 | `/opt/clips/releases/<판>` + `current` 링크, 실패 시 롤백 | architecture.md §11.1 |
 | 시스템 장애 기본 알람 | `sys.process_down`·`disk_low`(85/95%)·`ingest_backlog`·`realtime_lag`·`device_log_gap`·`notify_failure` + 전송 4개 | alerting.md 확정 v2, A24, H32 |
@@ -399,4 +412,6 @@ C10이 적은 위험: ingest만 새 모드로 옮기면 옛 설정으로 읽던 
 | 판 | 날짜 | 내용 | 출처 |
 |---|---|---|---|
 | v0 | 2026-12-22 | 초안. 시나리오 4개, OP-R1~R20, OP-N1~N8, 프로파일 기본값, 패키지·디렉터리·설정 경계·공유 Journal 설정·업그레이드·백업 형식, 차이 14·작업 후보 T1~T12, 미결정 OP-Q1~Q11 | S32 (#353) |
+| v1 | 2026-12-25 | 확정(사용자 위임, lead가 §7을 결정) | S32 이후 |
 | v1.1 | 2026-12-26 | S4·§4.3·§6: 원본 보관 기간 설정(화면·API, 감사), 실제 보관 일수, 보관 기간보다 일찍 지움 알람 | FX11 |
+| v1.2 | 2026-12-26 | §4.1 root 감사 타이머·`audit-admin.env`, §4.2 비밀 파일, §4.5 감사 표 이관·되돌림 잇기·원격 실행·번들 자리·시험 한계, §5·§1 표시, §6 결정 | FX3·FX5·FX9 |

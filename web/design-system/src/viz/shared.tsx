@@ -97,6 +97,22 @@ export function formatValue(value: number | null, unit: ValueUnit = 'count'): st
   }
 }
 
+/**
+ * 표의 한 열에 있는 건수(`count`·`pkts`)를 짧게(K·M) 적어야 하나. `formatValue`는 10만 이상만 짧게 적어서, 한 열에
+ * "90,928"과 "119K"가 섞이면 크기를 견주기 어렵다(R3-22) — 열 안에 짧게 적을 값이 하나라도 있으면 열 전체를 짧게 적는다.
+ */
+export function columnNeedsCompact(values: readonly (number | null)[]): boolean {
+  return values.some((value) => value !== null && Number.isFinite(value) && (!Number.isInteger(value) || Math.abs(value) >= 1e5));
+}
+
+/** 표 칸 값. 건수는 열 하나가 같은 꼴(`columnNeedsCompact`), 나머지 단위는 `formatValue`와 같다. */
+export function formatInColumn(value: number | null, unit: ValueUnit, compactColumn: boolean): string {
+  if ((unit === 'count' || unit === 'pkts') && value !== null && Number.isFinite(value)) {
+    return compactColumn ? compact(value) : value.toLocaleString('en-US');
+  }
+  return formatValue(value, unit);
+}
+
 /** 0부터 `max`까지 보기 좋은 눈금(1·2·5 단계). 값이 모두 0이면 [0, 1]. */
 export function niceTicks(max: number, count = 4): readonly number[] {
   if (!(max > 0) || !Number.isFinite(max)) return [0, 1];

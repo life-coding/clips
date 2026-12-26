@@ -320,10 +320,11 @@ describe('규칙 (access/model.ts)', () => {
   it('비밀번호 정책 줄: 길이·종류·ID·4연속·상한, 재사용은 저장 때', () => {
     const fresh = `Zq7.${'m'.repeat(8)}`;
     expect(passwordAcceptable(passwordChecks(fresh, 'admin', DEFAULT_PASSWORD_POLICY))).toBe(false); // mmmm 4연속
-    const ok = passwordChecks(`Zq7.mn${Date.now()}`, 'admin', DEFAULT_PASSWORD_POLICY);
+    // 값을 고정한다: 지금 시각을 붙이면 같은 숫자가 4번 이어지는 순간에 정책에 걸려 시험이 흔들린다.
+    const ok = passwordChecks(`Zq7.mn58203916`, 'admin', DEFAULT_PASSWORD_POLICY);
     expect(passwordAcceptable(ok)).toBe(true);
     expect(ok.find((check) => check.id === 'history')?.ok).toBeNull();
-    expect(passwordChecks(`xadminx${Date.now()}`, 'admin', DEFAULT_PASSWORD_POLICY).find((check) => check.id === 'login-id')?.ok).toBe(false);
+    expect(passwordChecks(`xadminx58203916`, 'admin', DEFAULT_PASSWORD_POLICY).find((check) => check.id === 'login-id')?.ok).toBe(false);
   });
 
   it('로그인 ID: 모양·길이·중복(비활성 포함)', () => {

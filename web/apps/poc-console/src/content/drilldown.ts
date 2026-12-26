@@ -33,7 +33,9 @@ import {
 
 export type DrillAction =
   | { readonly kind: 'href'; readonly href: string }
-  | { readonly kind: 'log'; readonly row: ResultRow };
+  | { readonly kind: 'log'; readonly row: ResultRow }
+  /** 알람 행 — 보드에서는 옆 패널로 요약을 연다(R3-24, 화면을 떠나지 않는다). `href`는 새 탭·패널의 "알람 화면에서 열기"용. */
+  | { readonly kind: 'alert'; readonly id: string; readonly row: ResultRow; readonly href: string };
 
 export interface DrillContext {
   readonly board: Pick<ContentBoard, 'params'>;
@@ -197,9 +199,13 @@ export function drillAction(chosen: ContentDrilldown | null, row: ResultRow, con
       return { kind: 'href', href: `#${PATHS.monitorDevices}${device !== null && Number.isSafeInteger(device) ? `?device=${device}` : ''}` };
     }
     case 'alerts': {
-      // 알람 원천(README §4.35): 누른 행이 알람이면 그 알람의 옆 패널(`?alert=`)로, 숫자·막대면 목록으로.
+      // 알람 원천(README §4.35): 누른 행이 알람이면 보드 안 옆 패널로 요약을 연다(R3-24 — 개체 값처럼 화면을 떠나지 않는다).
+      // 숫자·막대면 알람 목록으로 간다.
       const id = row['id'];
-      return { kind: 'href', href: `#${PATHS.monitorAlerts}${typeof id === 'string' && id.length > 0 ? `?alert=${encodeURIComponent(id)}` : ''}` };
+      if (typeof id === 'string' && id.length > 0) {
+        return { kind: 'alert', id, row, href: `#${PATHS.monitorAlerts}?alert=${encodeURIComponent(id)}` };
+      }
+      return { kind: 'href', href: `#${PATHS.monitorAlerts}` };
     }
     default: {
       const exhaustive: never = target.screen;

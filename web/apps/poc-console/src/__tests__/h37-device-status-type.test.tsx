@@ -116,7 +116,9 @@ describe('H37: 유형 보기의 수신 끊긴 장비', () => {
     renderBoard();
     await screen.findByText('fw-hq');
     expect(screen.queryByText('ips-edge')).toBeNull();
-    expect(calls.map((url) => url.searchParams.getAll('device_type_code'))).toEqual([['1']]);
+    // 위젯 원천의 요청만(state=stale). 장비 이름 사전(R3-11)은 모든 장비를 한 번 묻는다 — 유형으로 거르지 않는다.
+    const widgetCalls = calls.filter((url) => url.searchParams.has('state'));
+    expect(widgetCalls.map((url) => url.searchParams.getAll('device_type_code'))).toEqual([['1']]);
   });
 
   it.each(['all', 'ips'])('%s 보기(통합 또는 global 자리)는 유형 인자 없이 모든 장비', async (id) => {

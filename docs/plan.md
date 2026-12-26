@@ -1,6 +1,7 @@
 # clips 개발 계획
 
-> 상태: 초안
+> 상태: 초안 — **2026-12-26 §1·§5를 MVP 결정에 맞춰 갱신했다.** 승인은 사용자 확인 대기
+> **범위는 [spec/mvp-goals.md](spec/mvp-goals.md)가 우선한다.** 단계 0~1은 끝났고 지금은 단계 2(MVP)다. 작업 상태는 [plan/tasks/](plan/tasks/README.md)와 [spec/mvp-gap/final-2026-12.md](spec/mvp-gap/final-2026-12.md)에 있다.
 > 기준 문서: [target-architecture.md](target-architecture.md), [architecture.md](architecture.md), [ADR](adr/README.md)
 > 병렬 진행 방식: Paseo 워크스페이스(git worktree)마다 작업 흐름 하나, 에이전트 하나
 
@@ -12,8 +13,8 @@
 |---|---|---|
 | **0. 기반** | 저장소 골격, 공통 계약(spec), 개발 환경, 에이전트 작업 규칙 | 모든 흐름이 서로 기다리지 않고 시작할 수 있음 |
 | **1. PoC** | 저장·검색·통계 검증, ingest 언어 결정, 저장소 결정 | 비교 리포트 + 콘솔에서 직접 검증 + ADR(저장소, ingest 언어) 승인 |
-| **2. MVP** | 어플라이언스용 clips 1차: 수집, 저장, 검색, 통계, 장비 기본 모니터링, 알람, 보고서, 패키징 | S/M/L 프로파일 성능 기준 통과, RPM·컨테이너 배포 |
-| **3. clips 완성** | 장비별 분석, 서비스 모니터링, 로그 전송, 연동 API, AI | 기능 요구사항 S1~S9 충족 |
+| **2. MVP** (현재) | 어플라이언스용 clips 1차: 수집, 저장, 검색, 통계, 장비 유형별 분석(방화벽·IPS·DDoS), 로그로만 하는 모니터링, 알람, 보고서, **로그 전송**, 사용자·권한·감사, 설치·업그레이드·백업(RPM) | mvp-goals의 기준 번호(G·K)를 기준 장비(S 프로파일 4코어/16 GiB, 지속 2만 eps)에서 충족. 지금 코드 판정은 최종 점검(final-2026-12) — 남은 것은 장비 측정과 사람 확인. M·L 프로파일 성능 기준은 mvp-goals에 없다 |
+| **3. clips 완성** | MVP에서 뺀 것: 서비스 모니터링 확장(Live Tail·벽걸이), 연동 API, AI, 알람·감사 전송, TLS 수신, 아카이브, 콘솔 HTTPS(맨 마지막) 등 | 기능 요구사항 S1~S9 충족 |
 | **4~6** | 정책 관리, SaaS/Edge, SASE 콘솔 | 단계 시작 시 상세 계획 |
 
 ---
@@ -102,11 +103,12 @@ J(콘솔)는 `spec/openapi/`의 명세만 있으면 목 서버로 개발할 수 
 
 | 흐름 | 작업 | 담당 디렉터리 |
 |---|---|---|
-| platform | iam, org, authz, audit(+아웃박스), job, scheduler, settings·capability | `services/server/platform-*` |
-| device | registry, connector(상태 조회, 로그 설정) + XTG·DPX 드라이버 | `services/server/device-*` |
-| ingest | PoC에서 결정한 언어로 본 구현: TLS, 역압, 장비 식별, 아카이브 | `services/ingest/` |
-| realtime | 상태 모델(장비 상태부터), 실시간 룰 IR 실행, 실시간 통계, Live Tail | `services/realtime/` |
-| visibility | 검색, 통계, 장비 기본 모니터링, 알람, 보고서 API | `services/server/app-visibility-*` |
+| platform | iam, authz, audit(+아웃박스), job, scheduler, report, backup. **org·settings·notify는 만들지 않았다**(§ target-architecture 3.1) | `services/server/platform-*` |
+| device | registry(장비 대장). **connector·드라이버는 만들지 않는다**(MG-D6, 상태는 로그로만) | `services/server/device-*` |
+| ingest | Go(ADR-0013): UDP·TCP·HTTP 수신, 역압, 장비 식별. **TLS 수신·아카이브는 MVP ○/–** | `services/ingest/` |
+| realtime | 실시간 룰 IR 실행(알람). **상태 모델·실시간 통계·Live Tail은 MVP 밖**(MO-G3 ○, 상태는 로그 질의로 본다) | `services/realtime/` |
+| forwarder | 로그 전송(대상·범위·형식, 끊김 뒤 이어 보내기) — MG-D10으로 MVP에 포함 | `services/forwarder/` |
+| visibility | 검색, 통계, 장비 모니터링, 보고서 API. 알람·전송은 `data-alerting`·`data-forwarding`(데이터 플랫폼 API, ADR-0008) | `services/server/app-visibility-*`, `data-*` |
 | web | shell, design-system, 검색·통계·모니터링 화면 | `web/` |
 | deploy | systemd, RPM/DEB, 컨테이너 이미지, compose, 프로파일 | `deploy/` |
 | qa | 프로파일별 E2E, 장애 테스트, 성능 회귀 | `tools/`, `tests/` |

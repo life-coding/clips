@@ -3,7 +3,7 @@
   "id": "dashboard.threat_count",
   "spec_ref": "D2",
   "title": "위협 탐지 건수",
-  "question": "공격 탐지가 얼마나 있었나? 이전 기간보다 늘었나?",
+  "question": "공격 탐지가 얼마나 있었나? 지난주 같은 시각보다 늘었나?",
   "group": "any",
   "scope": {
     "category": "threat"
