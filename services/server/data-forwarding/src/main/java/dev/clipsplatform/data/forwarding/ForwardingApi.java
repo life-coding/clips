@@ -213,6 +213,11 @@ public final class ForwardingApi {
         if (forwarder.isEmpty()) {
             return unavailable(id);
         }
+        if (test && !auditAttempt(actor, saved, spec, id)) {
+            // 보내기 전에 대상을 남긴다(forwarding.yaml testForwardRule). 남기지 못하면 보내지 않는다.
+            return Response.problem(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                    "감사 기록을 남길 수 없어 테스트 전송을 하지 않았다", id);
+        }
         Optional<ForwarderClient.Reply> reply = forwarder.get().post(
                 test ? ForwarderClient.TEST_PATH : ForwarderClient.PREVIEW_PATH, command.toJson(), Optional.of(id),
                 test ? TEST_TIMEOUT : PREVIEW_TIMEOUT, MAX_RELAY_BYTES);
@@ -268,7 +273,28 @@ public final class ForwardingApi {
         return true;
     }
 
-    /** 테스트 전송 감사: 어디로 보냈나와 결과 분류(키·대상 응답 없음 — forwarding.md §4.11). */
+    /**
+     * 테스트 전송 시도 감사: 보내기 전에 어디로 보내나(키·대상 응답 없음). 결과를 기다리지 않는다 — 시간 초과·연결 끊김으로 끝나도 기록이 남게.
+     *
+     * @return 남겼다. 거짓이면 보내지 않는다
+     */
+    private boolean auditAttempt(Actor actor, Optional<ForwardRules.Stored> saved, RuleSpec spec, String id) {
+        JsonObject summary = JsonObject.builder().put("destination", RuleSpec.destination(spec.stored()))
+                .put("result", "attempt").build();
+        try {
+            audit.record(actor, Optional.of(id), new ForwardingAudit.Entry(ForwardingAudit.RULE_TEST,
+                    saved.map(rule -> Long.toString(rule.ruleId())).orElse("draft"), spec.name(), Optional.empty(),
+                    Optional.of(summary.toJson()), spec.clientKeyPem().isPresent()
+                            || saved.flatMap(ForwardRules.Stored::keyCipher).isPresent()));
+            return true;
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "테스트 전송 시도 감사를 남기지 못해 보내지 않는다: request_id={0}, 원인={1}", id,
+                    e.getClass().getName());
+            return false;
+        }
+    }
+
+    /** 테스트 전송 결과 감사: 어디로 보냈나와 결과 분류(키·대상 응답 없음 — forwarding.md §4.11). */
     private void auditTest(Actor actor, Optional<ForwardRules.Stored> saved, RuleSpec spec, JsonObject result,
             String id) {
         JsonObject summary = JsonObject.builder().put("destination", RuleSpec.destination(spec.stored()))

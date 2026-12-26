@@ -151,6 +151,8 @@ interface Fake {
   detail: Map<string, 'hang' | 'fail'>;
   /** 참이면 검색·집계가 끊길 때까지 답하지 않는다(끊기면 AbortError). */
   holdQueries: boolean;
+  /** 목록 응답의 engine(알람 엔진 마지막 판정). 없으면 칸을 빼고 답한다(옛 server). */
+  engine?: { evaluated_at: string | null; interval_seconds: number; stale: boolean };
 }
 
 function detailOf(row: Alert): AlertDetail {
@@ -200,7 +202,7 @@ function installFake(session: SessionKind): Fake {
       }
       if (path === '/api/v1/alerts' && method === 'GET') {
         const states = url.searchParams.getAll('handling_state');
-        return json(200, { alerts: fake.alerts.filter((row) => states.length === 0 || states.includes(row.handling_state)), page: { has_more: false, next_cursor: null } });
+        return json(200, { alerts: fake.alerts.filter((row) => states.length === 0 || states.includes(row.handling_state)), page: { has_more: false, next_cursor: null }, ...(fake.engine === undefined ? {} : { engine: fake.engine }) });
       }
       const transition = /^\/api\/v1\/alerts\/([^/]+)\/(ack|assign|resolve|memos)$/.exec(path);
       if (transition !== null && method === 'POST') {
@@ -249,6 +251,21 @@ function renderPage() {
 }
 
 describe('Monitor › 알람 화면', () => {
+  it('알람 엔진 판정이 멈췄으면(engine.stale) 머리에 경고한다 — 알람이 없다고 평온한 것이 아니다', async () => {
+    const fake = installFake('admin');
+    fake.engine = { evaluated_at: '2026-12-21T10:00:00Z', interval_seconds: 1, stale: true };
+    renderPage();
+    expect(await screen.findByText(/알람 판정이 멈췄습니다/)).toBeTruthy();
+  });
+
+  it('알람 엔진이 돌고 있으면 경고가 없다', async () => {
+    const fake = installFake('admin');
+    fake.engine = { evaluated_at: '2026-12-21T10:00:00Z', interval_seconds: 1, stale: false };
+    renderPage();
+    expect(await screen.findByRole('table', { name: '알람 목록' })).toBeTruthy();
+    expect(screen.queryByText(/알람 판정이 멈췄습니다/)).toBeNull();
+  });
+
   it('로그인 세션이 없으면(401) 목록 대신 그 사실을 알린다', async () => {
     installFake('none');
     renderPage();

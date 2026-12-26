@@ -7,11 +7,15 @@ package dev.clipsplatform.data.alerting;
 // 라이브러리(Jakarta Mail 등)는 이 하나를 위해 의존성을 늘린다(AGENTS.md §8).
 // 안전: 상대 서버의 응답도 믿지 않는다 — 줄 길이·줄 수 상한. TLS는 인증서·호스트 이름을 검증한다(검증을 끄는 길이 없다,
 // docs/coding-rules.md §3.6). STARTTLS 없이 비밀번호를 보내지 않는다. 주소는 저장 때 제어 문자를 막았다(Channels).
+// 시간: 응답 하나마다 3초에 더해 명령 대화 전체에 마감 시각(30초)을 둔다 — 3초 안에 한 바이트씩 흘리는 릴레이가 줄·줄 수 상한
+// (2 KiB × 100줄)만큼 통지 스레드를 몇 시간 묶지 못하게. 본문 전송(DATA)만 크기에 비례한 마감을 새로 받는다.
+// 주소: 이름을 한 번 풀어 링크 로컬·미지정이면 보내지 않고(address_blocked), 검사한 그 주소로 연결한다(AddressPolicy.relay).
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -50,6 +54,22 @@ final class SmtpSender {
     static final Duration DATA_TIMEOUT_MAX = Duration.ofSeconds(60);
     /** 느린 사내 릴레이를 1 MiB/s로 보고 잡은 바이트당 시간(추정 — 10 MiB 첨부 = 약 13.7 MB base64 ≈ 14초). */
     private static final long DATA_BYTES_PER_SECOND = 1L << 20;
+
+    /** 명령 대화 전체(연결부터 DATA 전까지, DATA 뒤 QUIT까지)의 마감. 정상 릴레이는 1초 안에 끝난다. */
+    static final Duration CONVERSATION_DEADLINE = Duration.ofSeconds(30);
+
+    private final Duration conversation;
+    private final AddressPolicy relay;
+
+    SmtpSender() {
+        this(CONVERSATION_DEADLINE, AddressPolicy.relay());
+    }
+
+    /** @param conversation 명령 대화 전체 마감(시험이 줄인다) */
+    SmtpSender(Duration conversation, AddressPolicy relay) {
+        this.conversation = conversation;
+        this.relay = relay;
+    }
 
     /** 받는 사람 상한(reports.yaml {@code Recipients.maxItems}, 알림 채널과 같다). */
     static final int MAX_RECIPIENTS = 50;
@@ -111,8 +131,21 @@ final class SmtpSender {
                         "비밀번호를 읽을 수 없다(암호화 키가 바뀌었으면 비밀번호를 다시 넣는다)");
             }
         }
+        InetAddress target;
+        try {
+            InetAddress[] resolved = InetAddress.getAllByName(host);
+            for (InetAddress address : resolved) {
+                if (!relay.allowed(address)) {
+                    return Delivery.failed("address_blocked", OptionalInt.empty(), elapsed(started),
+                            "링크 로컬·미지정 주소로는 보내지 않는다");
+                }
+            }
+            target = resolved[0];
+        } catch (UnknownHostException e) {
+            return Delivery.failed("dns", OptionalInt.empty(), elapsed(started), "이름을 풀 수 없다");
+        }
         try (Socket plain = new Socket()) {
-            plain.connect(new InetSocketAddress(host, port), (int) TIMEOUT.toMillis());
+            plain.connect(new InetSocketAddress(target, port), (int) TIMEOUT.toMillis());
             plain.setSoTimeout((int) TIMEOUT.toMillis());
             return dialog(plain, host, port, starttls, channel, mail, recipients, started);
         } catch (SocketTimeoutException e) {
@@ -147,7 +180,8 @@ final class SmtpSender {
 
     private Delivery dialog(Socket plain, String host, int port, boolean starttls, Channels.Channel channel, Mail mail,
             List<String> recipients, long started) throws IOException {
-        Session session = new Session(plain.getInputStream(), plain.getOutputStream());
+        Deadline deadline = new Deadline(started + conversation.toNanos());
+        Session session = new Session(plain.getInputStream(), plain.getOutputStream(), deadline);
         Socket active = plain;
         try {
             session.expect(220, "smtp_rejected");
@@ -165,7 +199,7 @@ final class SmtpSender {
                 tls.setSSLParameters(parameters);
                 tls.startHandshake();
                 active = tls;
-                session = new Session(tls.getInputStream(), tls.getOutputStream());
+                session = new Session(tls.getInputStream(), tls.getOutputStream(), deadline);
                 session.command("EHLO localhost", 250, "smtp_rejected");
             }
             var username = Fields.text(channel.config(), "username");
@@ -185,9 +219,12 @@ final class SmtpSender {
             session.command("DATA", 354, "smtp_rejected");
             String message = message(from, recipients, mail);
             // 응답 하나하나는 3초지만 본문 전송과 마지막 250은 크기에 비례해 늘린다(첨부 10 MiB가 느린 릴레이에서 3초를 넘는다).
-            active.setSoTimeout((int) dataTimeout(message.length()).toMillis());
+            Duration data = dataTimeout(message.length());
+            active.setSoTimeout((int) data.toMillis());
+            deadline.extendFromNow(data);
             Reply accepted = session.command(message + "\r\n.", 250, "smtp_rejected");
             active.setSoTimeout((int) TIMEOUT.toMillis());
+            deadline.extendFromNow(TIMEOUT);
             quietQuit(session);
             return Delivery.ok(OptionalInt.of(accepted.code()), elapsed(started));
         } catch (Refused e) {
@@ -259,14 +296,35 @@ final class SmtpSender {
         return message.toString();
     }
 
+    /** 대화의 마감 시각(System.nanoTime 기준). STARTTLS로 세션을 바꿔도 같은 것을 넘긴다. */
+    private static final class Deadline {
+        private long at;
+
+        Deadline(long at) {
+            this.at = at;
+        }
+
+        void extendFromNow(Duration more) {
+            at = System.nanoTime() + more.toNanos();
+        }
+
+        void check() throws SocketTimeoutException {
+            if (System.nanoTime() - at > 0) {
+                throw new SocketTimeoutException("SMTP 대화 마감을 넘었다");
+            }
+        }
+    }
+
     /** 연결 하나의 읽기·쓰기. */
     private static final class Session {
         private final InputStream in;
         private final OutputStream out;
+        private final Deadline deadline;
 
-        Session(InputStream in, OutputStream out) {
+        Session(InputStream in, OutputStream out, Deadline deadline) {
             this.in = in;
             this.out = out;
+            this.deadline = deadline;
         }
 
         void expect(int code, String category) throws IOException, Refused {
@@ -314,6 +372,8 @@ final class SmtpSender {
         private String readLine() throws IOException, Refused {
             StringBuilder line = new StringBuilder();
             while (line.length() <= MAX_REPLY_LINE) {
+                // 바이트마다 본다: 읽기 하나는 소켓 시간 상한(3초)에 묶이므로 마감을 넘어도 그만큼만 더 기다린다.
+                deadline.check();
                 int b = in.read();
                 if (b < 0) {
                     throw new IOException("SMTP 연결이 닫혔다");

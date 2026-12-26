@@ -14,6 +14,8 @@ import dev.clipsplatform.data.query.json.JsonNull;
 import dev.clipsplatform.data.query.json.JsonNumber;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.security.cert.Certificate;
 import java.util.List;
 import java.util.Optional;
@@ -65,6 +67,24 @@ record RuleSpec(String name, boolean enabled, JsonObject stored, Optional<String
     private static final Pattern SERVER_NAME = Pattern.compile("^[A-Za-z0-9._:-]{1,253}$");
 
     /**
+     * 대상 주소 규칙(forwarding.yaml ForwardDestination.host): 링크 로컬(클라우드 메타데이터 주소 등)·미지정 주소는 받지 않는다 — 시험 전송의
+     * 결과 분류로 장비 안팎의 닿지 말아야 할 주소를 더듬는 데 쓰이지 않게. 루프백은 같은 장비의 수집기로 보내는 쓰임이 있어 받는다.
+     * 이름은 지금 푼 결과로 본다. 풀 수 없으면 받는다(내부 DNS가 아직 없을 수 있다 — forwarder가 보낼 때 다시 푼다).
+     */
+    static void checkAddress(String host) throws ForwardRejection {
+        String bare = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        try {
+            for (InetAddress address : InetAddress.getAllByName(bare)) {
+                if (address.isLinkLocalAddress() || address.isAnyLocalAddress()) {
+                    throw ForwardRejection.ruleRejected("/dest/host", "링크 로컬·미지정 주소로는 보내지 않는다");
+                }
+            }
+        } catch (UnknownHostException e) {
+            return;
+        }
+    }
+
+    /**
      * 요청 본문을 읽는다.
      *
      * @param body 요청 JSON
@@ -88,6 +108,7 @@ record RuleSpec(String name, boolean enabled, JsonObject stored, Optional<String
         if (!HOST.matcher(host).matches()) {
             throw ForwardRejection.ruleRejected("/dest/host", "host는 IP 또는 이름이다(공백·경로·사용자 정보 없이)");
         }
+        checkAddress(host);
         String protocol = text(dest, "protocol", "/dest/protocol").orElse("tcp");
         if (!Set.of("udp", "tcp", "tls").contains(protocol)) {
             throw ForwardRejection.badRequest("/dest/protocol", "protocol은 udp·tcp·tls 중 하나다");

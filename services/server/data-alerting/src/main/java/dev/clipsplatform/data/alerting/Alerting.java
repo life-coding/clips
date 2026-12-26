@@ -71,6 +71,8 @@ public final class Alerting implements AutoCloseable {
 
     private final DataSource dataSource;
     private final Clock clock;
+    /** 상태 평가기의 마지막 판정 시각(화면이 판정 멈춤을 보이게). */
+    private final EngineStatus engine;
     private final AuditTrail audit;
     private final Rules rules;
     private final Channels channels;
@@ -101,6 +103,7 @@ public final class Alerting implements AutoCloseable {
             List<Duration> retryDelays) {
         this.dataSource = dataSource;
         this.clock = clock;
+        this.engine = new EngineStatus(clock);
         this.audit = new AuditTrail(auditLog, clock);
         this.deviceTypes = settings.deviceTypeCodes();
         this.rules = new Rules(dataSource, settings.builtin(), audit, deviceTypes, clock);
@@ -248,9 +251,16 @@ public final class Alerting implements AutoCloseable {
      * @param source 1초마다 읽을 입력(수집기·전송 상태를 조립이 옮긴다)
      */
     public HealthEvaluator healthEvaluator(HealthEvaluator.Source source) {
-        return new HealthEvaluator(source, tenantId -> rules.list(tenantId).stream()
+        HealthEvaluator evaluator = new HealthEvaluator(source, tenantId -> rules.list(tenantId).stream()
                 .filter(rule -> rule.kind() == Wire.RuleKind.HEALTH).toList(), this::submit, clock,
                 gapBaselines::threshold);
+        evaluator.reportRoundsTo(engine::completed);
+        return evaluator;
+    }
+
+    /** 알람 엔진(상태 평가기)의 마지막 판정 시각(alerting.yaml AlertEngineStatus). */
+    EngineStatus engine() {
+        return engine;
     }
 
     /**

@@ -17,4 +17,12 @@ interface AddressPolicy {
     static AddressPolicy standard() {
         return address -> !(address.isLoopbackAddress() || address.isLinkLocalAddress() || address.isAnyLocalAddress());
     }
+
+    /**
+     * 메일 릴레이 규칙(alerting.yaml "안전 규칙" — smtp_host): 링크 로컬·미지정만 거절한다. 루프백은 같은 장비의 메일 릴레이(postfix 등)가 흔한
+     * 구성이라 받는다. 고정 규칙이다 — 시험용으로 열 일이 없다(시험 릴레이는 루프백이다).
+     */
+    static AddressPolicy relay() {
+        return address -> !(address.isLinkLocalAddress() || address.isAnyLocalAddress());
+    }
 }

@@ -54,6 +54,36 @@ class HealthEvaluatorTest {
     }
 
     @Test
+    void engineStatusShowsLastCompletedRoundAndGoesStale() {
+        // 알람 엔진 마지막 판정 시각(alerting.yaml AlertEngineStatus): 판정 결과를 넘기지 못한 회차는 끝난 것으로 치지 않는다.
+        EngineStatus engine = new EngineStatus(clock);
+        evaluator.reportRoundsTo(engine::completed);
+        assertEquals("{\"evaluated_at\":null,\"interval_seconds\":1,\"stale\":false}", engine.toJson().toJson());
+        evaluator.tick();
+        assertEquals("{\"evaluated_at\":\"" + START + "\",\"interval_seconds\":1,\"stale\":false}",
+                engine.toJson().toJson());
+
+        storageDown.set(true);
+        round(process("ingest", true));
+        evaluator.tick();
+        clock.advance(Duration.ofSeconds(1));
+        round(process("ingest", true));
+        evaluator.tick();
+        assertEquals("{\"evaluated_at\":\"" + START + "\",\"interval_seconds\":1,\"stale\":false}",
+                engine.toJson().toJson(), "저장하지 못한 회차는 시각을 올리지 않는다");
+        clock.advance(Duration.ofSeconds(10));
+        assertEquals("{\"evaluated_at\":\"" + START + "\",\"interval_seconds\":1,\"stale\":true}",
+                engine.toJson().toJson(), "10초 넘게 판정이 없으면 멈춘 것이다");
+    }
+
+    @Test
+    void engineStatusIsStaleWhenNoRoundEverCompletes() {
+        EngineStatus engine = new EngineStatus(clock);
+        clock.advance(Duration.ofSeconds(11));
+        assertEquals("{\"evaluated_at\":null,\"interval_seconds\":1,\"stale\":true}", engine.toJson().toJson());
+    }
+
+    @Test
     void processDownAfterTwoFailedRoundsAndClearsAfterTwoGood() {
         round(process("ingest", true));
         assertEquals(List.of(), evaluator.tick(), "한 번 실패는 깜빡임일 수 있다");

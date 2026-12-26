@@ -112,12 +112,19 @@ final class AlertHandling {
         });
     }
 
-    /** {@code POST .../reopen}: resolved → new(담당자 유지, reopen_count +1). */
+    /**
+     * {@code POST .../reopen}: resolved → new(담당자 유지, reopen_count +1). 같은 묶음 키에 이미 열린 알람이 있으면 409다 — 열린 알람은 키마다
+     * 하나다(§4.8, 부분 유일 색인). 발동 받기와 같은 키 잠금을 먼저 잡아, 확인과 다시 열기 사이에 새 알람이 끼어들지 못하게 한다.
+     */
     JsonObject reopen(Operator operator, String alertId, String body) throws Rejection {
         Optional<String> memo = memo(parse(body, Set.of("memo"), false), "memo");
-        return transition(operator, alertId, (tx, state, assignee, now) -> {
+        return transition(operator, alertId, AlertHandling::lockGroupKey, (tx, state, assignee, now) -> {
             if (state != Wire.HandlingState.RESOLVED) {
                 throw invalidTransition();
+            }
+            if (otherOpen(tx, alertId)) {
+                throw Rejection.conflict("data.alerting.invalid-transition", "할 수 없는 전이다",
+                        "같은 룰·대상·묶음 키에 이미 열린 알람이 있다 — 그 알람을 처리한다");
             }
             try (PreparedStatement statement = tx.prepareStatement("UPDATE data.alert SET handling_state = 'new', "
                     + "resolution_reason = NULL, resolved_at = NULL, resolved_by = NULL, resolved_by_kind = NULL, "
@@ -160,9 +167,20 @@ final class AlertHandling {
                 throws SQLException, Rejection;
     }
 
+    /** 행을 잠그기 전에 할 일(키 잠금). */
+    @FunctionalInterface
+    private interface BeforeLock {
+        void apply(Connection tx, long tenantId, String alertId) throws SQLException, Rejection;
+    }
+
     private JsonObject transition(Operator operator, String alertId, Step step) throws Rejection {
+        return transition(operator, alertId, (tx, tenantId, id) -> { }, step);
+    }
+
+    private JsonObject transition(Operator operator, String alertId, BeforeLock before, Step step) throws Rejection {
         requireChange(operator);
         return Tx.run(dataSource, "알람 처리", tx -> {
+            before.apply(tx, operator.tenantId(), alertId);
             Locked locked = lock(tx, operator.tenantId(), alertId);
             step.apply(tx, locked.state(), locked.assignee(), now());
             try (PreparedStatement statement = tx.prepareStatement(
@@ -190,6 +208,35 @@ final class AlertHandling {
                 }
                 return new Locked(Wire.HandlingState.of(rows.getString(1)).orElseThrow(),
                         Optional.ofNullable(rows.getString(2)));
+            }
+        }
+    }
+
+    /** 알람의 묶음 키로 키 잠금을 잡는다(행은 아직 잠그지 않는다 — 발동 받기와 잠금 순서를 맞춘다). 없는 알람이면 404. */
+    private static void lockGroupKey(Connection tx, long tenantId, String alertId) throws SQLException, Rejection {
+        try (PreparedStatement statement = tx.prepareStatement("SELECT rule_id, scope_type, scope_id, group_key "
+                + "FROM data.alert WHERE tenant_id = ? AND id = ?")) {
+            statement.setLong(1, tenantId);
+            statement.setString(2, alertId);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    throw Rejection.notFound("그런 알람이 없다");
+                }
+                FiringIntake.lockKey(tx, tenantId, rows.getString(1), rows.getString(2), rows.getString(3),
+                        rows.getString(4));
+            }
+        }
+    }
+
+    /** 이 알람과 같은 묶음 키에 열린(해결 전) 다른 알람이 있나. */
+    private static boolean otherOpen(Connection tx, String alertId) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement("SELECT 1 FROM data.alert other JOIN data.alert me "
+                + "ON other.tenant_id = me.tenant_id AND other.rule_id = me.rule_id AND other.scope_type = me.scope_type "
+                + "AND other.scope_id = me.scope_id AND other.group_key = me.group_key "
+                + "WHERE me.id = ? AND other.id <> me.id AND other.handling_state <> 'resolved' LIMIT 1")) {
+            statement.setString(1, alertId);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next();
             }
         }
     }
