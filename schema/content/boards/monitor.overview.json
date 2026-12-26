@@ -1,5 +1,5 @@
 {
-  "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다. A27: ips.high_severity_feed(IPS 탭) 대신 장비 전체 security.high_severity_feed, 열린 알람 수·목록(CC1 — 심각도별은 Dashboard 통합 탭, type-content §4.5).",
+  "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다. A27: ips.high_severity_feed(IPS 탭) 대신 장비 전체 security.high_severity_feed, 열린 알람 수·목록(CC1 — 심각도별은 Dashboard 통합 탭, type-content §4.5). FX8: 같은 보드에 '열린 알람' 카드가 둘(숫자·목록)이던 것을 목록 하나로 합쳤다 — 숫자는 목록 머리와 벨이 보인다.",
   "version": "v0",
   "id": "monitor.overview",
   "title": "보안 관제 — 통합",
@@ -77,17 +77,10 @@
         "h": 5
       },
       {
-        "widget": "alerts.open_count",
+        "widget": "alerts.open_list",
         "x": 0,
         "y": 11,
-        "w": 4,
-        "h": 2
-      },
-      {
-        "widget": "alerts.open_list",
-        "x": 4,
-        "y": 11,
-        "w": 8,
+        "w": 12,
         "h": 5
       }
     ]

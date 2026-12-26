@@ -591,6 +591,27 @@ class ContentPackTest {
     }
 
     @Test
+    @DisplayName("V34(T4): 같은 구역의 통합 탭과 장비 유형 탭에 같은 위젯을 두지 않는다")
+    void tabOverlap() {
+        Pack ok = pack();
+        tabSection(ok);
+        ObjectNode ipsMenu = (ObjectNode) ok.board("monitor.ips").get("menu");
+        ipsMenu.put("tab", "overview").remove("tab_label");
+        ((ObjectNode) ok.board("monitor.ips").get("layout").get("items").get(0)).put("widget", "dashboard.week_heatmap");
+        assertDoesNotThrow(ok::build);
+
+        String msg = rejected(p -> {
+            tabSection(p);
+            ((ObjectNode) p.board("monitor.ips").get("menu")).put("tab", "overview").remove("tab_label");
+            ((ObjectNode) p.board("monitor.ips").get("layout").get("items").get(0)).put("widget", "dashboard.week_heatmap");
+            ObjectNode copy = ((ObjectNode) p.board("monitor.ips").get("layout").get("items").get(0)).deepCopy();
+            copy.put("y", 100);
+            ((com.fasterxml.jackson.databind.node.ArrayNode) p.board("monitor.firewall").get("layout").get("items")).add(copy);
+        });
+        assertTrue(msg.contains("V34") && msg.contains("통합 탭") && msg.contains("dashboard.week_heatmap"), msg);
+    }
+
+    @Test
     @DisplayName("V16: 통합 보기 하나·가장 작은 order, 보기 ID·order 유일, 보기 유형 ⊆ 화면 유형, badge = stat, 대상 보기가 있다, 모양과 배치")
     void views() {
         String msg = rejected(p -> view(p, "monitor.security", 1).put("group", "integrated").remove("device_types"));
