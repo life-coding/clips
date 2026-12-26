@@ -169,7 +169,7 @@ info:
 
     # 노출
 
-    `/internal/...`은 외부 노출 금지다(ADR-0008). 루프백 또는 mTLS·Unix socket으로만 붙고 인증 스킴을 걸지 않는다(ingest-config.yaml "노출과 인증"과 같다).
+    `/internal/...`은 외부 노출 금지다(ADR-0008, 루프백 바인드). 내부 토큰(`internalToken`, common.yaml §5)을 요구한다 — 없거나 틀리면 `401`(ingest-config.yaml "노출과 인증"과 같다).
 
 servers:
   - url: /
@@ -1129,7 +1129,8 @@ paths:
           variables:
             port:
               default: '8081'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
         - name: since
@@ -1155,6 +1156,8 @@ paths:
             minLength: 1
             maxLength: 64
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 실시간 룰 스냅샷
           headers:
@@ -1192,7 +1195,8 @@ paths:
           variables:
             port:
               default: '8081'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       requestBody:
@@ -1202,6 +1206,8 @@ paths:
             schema:
               $ref: '#/components/schemas/FiringBatch'
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 저장했다. 발동마다 결과
           content:
@@ -1229,10 +1235,13 @@ paths:
           variables:
             port:
               default: '9301'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 룰 상태
           content:
@@ -1286,6 +1295,8 @@ components:
       $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
     bearerAuth:
       $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+    internalToken:
+      $ref: 'common.yaml#/components/securitySchemes/internalToken'
 
   parameters:
     AlertId:

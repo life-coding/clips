@@ -53,7 +53,7 @@ info:
     ```
 
     - **web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다.
-    - `/internal/...`은 **외부 노출 금지**다. mTLS 또는 Unix socket으로만 접근한다 (ADR-0008).
+    - `/internal/...`은 **외부 노출 금지**다(루프백 바인드, ADR-0008). `/internal/metrics`(조회만)를 뺀 경로는 내부 토큰(`internalToken`, common.yaml §5)을 요구한다.
     - 최근 추이(화면의 "최근 5분")는 **클라이언트가 SSE 스트림을 누적해서** 그린다.
       v0에는 서버 측 이력 조회 엔드포인트가 없다 (미결정 O2).
 
@@ -175,8 +175,8 @@ paths:
 
         | 항목 | 규칙 |
         |---|---|
-        | 노출 범위 | **외부 노출 금지.** mTLS 또는 Unix socket (ADR-0008) |
-        | 인증 | 전송 계층에서 한다. 이 엔드포인트에는 인증 스킴을 걸지 않는다 |
+        | 노출 범위 | **외부 노출 금지.** 루프백 바인드 (ADR-0008) |
+        | 인증 | 걸지 않는다 — 조회만이고 카운터·상태뿐이다(로그 원문·비밀 값이 없다). 설치의 건강 확인과 측정 도구가 토큰 없이 본다. 같은 포트의 다른 `/internal/...`은 내부 토큰을 요구한다(common.yaml §5) |
         | 형식 | JSON. Prometheus 텍스트 형식은 v0에서 쓰지 않는다 (미결정 O3) |
         | 비용 | pull 한 번이 1초 주기로 들어온다. 값은 미리 계산해 두고 응답에서 계산하지 않는다 |
         | 모르는 값 | 0으로 채우지 않고 `null`로 둔다 |
@@ -255,8 +255,8 @@ paths:
 
         | 항목 | 규칙 |
         |---|---|
-        | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백 또는 mTLS·Unix socket (ADR-0008) |
-        | 인증 | 전송 계층에서 한다. 이 경로에는 인증 스킴을 걸지 않는다 |
+        | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백 바인드 (ADR-0008) |
+        | 인증 | 내부 토큰(`internalToken`, common.yaml §5). 없거나 틀리면 `401` |
         | 대상 | ingest가 **지금 적용한 설정**(설정 스냅샷, 또는 스냅샷이 없을 때 설정 파일의 첫 기동 씨앗)으로 연 리스너 |
         | 조회만 (S5) | 추가·삭제 경로는 없다. 리스너는 server API가 PostgreSQL에 저장하고 설정 스냅샷(ingest-config.yaml)으로만 바뀐다 (ingest-config.md §4.5) |
         | `X-Request-Id` | server가 받은 값을 그대로 전달한다 |
@@ -269,10 +269,13 @@ paths:
           variables:
             port:
               default: '9101'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 리스너 목록
           content:
@@ -299,10 +302,13 @@ paths:
           variables:
             port:
               default: '9101'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 리스너
           content:
@@ -793,6 +799,14 @@ paths:
           $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 
 components:
+  securitySchemes:
+    sessionCookie:
+      $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
+    bearerAuth:
+      $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+    internalToken:
+      $ref: 'common.yaml#/components/securitySchemes/internalToken'
+
   # S4의 `ListenerInstance` 질의 인자는 S5에서 뺐다. 리스너는 저장되고 어느 ingest가 열지는 `ListenerSpec.target_instance`가
   # 정한다. 옛 클라이언트가 `?instance=`를 보내도 server는 무시한다(info.description "S5 리스너 변경과 호환 방침").
 
