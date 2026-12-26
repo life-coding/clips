@@ -299,7 +299,9 @@ final class ServerApplication implements AutoCloseable {
         var base = dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings.from(config.storeProperties());
         return java.util.Optional.of(new ClickHouseStorageUsage(new dev.clipsplatform.data.store.clickhouse.http
                 .ClickHouseConnection(base.url(), base.database(), base.user(), base.password(), base.connectTimeout(),
-                        base.requestTimeout())));
+                        base.requestTimeout()),
+                // 상태 표 목록은 저장 콘텐츠(storage.properties)에서 — 새 장비 유형의 상태 표도 일별 사용량에 든다.
+                ClickHouseStorageUsage.stateTables(dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout.load())));
     }
 
     /** 실제로 바인딩한 포트. */
