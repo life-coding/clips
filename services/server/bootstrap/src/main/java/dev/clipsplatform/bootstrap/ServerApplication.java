@@ -155,8 +155,9 @@ final class ServerApplication implements AutoCloseable {
         // realtime 발동 경로를 꽂는다.
         Optional<AlertingAssembly> alerting;
         try {
+            // 담당자는 계정 저장소에서 찾는다(없는 계정·읽기 관리자·비활성 계정은 담당 지정 422).
             alerting = store.map(opened -> AlertingAssembly.start(opened.dataSource(), config.alerting(),
-                    opened.config().deviceTypeCodes(), clock));
+                    opened.config().deviceTypeCodes(), access.operators(clock), clock));
         } catch (RuntimeException e) {
             jobs.ifPresent(JobAssembly::close);
             store.ifPresent(ConfigStore::close);
@@ -224,6 +225,10 @@ final class ServerApplication implements AutoCloseable {
             reports = store.flatMap(opened -> alerting.flatMap(assembly -> jobs.map(assembled -> ReportAssembly.start(
                     opened.dataSource(), config, contentBoards, executor, fields, dictionaries, assembly, assembled,
                     clock))));
+            // 보고서 이력의 "만든 주체"를 계정 이름으로(reports.yaml trigger.user_name). 담당자 찾기와 같은 계정 조회를 쓴다.
+            dev.clipsplatform.data.alerting.OperatorDirectory people = access.operators(clock);
+            reports.ifPresent(assembled -> assembled.api().useUserNames((tenantId, userId) -> people.find(tenantId, userId)
+                    .flatMap(dev.clipsplatform.data.alerting.Operator::displayName)));
         } catch (RuntimeException e) {
             ops.close();
             forwarding.ifPresent(ForwardingAssembly::close);
@@ -297,7 +302,9 @@ final class ServerApplication implements AutoCloseable {
         var base = dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings.from(config.storeProperties());
         return java.util.Optional.of(new ClickHouseStorageUsage(new dev.clipsplatform.data.store.clickhouse.http
                 .ClickHouseConnection(base.url(), base.database(), base.user(), base.password(), base.connectTimeout(),
-                        base.requestTimeout())));
+                        base.requestTimeout()),
+                // 상태 표 목록은 저장 콘텐츠(storage.properties)에서 — 새 장비 유형의 상태 표도 일별 사용량에 든다.
+                ClickHouseStorageUsage.stateTables(dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout.load())));
     }
 
     /** 실제로 바인딩한 포트. */

@@ -7,6 +7,11 @@ package dev.clipsplatform.bootstrap;
 // 조립하는 쪽이 잇는다 — device-registry의 ConfigChangeLog를 data-ingest-config가 구현하고 bootstrap이 잇는
 // 것과 같은 방식이다(DeviceReferences·ConfigChangeLog 주석 참고).
 
+import dev.clipsplatform.data.query.export.ExportJobHandler;
+import dev.clipsplatform.data.query.export.ExportRequest;
+import dev.clipsplatform.data.query.export.ExportRequestJson;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.platform.audit.AuditActor;
 import dev.clipsplatform.platform.audit.AuditEvent;
 import dev.clipsplatform.platform.audit.AuditLog;
@@ -39,6 +44,56 @@ final class JobAuditBridge implements JobAuditSink {
         // 작업 생성·취소·완료는 모두 상태를 바꾸는 일이다. 그래서 **같은 트랜잭션**에 넣는다
         // (ADR-0006 §결정 3) — 작업은 생겼는데 감사는 없는 상태가 생기지 않는다.
         audit.recordInTransaction(tx, toEvent(event, job, actor));
+    }
+
+    /**
+     * 내보내기 작업이면 {@code platform:job:create} 대신 {@code logs:event:export}를 남긴다(access.md §4.4.2 "내보내기 감사", AC-D18) —
+     * 같은 일이 두 줄이 되지 않게. 변경 후 칸에 내보낸 조건을 담는다. 작업 만들기와 같은 트랜잭션이라 못 남기면 작업도 없다(AC-N11).
+     */
+    @Override
+    public void recordCreated(Connection tx, Job job, JobActor actor, String paramsJson) {
+        if (!ExportJobHandler.KIND.equals(job.kind())) {
+            record(tx, Event.CREATED, job, actor);
+            return;
+        }
+        audit.recordInTransaction(tx, new AuditEvent(
+                audit.newEventId(),
+                clock.instant(),
+                actorOf(actor),
+                EXPORT_ACTION,
+                Optional.of("export_job"),
+                Optional.of(job.id()),
+                Optional.of(job.kind()),
+                job.tenantId(),
+                OptionalLong.empty(),
+                AuditOutcome.SUCCESS,
+                Optional.empty(),
+                Optional.of(new AuditEvent.AuditChange(Optional.empty(), Optional.of(exportConditions(paramsJson)),
+                        java.util.List.of())),
+                Optional.empty(),
+                Optional.of(job.id())));
+    }
+
+    /** 내보내기 감사의 동작 — 내보내기 경로의 {@code x-permission}과 같은 문자열(data-query.yaml createLogExport). */
+    static final String EXPORT_ACTION = "logs:event:export";
+
+    /** 무엇을 내보냈나: 대상·형식·기간·검색식·엔진·머리줄. 작업 입력을 다시 읽어 사람이 읽는 시각으로 바꾼다. */
+    private static String exportConditions(String paramsJson) {
+        ExportRequest request = ExportRequestJson.parse(paramsJson);
+        JsonObject.Builder json = JsonObject.builder()
+                .put("target", request.target().wire())
+                .put("format", request.format().wire())
+                .put("time_range", JsonObject.builder().put("from", instant(request.fromMicros()))
+                        .put("to", instant(request.toMicros())).build())
+                .put("dsl", request.dsl().map(Json::of).orElse(Json.ofNull()))
+                .put("engine", request.engine().map(Json::of).orElse(Json.ofNull()))
+                .put("include_meta_header", request.includeMetaHeader());
+        return json.build().toJson();
+    }
+
+    private static String instant(long micros) {
+        return java.time.Instant.EPOCH.plusSeconds(Math.floorDiv(micros, 1_000_000L))
+                .plusNanos(Math.floorMod(micros, 1_000_000L) * 1000L).toString();
     }
 
     private AuditEvent toEvent(Event event, Job job, JobActor actor) {

@@ -91,7 +91,9 @@ final class JobAssembly implements AutoCloseable {
                 limits.maxConcurrent());
         executor.start(POLL_INTERVAL);
 
-        api.useExport(new ExportEndpoints(jobs, exportStore, limits, estimator::estimate, retention));
+        // 만들 때 DSL을 해석해 본다 — 실행기와 같은 해석기라 여기서 통과하면 실행도 해석한다.
+        api.useExport(new ExportEndpoints(jobs, exportStore, limits, estimator::estimate, retention,
+                dsl -> dslParser.parse(dsl)));
 
         LOG.log(System.Logger.Level.INFO,
                 "작업 실행을 켰다. 종류 {0}(동시 {1}), 복구 {2}건, 오래된 내보내기 {3}건 정리, 결과 영역 {4}",

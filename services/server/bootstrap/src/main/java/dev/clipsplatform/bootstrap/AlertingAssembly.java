@@ -51,11 +51,12 @@ final class AlertingAssembly implements AutoCloseable {
      * @param dataSource 설정 저장소와 같은 DB(연결 상한을 함께 쓴다)
      * @param deviceTypes 장비 유형 코드표(수신 설정 모듈의 캐시) — 룰의 {@code applies_to}를 코드로 푼다(H35). 사용자 정의 유형이 바뀌면
      *     알람 룰 리비전을 올리게 감시 스레드를 여기서 띄운다(H36 lead 결정 ①). 스레드는 수신 설정 모듈이 닫힐 때 멈춘다
+     * @param operators 담당자 찾기 — 계정 저장소(AccessAssembly.operators)
      * @throws dev.clipsplatform.data.alerting.AlertingStorageException 마이그레이션 실패
      * @throws IllegalArgumentException 기본 룰 묶음이 틀렸다(빌드 산출물 결함 — 기동을 멈춘다)
      */
     static AlertingAssembly start(DataSource dataSource, ServerConfig.AlertingSettings settings,
-            DeviceTypeCodeIndex deviceTypes, Clock clock) {
+            DeviceTypeCodeIndex deviceTypes, OperatorDirectory operators, Clock clock) {
         // 룰·채널 변경 감사가 같은 트랜잭션에 platform.audit_outbox를 쓴다. 작업 조립(JobAssembly)과 순서가 바뀌어도 되게
         // 여기서도 올린다(Flyway는 멱등이다).
         AuditSchema.migrate(dataSource);
@@ -69,7 +70,7 @@ final class AlertingAssembly implements AutoCloseable {
             secrets = SecretBox.ephemeral();
         }
         Alerting alerting = Alerting.start(dataSource, new AuditLog(dataSource), new Alerting.Settings(
-                builtinRules(), secrets, ConsoleChannel.NONE, OperatorDirectory.development(), settings.publicUrl())
+                builtinRules(), secrets, ConsoleChannel.NONE, operators, settings.publicUrl())
                 .withDeviceTypeCodes(deviceTypeCodes(deviceTypes)), clock);
         // 코드표를 새로 읽은 뒤에 리비전을 올린다(Alerting.deviceTypesChanged 주석) — 감시 스레드가 그 순서를 지킨다. 기동 때 한 번 올리고
         // 그 뒤로는 사용자 정의 유형이 바뀔 때 올린다(lead 2026-12-22).

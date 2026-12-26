@@ -9,6 +9,7 @@ import dev.clipsplatform.app.visibility.ops.OpsActor;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.data.alerting.Operator;
+import dev.clipsplatform.data.alerting.OperatorDirectory;
 import dev.clipsplatform.data.query.QueryCaller;
 import dev.clipsplatform.data.query.saved.SavedSearchActor;
 import dev.clipsplatform.platform.audit.AuditLog;
@@ -102,6 +103,23 @@ final class AccessAssembly {
     java.util.OptionalInt auditRetentionDays() {
         return iam.map(service -> java.util.OptionalInt.of(service.securitySettings().auditRetentionDays()))
                 .orElse(java.util.OptionalInt.empty());
+    }
+
+    /**
+     * 알람 담당자 찾기(R2 검토 수정 — 개발용 목록 대신 계정 저장소). 개발 우회 모드면 개발용 사용자({@link Operator#DEVELOPMENT_ID})도
+     * 찾는다 — 로그인 없이 "나에게 담당"을 누를 수 있게. 계정 저장소가 없으면 개발용 목록이다(그때는 알람도 뜨지 않는다 — PostgreSQL 없음).
+     */
+    OperatorDirectory operators(Clock clock) {
+        if (iam.isEmpty()) {
+            return OperatorDirectory.development();
+        }
+        IamOperatorDirectory accounts = new IamOperatorDirectory(iam.get(), clock);
+        if (mode != Mode.DEVELOPMENT_BYPASS) {
+            return accounts;
+        }
+        return (tenantId, userId) -> Operator.DEVELOPMENT_ID.equals(userId)
+                ? Optional.of(new Operator(tenantId, userId, Optional.empty(), Operator.Role.ADMIN))
+                : accounts.find(tenantId, userId);
     }
 
     /** 계정 API(access.yaml). 계정 저장소가 없으면 빈 값. */
