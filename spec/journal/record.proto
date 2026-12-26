@@ -48,7 +48,8 @@ message JournalRecord {
   // 때문이다. 이 경우를 가리키는 새 플래그는 없고 기존 플래그로 구분한다.
   //   - 줄 전체 파싱 실패: FLAG_PARSE_FAILED
   //   - 시각 칸 변환 실패: FLAG_PARSE_PARTIAL, 원래 값은 raw.<시각 칸> 필드로 보존
-  // 소비자는 이 두 경우의 event_time_us를 장비 시각으로 해석하지 않는다.
+  //   - 시각이 수신 시각에서 너무 벗어남(장비 시계 오류): 위와 같다
+  // 소비자는 이 경우들의 event_time_us를 장비 시각으로 해석하지 않는다.
   // 자세한 것은 README.md §2.2.
   int64 event_time_us = 1;
 
