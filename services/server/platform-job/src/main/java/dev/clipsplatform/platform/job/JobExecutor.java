@@ -132,9 +132,21 @@ public final class JobExecutor implements AutoCloseable {
 
     private Optional<Job> claim(List<String> kinds) {
         try (Connection tx = jobs.begin()) {
-            Optional<Job> job = JobStore.claim(tx, kinds, owner, LEASE_SECONDS);
-            tx.commit();
-            return job;
+            try {
+                // 시도를 다 쓴 채 멈춘 작업을 먼저 끝낸다 — 집히지 않으니 여기서 끝내지 않으면 영원히 남는다(JobStore.failExhausted).
+                for (Job exhausted : JobStore.failExhausted(tx)) {
+                    LOG.log(Level.WARNING, "시도를 다 쓴 작업을 실패로 마감했다: {0} ({1})",
+                            new Object[] {exhausted.id(), exhausted.kind()});
+                    jobs.audit().record(tx, JobAuditSink.Event.FINISHED, exhausted,
+                            JobActor.ofCreator(exhausted.createdBy()));
+                }
+                Optional<Job> job = JobStore.claim(tx, kinds, owner, LEASE_SECONDS);
+                tx.commit();
+                return job;
+            } catch (SQLException | RuntimeException e) {
+                tx.rollback();
+                throw e;
+            }
         } catch (SQLException e) {
             throw new JobStorageException("작업 꺼내기", e);
         }
@@ -143,14 +155,18 @@ public final class JobExecutor implements AutoCloseable {
     private void dispatch(Job job) {
         Semaphore limit = limits.get(job.kind());
         if (limit == null || !limit.tryAcquire()) {
-            // 집은 뒤 상한이 찼다. 들고 있지 말고 바로 돌려준다 — 임대가 끝날 때까지 아무도 못 집는다.
-            requeue(job, null, null);
+            // 집은 뒤 상한이 찼다. 들고 있지 말고 바로 돌려준다 — 임대가 끝날 때까지 아무도 못 집는다. 돌지 않았으니 시도도 되돌린다.
+            release(job);
             return;
         }
         startedCount.incrementAndGet();
         workers.submit(() -> {
             try {
                 run(job);
+            } catch (RuntimeException e) {
+                // 마무리(finish·requeue)가 DB 실패로 깨졌다. submit의 Future에 묻히면 아무도 모른다 — 남긴다.
+                // 작업은 running으로 남고 임대가 끝나면 다시 집히거나(시도가 남았으면) 실패로 마감된다.
+                LOG.log(Level.WARNING, e, () -> "작업 마무리 실패: " + job.id() + " (" + job.kind() + ")");
             } finally {
                 limit.release();
             }
@@ -225,9 +241,15 @@ public final class JobExecutor implements AutoCloseable {
     private void finish(Job job, JobState state, String resultJson, String errorCode, String errorMessage) {
         try (Connection tx = jobs.begin()) {
             try {
-                JobStore.finish(tx, job.id(), state, resultJson, errorCode, errorMessage);
+                if (!JobStore.finish(tx, job.id(), owner, state, resultJson, errorCode, errorMessage)) {
+                    // 임대를 잃었다 — 다른 실행기가 이어받았거나 이미 마감됐다. 그쪽 결과를 덮어쓰지 않는다.
+                    tx.rollback();
+                    LOG.log(Level.WARNING, "임대를 잃어 결과를 적지 않았다: {0}", job.id());
+                    return;
+                }
                 JobStore.find(tx, job.tenantId(), job.id())
-                        .ifPresent(finished -> jobs.audit().record(tx, JobAuditSink.Event.FINISHED, finished));
+                        .ifPresent(finished -> jobs.audit().record(tx, JobAuditSink.Event.FINISHED, finished,
+                                JobActor.ofCreator(finished.createdBy())));
                 tx.commit();
             } catch (SQLException | RuntimeException e) {
                 tx.rollback();
@@ -240,10 +262,25 @@ public final class JobExecutor implements AutoCloseable {
 
     private void requeue(Job job, String errorCode, String errorMessage) {
         try (Connection tx = jobs.begin()) {
-            JobStore.requeue(tx, job.id(), errorCode, errorMessage);
+            boolean kept = JobStore.requeue(tx, job.id(), owner, errorCode, errorMessage);
             tx.commit();
+            if (!kept) {
+                LOG.log(Level.WARNING, "임대를 잃어 큐로 되돌리지 않았다: {0}", job.id());
+            }
         } catch (SQLException e) {
             throw new JobStorageException("작업 되돌리기", e);
+        }
+    }
+
+    private void release(Job job) {
+        try (Connection tx = jobs.begin()) {
+            boolean kept = JobStore.release(tx, job.id(), owner);
+            tx.commit();
+            if (!kept) {
+                LOG.log(Level.WARNING, "임대를 잃어 큐로 돌려주지 않았다: {0}", job.id());
+            }
+        } catch (SQLException e) {
+            throw new JobStorageException("작업 돌려주기", e);
         }
     }
 

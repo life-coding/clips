@@ -406,3 +406,48 @@ func TestScopeCIDR(t *testing.T) {
 		t.Fatalf("got %q", msgs)
 	}
 }
+
+// TestExpandedRawSentWhenAnyRowMatches: 원본 그대로 형식에서 펼침 묶음은 행 하나라도 범위에 맞으면 머리 원문을 한 번 보낸다.
+// 머리가 범위에 맞지 않아도 그렇다. 예전에는 범위를 머리에만 견주고 맞는 행은 건너뛰어 원문이 한 번도 나가지 않았다.
+func TestExpandedRawSentWhenAnyRowMatches(t *testing.T) {
+	j := testsink.NewJournal(t)
+	sink, err := testsink.StartTCP(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	r := baseRule(16, "tcp", sink.Port())
+	r.Format = snapshot.Format{Kind: "raw"}
+	r.Scope = json.RawMessage(`{"op":"in","field":"src_ip","values":[{"type":"cidr","value":"10.0.0.0/8"}]}`)
+	run := start(t, j, r)
+	waitState(t, run, metrics.StateSending)
+	// group은 펼침 묶음 하나다. ips[i]는 i번째 행의 src_ip이고, 원문은 머리(0번)에만 있다.
+	group := func(name string, ips ...byte) []*jv1.JournalRecord {
+		out := make([]*jv1.JournalRecord, len(ips))
+		for i, last := range ips {
+			x := rec(0)
+			x.Raw = nil
+			if i == 0 {
+				x.Raw = []byte(name)
+			}
+			x.ExpandIndex, x.ExpandCount = uint32(i), uint32(len(ips))
+			x.Fields = []*jv1.Field{{FieldId: 11, Value: &jv1.Field_Ip{Ip: []byte{last, 0, 0, 1}}}}
+			out[i] = x
+		}
+		return out
+	}
+	var recs []*jv1.JournalRecord
+	recs = append(recs, group("row matches", 192, 10, 192)...) // 머리는 밖, 가운데 행이 맞는다 → 1번
+	recs = append(recs, group("none", 192, 172)...)            // 아무것도 맞지 않는다 → 0번
+	recs = append(recs, group("head matches", 10, 10)...)      // 머리와 행이 다 맞는다 → 1번(두 번 아님)
+	recs = append(recs, rec(9))                                // 펼치지 않은 레코드는 그대로 거른다(src_ip 없음 → 밖)
+	j.Append(t, recs...)
+	waitFor(t, "범위 밖 셈", func() bool {
+		v, _ := run.View(time.Second)
+		return *v.FilteredRecordsTotal == 5 // 머리 192, 행 192, 192, 172, 펼치지 않은 레코드
+	})
+	time.Sleep(200 * time.Millisecond)
+	if msgs := sink.Messages(); len(msgs) != 2 || msgs[0] != "row matches" || msgs[1] != "head matches" {
+		t.Fatalf("got %q", msgs)
+	}
+}

@@ -379,6 +379,10 @@ export interface components {
                 schedule_id: components["schemas"]["ScheduleId"] | null;
                 /** @description 만든 사람. 예약이 만든 실행이면 `null`. */
                 user_id: string | null;
+                /** @description 만든 사람의 **지금 이름**(계정 표시 이름, FX4 — 화면이 ID 대신 보인다). 서버는 늘 채운다. 예약이 만든 실행이거나 계정을 찾지
+                 *     못하면(지운 계정의 이름은 남는다 — 비활성화일 뿐이다) `null`이다. 예전 서버는 이 칸을 주지 않는다 — 없으면 `user_id`를 보인다.
+                 *      */
+                user_name?: string | null;
             };
         };
         ReportRunAccepted: {

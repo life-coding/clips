@@ -37,6 +37,9 @@ const (
 	startupTimeout = 5 * time.Second
 	backoffMin     = time.Second
 	backoffMax     = 30 * time.Second
+	// minPollInterval은 304 뒤 다음 요청까지의 최소 간격이다. server가 기다리지 않고 304를 바로 돌려주면(wait 0, 계약과 다른
+	// server) 쉬지 않고 server 내부 API를 두드리게 되므로 이만큼은 쉰다.
+	minPollInterval = time.Second
 	// maxReportReason은 보고의 reason 칸 길이 상한이다(forwarding.yaml).
 	maxReportReason = 512
 )
@@ -169,6 +172,7 @@ func (c *Client) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		c.flushReport(ctx)
 		since, has := c.AppliedRevision()
+		asked := time.Now()
 		body, status, reset, err := c.fetch(ctx, since, has, c.opt.Wait)
 		if ctx.Err() != nil {
 			return
@@ -187,6 +191,9 @@ func (c *Client) Run(ctx context.Context) {
 		}
 		if status == http.StatusNotModified {
 			backoff = backoffMin
+			if d := minPollInterval - time.Since(asked); d > 0 && !sleep(ctx, d) {
+				return
+			}
 			continue
 		}
 		if !c.applyBody(body, SourceServer, reset) {

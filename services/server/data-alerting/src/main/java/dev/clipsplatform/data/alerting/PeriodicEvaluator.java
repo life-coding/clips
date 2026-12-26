@@ -141,7 +141,19 @@ final class PeriodicEvaluator {
                 continue;
             }
             state.nextDue = now.plus(every(rule));
-            evaluate(tenantRule.tenantId(), rule, state, end, now);
+            try {
+                evaluate(tenantRule.tenantId(), rule, state, end, now);
+            } catch (AlertingStorageException e) {
+                // 저장소를 못 쓰면 다른 룰도 못 넘긴다 — 회차를 접고 작업이 다음 박자에 다시 한다(PeriodicJob).
+                throw e;
+            } catch (RuntimeException e) {
+                // 룰 하나의 예상 밖 실패(룰 판의 결함 등)가 다른 룰과 다음 회차를 멈추지 않게 한다. 같은 룰은 처음 한 번만 남긴다.
+                if (!state.warned) {
+                    LOG.log(System.Logger.Level.WARNING, "주기 룰 평가 중 예상 밖 실패: tenant={0}, rule={1}, 원인={2}",
+                            String.valueOf(tenantRule.tenantId()), rule.id(), e.getClass().getName());
+                    state.warned = true;
+                }
+            }
             evaluated++;
         }
         // 지우거나 끈 룰의 기억은 버린다. 그 룰의 열린 알람은 사람이 닫는다(룰이 없으니 조건 해소를 낼 수 없다).
