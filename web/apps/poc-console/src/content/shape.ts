@@ -13,6 +13,8 @@ import {
   OTHER_COLOR,
   OTHER_KEY,
   formatValue,
+  formatInColumn,
+  columnNeedsCompact,
   matrixKey,
   type BarCategory,
   type BarSeries,
@@ -69,7 +71,14 @@ export function shortTitle(description: string | null | undefined): string | nul
 /** 값이 없는 묶음의 이름. */
 export const NO_VALUE = '값 없음';
 
-export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>, fieldTitles: ReadonlyMap<string, string> = new Map()): Labeler {
+/**
+ * @param deviceNames 장비 ID(글자) → 대장 이름(R3-11). `device_id` 칸의 값을 이름으로 보인다 — 없는 장비는 번호 그대로.
+ */
+export function makeLabeler(
+  dictionaries: ReadonlyMap<string, Dictionary>,
+  fieldTitles: ReadonlyMap<string, string> = new Map(),
+  deviceNames: ReadonlyMap<string, string> = new Map(),
+): Labeler {
   const find = (column: string, value: unknown) => {
     const dictionary = dictionaries.get(column);
     if (dictionary === undefined || (typeof value !== 'number' && typeof value !== 'string')) return null;
@@ -87,6 +96,10 @@ export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>, field
       // 알람 원천(A27 CC1)의 처리·조건 상태는 API 열거 값(영문)이다 — 알람 화면과 같은 한국어로(J41). 장비 지식이 아니라 알람 API의 값이다.
       const state = typeof value === 'string' ? ALERT_STATE_LABELS[column]?.[value] : undefined;
       if (state !== undefined) return state;
+      if (column === 'device_id' && (typeof value === 'number' || typeof value === 'string')) {
+        const name = deviceNames.get(String(value));
+        if (name !== undefined) return name;
+      }
       const entry = find(column, value);
       return entry === null ? plainText(value) : (entry.display_name ?? entry.label);
     },
@@ -397,14 +410,14 @@ export function shapeGantt(viz: GanttViz, rows: readonly ResultRow[], labeler: L
 // --- 표·목록 ---------------------------------------------------------------------------------------------
 
 /** 표 칸 하나. 시각 칸은 `YYYY-MM-DD HH:mm:ss`(datetime.ts), 수 칸은 단위 서식, 나머지는 사전 이름 또는 글자. */
-export function cellOf(column: VizTableColumn, value: unknown, labeler: Labeler): RankCell {
+export function cellOf(column: VizTableColumn, value: unknown, labeler: Labeler, compactColumn?: boolean): RankCell {
   if (column.unit === 'timestamp') {
     const at = timeOf(value);
     return { text: at === null ? null : formatDateTime(at) };
   }
   const number = numeric(value);
   if (column.unit !== undefined && column.unit !== 'text' && number !== null) {
-    return { text: formatValue(number, column.unit), value: number };
+    return { text: compactColumn === undefined ? formatValue(number, column.unit) : formatInColumn(number, column.unit, compactColumn), value: number };
   }
   if (value === null || value === undefined) return { text: null };
   const tone = labeler.tone(column.column, value);
@@ -431,11 +444,13 @@ export function tableRows(
   labeler: Labeler,
   seen: ReadonlySet<string> | null,
 ): RankRow[] {
+  // 한 열의 건수는 같은 꼴로 적는다(큰 값이 하나라도 있으면 열 전체를 K·M로, R3-22).
+  const compactColumns = columns.map((column) => columnNeedsCompact(rows.map((row) => numeric(row[column.column]))));
   return rows.map((row, at) => {
     const identity = rowIdentity(columns, row);
     return {
       key: `${at}`,
-      cells: columns.map((column) => cellOf(column, row[column.column], labeler)),
+      cells: columns.map((column, index) => cellOf(column, row[column.column], labeler, compactColumns[index])),
       ...(seen !== null && !seen.has(identity) ? { fresh: true } : {}),
     };
   });

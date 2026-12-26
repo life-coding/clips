@@ -128,7 +128,7 @@ export function AuditPage() {
             span={12}
             title="감사 기록"
             meta={`${formatNumber(events.length)}건${truncated ? ` (앞 ${formatNumber(LIST_LIMIT)}건)` : ''}`}
-            hint="설정을 바꾼 일(수신·장비·전송·알람 룰·알림 채널·계정·시스템 설정)이 전후와 함께 남는다. 로그인·검색·원본 조회는 MVP에서 남기지 않는다."
+            hint="설정을 바꾼 일(수신·장비·전송·알람 룰·알림 채널·계정·시스템 설정)이 전후와 함께 남는다. 로그인 성공·실패와 원본 내보내기 요청도 남는다. 검색·원본 조회는 MVP에서 남기지 않는다."
             actions={<AuditTools period={period} range={range} actions={actions} outcome={outcome} actor={actor} canExport={canExport} />}
           >
             <div className="acc-filters" role="group" aria-label="거르기">
@@ -207,7 +207,7 @@ export function AuditPage() {
                 base.pending || filtered.pending ? (
                   '읽는 중…'
                 ) : (
-                  <EmptyState title="이 조건에 맞는 기록이 없다" detail="로그인·검색·원본 조회는 MVP에서 남기지 않는다." icon="file-text">
+                  <EmptyState title="이 조건에 맞는 기록이 없다" detail="검색·원본 조회는 MVP에서 남기지 않는다." icon="file-text">
                     {filtering && (
                       <Button
                         variant="secondary"

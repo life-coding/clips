@@ -60,10 +60,12 @@ export function isGone(cause: unknown): boolean {
 /** 상태를 얼마나 자주 다시 볼까. 너무 잦으면 서버를 때리고, 너무 드물면 멈춘 것처럼 보인다. */
 const POLL_MS = 1000;
 
-const TARGETS: ReadonlyArray<{ readonly value: LogExportTarget; readonly label: string; readonly hint: string }> = [
+/**
+ * 고를 수 있는 대상. MVP server는 `search`만 실행하고 격리분·미분류는 `422 logs.export.unsupported-target`으로 거절한다
+ * (data-query.yaml "대상", FX4) — 누르면 실패할 선택지는 보이지 않는다. server가 받기 시작하면 여기에 더한다.
+ */
+export const EXPORT_TARGETS: ReadonlyArray<{ readonly value: LogExportTarget; readonly label: string; readonly hint: string }> = [
   { value: 'search', label: '검색 결과', hint: '지금 조건에 걸리는 저장된 원본' },
-  { value: 'quarantine', label: '격리분', hint: '처음 보는 로그(7일). 등록 전 판단 근거' },
-  { value: 'log_raw', label: '미분류', hint: '등록되지 않아 검색으로 못 꺼내는 레코드' },
 ];
 
 const FORMATS: ReadonlyArray<{ readonly value: LogExportFormat; readonly label: string; readonly hint: string }> = [
@@ -163,7 +165,7 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
 
           <ExportEstimate dsl={dsl} timeRange={timeRange} engine={engine} target={target} />
 
-          <Choice legend="무엇을" options={TARGETS} value={target} onChange={setTarget} disabled={busy} />
+          {EXPORT_TARGETS.length > 1 && <Choice legend="무엇을" options={EXPORT_TARGETS} value={target} onChange={setTarget} disabled={busy} />}
           <Choice legend="어떤 모양으로" options={FORMATS} value={format} onChange={setFormat} disabled={busy} />
 
           <p className="exp__note">

@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:f10d58781f607cab2b66a17ec3ee358a858133df8cec555841eb1378fe9c7120",
+  "pack_version": "sha256:83c39cacb87c27bb8488935f09cf864be2b4757a6a185cdf1d78276cf4b2e7f9",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -1758,7 +1758,7 @@
       "id": "dashboard.blocked_count",
       "spec_ref": "D1",
       "title": "차단 건수",
-      "question": "얼마나 막았나? 같은 길이의 이전 기간보다 늘었나?",
+      "question": "얼마나 막았나? 지난주 같은 시각보다 늘었나?",
       "group": "any",
       "source": {
         "kind": "stats",
@@ -2403,7 +2403,7 @@
       "id": "dashboard.threat_count",
       "spec_ref": "D2",
       "title": "위협 탐지 건수",
-      "question": "공격 탐지가 얼마나 있었나? 이전 기간보다 늘었나?",
+      "question": "공격 탐지가 얼마나 있었나? 지난주 같은 시각보다 늘었나?",
       "group": "any",
       "scope": {
         "category": "threat"
@@ -2894,7 +2894,7 @@
     },
     "ddos.attack_history": {
       "version": "v0",
-      "$comment": "A-DD3 공격 목록 (A14). 공격 단위 행(source attacks)을 존·공격·상태로 묶는다(q17 모양, 긴 기간이라 limit 1000). 지속 시간은 화면이 last_seen − started_at으로 뺀다. 진행 중인 공격도 목록에 남고 상태 칸으로 구분한다.",
+      "$comment": "A-DD3 공격 목록 (A14). 공격 단위 행(source attacks)을 존·공격·상태로 묶는다(q17 모양, 긴 기간이라 limit 1000). 지속 시간은 화면이 last_seen − started_at으로 뺀다. 진행 중인 공격도 목록에 남고 상태 칸으로 구분한다. FX8(R3-22): 최고 속도는 장비가 정한 단위라(원천에 단위가 없다 — threat_rate·ddos.rate 설명) pps·bps로 적지 않고 '장비 단위'라고 밝힌다. 다른 표와 같은 수 표기(count).",
       "id": "ddos.attack_history",
       "spec_ref": "A-DD3",
       "title": "공격 목록",
@@ -2969,7 +2969,7 @@
           },
           {
             "column": "peak_rate",
-            "label": "최고 속도",
+            "label": "최고 속도(장비 단위)",
             "unit": "count"
           },
           {
@@ -3605,7 +3605,7 @@
     },
     "ddos.attack_table": {
       "version": "v0",
-      "$comment": "M-DD2 (A14). 공격 단위 행 검색 — IR 예제 q18 모양. 진행 중을 원천 조건 attack_state = open으로 거르므로 A13b의 화면 거르기(row_filter phases = 1)와 limit 1000이 필요 없다(잘린 행 문제도 없다). 지속 시간은 화면이 attack_last_seen − attack_started_at으로 뺀다. 응답 없는 진행 중 공격은 attack_last_seen의 나이로 보인다(판정은 엔진에 없다, S8 J 몫).",
+      "$comment": "M-DD2 (A14). 공격 단위 행 검색 — IR 예제 q18 모양. 진행 중을 원천 조건 attack_state = open으로 거르므로 A13b의 화면 거르기(row_filter phases = 1)와 limit 1000이 필요 없다(잘린 행 문제도 없다). 지속 시간은 화면이 attack_last_seen − attack_started_at으로 뺀다. 응답 없는 진행 중 공격은 attack_last_seen의 나이로 보인다(판정은 엔진에 없다, S8 J 몫). FX8(R3-22): 최고 속도는 장비가 정한 단위라(원천에 단위가 없다 — threat_rate·ddos.rate 설명) pps·bps로 적지 않고 '장비 단위'라고 밝힌다. 다른 표와 같은 수 표기(count).",
       "id": "ddos.attack_table",
       "spec_ref": "M-DD2",
       "title": "진행 중 공격",
@@ -3666,7 +3666,7 @@
           },
           {
             "column": "attack_peak_rate",
-            "label": "최고 속도",
+            "label": "최고 속도(장비 단위)",
             "unit": "count"
           },
           {
@@ -5068,7 +5068,7 @@
       }
     },
     "ddos.port_status": {
-      "$comment": "DD18(TC-D3): 포트 링크가 내려갔나, Bypass로 바뀌었나 — DDoS 장비가 스스로 빠진 상태. nif_status·bypass·rx_error_pkts·rx_drop_pkts는 physicalPort의 장비 고유 필드라 원본만(TC-D3이 Monitor 원본 조회를 허용 — 포트 수가 적다). 포트 × 상태마다 마지막 본 시각이라 상태가 바뀐 포트는 두 줄이다. MP1(카테고리 필드·롤업)은 뒤따른다.",
+      "$comment": "DD18(TC-D3): 포트 링크가 내려갔나, Bypass로 바뀌었나 — DDoS 장비가 스스로 빠진 상태. nif_status·bypass·rx_error_pkts·rx_drop_pkts는 physicalPort의 장비 고유 필드라 원본만(TC-D3이 Monitor 원본 조회를 허용 — 포트 수가 적다). 포트 × 상태마다 마지막 본 시각이라 상태가 바뀐 포트는 두 줄이다. MP1(카테고리 필드·롤업)은 뒤따른다. FX8(R3-22): 링크·Bypass 원값(1·0) 대신 상태 꼬리표 — Bypass 켜짐(장비가 빠진 상태, 가장 위험) > 링크 꺼짐 > 링크 켜짐. 원천 정의: physicalPort nif_status 0 = link down, 1 = link on.",
       "version": "v0",
       "id": "ddos.port_status",
       "spec_ref": "DD18",
@@ -5132,12 +5132,8 @@
             "label": "포트"
           },
           {
-            "column": "nif_status",
-            "label": "링크(1 = on)"
-          },
-          {
-            "column": "bypass",
-            "label": "Bypass(1 = 켜짐)"
+            "column": "port_state",
+            "label": "상태"
           },
           {
             "column": "rx_errors",
@@ -5154,7 +5150,55 @@
             "label": "마지막",
             "unit": "timestamp"
           }
-        ]
+        ],
+        "tags": {
+          "name": "port_state",
+          "label": "상태",
+          "rules": [
+            {
+              "value": "bypass_on",
+              "label": "Bypass 켜짐",
+              "tone": "critical",
+              "when": [
+                {
+                  "column": "bypass",
+                  "in": [
+                    1,
+                    "1"
+                  ]
+                }
+              ]
+            },
+            {
+              "value": "link_down",
+              "label": "링크 꺼짐",
+              "tone": "warning",
+              "when": [
+                {
+                  "column": "nif_status",
+                  "in": [
+                    0,
+                    "0"
+                  ]
+                }
+              ]
+            },
+            {
+              "value": "link_up",
+              "label": "링크 켜짐",
+              "tone": "neutral",
+              "when": [
+                {
+                  "column": "nif_status",
+                  "in": [
+                    1,
+                    "1"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
       },
       "refresh_s": 30,
       "drilldown": {
@@ -5188,7 +5232,7 @@
       }
     },
     "ddos.top_targets": {
-      "$comment": "DD4: 존 안의 어느 서버가 표적인가. 공격 로그(Attack_Start·End)에는 표적 칸이 없어 탐지 로그 dpxIps의 dst_ip로 센다(type-content §4.3 주의). 공격 수는 threat_attack_id 고유 수 — 시그니처형 탐지는 attack_id가 빌 수 있다(추정).",
+      "$comment": "DD4: 존 안의 어느 서버가 표적인가. 공격 로그(Attack_Start·End)에는 표적 칸이 없어 탐지 로그 dpxIps의 dst_ip로 센다(type-content §4.3 주의). 공격 수는 threat_attack_id 고유 수 — 시그니처형 탐지는 attack_id가 빌 수 있다(추정). FX8(R3-22): 최고 속도는 장비가 정한 단위라(원천에 단위가 없다 — threat_rate·ddos.rate 설명) pps·bps로 적지 않고 '장비 단위'라고 밝힌다. 다른 표와 같은 수 표기(count).",
       "version": "v0",
       "id": "ddos.top_targets",
       "spec_ref": "DD4",
@@ -5254,7 +5298,8 @@
           },
           {
             "column": "max_rate",
-            "label": "최고 속도"
+            "label": "최고 속도(장비 단위)",
+            "unit": "count"
           },
           {
             "column": "count",

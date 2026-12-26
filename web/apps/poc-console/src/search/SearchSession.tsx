@@ -18,6 +18,7 @@
  *
  * 검색 상태는 URL 하나에 담긴다(`#/search?s=...`). 새로고침·링크 공유가 그대로 된다.
  */
+import { DeviceNamesContext, useDeviceNames } from '../content/device-names.ts';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
@@ -191,6 +192,8 @@ export interface SearchSessionProps {
 
 function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessionProps) {
   const catalog = useCatalog();
+  // 결과 칸의 장비를 번호 대신 이름으로(R3-11). 세션 하나가 한 번 읽어 칸들에 나눠 준다.
+  const deviceNames = useDeviceNames();
   // 상대 기간은 탭을 열 때(세션이 마운트될 때)마다 그때의 "지금"으로 다시 푼다(J8 결정 2026-12-06).
   // 다시 풀면 기간이 옮겨지므로 저장된 쪽 커서·열린 문서는 쓸 수 없다(커서는 옛 기간에 묶인다). 절대 기간 탭만 돌아간다.
   const engineTools = useMemo(() => engineToolsEnabled(), []);
@@ -632,6 +635,7 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
   });
 
   return (
+    <DeviceNamesContext.Provider value={deviceNames}>
     <div className="disc" hidden={!active}>
       {active && (
       <PageTools>
@@ -984,6 +988,7 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
         <SearchLogPanel row={logRow} onAddCondition={(field, value) => addChip(field, value, false)} onClose={() => setLogRow(null)} />
       )}
     </div>
+    </DeviceNamesContext.Provider>
   );
 }
 

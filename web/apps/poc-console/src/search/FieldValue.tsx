@@ -7,7 +7,9 @@
  * - `severity`·`action`은 색 배지다(§3.7).
  * - 시각 필드(`type: timestamp`)는 지역 시각 `YYYY-MM-DD HH:mm:ss`로 보이고, 받은 RFC 3339 원문(밀리초·시간대 포함)은 툴팁에 둔다.
  */
+import { useContext } from 'react';
 import { StatusBadge, sanitizeCell } from '@web/design-system';
+import { DeviceNamesContext, isDeviceColumn } from '../content/device-names.ts';
 import { formatDateTime, type FieldDescriptor } from '@web/api-client';
 import { actionTone, labelOf, severityTone, type DictionaryMap } from './catalog.ts';
 
@@ -36,7 +38,14 @@ export interface FieldValueProps {
 }
 
 export function FieldValue({ name, field, value, dictionaries }: FieldValueProps) {
+  const devices = useContext(DeviceNamesContext);
   const { text, code } = displayText(field, value, dictionaries);
+  // 장비는 번호 대신 대장 이름(R3-11) — 알람·Monitor Devices와 같은 글자. 번호는 툴팁에 둔다.
+  const deviceName = isDeviceColumn(name) && text !== null ? devices.get(text) : undefined;
+  if (deviceName !== undefined) {
+    const shown = sanitizeCell(deviceName) ?? text;
+    return <span title={`${shown} (장비 ID ${text})`}>{shown}</span>;
+  }
   if (text === null) {
     return (
       <span className="ds-nodata" title="값이 없다 (0이나 빈 문자열과 다르다)">

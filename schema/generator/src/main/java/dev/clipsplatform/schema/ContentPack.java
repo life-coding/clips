@@ -1701,6 +1701,7 @@ public final class ContentPack {
             checkDeviceTypes(widget, where);
             checkBudget(widget, viz, where);
             checkLookback(viz, queries, where);
+            checkCompareWording(widget, viz, where);
             checkEventStrip(viz, queries, vWhere);
         }
 
@@ -2164,6 +2165,24 @@ public final class ContentPack {
             int n = 1 + inputs + (compare ? 1 : 0) + (hasBaseline ? 1 : 0) + (lastWeek ? 1 : 0);
             if (n > QUERY_BUDGET) {
                 throw new IllegalStateException(where + ": 질의 " + n + "개 — 위젯 하나는 " + QUERY_BUDGET + "개까지(SC2-N2, V28)");
+            }
+        }
+
+        /**
+         * V28 비교 기준 문구: 질문 줄과 변화 배지가 같은 비교 기준을 말해야 한다 — 한 타일 안에서 "이전 기간"과 "지난주 대비"가
+         * 함께 보이면 보는 사람이 어느 쪽과 비교한 숫자인지 모른다(R3-21). 모양 검사(V28 예산·V29) 뒤에 본다.
+         */
+        void checkCompareWording(JsonNode widget, JsonNode viz, String where) {
+            JsonNode baseline = viz.get("baseline");
+            boolean lastWeek = baseline != null && !baseline.isNull() && baseline.path("last_week").asBoolean(true);
+            boolean compare = "previous_period".equals(widget.path("source").path("compare").asText());
+            String question = widget.path("question").asText("");
+            if (lastWeek && question.contains("이전 기간")) {
+                throw new IllegalStateException(where + " / question: 변화 배지는 지난주 같은 시각 대비인데 질문이 '이전 기간'이다 — "
+                        + "'지난주 같은 시각보다'로 적는다(V28)");
+            }
+            if (compare && question.contains("지난주")) {
+                throw new IllegalStateException(where + " / question: 변화 배지는 이전 같은 길이 기간 대비인데 질문이 '지난주'다(V28)");
             }
         }
 
