@@ -51,7 +51,7 @@ function factsOf(request: Record<string, unknown> | undefined): QueryFacts {
 /** 질의 id(`main` = 원천) → 근사 칸·공격 시계열 여부. */
 export function widgetQueryFacts(widget: ContentWidget): ReadonlyMap<string, QueryFacts> {
   const out = new Map<string, QueryFacts>();
-  if (widget.source.kind === 'device_status' || widget.source.kind === 'alerts' || widget.source.kind === 'device_outages') return out;
+  if (widget.source.kind === 'device_status' || widget.source.kind === 'alerts' || widget.source.kind === 'device_outages' || widget.source.kind === 'alert_summary') return out;
   out.set(MAIN, factsOf(widget.source.request));
   if (widget.source.kind === 'stats') {
     for (const input of widget.source.inputs ?? []) out.set(input.id, factsOf(input.request));

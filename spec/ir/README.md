@@ -598,7 +598,7 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
   - **FX12 (2026-12-26):** `time_series`에 선택 속성 `time_zone`(버킷 원점의 시간대, §3.8 3.8a, §4 4.21, common.schema.json `TimeZone`)을 더했다.
     "새 선택 속성 추가"라 **`version`은 `"v0"` 그대로다.** 생략한 질의는 뜻이 그대로다(UTC 내림) — 대시보드·관제의 짧은 간격 추이는 이 속성을 넣지 않아 바뀌지 않는다.
     보고서(화면·서버 PDF/Excel)가 시스템 시간대를 넣어 1일·6시간 막대가 달력 하루와 맞는다(spec/content/README.md §4.3). 이 속성을 모르는 엔진은 루트·집계의
-    `additionalProperties: false`로 거절한다 — 조용히 UTC 날로 답하지 않는다. 예제 q29.
+    `additionalProperties: false`로 거절한다 — 조용히 UTC 날로 답하지 않는다. 예제 q29는 엔진 대조 시험이 모든 엔진에서 돌리므로 엔진 구현과 함께 넣는다.
   - **S11-IA (2026-12-09):** 목록 필드(`string[]`·`int64[]`)는 필터와 검색 `fields`에만 쓴다(§4 4.15, §3 3.16 고침, sources.json `filter_only`).
     H15 남은 문제 1의 lead 결정 (a). **`version`은 `"v0"` 그대로다** — 이유는 §4 4.15 아래 "버전"(쓰는 질의가 없고 기본 엔진은 이미 거절했다).
 

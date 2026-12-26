@@ -333,7 +333,7 @@ function WidgetViewCard(props: WidgetViewProps) {
       ? null
       : `지난 ${lookback.replace(/d$/, '일')}${viz !== null && 'row_filter' in viz && viz.row_filter?.within_range === true ? ' 중 처음' : ''}`;
   // S12 원천 entities(§4.30): 날 단위로 넓혀 읽는다 — ⓘ에 적는다.
-  const daily = widget.source.kind !== 'device_status' && widget.source.kind !== 'alerts' && widget.source.kind !== 'device_outages' && widget.source.request['source'] === 'entities';
+  const daily = widget.source.kind !== 'device_status' && widget.source.kind !== 'alerts' && widget.source.kind !== 'device_outages' && widget.source.kind !== 'alert_summary' && widget.source.request['source'] === 'entities';
   const anchorNote = anchorSpec === undefined ? null : `기준 구간 ±${anchorSpec.pad ?? '30m'}`.replace(/m$/, '분').replace(/h$/, '시간');
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
   // 숫자 타일의 자세한 값(단위·기간·증감·평소 범위)은 카드 머리 ⓘ 하나에 합친다(J38 — 타일에 ⓘ를 따로 두지 않는다).
