@@ -1,0 +1,16 @@
+# 감사 표 만들기 + 보관 기간 맞추기(작업 FX5). root가 감사 관리 계정(/etc/clips/secrets/audit-admin.env)으로 한다 — server에는 그
+# 계정이 없다. 타이머(clips-audit-upkeep.timer)가 시간마다 부른다. 실패하면 단위가 failed로 남고 journald에 까닭이 있다:
+#   journalctl -u clips-audit-upkeep
+# 다음 주기에 다시 한다(PostgreSQL·ClickHouse가 잠깐 멈췄을 때).
+[Unit]
+Description=clips 감사 정리(표·보관 기간)
+After=postgresql-18.service clickhouse-server.service
+ConditionPathExists=/opt/clips/current
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/clips-ctl audit upkeep
+TimeoutStartSec=300
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes

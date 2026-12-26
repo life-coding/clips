@@ -167,9 +167,13 @@ public final class ServerConfig {
     static final String AUDIT_CH_DATABASE = "platform.audit.clickhouse.database";
     static final String AUDIT_CH_USER = "platform.audit.clickhouse.user";
     public static final String AUDIT_CH_PASSWORD_KEY = "platform.audit.clickhouse.password";
-    /** 표 만들기·보관 기간(TTL) 바꾸기만 하는 관리 계정. 일반 계정에는 그 권한이 없다(access.md §4.4.4 "보관"). */
-    static final String AUDIT_CH_ADMIN_USER = "platform.audit.clickhouse.admin_user";
-    public static final String AUDIT_CH_ADMIN_PASSWORD_KEY = "platform.audit.clickhouse.admin_password";
+    /**
+     * 앞 판의 감사 관리 계정 키(표 만들기·보관 기간 바꾸기). <b>server는 받지 않는다</b>(FX5) — 그 계정이 있으면 server가 뚫렸을 때 보관
+     * 기간을 줄여 감사를 지울 수 있다. 그 일은 root의 clips-audit-upkeep이 하고, 비밀번호는 root 전용 파일에만 있다. 남아 있으면
+     * 기동을 거절해 업그레이드가 옮기지 못한 것을 바로 드러낸다.
+     */
+    private static final List<String> REFUSED_AUDIT_ADMIN_KEYS = List.of("platform.audit.clickhouse.admin_user",
+            "platform.audit.clickhouse.admin_password");
 
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
@@ -189,8 +193,7 @@ public final class ServerConfig {
             IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL,
             REPORT_DIR, REPORT_KEEP_DAYS, REPORT_MAX_STORE_BYTES, REPORT_ATTACHMENT_MAX_BYTES, TIME_ZONE, HTTP_STATIC_DIR,
             BACKUP_DIR, BACKUP_KEEP, BACKUP_REFERENCE_FILES, SYSTEM_VERSION_FILE, SYSTEM_PROFILE_FILE, SYSTEM_JOURNAL_FILE,
-            SYSTEM_UPGRADE_RESULT_FILE, AUDIT_CH_DATABASE, AUDIT_CH_USER, AUDIT_CH_PASSWORD_KEY, AUDIT_CH_ADMIN_USER,
-            AUDIT_CH_ADMIN_PASSWORD_KEY);
+            SYSTEM_UPGRADE_RESULT_FILE, AUDIT_CH_DATABASE, AUDIT_CH_USER, AUDIT_CH_PASSWORD_KEY);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -312,8 +315,13 @@ public final class ServerConfig {
      * @throws IllegalArgumentException 값이 틀렸거나, 모르는 키가 있거나, 비밀값이 파일에 있다
      */
     public static ServerConfig from(Map<String, String> fromFile, Map<String, String> environment) {
-        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY, ALERTING_SECRET_KEY, AUDIT_CH_PASSWORD_KEY,
-                AUDIT_CH_ADMIN_PASSWORD_KEY)) {
+        for (String refused : REFUSED_AUDIT_ADMIN_KEYS) {
+            if (fromFile.containsKey(refused) || environment.containsKey(envName(refused))) {
+                throw new IllegalArgumentException(refused + "(" + envName(refused) + "): 감사 관리 계정은 server에 주지 않는다"
+                        + " — 표 만들기·보관 기간은 root의 clips-audit-upkeep이 한다");
+            }
+        }
+        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY, ALERTING_SECRET_KEY, AUDIT_CH_PASSWORD_KEY)) {
             if (fromFile.containsKey(secret)) {
                 throw new IllegalArgumentException(secret + "는 설정 파일에 두지 않는다. 환경 변수 " + envName(secret)
                         + "로 넘긴다");
@@ -325,7 +333,6 @@ public final class ServerConfig {
         overridable.add(DB_PASSWORD_KEY);
         overridable.add(ALERTING_SECRET_KEY);
         overridable.add(AUDIT_CH_PASSWORD_KEY);
-        overridable.add(AUDIT_CH_ADMIN_PASSWORD_KEY);
         Map<String, String> merged = new TreeMap<>(fromFile);
         for (String key : overridable) {
             String value = environment.get(envName(key));
@@ -369,17 +376,13 @@ public final class ServerConfig {
      * @param database 감사 표가 있는 DB. 비면 저장소 DB
      * @param user 일반(쓰기·읽기) 계정. 비면 저장소 계정 — 그러면 지우기를 계정으로 막지 못한다
      * @param password 그 비밀번호. <b>로그에 찍지 않는다</b>
-     * @param adminUser 표 만들기·TTL 바꾸기 계정. 비면 일반 계정이 저장소 계정일 때만 그것으로 한다
-     * @param adminPassword 그 비밀번호. <b>로그에 찍지 않는다</b>
      */
-    public record AuditSettings(Optional<String> database, Optional<String> user, Optional<String> password,
-            Optional<String> adminUser, Optional<String> adminPassword) {
+    public record AuditSettings(Optional<String> database, Optional<String> user, Optional<String> password) {
 
         @Override
         public String toString() {
             return "AuditSettings[database=" + database.orElse("(저장소 DB)") + ", user="
-                    + (user.isPresent() ? "(전용 계정)" : "(저장소 계정)") + ", admin="
-                    + (adminUser.isPresent() ? "(설정됨)" : "-") + "]";
+                    + (user.isPresent() ? "(전용 계정)" : "(저장소 계정)") + "]";
         }
     }
 
@@ -392,15 +395,10 @@ public final class ServerConfig {
             }
         });
         Optional<String> user = nonEmpty(merged, AUDIT_CH_USER);
-        Optional<String> admin = nonEmpty(merged, AUDIT_CH_ADMIN_USER);
         if (user.isEmpty() && nonEmpty(merged, AUDIT_CH_PASSWORD_KEY).isPresent()) {
             throw new IllegalArgumentException(AUDIT_CH_PASSWORD_KEY + "가 있는데 " + AUDIT_CH_USER + "가 없다");
         }
-        if (admin.isEmpty() && nonEmpty(merged, AUDIT_CH_ADMIN_PASSWORD_KEY).isPresent()) {
-            throw new IllegalArgumentException(AUDIT_CH_ADMIN_PASSWORD_KEY + "가 있는데 " + AUDIT_CH_ADMIN_USER + "가 없다");
-        }
-        return new AuditSettings(database, user, nonEmpty(merged, AUDIT_CH_PASSWORD_KEY), admin,
-                nonEmpty(merged, AUDIT_CH_ADMIN_PASSWORD_KEY));
+        return new AuditSettings(database, user, nonEmpty(merged, AUDIT_CH_PASSWORD_KEY));
     }
 
     private static Optional<String> nonEmpty(Map<String, String> merged, String key) {

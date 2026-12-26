@@ -1,0 +1,11 @@
+# 감사 정리 주기(작업 FX5). 보안 설정에서 보관 일수를 바꾸면 늦어도 한 시간 안에 감사 표에 반영된다. 실패해도 다음 주기에 다시 한다.
+[Unit]
+Description=clips 감사 정리 주기
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

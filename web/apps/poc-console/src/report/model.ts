@@ -212,15 +212,17 @@ export function instantText(value: string | null | undefined): string | null {
 export function triggerText(run: Pick<ReportRun, 'trigger'>, scheduleNames: ReadonlyMap<string, string>): string {
   const { trigger } = run;
   const schedule = trigger.schedule_id === null ? null : (scheduleNames.get(trigger.schedule_id) ?? `예약 ${trigger.schedule_id}`);
+  // 만든 사람은 계정 이름으로(FX4 — 실행 기록의 user_name, 감사와 같다). 옛 기록·지운 계정이라 이름이 없으면 ID.
+  const person = trigger.user_name ?? trigger.user_id ?? null;
   switch (trigger.kind) {
     case 'schedule':
       return schedule ?? '예약';
     case 'test':
       return `보내 보기${schedule === null ? '(저장 전)' : ` · ${schedule}`}`;
     case 'retry':
-      return `다시 시도${schedule === null ? '' : ` · ${schedule}`}${trigger.user_id === null ? '' : ` · ${trigger.user_id}`}`;
+      return `다시 시도${schedule === null ? '' : ` · ${schedule}`}${person === null ? '' : ` · ${person}`}`;
     case 'manual':
-      return trigger.user_id ?? '사람';
+      return person ?? '사람';
     default:
       return '';
   }

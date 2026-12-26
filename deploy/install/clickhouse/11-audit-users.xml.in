@@ -5,7 +5,11 @@
 
   @CH_AUDIT_USER@: server의 일반 계정. 감사 표의 INSERT·SELECT만 — ALTER(UPDATE·DELETE·TTL)·TRUNCATE·DROP이 없어 server가 뚫려도
                    감사를 고치거나 지우지 못한다. server는 기동 때 CHECK GRANT로 이것을 확인하고, 더 넓으면 기동을 멈춘다.
-  @CH_AUDIT_ADMIN@: 감사 DB·표 만들기와 보관 기간(TTL) 바꾸기만. 행을 고치거나 지우는 권한은 없다(TTL이 보관 기간으로만 지운다).
+  @CH_AUDIT_ADMIN@: 감사 DB·표 만들기와 보관 기간(TTL) 바꾸기, 앞 판 표의 기록 옮기기만. 행을 고치거나 지우는 권한은 없다(TTL이 보관
+                   기간으로만 지운다). 비밀번호는 root 전용 파일(secrets/audit-admin.env)에만 있고 server는 갖지 않는다(FX5) — root의
+                   clips-audit-upkeep(타이머)·clips-install·clips-upgrade만 쓴다.
+  앞 판 표(@CH_AUDIT_OLD_TABLE@, ReplacingMergeTree)의 권한도 둔다: 옛 판으로 되돌리면(clips-upgrade 되돌림) 그 판 server가 그 표를
+  쓰는데, 이 파일은 되돌림이 복원하지 않는다.
   로그 서비스 계정(@CH_USER@)은 이 DB에 권한이 없다.
 -->
 <clickhouse>
@@ -19,7 +23,8 @@
             <profile>default</profile>
             <quota>default</quota>
             <grants>
-                <query>GRANT INSERT, SELECT ON @CH_AUDIT_DATABASE@.audit_event</query>
+                <query>GRANT INSERT, SELECT ON @CH_AUDIT_DATABASE@.@CH_AUDIT_TABLE@</query>
+                <query>GRANT INSERT, SELECT ON @CH_AUDIT_DATABASE@.@CH_AUDIT_OLD_TABLE@</query>
             </grants>
         </@CH_AUDIT_USER@>
         <@CH_AUDIT_ADMIN@>
@@ -32,7 +37,8 @@
             <quota>default</quota>
             <grants>
                 <query>GRANT CREATE DATABASE ON @CH_AUDIT_DATABASE@.*</query>
-                <query>GRANT CREATE TABLE, SELECT, ALTER TTL, ALTER MATERIALIZE TTL ON @CH_AUDIT_DATABASE@.audit_event</query>
+                <query>GRANT CREATE TABLE, SELECT, INSERT, ALTER TTL, ALTER MATERIALIZE TTL ON @CH_AUDIT_DATABASE@.@CH_AUDIT_TABLE@</query>
+                <query>GRANT CREATE TABLE, SELECT, ALTER TTL, ALTER MATERIALIZE TTL ON @CH_AUDIT_DATABASE@.@CH_AUDIT_OLD_TABLE@</query>
             </grants>
         </@CH_AUDIT_ADMIN@>
     </users>

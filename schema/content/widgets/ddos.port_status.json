@@ -1,5 +1,5 @@
 {
-  "$comment": "DD18(TC-D3): 포트 링크가 내려갔나, Bypass로 바뀌었나 — DDoS 장비가 스스로 빠진 상태. nif_status·bypass·rx_error_pkts·rx_drop_pkts는 physicalPort의 장비 고유 필드라 원본만(TC-D3이 Monitor 원본 조회를 허용 — 포트 수가 적다). 포트 × 상태마다 마지막 본 시각이라 상태가 바뀐 포트는 두 줄이다. MP1(카테고리 필드·롤업)은 뒤따른다.",
+  "$comment": "DD18(TC-D3): 포트 링크가 내려갔나, Bypass로 바뀌었나 — DDoS 장비가 스스로 빠진 상태. nif_status·bypass·rx_error_pkts·rx_drop_pkts는 physicalPort의 장비 고유 필드라 원본만(TC-D3이 Monitor 원본 조회를 허용 — 포트 수가 적다). 포트 × 상태마다 마지막 본 시각이라 상태가 바뀐 포트는 두 줄이다. MP1(카테고리 필드·롤업)은 뒤따른다. FX8(R3-22): 링크·Bypass 원값(1·0) 대신 상태 꼬리표 — Bypass 켜짐(장비가 빠진 상태, 가장 위험) > 링크 꺼짐 > 링크 켜짐. 원천 정의: physicalPort nif_status 0 = link down, 1 = link on.",
   "version": "v0",
   "id": "ddos.port_status",
   "spec_ref": "DD18",
@@ -63,12 +63,8 @@
         "label": "포트"
       },
       {
-        "column": "nif_status",
-        "label": "링크(1 = on)"
-      },
-      {
-        "column": "bypass",
-        "label": "Bypass(1 = 켜짐)"
+        "column": "port_state",
+        "label": "상태"
       },
       {
         "column": "rx_errors",
@@ -85,7 +81,55 @@
         "label": "마지막",
         "unit": "timestamp"
       }
-    ]
+    ],
+    "tags": {
+      "name": "port_state",
+      "label": "상태",
+      "rules": [
+        {
+          "value": "bypass_on",
+          "label": "Bypass 켜짐",
+          "tone": "critical",
+          "when": [
+            {
+              "column": "bypass",
+              "in": [
+                1,
+                "1"
+              ]
+            }
+          ]
+        },
+        {
+          "value": "link_down",
+          "label": "링크 꺼짐",
+          "tone": "warning",
+          "when": [
+            {
+              "column": "nif_status",
+              "in": [
+                0,
+                "0"
+              ]
+            }
+          ]
+        },
+        {
+          "value": "link_up",
+          "label": "링크 켜짐",
+          "tone": "neutral",
+          "when": [
+            {
+              "column": "nif_status",
+              "in": [
+                1,
+                "1"
+              ]
+            }
+          ]
+        }
+      ]
+    }
   },
   "refresh_s": 30,
   "drilldown": {

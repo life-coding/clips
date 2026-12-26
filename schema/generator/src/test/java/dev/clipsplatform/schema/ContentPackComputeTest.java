@@ -275,6 +275,13 @@ class ContentPackComputeTest {
         ((ObjectNode) lastWeekOff.viz("fw.deny_count_baseline").get("baseline")).put("last_week", false);
         lastWeekOff.source("fw.deny_count_baseline").put("compare", "previous_period");
         assertDoesNotThrow(lastWeekOff::build);
+        // R3-21: 질문 줄과 변화 배지의 비교 기준이 같다 — 지난주 배지면 '이전 기간'이라 적지 않고, 이전 기간 비교면 '지난주'라 적지 않는다.
+        rejects("V28", "지난주 같은 시각", p -> p.widget("fw.deny_count_baseline").put("question", "차단이 이전 기간보다 늘었나?"));
+        rejects("V28", "이전 같은 길이", p -> {
+            ((ObjectNode) p.viz("fw.deny_count_baseline").get("baseline")).put("last_week", false);
+            p.source("fw.deny_count_baseline").put("compare", "previous_period");
+            p.widget("fw.deny_count_baseline").put("question", "차단이 지난주보다 늘었나?");
+        });
     }
 
     @Test

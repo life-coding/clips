@@ -77,8 +77,9 @@ info:
 
     # 노출과 인증
 
-    `/internal/...`은 **외부 노출 금지**다(ADR-0008). 루프백 또는 mTLS·Unix socket으로만 붙는다. 이 경로들에는 인증 스킴을 걸지
-    않는다 — 전송 계층에서 막는다. 스냅샷에는 토큰 **해시**만 있고 원문은 없다(IC-N6).
+    `/internal/...`은 **외부 노출 금지**다(ADR-0008, 루프백 바인드). 그 위에 **내부 토큰**(`internalToken`, common.yaml §5)을 요구한다 —
+    없거나 틀리면 `401`이다. ingest는 server를 부를 때, server는 ingest(`/internal/quarantine*`)를 부를 때 같은 토큰을 보낸다.
+    스냅샷에는 장비 토큰 **해시**만 있고 원문은 없다(IC-N6).
 
 servers:
   - url: /
@@ -124,7 +125,8 @@ paths:
           variables:
             port:
               default: '8081'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
         - name: since
@@ -157,6 +159,8 @@ paths:
             minLength: 1
             maxLength: 64
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 설정 스냅샷
           headers:
@@ -199,7 +203,8 @@ paths:
           variables:
             port:
               default: '8081'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       requestBody:
@@ -209,6 +214,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ConfigApplyReport'
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '204':
           description: 받았다
         '400':
@@ -270,7 +277,8 @@ paths:
           variables:
             port:
               default: '9101'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
         - name: candidate
@@ -288,6 +296,8 @@ paths:
             maximum: 200
             default: 100
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '200':
           description: 격리 원본 한 쪽
           content:
@@ -323,7 +333,8 @@ paths:
           variables:
             port:
               default: '9101'
-      security: []
+      security:
+        - internalToken: []
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       requestBody:
@@ -333,6 +344,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ReprocessCommand'
       responses:
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
         '202':
           description: 시작했다 (또는 할 것이 없다)
           content:
@@ -354,6 +367,8 @@ components:
       $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
     bearerAuth:
       $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+    internalToken:
+      $ref: 'common.yaml#/components/securitySchemes/internalToken'
 
   schemas:
 

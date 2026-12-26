@@ -156,7 +156,7 @@ ok "설정 백업: API $backup_id, 받기·명령 백업·목록"
 #      (빈 감사 DB는 남는다 — 지울 계정이 없다. 업그레이드는 IF NOT EXISTS라 같은 결과다.)
 ch_as() { # <계정> <비밀 값 키> <문> — 자격 증명은 헤더 파일로만
   local headers value
-  value="$(grep "^$2=" /etc/clips/secrets/server.env | cut -d= -f2-)"
+  value="$(grep -h "^$2=" /etc/clips/secrets/server.env /etc/clips/secrets/audit-admin.env 2>/dev/null | head -n 1 | cut -d= -f2-)"
   headers="$(mktemp /run/check.XXXXXX)"
   printf 'X-ClickHouse-User: %s
 X-ClickHouse-Key: %s
@@ -164,7 +164,22 @@ X-ClickHouse-Key: %s
   curl -sS --max-time 30 -H @"$headers" --data-binary "$3" http://127.0.0.1:8123/ || true
   rm -f "$headers"
 }
-rm -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml
+# 앞 판 감사 표(FX5 전: ReplacingMergeTree, 정렬 키 시각)를 기록 세 건과 함께 만든다.
+# 업그레이드가 이 기록을 새 표(audit_event_v2)로 옮기고 앞 판 표는 남겨 두는지 본다. 계정 파일을 걷어 내기 전에 만든다.
+old_ddl="CREATE TABLE IF NOT EXISTS audit.audit_event (seq UInt64, event_id String, occurred_at DateTime64(3, 'UTC'), tenant_id UInt32,
+  site_id Nullable(UInt32), actor_type LowCardinality(String), actor_id String, on_behalf_of Nullable(String), source_ip Nullable(String),
+  auth_method Nullable(String), action LowCardinality(String), resource_type Nullable(String), resource_id Nullable(String),
+  resource_name Nullable(String), outcome LowCardinality(String), reason Nullable(String), change_before Nullable(String),
+  change_after Nullable(String), masked_fields Array(String), request_id Nullable(String), job_id Nullable(String), prev_hash String,
+  hash String) ENGINE = ReplacingMergeTree PARTITION BY toYYYYMM(occurred_at) ORDER BY (tenant_id, occurred_at, event_id)
+  TTL toDateTime(occurred_at) + INTERVAL 365 DAY"
+ch_as audit_admin PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD "$old_ddl" | grep -q Exception && fail "앞 판 감사 표 만들기"
+old_row() { printf '{"seq":%s,"event_id":"old-%s","occurred_at":"%s","tenant_id":0,"actor_type":"system","actor_id":"t","action":"platform:system:upgrade","outcome":"success","masked_fields":[],"prev_hash":"p%s","hash":"h%s"}\n' "$1" "$1" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$1" "$1"; }
+{ old_row 900001; old_row 900002; old_row 900003; } >/root/old-audit.json
+ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "INSERT INTO audit.audit_event FORMAT JSONEachRow $(cat /root/old-audit.json)" \
+  | grep -q Exception && fail "앞 판 감사 기록 넣기"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event")" = 3 ] || fail "앞 판 감사 기록 수"
+rm -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml /etc/clips/secrets/audit-admin.env
 sed -i '/^PLATFORM_AUDIT_CLICKHOUSE_/d' /etc/clips/secrets/server.env
 sed -i '/^platform\.audit\./d' /etc/clips/server.properties
 systemctl restart clickhouse-server
@@ -217,7 +232,7 @@ grep -q '^platform.backup.dir=/var/lib/clips/backup$' /etc/clips/server.properti
 upgrade_audited=0
 for _ in $(seq 1 30); do
   outbox="$("${PSQL[@]}" -c "SELECT count(*) FROM platform.audit_outbox WHERE action = 'platform:system:upgrade' AND outcome = 'success'")"
-  stored="$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD     "SELECT count() FROM audit.audit_event WHERE action = 'platform:system:upgrade' AND outcome = 'success'")"
+  stored="$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD     "SELECT count() FROM audit.audit_event_v2 WHERE action = 'platform:system:upgrade' AND outcome = 'success' AND seq < 900000")"
   if [ "${outbox:-0}" -ge 1 ] || { [[ "$stored" =~ ^[0-9]+$ ]] && [ "$stored" -ge 1 ]; }; then upgrade_audited=1; break; fi
   sleep 1
 done
@@ -226,16 +241,44 @@ ok "업그레이드 $B1 → $B2 성공(서명 확인, 옛 판 나란히, 설정 
 
 # 업그레이드만으로 감사 계정이 붙었다(작업 P5): 비밀 값(0600)·설정 키·계정 파일, B2 server는 전용 계정으로 떴고 그 계정은 지우지 못한다.
 grep -q '^PLATFORM_AUDIT_CLICKHOUSE_PASSWORD=' /etc/clips/secrets/server.env || fail "업그레이드가 감사 비밀번호를 만들지 않았다"
-grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/server.env || fail "업그레이드가 감사 관리 비밀번호를 만들지 않았다"
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/audit-admin.env || fail "업그레이드가 감사 관리 비밀번호를 만들지 않았다"
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/server.env && fail "감사 관리 비밀번호가 server.env에 있다"
+[ "$(stat -c '%a %U' /etc/clips/secrets/audit-admin.env)" = "600 root" ] || fail "audit-admin.env 권한"
+grep -q '^platform\.audit\.clickhouse\.admin_user=' /etc/clips/server.properties && fail "server 설정에 감사 관리 계정이 남았다"
+systemctl is-enabled --quiet clips-audit-upkeep.timer || fail "업그레이드가 감사 정리 타이머를 켜지 않았다"
 [ "$(stat -c '%a %U' /etc/clips/secrets/server.env)" = "600 root" ] || fail "업그레이드 뒤 server.env 권한"
 grep -q '^platform\.audit\.clickhouse\.user=audit_writer$' /etc/clips/server.properties || fail "업그레이드가 감사 설정 키를 더하지 않았다"
 [ -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml ] || fail "업그레이드가 감사 계정 파일을 쓰지 않았다"
-journalctl -u clips-server --namespace='*' --since "$upgrade_since" --no-pager -o cat | grep -q '계정 전용(추가만)'   || fail "B2 server가 감사 전용 계정으로 뜨지 않았다"
-[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event")" = 1 ] || fail "감사 표가 없다"
-for statement in "ALTER TABLE audit.audit_event DELETE WHERE 1" "TRUNCATE TABLE audit.audit_event" "DROP TABLE audit.audit_event"; do
+grep -q '계정 전용(추가만)' < <(journalctl -u clips-server --namespace='*' --since "$upgrade_since" --no-pager -o cat)   || fail "B2 server가 감사 전용 계정으로 뜨지 않았다"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event_v2")" = 1 ] || fail "감사 표가 없다"
+for statement in "ALTER TABLE audit.audit_event_v2 DELETE WHERE 1" "TRUNCATE TABLE audit.audit_event_v2" "DROP TABLE audit.audit_event_v2" \
+  "ALTER TABLE audit.audit_event_v2 MODIFY TTL toDateTime(occurred_at) + INTERVAL 1 DAY"; do
   ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "$statement" | grep -q 'ACCESS_DENIED' || fail "감사 계정이 거부되지 않았다: $statement"
 done
-ok "업그레이드만으로 감사 계정: 비밀 값 0600·설정 키·계정 파일, B2 server는 audit_writer, 지우기 거부(ACCESS_DENIED)"
+ok "업그레이드만으로 감사 계정: 비밀 값 0600(관리 계정은 root 전용 파일)·설정 키·계정 파일·타이머, B2 server는 audit_writer, 지우기 거부"
+
+# 앞 판 감사 표의 기록을 새 표로 옮겼다(FX5): 3행, 앞 판 표는 그대로. 다시 옮겨도(끊긴 뒤 다시 실행) 늘지 않는다.
+moved() { ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event_v2 WHERE seq > 900000"; }
+[ "$(moved)" = 3 ] || fail "앞 판 감사 기록을 옮기지 않았다: $(moved)"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT engine FROM system.tables WHERE database = 'audit' AND name = 'audit_event_v2'")" = MergeTree ] \
+  || fail "새 감사 표가 MergeTree가 아니다"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event")" = 3 ] || fail "앞 판 감사 표를 바꿨다"
+bash -c 'set -euo pipefail; . /usr/share/clips-deploy/lib.sh; migrate_audit_table' >/root/migrate-again.log 2>&1 \
+  || { cat /root/migrate-again.log; fail "감사 표 이관 다시 실행"; }
+[ "$(moved)" = 3 ] || fail "감사 표 이관을 다시 하니 기록이 늘었다: $(moved)"
+ok "감사 표 이관: 앞 판 기록 3건을 MergeTree 표로, 앞 판 표 유지, 다시 실행해도 같다"
+
+# 앞 판처럼 관리 계정 비밀번호가 server.env에 있으면 같은 값으로 root 전용 파일로 옮긴다(계정 파일의 해시가 그대로 맞는다).
+admin_value="$(grep '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/audit-admin.env)"
+printf '%s\n' "$admin_value" >>/etc/clips/secrets/server.env
+rm -f /etc/clips/secrets/audit-admin.env
+bash -c 'set -euo pipefail; . /usr/share/clips-deploy/lib.sh; ensure_audit_accounts' >/root/move-admin.log 2>&1 \
+  || { cat /root/move-admin.log; fail "관리 계정 비밀번호 옮기기"; }
+[ "$(grep '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/audit-admin.env)" = "$admin_value" ] || fail "관리 계정 비밀번호가 같은 값으로 옮겨지지 않았다"
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/server.env && fail "server.env에 관리 계정 비밀번호가 남았다"
+grep -q '^PLATFORM_AUDIT_CLICKHOUSE_PASSWORD=' /etc/clips/secrets/server.env || fail "옮기다 일반 계정 비밀번호를 잃었다"
+systemctl start clips-audit-upkeep.service || fail "옮긴 뒤 감사 정리: $(journalctl -u clips-audit-upkeep --no-pager -o cat | tail -5)"
+ok "앞 판의 관리 계정 비밀번호(server.env)를 같은 값으로 audit-admin.env로 옮긴다"
 
 # 서명 없는 번들을 서명 키 없이: 출시 빌드가 아니면 --allow-unsigned로만. 서명된 번들은 --trusted-key 없이 멈춘다.
 if clips-upgrade /root/bundles/b2.tar --yes >/root/nokey.log 2>&1; then fail "서명된 번들을 키 없이 받았다"; fi

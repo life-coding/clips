@@ -48,7 +48,7 @@ public final class AuditLog {
      *
      * @param tx 변경을 한 트랜잭션
      * @param event 남길 이벤트
-     * @return 매긴 순번
+     * @return 아웃박스 순번(읽는 순서). 체인 순번이 아니다 — 전달기가 따로 매긴다
      * @throws AuditStorageException 쓰기 실패. <b>삼키지 않는다</b> — 감사를 못 쓰면 변경도 되돌아가야 한다
      */
     public long recordInTransaction(Connection tx, AuditEvent event) {
@@ -63,7 +63,7 @@ public final class AuditLog {
      * 읽기 감사를 남긴다. 자기 트랜잭션을 연다.
      *
      * @param event 남길 이벤트
-     * @return 매긴 순번
+     * @return 아웃박스 순번(읽는 순서). 체인 순번이 아니다 — 전달기가 따로 매긴다
      */
     public long record(AuditEvent event) {
         try (Connection tx = dataSource.getConnection()) {
@@ -120,8 +120,7 @@ public final class AuditLog {
     public long backlog() {
         try (Connection tx = dataSource.getConnection()) {
             tx.setAutoCommit(false);
-            AuditOutbox.Progress progress = AuditOutbox.lockProgress(tx);
-            long backlog = AuditOutbox.backlog(tx, progress.deliveredSeq());
+            long backlog = AuditOutbox.backlog(tx);
             tx.rollback();
             return backlog;
         } catch (SQLException e) {

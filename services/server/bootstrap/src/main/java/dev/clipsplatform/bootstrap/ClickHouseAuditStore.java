@@ -43,16 +43,20 @@ import java.util.regex.Pattern;
 /**
  * 감사 본체. 스레드 안전하다({@link ClickHouseConnection}이 스레드 안전하고 나머지는 불변이다).
  *
- * <p><b>고치기·지우기가 없다.</b> 이 클래스가 보내는 문은 {@code INSERT}·{@code SELECT}와 관리 계정의 {@code CREATE TABLE IF NOT EXISTS}·
- * {@code MODIFY TTL}뿐이다. 일반 계정에는 표의 {@code INSERT}·{@code SELECT}만 있어야 한다 — {@link #appendOnlyViolations}가 확인한다.
+ * <p><b>고치기·지우기가 없다.</b> 이 클래스가 보내는 문은 {@code INSERT}·{@code SELECT}와, 개발 구성(전용 계정 없음)에서만
+ * {@code CREATE TABLE IF NOT EXISTS}·{@code MODIFY TTL}이다. 일반 계정에는 표의 {@code INSERT}·{@code SELECT}만 있어야 한다 —
+ * {@link #appendOnlyViolations}가 확인한다.
+ *
+ * <p>본체는 접지 않는 MergeTree다(FX5). at-least-once 전달로 같은 순번·같은 해시의 행이 둘일 수 있어 조회는 그것만 접는다. 같은 순번·
+ * {@code event_id}에 <b>내용이 다른</b> 행은 접지 않고 모두 보인다 — 무결성 검사가 변조로 낸다.
  */
 final class ClickHouseAuditStore implements AuditStore {
 
     /** 표 DDL의 클래스패스 위치(bootstrap build.gradle.kts가 schema/ddl에서 싣는다). */
-    static final String DDL_RESOURCE = "/schema/ddl/clickhouse/audit/audit_event.sql";
+    static final String DDL_RESOURCE = "/schema/ddl/clickhouse/audit/audit_event_v2.sql";
 
     /** 표 이름. DDL과 같다. 식별자라 상수로만 쓴다. */
-    static final String TABLE = "audit_event";
+    static final String TABLE = "audit_event_v2";
 
     /**
      * 일반 계정에 <b>없어야</b> 하는 권한(AC-N9). 하나라도 있으면 기록을 조용히 고치거나 지울 수 있다. {@code ALTER DELETE}는
@@ -92,7 +96,7 @@ final class ClickHouseAuditStore implements AuditStore {
 
     /**
      * @param connection 일반 계정(INSERT·SELECT). 기본 DB가 감사 DB다
-     * @param admin 관리 계정(표 만들기·TTL). 없으면 그 일을 하지 않는다
+     * @param admin 표 만들기·TTL을 할 연결. 개발 구성(저장소 계정)에서만 준다 — 설치된 장비는 root가 한다
      * @param scanTimeout 무결성 검사의 흘리기 한 번 상한
      */
     ClickHouseAuditStore(ClickHouseConnection connection, Optional<ClickHouseConnection> admin, Duration scanTimeout) {
@@ -113,6 +117,11 @@ final class ClickHouseAuditStore implements AuditStore {
      * @throws IllegalStateException 관리 계정이 없다
      */
     void ensureTable() throws IOException {
+        adminConnection().execute(ddl());
+    }
+
+    /** 표를 만드는 문 하나(주석 줄과 끝 세미콜론을 뺀 것). 설치에서는 root가 같은 파일을 보낸다. */
+    static String ddl() throws IOException {
         String ddl;
         try (InputStream in = ClickHouseAuditStore.class.getResourceAsStream(DDL_RESOURCE)) {
             if (in == null) {
@@ -128,10 +137,7 @@ final class ClickHouseAuditStore implements AuditStore {
             }
         }
         String sql = statement.toString().strip();
-        if (sql.endsWith(";")) {
-            sql = sql.substring(0, sql.length() - 1);
-        }
-        adminConnection().execute(sql);
+        return sql.endsWith(";") ? sql.substring(0, sql.length() - 1) : sql;
     }
 
     /** 표가 있나. 일반 계정으로 본다(SELECT 권한이 있으면 보인다). */
@@ -186,7 +192,7 @@ final class ClickHouseAuditStore implements AuditStore {
     }
 
     /**
-     * 보관 일수를 바꾼다(AC-R20). 관리 계정만 한다 — 일반 계정에는 {@code ALTER TTL}이 없다.
+     * 보관 일수를 바꾼다(AC-R20). 개발 구성에서만 부른다 — 일반 계정에는 {@code ALTER TTL}이 없다.
      *
      * @param days 183~3650(SecuritySettings가 검사한 값). 숫자라 문에 넣는다 — TTL 식에는 매개변수를 쓸 수 없다
      */
@@ -199,7 +205,7 @@ final class ClickHouseAuditStore implements AuditStore {
     }
 
     private ClickHouseConnection adminConnection() {
-        return admin.orElseThrow(() -> new IllegalStateException("감사 관리 계정이 없다(platform.audit.clickhouse.admin_user)"));
+        return admin.orElseThrow(() -> new IllegalStateException("감사 표·보관 기간은 root가 맞춘다(clips-audit-upkeep)"));
     }
 
     @Override
@@ -213,7 +219,7 @@ final class ClickHouseAuditStore implements AuditStore {
             body.write('\n');
         }
         byte[] bytes = body.toByteArray();
-        // 같은 묶음을 다시 보내도(전달기 재시도) 본체가 event_id로 접는다(ReplacingMergeTree). 삽입 중복 제거는 기본값에 맡긴다.
+        // 같은 묶음을 다시 보내면(전달기 재시도) 같은 순번·같은 해시의 행이 하나 더 생긴다. 조회는 (순번, 해시)로 접고 검사는 한 번으로 센다.
         connection.insert("INSERT INTO " + TABLE + " (" + COLUMNS + ") FORMAT JSONEachRow",
                 Map.of("date_time_input_format", "best_effort"), bytes, bytes.length);
     }
@@ -221,7 +227,7 @@ final class ClickHouseAuditStore implements AuditStore {
     @Override
     public AuditQuery.Page search(AuditQuery query) {
         Map<String, String> params = new LinkedHashMap<>();
-        StringBuilder sql = new StringBuilder(SELECT).append(" FINAL WHERE tenant_id = {tenant:UInt32}")
+        StringBuilder sql = new StringBuilder(SELECT).append(" WHERE tenant_id = {tenant:UInt32}")
                 .append(" AND occurred_at >= fromUnixTimestamp64Milli({from_ms:Int64}, 'UTC')")
                 .append(" AND occurred_at < fromUnixTimestamp64Milli({to_ms:Int64}, 'UTC')");
         params.put("tenant", Long.toString(query.tenantId()));
@@ -248,8 +254,9 @@ final class ClickHouseAuditStore implements AuditStore {
             params.put("c_ms", Long.toString(position.occurredAt().toEpochMilli()));
             params.put("c_seq", Long.toString(position.seq()));
         });
+        // 다시 보낸 같은 행(순번·해시가 같다)만 접는다. 내용이 다른 행은 둘 다 보인다 — 어느 쪽이 진짜인지 조회가 고르지 않는다.
         // 한 건 더 읽어 다음 쪽이 있는지 안다.
-        sql.append(" ORDER BY occurred_at DESC, seq DESC LIMIT {limit:UInt32} FORMAT JSONEachRow");
+        sql.append(" ORDER BY occurred_at DESC, seq DESC, hash LIMIT 1 BY seq, hash LIMIT {limit:UInt32} FORMAT JSONEachRow");
         params.put("limit", Integer.toString(query.limit() + 1));
 
         List<AuditDeliverer.Chained> rows = new ArrayList<>();
@@ -285,12 +292,68 @@ final class ClickHouseAuditStore implements AuditStore {
     }
 
     @Override
-    public void scan(Instant from, Instant to, Consumer<AuditDeliverer.Chained> sink) {
-        // FINAL을 쓰지 않는다 — 같은 순번의 다른 내용(끼워 넣기)을 검사가 봐야 한다(AuditStore.scan 주석).
-        String sql = SELECT + " WHERE occurred_at >= fromUnixTimestamp64Milli({from_ms:Int64}, 'UTC')"
-                + " AND occurred_at < fromUnixTimestamp64Milli({to_ms:Int64}, 'UTC') ORDER BY seq, hash FORMAT JSONEachRow";
-        stream(sql, Map.of("from_ms", Long.toString(from.toEpochMilli()), "to_ms", Long.toString(to.toEpochMilli())),
-                scanTimeout, sink);
+    public Optional<SeqRange> seqRange(Instant from, Instant to) {
+        long[] found = numbers("SELECT count(), min(seq), max(seq) FROM " + TABLE
+                + " WHERE occurred_at >= fromUnixTimestamp64Milli({from_ms:Int64}, 'UTC')"
+                + " AND occurred_at < fromUnixTimestamp64Milli({to_ms:Int64}, 'UTC')",
+                Map.of("from_ms", Long.toString(from.toEpochMilli()), "to_ms", Long.toString(to.toEpochMilli())), 3);
+        return found[0] == 0 ? Optional.empty() : Optional.of(new SeqRange(found[1], found[2]));
+    }
+
+    @Override
+    public OptionalLong lastSeqBefore(Instant before) {
+        long[] found = numbers("SELECT count(), max(seq) FROM " + TABLE
+                + " WHERE occurred_at < fromUnixTimestamp64Milli({ms:Int64}, 'UTC')",
+                Map.of("ms", Long.toString(before.toEpochMilli())), 2);
+        return found[0] == 0 ? OptionalLong.empty() : OptionalLong.of(found[1]);
+    }
+
+    @Override
+    public OptionalLong nextSeq(long afterSeq) {
+        long[] found = numbers("SELECT count(), min(seq) FROM " + TABLE + " WHERE seq > {seq:UInt64}",
+                Map.of("seq", Long.toString(afterSeq)), 2);
+        return found[0] == 0 ? OptionalLong.empty() : OptionalLong.of(found[1]);
+    }
+
+    @Override
+    public void scan(long fromSeq, long toSeq, Consumer<AuditDeliverer.Chained> sink) {
+        // 접지 않는다 — 같은 순번의 다른 내용(끼워 넣기)을 검사가 봐야 한다(AuditStore.scan 주석).
+        String sql = SELECT + " WHERE seq >= {from_seq:UInt64} AND seq <= {to_seq:UInt64} ORDER BY seq, hash"
+                + " FORMAT JSONEachRow";
+        stream(sql, Map.of("from_seq", Long.toString(fromSeq), "to_seq", Long.toString(toSeq)), scanTimeout, sink);
+    }
+
+    @Override
+    public OptionalLong firstConflictingEvent(long fromSeq, long toSeq) {
+        long[] found = numbers("SELECT count(), min(seq) FROM " + TABLE + " WHERE seq >= {from_seq:UInt64}"
+                + " AND seq <= {to_seq:UInt64} AND event_id IN (SELECT event_id FROM " + TABLE + " WHERE event_id IN"
+                + " (SELECT event_id FROM " + TABLE + " WHERE seq >= {from_seq:UInt64} AND seq <= {to_seq:UInt64})"
+                + " GROUP BY event_id HAVING uniqExact(seq, hash) > 1)",
+                Map.of("from_seq", Long.toString(fromSeq), "to_seq", Long.toString(toSeq)), 2);
+        return found[0] == 0 ? OptionalLong.empty() : OptionalLong.of(found[1]);
+    }
+
+    /** 숫자 칸만 있는 한 줄 결과. 모양이 틀리면 본체가 바뀐 것이다. */
+    private long[] numbers(String sql, Map<String, String> params, int columns) {
+        String line;
+        try {
+            line = connection.execute(sql + " FORMAT TabSeparated", params, READ_SETTINGS, scanTimeout).strip();
+        } catch (IOException e) {
+            throw new AuditStorageException("감사 본체 읽기", e);
+        }
+        String[] cells = line.split("\t", -1);
+        if (cells.length != columns) {
+            throw new AuditStorageException("감사 본체 집계의 칸 수가 다르다: " + cells.length);
+        }
+        long[] values = new long[columns];
+        try {
+            for (int i = 0; i < columns; i++) {
+                values[i] = Long.parseLong(cells[i]);
+            }
+        } catch (NumberFormatException e) {
+            throw new AuditStorageException("감사 본체 집계를 읽지 못했다", e);
+        }
+        return values;
     }
 
     @Override
