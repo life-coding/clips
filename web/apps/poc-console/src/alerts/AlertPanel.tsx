@@ -70,7 +70,10 @@ export function useAlertDetail(alertId: string, version: number) {
   const listed = screen.alerts.find((alert) => alert.id === alertId);
   // 목록의 알람이 바뀌면(건수·마지막·처리) 상세도 다시 읽는다 — 실시간으로 오르는 건수가 패널에도 보이게.
   const key = `${alertId}|${listed?.updated_at ?? ''}|${listed?.last_at ?? ''}|${listed?.handling_state ?? ''}|${version}`;
-  return useAsync<AlertDetail>(key, (signal) => getAlert(alertId, { signal }));
+  const state = useAsync<AlertDetail>(key, (signal) => getAlert(alertId, { signal }));
+  // useAsync는 key가 바뀌어도(또는 실패해도) 앞 값을 남긴다. 다른 알람으로 바꾼 직후 앞 알람의 상세를 내주면
+  // 머리·본문이 앞 알람으로 보이고 처리 단추가 앞 알람에 적용된다 — 이 알람의 상세가 아니면 아직 없는 것으로 본다.
+  return state.data !== null && state.data.id !== alertId ? { ...state, data: null } : state;
 }
 
 export function AlertPanelHead({ detail, rule }: { readonly detail: AlertDetail; readonly rule: AlertRule | null }) {
@@ -476,6 +479,9 @@ function EvidenceRows({ detail, limit, onAll }: { readonly detail: AlertDetail; 
   const rows = useAsync<readonly LogRow[]>(key, async (signal) => {
     const latest = search(evidenceFilter, range, { limit }, signal);
     if (context === null) return latest;
+    // 아래 질의를 기다리는 동안 패널을 닫으면(끊김) 이 약속이 먼저 거절된다. 끝에서 await하기 전이라 처리 안 된 거절로 남지
+    // 않게 표시만 해 둔다 — 실패는 아래 `await latest`가 그대로 받는다.
+    latest.catch(() => undefined);
     // 맥락 조건(대상 + 묶음 키, 룰 조건 없이)의 처분별 건수 → 가장 드문 처분의 줄을 먼저.
     const counts = await stats(context, range, { kind: 'group_by', fields: ['action'], metrics: [{ op: 'count', alias: 'n' }], limit: 10 }, signal);
     const order = rareFirst(new Map(counts.map((row) => [String(row['action'] ?? ''), Number(row['n'] ?? 0)] as const)));

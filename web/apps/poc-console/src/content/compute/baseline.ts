@@ -11,6 +11,7 @@
 import type { DeltaPolarity, VizBaseline, VizRowConditions } from '@web/api-client';
 import { matchesAll } from './rows.ts';
 import type { ResultRow } from '../model.ts';
+import { startOfSystemDay } from '../report.ts';
 
 export const HOUR_MS = 3_600_000;
 export const DAY_MS = 86_400_000;
@@ -42,10 +43,9 @@ export function ceilHour(ms: number): number {
   return floor === ms ? ms : floorHour(ms + HOUR_MS);
 }
 
+/** 그 시각이 든 날의 0시(시스템 시간대 — 보고서·알람과 같은 날 경계). */
 export function startOfDay(ms: number): number {
-  const date = new Date(ms);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
+  return startOfSystemDay(ms);
 }
 
 /** 기준선 질의 기간 [⌊from⌋ₕ − W×7일, ⌈to⌉ₕ − 7일). */

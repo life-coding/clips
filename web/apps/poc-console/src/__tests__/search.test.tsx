@@ -855,6 +855,33 @@ describe('검색 탭 (J8 범위 추가 2026-12-06)', () => {
     expect(dslValue()).toBe('action = drop');
   });
 
+  it('뒤로·앞으로 가기로 이미 열린 검색 주소가 오면 그 탭으로 바꾸고 탭을 복제하지 않는다', async () => {
+    mockApi();
+    await openPage();
+    await newTab();
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    await runDsl('src_ip = "192.0.2.1"');
+    const second = globalThis.location.hash;
+    await act(async () => {
+      (tabs()[0] as HTMLElement).click();
+    });
+    await waitFor(() => expect(globalThis.location.hash).not.toBe(second));
+    const first = globalThis.location.hash;
+    for (const [hash, at] of [
+      [second, 1],
+      [first, 0],
+      [second, 1],
+      [first, 0],
+    ] as const) {
+      await act(async () => {
+        globalThis.location.hash = hash;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await waitFor(() => expect(tabs()[at]?.getAttribute('aria-selected')).toBe('true'));
+      expect(tabs()).toHaveLength(2);
+    }
+  });
+
   it(`탭은 ${MAX_TABS}개까지 열고, 넘으면 알린다`, async () => {
     // 저장된 탭 20개로 시작한다(하나씩 여는 것보다 빠르고, 저장에서 돌아오는 길도 함께 본다).
     let seeded = singleTabModel(createTab(defaultState(resolveQuickRange(3600, 'event_time'))));

@@ -50,8 +50,9 @@ public interface JobAuditSink {
      * @param tx 상태를 바꾸는 그 트랜잭션. 같은 트랜잭션이어야 유실이 없다
      * @param event 무슨 일
      * @param job 대상 작업
+     * @param actor 이 일을 한 주체. 만들기는 만든 사람, 취소는 취소한 사람, 끝남은 만든 사람(요청한 사람이 "누가 했나"의 답이다)
      */
-    void record(Connection tx, Event event, Job job);
+    void record(Connection tx, Event event, Job job, JobActor actor);
 
     /**
      * 아무것도 하지 않는 구현.
@@ -61,7 +62,7 @@ public interface JobAuditSink {
      * 조립하는 쪽(bootstrap)이 어떤 구현을 꽂았는지 기동 로그에 적는다.
      */
     static JobAuditSink none() {
-        return (tx, event, job) -> {
+        return (tx, event, job, actor) -> {
             // 일부러 비워 둔다. 위 주석 참고.
         };
     }

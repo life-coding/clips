@@ -5,6 +5,7 @@ package dev.clipsplatform.bootstrap;
 //   2) 개발 우회(platform.iam.development_bypass=true, 루프백 전용): 필터를 끄고 개발용 사용자로 연다. 기본은 꺼짐.
 //   3) 둘 다 아니다(PostgreSQL 없음): 계정 저장소가 없어 아무도 인증할 수 없다 — 모든 /api 요청을 503으로 막는다(기본 거부).
 
+import dev.clipsplatform.app.visibility.ops.OpsActor;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.data.alerting.Operator;
@@ -17,6 +18,7 @@ import dev.clipsplatform.platform.authz.Authorizer;
 import dev.clipsplatform.platform.iam.IamService;
 import dev.clipsplatform.platform.iam.PasswordHasher;
 import dev.clipsplatform.platform.iam.Principal;
+import dev.clipsplatform.platform.job.JobActor;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
@@ -128,6 +130,19 @@ final class AccessAssembly {
             case READONLY -> Operator.Role.READ_ONLY;
         };
         return new Operator(who.tenantId(), who.userId(), Optional.of(who.displayName()), role);
+    }
+
+    /** 운영·수신 설정 API의 사람(감사 주체·출발지 IP). 개발 우회 모드면 개발용 주체다. */
+    static OpsActor opsActor(Optional<Principal> principal, Optional<String> sourceIp) {
+        return new OpsActor(principal.map(Principal::userId).orElse(OpsActor.DEVELOPMENT), sourceIp);
+    }
+
+    /**
+     * 작업·내보내기 API의 요청자 — 작업의 주인과 감사 주체·출발지 IP가 된다. 개발 우회 모드면 개발용 사용자다(알람 미리보기 작업의
+     * 개발용 주체와 같은 ID라, 우회 모드에서 만든 작업을 같은 사람이 본다).
+     */
+    static JobActor jobActor(Optional<Principal> principal, Optional<String> sourceIp) {
+        return JobActor.user(principal.map(Principal::userId).orElse(Operator.DEVELOPMENT_ID), sourceIp);
     }
 
     /**

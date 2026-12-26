@@ -70,6 +70,17 @@ public final class JobService {
      * 오류를 주면 사용자가 실패한 줄 안다.
      */
     public Job create(NewJob request) {
+        return create(request, Optional.empty());
+    }
+
+    /**
+     * 작업을 만든다 — 사람이 요청한 것이면 출발지 IP를 감사에 함께 남긴다.
+     *
+     * @param sourceIp 요청의 출발지 IP. 시스템이 만들거나 모르면 빈 값
+     */
+    public Job create(NewJob request, Optional<String> sourceIp) {
+        JobActor actor = JobActor.isSystem(request.createdBy()) ? JobActor.system(request.createdBy())
+                : JobActor.user(request.createdBy(), sourceIp);
         try (Connection tx = begin()) {
             try {
                 if (request.idempotencyKey().isPresent()) {
@@ -87,7 +98,7 @@ public final class JobService {
                 Job job = JobStore.find(tx, request.tenantId(), id)
                         .orElseThrow(() -> new JobStorageException("방금 만든 작업을 읽지 못했다: " + id));
                 // 같은 트랜잭션에서 감사를 남긴다 — 커밋되면 둘 다 남고, 되돌리면 둘 다 없다(ADR-0006 §결정 3).
-                audit.record(tx, JobAuditSink.Event.CREATED, job);
+                audit.record(tx, JobAuditSink.Event.CREATED, job, actor);
                 tx.commit();
                 return job;
             } catch (SQLException | RuntimeException e) {
@@ -111,18 +122,52 @@ public final class JobService {
     }
 
     /**
-     * 최근 순 목록.
+     * 사람이 만든 작업 하나 — <b>만든 사람에게만</b> 보인다(jobs.yaml "권한": 같은 권한이어도 만든 사람이 맞아야 한다).
+     *
+     * <p>남의 작업과 시스템 작업은 없는 것과 같다 — 있는지조차 알리지 않으려고 같은 빈 값을 준다(호출자는 404로 답한다).
+     *
+     * @param ownerId 요청한 사람의 계정 내부 ID
+     */
+    public Optional<Job> getOwned(long tenantId, String id, String ownerId) {
+        return get(tenantId, id).filter(job -> ownedBy(job, ownerId));
+    }
+
+    private static boolean ownedBy(Job job, String ownerId) {
+        return !JobActor.isSystem(job.createdBy()) && job.createdBy().equals(ownerId);
+    }
+
+    /**
+     * 최근 순 목록 — 테넌트 전체(주인을 보지 않는다). 시스템이 쓰는 자리다(주기 룰 작업이 있나, 감사 검사가 도는 중인가).
+     * 사람에게 보여 줄 목록은 {@link #listOwned}다.
      *
      * @param kind 종류로 거르기. 없으면 전부
      * @param states 상태로 거르기. 비면 전부
      * @param limit 최대 개수
      */
     public List<Job> list(long tenantId, Optional<String> kind, List<JobState> states, int limit) {
+        return list(tenantId, Optional.empty(), kind, states, limit);
+    }
+
+    /**
+     * 한 사람이 만든 작업의 최근 순 목록. 화면의 작업 목록은 이것을 쓴다 — 남의 작업·시스템 작업이 보이지 않는다.
+     *
+     * @param ownerId 요청한 사람의 계정 내부 ID. 시스템 주체 ID면 빈 목록이다
+     */
+    public List<Job> listOwned(long tenantId, String ownerId, Optional<String> kind, List<JobState> states,
+            int limit) {
+        if (JobActor.isSystem(ownerId)) {
+            return List.of();
+        }
+        return list(tenantId, Optional.of(ownerId), kind, states, limit);
+    }
+
+    private List<Job> list(long tenantId, Optional<String> createdBy, Optional<String> kind, List<JobState> states,
+            int limit) {
         if (limit < 1 || limit > 1000) {
             throw new IllegalArgumentException("limit은 1~1000이다: " + limit);
         }
         try (Connection tx = begin()) {
-            List<Job> jobs = JobStore.list(tx, tenantId, kind.orElse(null), states, limit);
+            List<Job> jobs = JobStore.list(tx, tenantId, createdBy.orElse(null), kind.orElse(null), states, limit);
             tx.rollback();
             return jobs;
         } catch (SQLException e) {
@@ -138,9 +183,14 @@ public final class JobService {
      *
      * <p>취소는 <b>되돌리기가 아니다.</b> 이미 만든 결과 파일은 지워지지 않고 보관 기간대로 사라진다.
      *
+     * <p>주인을 보지 않는다 — 사람의 요청이면 부르는 쪽이 {@link #getOwned}로 먼저 거른다. 여기는 시스템 정리(끊긴 보고서
+     * 작업)도 쓴다.
+     *
+     * @param by 취소한 주체. 감사에 이 주체가 남는다(만든 사람이 아니다)
      * @return 취소를 접수한 작업. 없거나 이미 끝났으면 빈 값
      */
-    public Optional<Job> cancel(long tenantId, String id) {
+    public Optional<Job> cancel(long tenantId, String id, JobActor by) {
+        java.util.Objects.requireNonNull(by, "by");
         try (Connection tx = begin()) {
             try {
                 if (!JobStore.requestCancel(tx, tenantId, id)) {
@@ -149,7 +199,7 @@ public final class JobService {
                 }
                 Job job = JobStore.find(tx, tenantId, id)
                         .orElseThrow(() -> new JobStorageException("취소한 작업을 읽지 못했다: " + id));
-                audit.record(tx, JobAuditSink.Event.CANCELLED, job);
+                audit.record(tx, JobAuditSink.Event.CANCELLED, job, by);
                 tx.commit();
                 return Optional.of(job);
             } catch (SQLException | RuntimeException e) {
@@ -163,14 +213,24 @@ public final class JobService {
 
     /**
      * 임대가 만료된 {@code running}을 {@code pending}으로 되돌린다. <b>뜰 때 한 번 부른다</b>(ADR-0007 §결정 4).
+     * 시도를 다 쓴 작업은 되돌리지 않고 실패로 마감한다.
      *
      * @return 되돌린 개수
      */
     public int recoverAfterRestart() {
         try (Connection tx = begin()) {
-            int recovered = JobStore.recoverExpiredLeases(tx);
-            tx.commit();
-            return recovered;
+            try {
+                // 마지막 시도 중에 끊긴 작업은 되살려도 다시 집히지 않는다 — 실패로 마감한다(JobStore.failExhausted).
+                for (Job exhausted : JobStore.failExhausted(tx)) {
+                    audit.record(tx, JobAuditSink.Event.FINISHED, exhausted, JobActor.ofCreator(exhausted.createdBy()));
+                }
+                int recovered = JobStore.recoverExpiredLeases(tx);
+                tx.commit();
+                return recovered;
+            } catch (SQLException | RuntimeException e) {
+                tx.rollback();
+                throw e;
+            }
         } catch (SQLException e) {
             throw new JobStorageException("재시작 복구", e);
         }

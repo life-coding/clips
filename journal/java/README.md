@@ -42,8 +42,8 @@ try (JournalReader reader = new JournalReader(cfg)) {
 C1 §2가 "힙에 레코드를 쌓지 않는다, 이벤트 객체 재사용"을 요구하고
 docs/coding-rules.md §4 Java가 "데이터 경로에서는 이벤트마다 객체를 만들지 않는다"고 요구한다.
 
-- 세그먼트는 `MappedByteBuffer`로 맵한다. 힙에 올리지 않고 OS 페이지 캐시를 쓴다.
-  tmpfs에 있으면 복사가 아예 없다.
+- 세그먼트는 `FileChannel` 위치 지정 읽기로 읽고, 지나가면 채널을 바로 닫는다. 메모리 맵은 GC가 풀 때까지 남아
+  tmpfs에서 지운 세그먼트의 RAM이 늦게 돌아오므로 쓰지 않는다. payload는 어차피 압축을 풀려고 블록 버퍼로 복사한다.
 - 블록 버퍼 두 개(압축된 것, 푼 것)를 재사용한다. 가장 큰 블록만큼만 커진다.
 - `JournalRecordView`·`FieldView`를 재사용한다. `raw`와 문자열은 블록 버퍼를 **가리키기만**
   하고, `String`은 호출자가 요청할 때 만든다.

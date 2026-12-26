@@ -44,11 +44,14 @@ export function pasteRequest(text: string, protocol: Protocol, port: string, log
 }
 
 export function PastePanel({
+  canChange = true,
   busy,
   split,
   detectedFormat,
   onSubmit,
 }: {
+  /** 읽기 관리자면 제안 단추를 끈다(server가 403). */
+  readonly canChange?: boolean;
   readonly busy: boolean;
   readonly split: PasteSplit | null;
   readonly detectedFormat: LogFormat | null;
@@ -74,7 +77,7 @@ export function PastePanel({
         </span>
       }
       actions={
-        <Button onClick={() => request !== null && onSubmit(request)} disabled={busy || request === null}>
+        <Button onClick={() => request !== null && onSubmit(request)} disabled={!canChange || busy || request === null} title={canChange ? undefined : '읽기 관리자는 바꿀 수 없다(일반 관리자 이상)'}>
           {busy ? '나누는 중' : split === null ? '칸 나누고 제안 받기' : '다시 나누기'}
         </Button>
       }

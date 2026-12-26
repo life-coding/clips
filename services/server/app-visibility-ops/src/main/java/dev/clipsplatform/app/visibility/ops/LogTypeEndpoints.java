@@ -405,7 +405,7 @@ final class LogTypeEndpoints {
     }
 
     private static ChangeAudit.Who who(Caller caller) {
-        return new ChangeAudit.Who(caller.tenantId(), caller.actor(), caller.requestId());
+        return caller.who();
     }
 
     /** 로그 유형 감사 한 건. 동작은 계약의 x-permission(ingest:config:write), 대상 종류는 log_type(장비 유형 device_type과 같은 꼴). */

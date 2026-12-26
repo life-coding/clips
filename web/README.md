@@ -162,7 +162,7 @@ cd web && pnpm generate
 | `VITE_API_BASE_URL` | 브라우저가 직접 부를 기준 주소. 비우면 같은 오리진으로 보내고 위 프록시를 탄다 |
 | `VITE_API_CREDENTIALS` | 교차 오리진에 세션 쿠키를 보내야 할 때만 `include` |
 | `VITE_LOGGEN_URL` | System › Tools › Log generator가 열 loggen 화면 주소(`http(s)`). 제품 빌드에서 비우면 메뉴가 없다. 개발 빌드 기본은 `http://127.0.0.1:8090/` |
-| `VITE_AUTH_BYPASS` | 개발 우회(J34). 세션 API가 없거나 답하지 않으면 로그인 화면 없이 들어간다. `1`·`0`, 비우면 개발 빌드에서만 켠다. server가 `401`이면 상관없이 로그인 화면 |
+| `VITE_AUTH_BYPASS` | 개발 우회(J34). 세션 API가 없거나 답하지 않으면 로그인 화면 없이 들어간다. **개발 빌드에서만** 읽는다: `1`·`0`, 비우면 켬. 출시 빌드(`vite build`)는 값과 상관없이 끈다. server가 `401`이면 상관없이 로그인 화면 |
 
 ```bash
 # 개발 중 실제 서버 보기

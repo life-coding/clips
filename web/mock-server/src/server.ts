@@ -42,6 +42,7 @@ import { OnboardingStore } from './onboarding/store.ts';
 import { deviceTypePresence } from './device-types.ts';
 import { deviceOutages, storageDaily } from './storage-outages.ts';
 import { routeOnboarding } from './onboarding/routes.ts';
+import { LogExportStore } from './log-export.ts';
 import { AlertStore } from './alerts.ts';
 import { AlertSettingsStore } from './alert-settings.ts';
 import { routeAlertSettings } from './alert-settings-routes.ts';
@@ -458,6 +459,7 @@ export function createMockServer(options: MockServerOptions): Server {
   // J40: 보고서 만들기·이력·예약. 예약 쓰기·다시 보내기는 감사 목에 남는다(RP-D8). 메일 서버는 J41 채널 목의 메일 채널이다(RP-D11).
   // J42: 저장된 검색(프로세스 메모리).
   const saved = new SavedSearchStore();
+  const logExports = new LogExportStore(() => ready.events);
   const reports = new ReportStore(startMs, { currentUser: () => access.currentUser(), audit: (entry) => audit.record(entry), channels: () => settings.listChannels().channels });
 
   return createServer((request, response) => {
@@ -478,7 +480,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id, saved).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, settings, j34, reports, id, saved, logExports).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -505,6 +507,7 @@ async function handle(
   reports: ReportStore,
   requestId: string,
   saved: SavedSearchStore,
+  logExports: LogExportStore,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const path = url.pathname;
@@ -530,6 +533,11 @@ async function handle(
     }
     return;
   }
+
+  // 바꾸는 요청은 change 권한이 있어야 한다(실제 server의 x-permission `*:write`와 같게) — 목을 읽기 관리자로 띄워도
+  // 화면의 권한 처리를 점검할 수 있게. 로그 유형 등록(제안·미리보기 포함)·수신기·장비 대장.
+  const changeWhat = changeTarget(path, method);
+  if (changeWhat !== null) j34.access.require('change', changeWhat);
 
   // --- 보고서 (reports.yaml, H38) · 보고서 작업 상태 · 통지 채널 목록 — J40 ---
   const reportResult = await routeReports(reports, j34.access, method, url, () => readBody(request), nowMs);
@@ -628,6 +636,40 @@ async function handle(
   if (path === '/api/v1/logs/suggest' && method === 'POST') {
     sendJson(response, 200, suggestValues(await readBody(request), state.events), requestId);
     return;
+  }
+  // 원본 내보내기 작업(data-query.yaml createLogExport·downloadLogExport, jobs.yaml getJob·cancelJob). 권한은 export, 작업은 만든 사람만.
+  if (path === '/api/v1/logs/export' && method === 'POST') {
+    const me = j34.access.require('export', '원본 내보내기');
+    const key = request.headers['idempotency-key'];
+    sendJson(response, 202, logExports.create(await readBody(request), typeof key === 'string' ? key : null, me.id, nowMs), requestId);
+    return;
+  }
+  const exportDownload = /^\/api\/v1\/logs\/export\/([^/]+)\/download$/.exec(path);
+  if (exportDownload !== null && method === 'GET') {
+    const me = j34.access.require('export', '내보낸 파일 받기');
+    const jobId = decodeURIComponent(exportDownload[1] ?? '');
+    const file = logExports.download(jobId, me.id, nowMs);
+    response.writeHead(200, {
+      'Content-Type': file.format === 'raw' ? 'text/plain; charset=utf-8' : 'application/x-ndjson',
+      'Content-Length': Buffer.byteLength(file.text),
+      'Content-Disposition': `attachment; filename="${jobId}.${file.format === 'raw' ? 'log' : 'ndjson'}"`,
+      'X-Request-Id': requestId,
+    });
+    response.end(file.text);
+    return;
+  }
+  const exportJob = /^\/api\/v1\/jobs\/([^/]+)$/.exec(path);
+  if (exportJob !== null && LogExportStore.owns(decodeURIComponent(exportJob[1] ?? ''))) {
+    const me = j34.access.require('view', '작업 상태');
+    const jobId = decodeURIComponent(exportJob[1] ?? '');
+    if (method === 'GET') {
+      sendJson(response, 200, logExports.job(jobId, me.id, nowMs), requestId);
+      return;
+    }
+    if (method === 'DELETE') {
+      sendJson(response, 200, logExports.cancel(jobId, me.id, nowMs), requestId);
+      return;
+    }
   }
   if (path === '/api/v1/logs/export/estimate' && method === 'POST') {
     j34.access.require('export', '내보내기 크기 어림');
@@ -918,6 +960,15 @@ function readDeviceId(segment: string | undefined): number {
   const id = /^[1-9][0-9]{0,15}$/.test(text) ? Number(text) : Number.NaN;
   if (!Number.isSafeInteger(id)) throw badRequest('deviceId는 1 이상 정수다.', [{ pointer: '/deviceId', reason: '1 이상 정수' }]);
   return id;
+}
+
+/** 이 요청이 change 권한을 요구하면 무엇을 바꾸는지(오류 문장에 쓴다), 아니면 `null`. */
+export function changeTarget(path: string, method: string): string | null {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return null;
+  if (path.startsWith('/api/v1/ingest/')) return '로그 유형 등록 변경';
+  if (path === '/api/v1/ops/listeners' || path.startsWith('/api/v1/ops/listeners/')) return '수신기 변경';
+  if (path === '/api/v1/devices' || path.startsWith('/api/v1/devices/')) return '장비 대장 변경';
+  return null;
 }
 
 function sendEmpty(response: ServerResponse, requestId: string): void {

@@ -7,6 +7,7 @@
  * 여기에 필드 이름 목록을 두지 않는다. 다만 장비 이름은 사전에 개체로 있어도 **범주**로 둔다(core-flow §4 마지막 줄, 결정 D3).
  */
 import { SEVERITY_KO, type Alert, type AlertSeverity, type ConditionState, type ContentEntity, type HandlingState, type ResolutionReason } from '@web/api-client';
+import { startOfSystemDay } from '../content/report.ts';
 
 // ---------------------------------------------------------------- 라벨
 
@@ -239,11 +240,9 @@ export function pillLabel(pill: AlertPill): string {
   }
 }
 
-/** 하루의 시작(브라우저 시간대). "오늘 해결"의 기준. */
+/** 하루의 시작(시스템 시간대 — server·보고서와 같은 날). "오늘 해결"의 기준. 브라우저 시간대로 자르면 server와 날이 어긋난다. */
 export function startOfDay(nowMs: number): number {
-  const d = new Date(nowMs);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+  return startOfSystemDay(nowMs);
 }
 
 export interface PillContext {

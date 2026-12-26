@@ -3,7 +3,7 @@
  * 가짜 server를 fetch 자리에 꽂는다 — 네트워크에 붙지 않는다(AGENTS.md §6). 전이 표 자체는 목 서버 테스트(alerts.test.ts)가 본다.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Alert, AlertDetail, ContentEntity } from '@web/api-client';
 import { AlertsPage } from '../alerts/AlertsPage.tsx';
 import { ContentEnvContext, EMPTY_ENV } from '../content/environment.tsx';
@@ -147,6 +147,10 @@ type SessionKind = 'admin' | 'readonly' | 'none';
 interface Fake {
   readonly calls: { readonly method: string; readonly path: string; readonly body: unknown }[];
   alerts: Alert[];
+  /** 이 알람들의 상세는 영영 오지 않는다(`hang`) 또는 500으로 실패한다(`fail`). */
+  detail: Map<string, 'hang' | 'fail'>;
+  /** 참이면 검색·집계가 끊길 때까지 답하지 않는다(끊기면 AbortError). */
+  holdQueries: boolean;
 }
 
 function detailOf(row: Alert): AlertDetail {
@@ -170,7 +174,7 @@ function detailOf(row: Alert): AlertDetail {
 }
 
 function installFake(session: SessionKind): Fake {
-  const fake: Fake = { calls: [], alerts: [alert('A-1042'), alert('A-1041', { severity: 'critical', handling_state: 'assigned', assignee: { kind: 'user', id: 'u-102', display_name: 'lee.soc' }, group_values: [{ field: 'dst_ip', value: '10.10.0.20' }] })] };
+  const fake: Fake = { calls: [], detail: new Map(), holdQueries: false, alerts: [alert('A-1042'), alert('A-1041', { severity: 'critical', handling_state: 'assigned', assignee: { kind: 'user', id: 'u-102', display_name: 'lee.soc' }, group_values: [{ field: 'dst_ip', value: '10.10.0.20' }] })] };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } });
   const problem = (status: number, type: string) => json(status, { type, title: type, status });
   vi.stubGlobal(
@@ -212,6 +216,9 @@ function installFake(session: SessionKind): Fake {
       }
       const detail = /^\/api\/v1\/alerts\/([^/]+)$/.exec(path);
       if (detail !== null) {
+        const mode = fake.detail.get(detail[1] ?? '');
+        if (mode === 'hang') return new Promise<Response>(() => {});
+        if (mode === 'fail') return problem(500, 'urn:problem:common.internal');
         const row = fake.alerts.find((candidate) => candidate.id === detail[1]);
         return row === undefined ? problem(404, 'urn:problem:common.not-found') : json(200, detailOf(row));
       }
@@ -220,6 +227,11 @@ function installFake(session: SessionKind): Fake {
       }
       if (path === '/api/v1/devices/status') return json(200, { collected_at: '2026-12-21T10:08:00Z', stale_after_seconds: 300, history_available: true, devices: [{ device_id: 1, name: 'hq-fw-01', device_type_code: 1, state: 'receiving', eps: 10, last_received_at: '2026-12-21T10:07:59Z', last_received_date: '2026-12-21' }], page: { has_more: false, next_cursor: null } });
       if (path === '/api/v1/device-types') return json(200, { device_types: [{ code: 1, name: 'FIREWALL', display_name: '방화벽', origin: 'builtin', retired: false, default_log_type_id: null }] });
+      if (fake.holdQueries && (path === '/api/v1/stats/query' || path === '/api/v1/logs/search')) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }
       if (path === '/api/v1/stats/query') return json(200, { meta: { engine: 'clickhouse', took_ms: 1, returned_rows: 0, truncated: false }, result: { columns: [{ name: 'action', role: 'dimension' }, { name: 'n', role: 'metric' }], rows: [] } });
       if (path === '/api/v1/logs/search') return json(200, { meta: { engine: 'clickhouse', took_ms: 1, returned_rows: 0, truncated: false }, rows: [], page: { has_more: false, next_cursor: null } });
       return problem(404, 'urn:problem:common.not-found');
@@ -308,5 +320,87 @@ describe('Monitor › 알람 화면', () => {
     const fetchMock = globalThis.fetch as unknown as { mock: { calls: [string, RequestInit][] } };
     const listCall = fetchMock.mock.calls.find(([input]) => String(input).includes('/api/v1/alerts?'));
     expect(new Headers(listCall?.[1].headers).get('X-Background')).toBe('1');
+  });
+});
+
+describe('Monitor › 알람 — 처리 대상과 주소(FX7)', () => {
+  afterEach(() => {
+    globalThis.history.replaceState(null, '', '#/');
+  });
+
+  async function openRow(table: HTMLElement, id: string): Promise<void> {
+    fireEvent.click((await within(table).findByText(id)).closest('tr') as HTMLTableRowElement);
+  }
+
+  for (const mode of ['hang', 'fail'] as const) {
+    it(`다른 알람으로 바꾸면 그 상세가 ${mode === 'hang' ? '오기 전에도' : '실패해도'} 처리 줄·본문이 앞 알람에 남지 않는다`, async () => {
+      const fake = installFake('admin');
+      renderPage();
+      const table = await screen.findByRole('table', { name: '알람 목록' });
+      await openRow(table, 'A-1042');
+      await screen.findByRole('note', { name: '주의' }); // A-1042 상세가 왔다
+      fake.detail.set('A-1041', mode);
+      await openRow(table, 'A-1041');
+      const foot = await screen.findByLabelText('알람 A-1041 처리');
+      expect(screen.queryByLabelText('알람 A-1042 처리')).toBeNull();
+      expect(screen.queryByRole('note', { name: '주의' })).toBeNull();
+      fireEvent.click(within(foot).getByRole('button', { name: '나에게 담당' }));
+      const handled = () => fake.calls.filter((call) => call.method === 'POST' && call.path.startsWith('/api/v1/alerts/')).map((call) => call.path);
+      await waitFor(() => expect(handled().length).toBeGreaterThan(0));
+      const posts = handled();
+      expect(posts).toEqual(['/api/v1/alerts/A-1041/assign']);
+    });
+  }
+
+  it('질의가 도는 중에 패널을 닫아도 처리 안 된 거절(AbortError)을 남기지 않는다', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const fake = installFake('admin');
+      fake.holdQueries = true;
+      renderPage();
+      const table = await screen.findByRole('table', { name: '알람 목록' });
+      await openRow(table, 'A-1042');
+      await screen.findByRole('note', { name: '주의' });
+      await waitFor(() => expect(fake.calls.some((call) => call.path === '/api/v1/stats/query')).toBe(true));
+      await waitFor(() => expect(fake.calls.some((call) => call.path === '/api/v1/logs/search')).toBe(true));
+      fireEvent.click(screen.getByRole('button', { name: '옆 패널 닫기' }));
+      await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('패널을 열고 닫으면 주소의 ?alert=가 따라간다(열기는 기록을 쌓는다)', async () => {
+    globalThis.history.replaceState(null, '', '#/monitor/alerts');
+    const before = globalThis.history.length;
+    installFake('admin');
+    renderPage();
+    const table = await screen.findByRole('table', { name: '알람 목록' });
+    await openRow(table, 'A-1042');
+    await waitFor(() => expect(globalThis.location.hash).toBe('#/monitor/alerts?alert=A-1042'));
+    expect(globalThis.history.length).toBe(before + 1);
+    await openRow(table, 'A-1041');
+    await waitFor(() => expect(globalThis.location.hash).toBe('#/monitor/alerts?alert=A-1041'));
+    expect(globalThis.history.length).toBe(before + 1);
+    fireEvent.click(screen.getByRole('button', { name: '옆 패널 닫기' }));
+    await waitFor(() => expect(globalThis.location.hash).toBe('#/monitor/alerts'));
+  });
+
+  it('주소의 ?alert=가 바뀌면(뒤로 가기·링크) 패널이 그 알람으로 바뀌거나 닫힌다', async () => {
+    globalThis.history.replaceState(null, '', '#/monitor/alerts?alert=A-1042');
+    installFake('admin');
+    renderPage();
+    await screen.findByLabelText('알람 A-1042 처리');
+    globalThis.location.hash = '#/monitor/alerts?alert=A-1041';
+    await screen.findByLabelText('알람 A-1041 처리');
+    expect(screen.queryByLabelText('알람 A-1042 처리')).toBeNull();
+    globalThis.location.hash = '#/monitor/alerts';
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
   });
 });
