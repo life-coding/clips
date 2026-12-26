@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 12,
-  "pack_version": "sha256:f10d58781f607cab2b66a17ec3ee358a858133df8cec555841eb1378fe9c7120",
+  "pack_version": "sha256:fc35a6d6ef01f2a9ed850d170ea4cb7710ede29ccf950bacb73fa6c81426ad68",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -248,7 +248,7 @@
       }
     },
     "alerts.open_list": {
-      "$comment": "통합 탭 알람 요약(CC1): 열린 알람 목록, 심각도 → 마지막 발생 순(AL-R6). 모든 룰·장비(사용자 룰 포함).",
+      "$comment": "통합 탭 알람 요약(CC1): 열린 알람 목록, 심각도 → 마지막 발생 순(AL-R6). 모든 룰·장비(사용자 룰 포함). FX8: 관제 통합 탭의 '열린 알람' 숫자 카드(alerts.open_count)를 이 목록에 합쳤다 — 목록 머리의 'N개 중' 숫자가 열린 알람 전체 수가 되도록 open_count와 같은 상한 1000.",
       "version": "v0",
       "id": "alerts.open_list",
       "spec_ref": "CC1",
@@ -257,7 +257,7 @@
       "group": "integrated",
       "source": {
         "kind": "alerts",
-        "limit": 20
+        "limit": 1000
       },
       "viz": {
         "kind": "list",
@@ -1649,6 +1649,102 @@
         "time": "clicked_bucket"
       }
     },
+    "audit.vpn_tunnel_fail_count": {
+      "$comment": "F21 D 칸 '터널 실패 수'(type-content §4.4). audit.vpn_tunnel_failures(관제 방화벽 탭 목록)와 같은 조건 — 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2. FX8: Dashboard 방화벽 탭의 공통 위젯(차단 건수·끊긴 장비·출발지 국가)을 빼고 이 유형 고유 숫자로 채웠다.",
+      "version": "v0",
+      "id": "audit.vpn_tunnel_fail_count",
+      "spec_ref": "G6",
+      "title": "VPN 터널 실패",
+      "question": "IPSec·LW VPN 터널 협상이 몇 번 실패했나? 이전 기간보다 늘었나?",
+      "group": "any",
+      "scope": {
+        "category": "auth_vpn"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 99
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "activity_id",
+                "value": {
+                  "type": "int64",
+                  "value": 99
+                }
+              },
+              {
+                "op": "eq",
+                "field": "status_id",
+                "value": {
+                  "type": "int64",
+                  "value": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 99
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ]
+      }
+    },
     "audit.vpn_tunnel_failures": {
       "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. IPSec·LW VPN 상태 로그. 결과 코드의 뜻(1 성공·2 실패)은 추정 — 어플라이언스 확인.",
       "version": "v0",
@@ -2457,14 +2553,14 @@
           },
           {
             "kind": "open",
-            "label": "차단 vs 탐지만 화면"
+            "label": "IPS 탐지 분석 화면"
           }
         ],
         "target": {
-          "board": "analysis.ips_block_detect"
+          "board": "analysis.ips"
         }
       },
-      "$comment": "BL1: 위협 탐지 건수 + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3). 이전 기간 비교는 지난주 배지로 바뀌었다(V28)."
+      "$comment": "BL1: 위협 탐지 건수 + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3). 이전 기간 비교는 지난주 배지로 바뀌었다(V28). FX8: 여는 화면을 analysis.ips(차단 vs 탐지만이 들어 있는 IPS 분석 탭)로 — 같은 위젯 둘뿐이던 analysis.ips_block_detect를 없앴다."
     },
     "dashboard.top_attack_sources": {
       "version": "v0",
@@ -4116,6 +4212,45 @@
             "to": "proto"
           }
         ]
+      }
+    },
+    "ddos.attacked_zones": {
+      "version": "v0",
+      "$comment": "DD3 '어느 존이 피해를 받나'의 숫자. 공격 단위 행(source attacks)의 존 고유 수 = 기간과 겹친 공격이 노린 존 수. FX8: Dashboard DDoS 탭의 공통 위젯(끊긴 장비·출발지 국가·요일×시간)을 빼고 이 유형 고유 숫자로 채웠다.",
+      "id": "ddos.attacked_zones",
+      "spec_ref": "DD3",
+      "title": "공격받은 존",
+      "question": "이 기간에 공격받은 존이 몇 개인가? 이전 기간보다 늘었나?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "from": "attacks",
+        "aggregation": {
+          "kind": "distinct_count",
+          "field": "zone"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "distinct_zone",
+          "label": "공격받은 존",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "DDoS 공격 이력"
+          }
+        ],
+        "target": {
+          "board": "analysis.ddos_history"
+        }
       }
     },
     "ddos.attacks_by_zone": {
@@ -10889,6 +11024,105 @@
         ]
       }
     },
+    "ips.unblocked_high_count": {
+      "version": "v0",
+      "$comment": "I5 D 칸 '탐지만 하고 못 막은 것'의 숫자(type-content §4.4). report.ips_unblocked_high·ips.high_sev_allowed와 같은 조건(고위험 + action allow·detect). FX8: Dashboard IPS 탭의 공통 위젯(위협 탐지·고위험·위험도 분포 등)을 빼고 이 유형 고유 숫자로 채웠다 — 고위험 전체 수는 통합 탭에만.",
+      "id": "ips.unblocked_high_count",
+      "spec_ref": "I5",
+      "title": "막지 못한 고위험",
+      "question": "고위험인데 허용되거나 탐지만 된 탐지가 몇 건인가? 이전 기간보다 늘었나?",
+      "group": "device_type",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          },
+          {
+            "op": "in",
+            "field": "action",
+            "values": [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "string",
+                "value": "detect"
+              }
+            ]
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "high_severity"
+              },
+              {
+                "op": "in",
+                "field": "action",
+                "values": [
+                  {
+                    "type": "string",
+                    "value": "allow"
+                  },
+                  {
+                    "type": "string",
+                    "value": "detect"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          },
+          {
+            "op": "in",
+            "field": "action",
+            "values": [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "string",
+                "value": "detect"
+              }
+            ]
+          }
+        ]
+      }
+    },
     "malware.detect_count": {
       "$comment": "악성코드 탐지(작업 A23 PR 2): ATP(MDS) 1001 탐지 로그 → file_malware. 유입된 파일·메일·압축·URL을 정적·동적 분석한 탐지다. 기간 값 + 이전 같은 길이 기간 대비.",
       "version": "v0",
@@ -13714,42 +13948,6 @@
         ]
       }
     },
-    "analysis.ips_block_detect": {
-      "$comment": "A-IPS1 차단 vs 탐지만 (A15, security-content.md §4.4). 메뉴가 없는 드릴다운 전용 화면(SC-D7) — Dashboard D2(위협 탐지 건수)에서 연다. 장비 유형을 가리지 않는다(D2가 모든 장비의 threat를 센다). 원본을 훑지 않는다 — 두 위젯 모두 threat 롤업.",
-      "version": "v0",
-      "id": "analysis.ips_block_detect",
-      "spec_ref": "A-IPS1",
-      "title": "차단 vs 탐지만",
-      "description": "공격명별로 막은 것과 탐지만 한 것을 나란히 본다. 탐지만 한 건수가 크고 위험도가 높은 공격명이 차단 정책 후보다.",
-      "time": {
-        "default_range": "7d",
-        "ranges": [
-          "24h",
-          "7d",
-          "30d"
-        ],
-        "max_range": "90d"
-      },
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "ips.detect_trend",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 4
-          },
-          {
-            "widget": "analysis.block_vs_detect",
-            "x": 0,
-            "y": 4,
-            "w": 12,
-            "h": 6
-          }
-        ]
-      }
-    },
     "analysis.malware": {
       "$comment": "악성코드 탐지(v1 G6, 작업 A23 PR 2). Analysis에 둔다 — ATP 탐지는 파일·메일·해시를 따라가는 조사이고 양이 적다. Monitor 보안 관제 탭은 '지금 1시간'을 장비 유형별로 보는 곳이라(SC2-D15) ATP 탭은 양과 쓰임이 확인된 뒤에 둔다(탭은 장비가 없으면 숨으므로 형식상으로는 언제든 더할 수 있다). 지금은 ATP 탐지 로그(1001)만 매핑했다 — 콜백(vm_callback, LEEF)과 EPP는 ingest가 줄 모양으로 파서를 고른 뒤(A23 남은 문제).",
       "version": "v0",
@@ -13926,7 +14124,7 @@
       }
     },
     "dashboard.ddos": {
-      "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다. A27: DD9 들어오는 트래픽 기준선.",
+      "$comment": "J39(type-tabs T3): Dashboard DDoS 탭 — 옛 dashboard.overview 보기 'ddos'를 옮겼다. A27: DD9 들어오는 트래픽 기준선. FX8(type-tabs T4, 사용자 결정 2026-12-26): 통합 탭과 겹치던 공통 위젯과 '수신이 끊긴 장비'를 뺐다(통합 탭에만) — 이 유형 고유 위젯으로 채우고 빈칸 없이 다시 배치했다.",
       "version": "v0",
       "id": "dashboard.ddos",
       "title": "대시보드 — DDoS",
@@ -13969,14 +14167,14 @@
             "widget": "dashboard.ddos_attack_count",
             "x": 0,
             "y": 1,
-            "w": 8,
+            "w": 6,
             "h": 2
           },
           {
-            "widget": "dashboard.disconnected_devices",
-            "x": 8,
+            "widget": "ddos.attacked_zones",
+            "x": 6,
             "y": 1,
-            "w": 4,
+            "w": 6,
             "h": 2
           },
           {
@@ -13994,23 +14192,9 @@
             "h": 4
           },
           {
-            "widget": "dashboard.top_src_countries",
-            "x": 0,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.week_heatmap",
-            "x": 4,
-            "y": 7,
-            "w": 8,
-            "h": 4
-          },
-          {
             "widget": "ddos.inbound_baseline",
             "x": 0,
-            "y": 11,
+            "y": 7,
             "w": 12,
             "h": 4
           }
@@ -14018,7 +14202,7 @@
       }
     },
     "dashboard.firewall": {
-      "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다. A27: F17 VPN 로그인 실패 수를 타일 줄에(type-content §4.4 D 칸). F21 터널 실패 목록은 관제 방화벽 탭(대시보드·관제 중복 없음).",
+      "$comment": "J39(type-tabs T3): Dashboard 방화벽 탭 — 옛 dashboard.overview 보기 'firewall'를 옮겼다. A27: F17 VPN 로그인 실패 수를 타일 줄에(type-content §4.4 D 칸). F21 터널 실패 목록은 관제 방화벽 탭(대시보드·관제 중복 없음). FX8(type-tabs T4, 사용자 결정 2026-12-26): 통합 탭과 겹치던 공통 위젯과 '수신이 끊긴 장비'를 뺐다(통합 탭에만) — 이 유형 고유 위젯으로 채우고 빈칸 없이 다시 배치했다. 차단 비율은 관제 방화벽 탭에서 옮겼다(관제는 EPS — §4.4 M 칸).",
       "version": "v0",
       "id": "dashboard.firewall",
       "title": "대시보드 — 방화벽",
@@ -14047,7 +14231,7 @@
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.blocked_count",
+            "widget": "fw.block_ratio",
             "x": 0,
             "y": 0,
             "w": 3,
@@ -14068,7 +14252,7 @@
             "h": 2
           },
           {
-            "widget": "dashboard.disconnected_devices",
+            "widget": "audit.vpn_tunnel_fail_count",
             "x": 9,
             "y": 0,
             "w": 3,
@@ -14089,24 +14273,17 @@
             "h": 5
           },
           {
-            "widget": "dashboard.top_src_countries",
+            "widget": "fw.new_apps",
             "x": 0,
             "y": 7,
             "w": 4,
             "h": 4
           },
           {
-            "widget": "fw.new_apps",
+            "widget": "fw.app_bytes_p95",
             "x": 4,
             "y": 7,
             "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "fw.app_bytes_p95",
-            "x": 0,
-            "y": 11,
-            "w": 12,
             "h": 4,
             "refresh_s": 300
           }
@@ -14114,7 +14291,7 @@
       }
     },
     "dashboard.ips": {
-      "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다. A27: I3 공격 유형 추이.",
+      "$comment": "J39(type-tabs T3): Dashboard IPS 탭 — 옛 dashboard.overview 보기 'ips'를 옮겼다. A27: I3 공격 유형 추이. FX8(type-tabs T4, 사용자 결정 2026-12-26): 통합 탭과 겹치던 공통 위젯과 '수신이 끊긴 장비'를 뺐다(통합 탭에만) — 이 유형 고유 위젯으로 채우고 빈칸 없이 다시 배치했다.",
       "version": "v0",
       "id": "dashboard.ips",
       "title": "대시보드 — IPS",
@@ -14144,35 +14321,21 @@
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.threat_count",
+            "widget": "ips.block_ratio",
             "x": 0,
             "y": 0,
-            "w": 2,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.high_severity_count",
-            "x": 2,
-            "y": 0,
-            "w": 2,
-            "h": 2
-          },
-          {
-            "widget": "ips.block_ratio",
-            "x": 4,
-            "y": 0,
-            "w": 2,
+            "w": 4,
             "h": 2
           },
           {
             "widget": "ips.distinct_attackers",
-            "x": 6,
+            "x": 4,
             "y": 0,
-            "w": 2,
+            "w": 4,
             "h": 2
           },
           {
-            "widget": "dashboard.disconnected_devices",
+            "widget": "ips.unblocked_high_count",
             "x": 8,
             "y": 0,
             "w": 4,
@@ -14193,37 +14356,9 @@
             "h": 5
           },
           {
-            "widget": "dashboard.top_src_countries",
-            "x": 0,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.severity_dist",
-            "x": 4,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "security.new_threat_sources",
-            "x": 8,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.week_heatmap",
-            "x": 0,
-            "y": 11,
-            "w": 12,
-            "h": 4
-          },
-          {
             "widget": "ips.category_trend",
             "x": 0,
-            "y": 15,
+            "y": 7,
             "w": 12,
             "h": 4
           }
@@ -14895,7 +15030,7 @@
       }
     },
     "monitor.firewall": {
-      "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문.",
+      "$comment": "J39(type-tabs T3): 보안 관제 방화벽 탭 — 옛 monitor.security 보기 'firewall'를 옮겼다. A27: 맨 위 이 유형 알람(CC1), 아래 type-content §4.4 M 칸의 새 질문. FX8: 차단 비율 타일은 Dashboard 방화벽 탭으로 옮겼다(상태 요약 숫자 — 관제는 EPS 둘).",
       "version": "v0",
       "id": "monitor.firewall",
       "title": "보안 관제 — 방화벽",
@@ -14941,21 +15076,14 @@
             "widget": "fw.allow_eps",
             "x": 0,
             "y": 3,
-            "w": 4,
+            "w": 6,
             "h": 2
           },
           {
             "widget": "fw.block_eps",
-            "x": 4,
+            "x": 6,
             "y": 3,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "fw.block_ratio",
-            "x": 8,
-            "y": 3,
-            "w": 4,
+            "w": 6,
             "h": 2
           },
           {
@@ -15179,7 +15307,7 @@
       }
     },
     "monitor.overview": {
-      "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다. A27: ips.high_severity_feed(IPS 탭) 대신 장비 전체 security.high_severity_feed, 열린 알람 수·목록(CC1 — 심각도별은 Dashboard 통합 탭, type-content §4.5).",
+      "$comment": "J39(type-tabs T3): 보안 관제 통합 탭 — 옛 monitor.security 보기 'overview'를 옮겼다. A27: ips.high_severity_feed(IPS 탭) 대신 장비 전체 security.high_severity_feed, 열린 알람 수·목록(CC1 — 심각도별은 Dashboard 통합 탭, type-content §4.5). FX8: 같은 보드에 '열린 알람' 카드가 둘(숫자·목록)이던 것을 목록 하나로 합쳤다 — 숫자는 목록 머리와 벨이 보인다.",
       "version": "v0",
       "id": "monitor.overview",
       "title": "보안 관제 — 통합",
@@ -15257,17 +15385,10 @@
             "h": 5
           },
           {
-            "widget": "alerts.open_count",
+            "widget": "alerts.open_list",
             "x": 0,
             "y": 11,
-            "w": 4,
-            "h": 2
-          },
-          {
-            "widget": "alerts.open_list",
-            "x": 4,
-            "y": 11,
-            "w": 8,
+            "w": 12,
             "h": 5
           }
         ]

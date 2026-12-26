@@ -135,6 +135,8 @@ public final class ReportApi {
     private final ReportSettings settings;
     private final java.time.Clock clock;
     private final SecureRandom random = new SecureRandom();
+    private final java.util.concurrent.atomic.AtomicReference<UserNames> userNames =
+            new java.util.concurrent.atomic.AtomicReference<>(UserNames.unknown());
 
     ReportApi(Reports reports, ReportStore store, ReportFiles files, ReportTemplates templates, ChannelMail mail,
             AuditLog audit, ReportSettings settings, java.time.Clock clock) {
@@ -146,6 +148,13 @@ public final class ReportApi {
         this.audit = audit;
         this.settings = settings;
         this.clock = clock;
+    }
+
+    /**
+     * 만든 사람의 이름을 찾는 곳을 꽂는다(reports.yaml {@code trigger.user_name}). 조립이 계정 저장소로 한 번 부른다.
+     */
+    public void useUserNames(UserNames names) {
+        userNames.set(java.util.Objects.requireNonNull(names, "names"));
     }
 
     /** 이 API의 경로인가. */
@@ -586,6 +595,16 @@ public final class ReportApi {
                 .build();
     }
 
+    /** 이름을 못 찾아도 이력은 보인다 — 저장소 실패는 이름 없음으로 본다. */
+    private Optional<String> userName(long tenantId, String userId) {
+        try {
+            return userNames.get().nameOf(tenantId, userId);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "만든 사람 이름을 찾지 못했다: {0}", e.getClass().getName());
+            return Optional.empty();
+        }
+    }
+
     JsonObject runJson(ReportStore.Run run) {
         List<Json> files = new ArrayList<>();
         for (ReportStore.FileRef file : run.files()) {
@@ -617,6 +636,7 @@ public final class ReportApi {
                 .put("formats", Js.strings(run.formats()))
                 .put("trigger", JsonObject.builder().put("kind", run.triggerKind())
                         .put("schedule_id", Js.nullable(run.scheduleId())).put("user_id", Js.nullable(run.userId()))
+                        .put("user_name", Js.nullable(run.userId().flatMap(id -> userName(run.tenantId(), id))))
                         .put("retry_of", Js.nullable(run.retryOf())).build())
                 .put("job_id", Js.nullable(run.jobId().filter(id -> !id.isEmpty())))
                 .put("state", run.state())
