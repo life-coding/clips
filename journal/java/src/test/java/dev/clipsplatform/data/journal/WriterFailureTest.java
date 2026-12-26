@@ -13,6 +13,7 @@ import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -210,6 +211,49 @@ class WriterFailureTest {
         // 공간이 없으면 마지막 commit도 실패하고 close가 그것을 알린다(쓰지 못한 블록을 성공으로 보고하지 않는다).
         assertThrows(IOException.class, w::close);
         assertAllSegmentsIntact(cfg);
+    }
+
+    /**
+     * 복구 스캔은 블록 {@code first_offset}이 앞 블록의 끝과 이어지지 않으면 거기를 손상으로 보고 끊는다(§6 3번). 꼬리를 잘라
+     * 이어 쓴 뒤 다시 죽으면 잘라낸 뒤의 옛 블록이 온전한 채로 다시 보일 수 있다(Go
+     * {@code TestRecoveryCutsAtDiscontinuousFirstOffset}와 같다).
+     */
+    @Test
+    void recoveryCutsAtDiscontinuousFirstOffset() throws Exception {
+        WriterConfig cfg = killConfig(base);
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 4);
+            write(w, 4, 4);
+        }
+        StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
+        List<IndexEntry> entries = SegmentIndex.readOrNull(first).entries();
+        assertEquals(2, entries.size());
+        long pos = entries.get(1).filePos();
+        ByteBuffer hdr = SegmentFormat.littleEndian(ByteBuffer.allocate(SegmentFormat.BLOCK_HEADER_LEN));
+        try (FileChannel ch = FileChannel.open(first.segmentPath(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            while (hdr.hasRemaining()) {
+                ch.read(hdr, pos + hdr.position());
+            }
+            hdr.putLong(24, 100); // first_offset. 헤더 CRC는 맞춘다 — 블록 자체는 온전해 보인다
+            hdr.putInt(52, SegmentFormat.crc32c(hdr.array(), 0, 52));
+            DurableFiles.writeFully(ch, ByteBuffer.wrap(hdr.array()), pos);
+        }
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(4, w.nextOffset(), "이어지지 않는 블록에서 끊어야 한다");
+        }
+    }
+
+    /** 세그먼트 헤더의 {@code base_offset}이 파일 이름과 다르면 열기를 거부한다(§6 3번). 이어 쓸 offset을 정할 수 없다. */
+    @Test
+    void recoveryRefusesBaseOffsetNotMatchingName() throws Exception {
+        WriterConfig cfg = killConfig(base);
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 4);
+        }
+        StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
+        Files.move(first.segmentPath(), first.segmentPath().resolveSibling(JournalNames.segmentFileName(7)));
+        Files.deleteIfExists(first.indexPath());
+        assertThrows(IOException.class, () -> JournalWriter.open(cfg).close());
     }
 
     /**
