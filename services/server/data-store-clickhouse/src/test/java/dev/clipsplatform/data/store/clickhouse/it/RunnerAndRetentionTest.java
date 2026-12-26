@@ -143,6 +143,24 @@ class RunnerAndRetentionTest {
         assertTrue(writer.storageStats().diskUsedBytes() > 0);
     }
 
+    /** FX11: 화면·API가 표의 TTL을 늘렸으면 빌드 기본값(90일)으로 지우지 않는다 — 표의 TTL이 기준이다. */
+    @Test
+    void retentionFollowsTableTtlChangedAtRuntime() throws Exception {
+        var records = TestRecords.generate(400, 7L);
+        writer().write(TestRecords.batch(records));
+        connection.execute("ALTER TABLE log_traffic MODIFY TTL toDateTime(`event_time`) + INTERVAL 3650 DAY");
+        ClickHouseStoreWriter writer = writer();
+        Instant now = TestRecords.at("2027-02-13T12:00:00Z");
+        long before = rows("log_traffic", "1");
+        RetentionResult result;
+        int calls = 0;
+        do {
+            result = writer.applyRetention(now);
+            calls++;
+        } while (result.more() && calls < 100);
+        assertEquals(before, rows("log_traffic", "1"), "늘린 보관 기간 안의 로그를 지웠다");
+    }
+
     private long rows(String table, String where) throws IOException {
         return Long.parseLong(connection.execute("SELECT count() FROM " + table + " WHERE " + where).strip());
     }

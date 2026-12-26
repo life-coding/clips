@@ -134,6 +134,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 원본 보관 기간(묶음마다 설정 일수·실제 보관 일수)과 롤업 보관(보기만)
+         * @description §7. 저장소 표에서 읽는다 — 저장소에 닿지 못하면 503.
+         */
+        get: operations["getRetention"];
+        /**
+         * 원본 보관 기간 바꾸기(묶음마다)
+         * @description §7. 보낸 묶음만 바꾼다(빠진 묶음은 그대로). 지울 날이 생기는 줄이기는 `confirm_delete: true`가 있어야 한다 — 없으면 409이고
+         *     아무것도 바꾸지 않는다. 감사에 남긴다(묶음마다 전·후 일수, 지울 양). 감사를 먼저 쓰고 적용한다 — 감사를 쓰지 못하면 503이고
+         *     아무것도 바꾸지 않는다. 묶음 몇 개를 적용하다 실패하면 500이고 적용한 묶음까지는 바뀌어 있다(응답 전에 실패를 감사에 남긴다 —
+         *     다시 `GET`으로 지금 값을 본다). 바꾸기는 **한 번에 하나**다 — 다른 바꾸기가 돌고 있으면 409 `common.conflict`.
+         *
+         */
+        put: operations["updateRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/retention/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 보관 기간을 바꾸면 바로 지워질 양(아무것도 바꾸지 않는다)
+         * @description §7. 본문은 `PUT`과 같다(`confirm_delete`는 보지 않는다). 늘리는 묶음은 지울 양이 0이다.
+         */
+        post: operations["previewRetention"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -196,6 +244,25 @@ export interface components {
         BackupTableCount: {
             rows: number;
             /** @description `<스키마>.<표>` */
+            table: string;
+        };
+        LogRetention: {
+            /** @description 표가 지금 차지하는 디스크(활성 part 합) */
+            bytes: number;
+            /** @description 제품 기본값(storage.properties). 바꾼 값과 견주어 보이려고 준다 */
+            default_days: components["schemas"]["RetentionDays"];
+            group: components["schemas"]["RetentionGroup"];
+            /**
+             * Format: date
+             * @description 남아 있는 가장 오래된 날(UTC). 데이터가 없으면 `null`
+             */
+            oldest_day: string | null;
+            /** @description 실제 보관 일수 = `today` − `oldest_day`. 데이터가 없으면 `null` */
+            retained_days: number | null;
+            /** @description 지금 설정 일수(표의 TTL). 표에서 읽지 못했으면 `null` */
+            retention_days: components["schemas"]["RetentionDays"] | null;
+            rows: number;
+            /** @description 저장소 표 이름(`log_<묶음>`) */
             table: string;
         };
         /**
@@ -299,6 +366,74 @@ export interface components {
             current_rows: number;
             table: string;
         };
+        RetentionChange: {
+            delete_bytes: number;
+            /** @description 지워질 날(일 파티션) 수 */
+            delete_days: number;
+            delete_rows: number;
+            /** @description 지금 일수. 표에서 읽지 못했으면 `null` */
+            from_days: components["schemas"]["RetentionDays"] | null;
+            group: components["schemas"]["RetentionGroup"];
+            /**
+             * Format: date
+             * @description 바꾼 뒤 남는 가장 오래된 날(UTC) = `today` − `to_days`. 그보다 오래된 날이 지워진다
+             */
+            keep_from_day: string;
+            to_days: components["schemas"]["RetentionDays"];
+        };
+        /** @description 보관 일수. 기술 범위 1~3650(§7) */
+        RetentionDays: number;
+        /**
+         * @description 원본 표 묶음 이름 = 카테고리(`log_<묶음>`), 원문 표는 `raw`(§7)
+         * @example traffic
+         * @example threat
+         * @example raw
+         */
+        RetentionGroup: string;
+        RetentionPreview: {
+            /** @description 보낸 묶음마다(묶음 이름 순) */
+            changes: components["schemas"]["RetentionChange"][];
+            /** @description 모든 묶음의 지울 바이트 합 */
+            delete_bytes: number;
+            delete_rows: number;
+            /** Format: date */
+            today: string;
+        };
+        RetentionSettings: {
+            /** @description 원본 묶음마다(묶음 이름 순) */
+            logs: components["schemas"]["LogRetention"][];
+            /** @description 바꿀 수 있는 가장 큰 일수(3650) */
+            max_days: number;
+            measured_at: components["schemas"]["Timestamp"];
+            /** @description 바꿀 수 있는 가장 작은 일수(1) */
+            min_days: number;
+            /** @description 롤업 간격마다(보기만 — §7) */
+            rollups: components["schemas"]["RollupRetention"][];
+            /**
+             * Format: date
+             * @description 서버의 오늘(UTC 날). `retained_days`의 기준이다
+             */
+            today: string;
+        };
+        RetentionUpdate: {
+            /**
+             * @description 줄여서 지울 날이 있어도 바꾼다(사람이 미리 보기의 지울 양을 보고 확인했다). 기본 `false`
+             * @default false
+             */
+            confirm_delete?: boolean;
+            /** @description 묶음 → 새 일수. 보낸 묶음만 바꾼다 */
+            logs: {
+                [key: string]: components["schemas"]["RetentionDays"];
+            };
+        };
+        RollupRetention: {
+            /** @enum {string} */
+            interval: "1m" | "1h" | "1d";
+            /** @description 보관 일수(storage.properties `rollup.retention_days.<간격>`) */
+            retention_days: number;
+            /** @description 그 간격의 롤업 표 이름 */
+            tables: string[];
+        };
         SystemInfo: {
             /**
              * @description 공유 Journal 설정(`journal.json`)의 모드. 바꾸기는 명령(`clips-ctl journal set-mode`, OP-Q4)
@@ -339,6 +474,12 @@ export interface components {
              */
             utc_offset: string;
         };
+        /**
+         * 시각 (RFC 3339 UTC)
+         * Format: date-time
+         * @example 2026-12-01T00:00:00Z
+         */
+        Timestamp: string;
         UpgradeResult: {
             /** Format: date-time */
             finished_at: string;
@@ -710,6 +851,127 @@ export interface operations {
                 };
             };
             /** @description `platform.backup.wrong-password-or-corrupt` — 암호가 틀렸거나 파일이 깨졌다(가르지 않는다), `platform.backup.invalid-file` — 상한·모양 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getRetention: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 보관 기간 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    updateRetention: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionUpdate"];
+            };
+        };
+        responses: {
+            /** @description 바꾼 뒤의 보관 기간 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `data.retention.confirm-required` — 줄이면 지울 날이 있는데 `confirm_delete`가 참이 아니다, 또는 `common.conflict` — 다른 바꾸기가 돌고 있다 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `data.retention.rejected` — 모르는 묶음, 범위(1~3650일) 밖. `errors[].field`에 묶음 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    previewRetention: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetentionUpdate"];
+            };
+        };
+        responses: {
+            /** @description 묶음마다 지울 양 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `data.retention.rejected` — 모르는 묶음, 범위(1~3650일) 밖 */
             422: {
                 headers: {
                     [name: string]: unknown;

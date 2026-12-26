@@ -136,6 +136,25 @@ class RuleEngineJournalTest {
     }
 
     @Test
+    void changedKeyLimitAppliesToCarriedRule() throws Exception {
+        // 룰 판·창이 같아 상태를 이어 써도 스냅샷의 key_limit이 바뀌면 새 상한을 쓴다.
+        String rule = TestRecords.rule("fw.keys", 1, DENY, "1m", 100, "[\"src_ip\"]", 60, "null", "null");
+        apply(10_000, rule);
+        apply(3, rule);
+        try (TestJournal journal = new TestJournal(base)) {
+            for (int i = 0; i < 5; i++) {
+                journal.firewall(T0 * S, 0, "deny", "10.0.0." + (i + 1));
+            }
+            run(journal);
+        }
+        clock.set(Instant.ofEpochSecond(T0 + 5));
+        engine.idle();
+        RuleStatus status = engine.statuses().get(0);
+        assertEquals(3, status.keysTracked(), "내린 상한(3)을 따른다");
+        assertEquals(RuleStatus.State.KEY_LIMIT_EXCEEDED, status.state());
+    }
+
+    @Test
     void outOfRangeRuleIsReportedAndOthersStillCount() throws Exception {
         apply(10_000, TestRecords.rule("user.1", 1, "{\"op\":\"regex\",\"field\":\"action\",\"pattern\":\"de.*\"}", "1m",
                 1, "[]", 60, "null", "null"), TestRecords.rule("user.2", 1, DENY, "1m", 1, "[]", 60, "null", "null"));

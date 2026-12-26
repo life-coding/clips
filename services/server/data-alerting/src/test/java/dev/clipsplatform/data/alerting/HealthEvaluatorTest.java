@@ -246,6 +246,27 @@ class HealthEvaluatorTest {
         assertEquals(Firing.Kind.FIRE, single(evaluator.tick()).kind());
     }
 
+    /** FX11: 디스크 상한이 보관 기간 안의 날을 지웠다 — 고객이 아는 보관 기간과 실제가 달라졌다. 지운 날은 되돌릴 수 없어 발동만 한다. */
+    @Test
+    void retentionEarlyDeleteFiresOnIncreaseOnly() {
+        round(earlyDeletes(OptionalLong.empty()));
+        assertEquals(List.of(), evaluator.tick(), "모르면(디스크 상한 없음) 판정하지 않는다");
+        round(earlyDeletes(OptionalLong.of(1)));
+        assertEquals(List.of(), evaluator.tick(), "첫 관측은 기준만 잡는다");
+        round(earlyDeletes(OptionalLong.of(3)));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.retention_early_delete", fire.ruleId());
+        assertEquals("ingest", fire.scopeId());
+        assertEquals(2, fire.count(), "건수 = 늘어난 날 수");
+        round(earlyDeletes(OptionalLong.of(3)));
+        assertEquals(List.of(), evaluator.tick(), "늘지 않으면 다시 내지 않는다");
+    }
+
+    private static HealthReading.ProcessReading earlyDeletes(OptionalLong total) {
+        return new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of(), OptionalDouble.empty(),
+                Optional.empty(), OptionalDouble.empty(), OptionalLong.empty(), total);
+    }
+
     private static HealthReading.ProcessReading rollupErrors(OptionalLong total) {
         return new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of(), OptionalDouble.empty(),
                 Optional.empty(), OptionalDouble.empty(), total);

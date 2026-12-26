@@ -57,12 +57,12 @@
       },
       {
         "kind": "open",
-        "label": "차단 vs 탐지만 화면"
+        "label": "IPS 탐지 분석 화면"
       }
     ],
     "target": {
-      "board": "analysis.ips_block_detect"
+      "board": "analysis.ips"
     }
   },
-  "$comment": "BL1: 위협 탐지 건수 + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3). 이전 기간 비교는 지난주 배지로 바뀌었다(V28)."
+  "$comment": "BL1: 위협 탐지 건수 + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3). 이전 기간 비교는 지난주 배지로 바뀌었다(V28). FX8: 여는 화면을 analysis.ips(차단 vs 탐지만이 들어 있는 IPS 분석 탭)로 — 같은 위젯 둘뿐이던 analysis.ips_block_detect를 없앴다."
 }

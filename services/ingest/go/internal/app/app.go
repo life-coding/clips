@@ -78,6 +78,11 @@ type App struct {
 	store *storesup.Supervisor
 	// storeDisk는 저장 소비자가 마지막으로 잰 저장소 디스크 상태다(디스크 상한을 정했을 때만, ST-K5). 없으면 nil.
 	storeDisk atomic.Pointer[clickhouse.DiskStatus]
+	// storeEarlyDeleted는 디스크 상한이 보관 기간 안의 날을 지운 수다(FX11, 지표 io.store_retention_early_deleted_days_total).
+	// writer가 아니라 여기 둔다 — 감독이 런너를 다시 띄워도 누적 수가 0으로 돌아가 알람이 기준만 다시 잡지 않게.
+	storeEarlyDeleted atomic.Uint64
+	// storeEarlyLimit은 디스크 상한을 켰는지다. 꺼져 있으면 그 지표는 null이다.
+	storeEarlyLimit bool
 	// rawCleaner는 재처리가 성공한 줄의 원문 행(log_raw)을 지운다(H13). 저장을 띄우지 않았으면 nil.
 	rawCleaner *clickhouse.RawCleaner
 	// rollupWatch는 롤업(MV) 오류를 센다(H39 PA-4, 지표 io.store_rollup_errors_total). 저장을 띄우지 않았으면 nil.
@@ -347,6 +352,8 @@ func (a *App) startStore() error {
 	}
 	chCfg.ObserveInsert = a.registry.Store.Observe
 	chCfg.ObserveDisk = func(st clickhouse.DiskStatus) { a.storeDisk.Store(&st) }
+	chCfg.EarlyDeleted = &a.storeEarlyDeleted
+	a.storeEarlyLimit = chCfg.DiskMaxUsedRatio > 0
 	chCfg.Logger = a.log
 	chCfg.Modules = liveModules{a.active}
 	w, err := clickhouse.New(chCfg)
@@ -587,6 +594,10 @@ func (a *App) ioMetrics() *metrics.IOMetrics {
 	if m, ok := a.store.Metrics(); ok {
 		out.RetentionDeleteActive = metrics.Bool(m.RetentionActive)
 		out.RetentionDeletedBytesTotal = metrics.U64(m.RetentionDeletedBytes)
+	}
+	if a.storeEarlyLimit {
+		// 디스크 상한을 쓸 때만 낸다 — 상한이 없으면 지우는 일도 없어 null(모른다/해당 없음)이다.
+		out.StoreRetentionEarlyDeletedDaysTotal = metrics.U64(a.storeEarlyDeleted.Load())
 	}
 	if a.rollupWatch != nil {
 		if n, ok := a.rollupWatch.Total(); ok {

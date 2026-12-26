@@ -219,8 +219,12 @@ WHERE h.journal_stream = {s:String} AND h.journal_generation = {g:String}
 - `bucket`은 `event_time`을 UTC 기준으로 간격에 맞춰 내림한 값이다(IR §3.8). `recv_time` 축의 질의(Q11)는 원본에서 답한다.
 - `sum_*`은 없는 값을 0으로 더한다(`InMemoryQueryEngine`의 sum과 같다). `distinct_*`는 `uniq`(근사)라
   IR `approximate: true`에만 쓴다. 정확한 값은 원본에서 답한다.
-- 보관: 1m 30일, 1h 400일, 1d 1830일. 원본: traffic 90일, threat·ddos 180일, metrics 30일(F11 — 아래). **PoC 기본값이다** — 바꾸려면
-  `storage.properties`를 고치고 다시 생성한다.
+- 보관: 1m 30일, 1h 400일, 1d 1830일. 원본: traffic 90일, threat·ddos 180일, metrics 30일(F11 — 아래). **제품 기본값이다** — 기본값을
+  바꾸려면 `storage.properties`를 고치고 다시 생성한다. **운영 중 원본 보관 기간은 화면·API(`/api/v1/system/retention`, FX11)가 바꾼다** —
+  server가 `ALTER TABLE log_<묶음> MODIFY TTL toDateTime(event_time) + INTERVAL n DAY`로 표에 바로 적용하고, 표의 TTL이 단일 기준이다.
+  `CREATE TABLE IF NOT EXISTS`는 있는 표의 TTL을 되돌리지 않는다. 그래서 **`create.sql`에 원본 표의 `MODIFY TTL`을 넣지 않는다**(판을
+  올릴 때마다 고객이 정한 보관 기간을 기본값으로 되돌린다). 롤업 보관은 화면에서 바꾸지 않는다 — 질의 엔진이 롤업을 고를 때 롤업 보관을
+  보지 않는다.
 - IP Top-N(Q7 `src_ip`)은 IP를 차원으로 두면 롤업이 원본만큼 커지므로 v0 롤업에 넣지 않았다. 원본에서 답한다.
 - 코드값 Dictionary(`device_type`·`module_id`·`proto` 라벨)는 v0에서 만들지 않았다 — 라벨은 API가 준다(S1).
 

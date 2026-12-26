@@ -10,7 +10,7 @@ openapi: 3.1.0
 info:
   title: 플랫폼 공통 — 시스템 정보·설정 백업·복원
   version: 0.0.0
-  summary: 판·프로파일·Journal 모드·시스템 시간대·최근 백업·마지막 업그레이드, 설정 백업 만들기·목록·받기·올리기·지우기, 복원 미리 보기·실행
+  summary: 판·프로파일·Journal 모드·시스템 시간대·최근 백업·마지막 업그레이드, 설정 백업 만들기·목록·받기·올리기·지우기, 복원 미리 보기·실행, 원본 보관 기간 보기·바꾸기
   description: |
     # 1. 버전과 변경 규칙
 
@@ -74,8 +74,35 @@ info:
     | 백업 올리기·지우기 | `platform:backup:write` | **`account`** | **남긴다** |
     | 복원 미리 보기 | `platform:backup:preview` | **`account`** | – |
     | 복원 실행 | `platform:backup:restore` | **`account`** | **남긴다**(원본 판·만든 시각·범위별 건수) — 감사 기록은 복원이 지우지 않는다 |
+    | 원본 보관 기간 보기 | `data:retention:read` | `view` | – |
+    | 원본 보관 기간 줄였을 때 지울 양 미리 보기 | `data:retention:write` | **`account`** | – |
+    | 원본 보관 기간 바꾸기 | `data:retention:write` | **`account`** | **남긴다**(묶음마다 전·후 일수, 확인한 지울 양). 적용이 실패하면 실패도 남긴다 |
 
     백업에는 모든 계정의 비밀번호 해시와 채널·전송 비밀 값이 들어 있다 — 그래서 목록까지 **최상위 관리자만**(`account`, access.md §4.2) 쓴다.
+    원본 보관 기간을 줄이면 로그가 지워져 되돌릴 수 없다 — 그래서 바꾸기도 **최상위 관리자만**이다(감사 보관 기간과 같은 분류).
+
+    # 7. 원본 보관 기간 (`/api/v1/system/retention`, ST-G3, operations.md S4)
+
+    원본 로그는 표 묶음(카테고리)마다 보관 일수가 있다 — 묶음 = 원본 표 하나(`log_<묶음>`, schema/ddl/clickhouse/storage.properties
+    `retention_days.<묶음>`). 원문 표(`log_raw`, 카테고리가 없는 레코드)의 묶음 이름은 `raw`다. 보관은 발생 시각(`event_time`) 기준이다
+    (store-writer.md §6.1). 롤업(통계)의 보관 일수는 **보기만** 한다 — 질의가 롤업을 고를 때 롤업 보관을 보지 않아, 줄이면 숫자가 조용히
+    모자랄 수 있다.
+
+    | 개념 | 뜻 |
+    |---|---|
+    | `retention_days` | 묶음의 설정 일수. **저장소 표의 TTL이 단일 기준**이다 — 서버가 표에서 읽고, 바꾸면 표에 적용한다. 그래서 설정 백업에 넣지 않는다(디스크 크기에 묶인 값 — 새 장비의 디스크가 다를 수 있다, OP-Q7과 같은 이유) |
+    | 범위 | 1 이상 3650 이하(일). 이 범위는 기술 범위다 — 규제·계약이 정하는 업무 하한은 아직 정하지 않았다 |
+    | `oldest_day` | 그 묶음 표에 지금 남아 있는 가장 오래된 날(UTC, 일 파티션). 데이터가 없으면 `null` |
+    | `retained_days` | 실제 보관 일수 = 오늘(UTC) − `oldest_day`. 보관 기간을 다 채우면 `retention_days`와 같다(삭제가 병합 때 일어나 하루쯤 더 클 수 있다). 작으면 아직 덜 쌓였거나 **디스크 상한이 일찍 지웠다** — 후자는 알람 `store.retention_early_delete`가 알린다 |
+    | 지울 양 | 줄인 일수로 바로 지워질 날(새 일수보다 오래된 일 파티션)의 바이트·행·날 수. 지우기는 저장소가 뒤에서 한다(수 분 걸릴 수 있다) |
+
+    **줄이기는 확인을 받는다.** 화면은 `POST …/retention/preview`로 지울 양을 보이고, 사람이 확인하면 `PUT`에 `confirm_delete: true`를 실어
+    보낸다. 지울 날이 있는데 `confirm_delete`가 참이 아니면 `409 data.retention.confirm-required`이고 아무것도 바꾸지 않는다(문제 본문의
+    `detail`에 지울 양). 늘리기·지울 날이 없는 줄이기는 확인 없이 바뀐다.
+
+    **디스크 상한과의 관계:** 디스크 사용률이 상한(`data.store.clickhouse.disk_max_used_ratio`)에 닿으면 보관 기간과 무관하게 가장 오래된 날을
+    모든 원본 표에서 지운다(operations.md S4). 그때 보관 기간 안의 날을 지웠으면 ingest가 `io.store_retention_early_deleted_days_total`을
+    올리고 기본 알람 `sys.retention_early_delete`가 발동한다 — 고객이 아는 보관 기간과 실제가 달라졌다는 뜻이다.
 
 servers:
   - url: /
@@ -85,7 +112,7 @@ security:
 
 tags:
   - name: system
-    description: 시스템 정보·설정 백업·복원 (docs/spec/operations.md)
+    description: 시스템 정보·설정 백업·복원·원본 보관 기간 (docs/spec/operations.md)
 
 paths:
   /api/v1/system/info:
@@ -366,6 +393,128 @@ paths:
                 $ref: 'common.yaml#/components/schemas/Problem'
         '422':
           description: '`platform.backup.wrong-password-or-corrupt` — 암호가 틀렸거나 파일이 깨졌다(가르지 않는다), `platform.backup.invalid-file` — 상한·모양'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/system/retention:
+    get:
+      tags: [system]
+      operationId: getRetention
+      x-permission: 'data:retention:read'
+      summary: 원본 보관 기간(묶음마다 설정 일수·실제 보관 일수)과 롤업 보관(보기만)
+      description: §7. 저장소 표에서 읽는다 — 저장소에 닿지 못하면 503.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 보관 기간
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionSettings'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    put:
+      tags: [system]
+      operationId: updateRetention
+      x-permission: 'data:retention:write'
+      x-access-class: account
+      summary: 원본 보관 기간 바꾸기(묶음마다)
+      description: |
+        §7. 보낸 묶음만 바꾼다(빠진 묶음은 그대로). 지울 날이 생기는 줄이기는 `confirm_delete: true`가 있어야 한다 — 없으면 409이고
+        아무것도 바꾸지 않는다. 감사에 남긴다(묶음마다 전·후 일수, 지울 양). 감사를 먼저 쓰고 적용한다 — 감사를 쓰지 못하면 503이고
+        아무것도 바꾸지 않는다. 묶음 몇 개를 적용하다 실패하면 500이고 적용한 묶음까지는 바뀌어 있다(응답 전에 실패를 감사에 남긴다 —
+        다시 `GET`으로 지금 값을 본다). 바꾸기는 **한 번에 하나**다 — 다른 바꾸기가 돌고 있으면 409 `common.conflict`.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetentionUpdate'
+      responses:
+        '200':
+          description: 바꾼 뒤의 보관 기간
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionSettings'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '409':
+          description: '`data.retention.confirm-required` — 줄이면 지울 날이 있는데 `confirm_delete`가 참이 아니다, 또는 `common.conflict` — 다른 바꾸기가 돌고 있다'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '422':
+          description: '`data.retention.rejected` — 모르는 묶음, 범위(1~3650일) 밖. `errors[].field`에 묶음'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/system/retention/preview:
+    post:
+      tags: [system]
+      operationId: previewRetention
+      x-permission: 'data:retention:write'
+      x-access-class: account
+      summary: 보관 기간을 바꾸면 바로 지워질 양(아무것도 바꾸지 않는다)
+      description: §7. 본문은 `PUT`과 같다(`confirm_delete`는 보지 않는다). 늘리는 묶음은 지울 양이 0이다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetentionUpdate'
+      responses:
+        '200':
+          description: 묶음마다 지울 양
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetentionPreview'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          description: '`data.retention.rejected` — 모르는 묶음, 범위(1~3650일) 밖'
           content:
             application/problem+json:
               schema:
@@ -692,3 +841,172 @@ components:
           description: 이 장비의 지금 행 수. 이 장비에 없는 표면 `-1`
           type: integer
           minimum: -1
+
+    RetentionGroup:
+      description: 원본 표 묶음 이름 = 카테고리(`log_<묶음>`), 원문 표는 `raw`(§7)
+      type: string
+      pattern: '^[a-z][a-z0-9_]{0,31}$'
+      examples: ['traffic', 'threat', 'raw']
+
+    RetentionDays:
+      description: 보관 일수. 기술 범위 1~3650(§7)
+      type: integer
+      minimum: 1
+      maximum: 3650
+
+    RetentionSettings:
+      type: object
+      additionalProperties: false
+      required: [measured_at, today, min_days, max_days, logs, rollups]
+      properties:
+        measured_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        today:
+          description: 서버의 오늘(UTC 날). `retained_days`의 기준이다
+          type: string
+          format: date
+        min_days:
+          description: 바꿀 수 있는 가장 작은 일수(1)
+          type: integer
+          minimum: 1
+        max_days:
+          description: 바꿀 수 있는 가장 큰 일수(3650)
+          type: integer
+          minimum: 1
+        logs:
+          description: 원본 묶음마다(묶음 이름 순)
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/LogRetention'
+        rollups:
+          description: 롤업 간격마다(보기만 — §7)
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/RollupRetention'
+
+    LogRetention:
+      type: object
+      additionalProperties: false
+      required: [group, table, retention_days, default_days, oldest_day, retained_days, bytes, rows]
+      properties:
+        group:
+          $ref: '#/components/schemas/RetentionGroup'
+        table:
+          description: 저장소 표 이름(`log_<묶음>`)
+          type: string
+          maxLength: 64
+        retention_days:
+          description: 지금 설정 일수(표의 TTL). 표에서 읽지 못했으면 `null`
+          oneOf:
+            - $ref: '#/components/schemas/RetentionDays'
+            - type: 'null'
+        default_days:
+          description: 제품 기본값(storage.properties). 바꾼 값과 견주어 보이려고 준다
+          $ref: '#/components/schemas/RetentionDays'
+        oldest_day:
+          description: 남아 있는 가장 오래된 날(UTC). 데이터가 없으면 `null`
+          type: [string, 'null']
+          format: date
+        retained_days:
+          description: 실제 보관 일수 = `today` − `oldest_day`. 데이터가 없으면 `null`
+          type: [integer, 'null']
+          minimum: 0
+        bytes:
+          description: 표가 지금 차지하는 디스크(활성 part 합)
+          type: integer
+          minimum: 0
+        rows:
+          type: integer
+          minimum: 0
+
+    RollupRetention:
+      type: object
+      additionalProperties: false
+      required: [interval, tables, retention_days]
+      properties:
+        interval:
+          type: string
+          enum: [1m, 1h, 1d]
+        tables:
+          description: 그 간격의 롤업 표 이름
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 64
+        retention_days:
+          description: 보관 일수(storage.properties `rollup.retention_days.<간격>`)
+          type: integer
+          minimum: 1
+
+    RetentionUpdate:
+      type: object
+      additionalProperties: false
+      required: [logs]
+      properties:
+        logs:
+          description: 묶음 → 새 일수. 보낸 묶음만 바꾼다
+          type: object
+          minProperties: 1
+          maxProperties: 64
+          propertyNames:
+            $ref: '#/components/schemas/RetentionGroup'
+          additionalProperties:
+            $ref: '#/components/schemas/RetentionDays'
+        confirm_delete:
+          description: 줄여서 지울 날이 있어도 바꾼다(사람이 미리 보기의 지울 양을 보고 확인했다). 기본 `false`
+          type: boolean
+          default: false
+
+    RetentionPreview:
+      type: object
+      additionalProperties: false
+      required: [today, changes, delete_bytes, delete_rows]
+      properties:
+        today:
+          type: string
+          format: date
+        changes:
+          description: 보낸 묶음마다(묶음 이름 순)
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/RetentionChange'
+        delete_bytes:
+          description: 모든 묶음의 지울 바이트 합
+          type: integer
+          minimum: 0
+        delete_rows:
+          type: integer
+          minimum: 0
+
+    RetentionChange:
+      type: object
+      additionalProperties: false
+      required: [group, from_days, to_days, keep_from_day, delete_days, delete_bytes, delete_rows]
+      properties:
+        group:
+          $ref: '#/components/schemas/RetentionGroup'
+        from_days:
+          description: 지금 일수. 표에서 읽지 못했으면 `null`
+          oneOf:
+            - $ref: '#/components/schemas/RetentionDays'
+            - type: 'null'
+        to_days:
+          $ref: '#/components/schemas/RetentionDays'
+        keep_from_day:
+          description: 바꾼 뒤 남는 가장 오래된 날(UTC) = `today` − `to_days`. 그보다 오래된 날이 지워진다
+          type: string
+          format: date
+        delete_days:
+          description: 지워질 날(일 파티션) 수
+          type: integer
+          minimum: 0
+        delete_bytes:
+          type: integer
+          minimum: 0
+        delete_rows:
+          type: integer
+          minimum: 0

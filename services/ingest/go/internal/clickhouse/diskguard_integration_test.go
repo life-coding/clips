@@ -63,9 +63,16 @@ func TestDiskLimitDropsOldestPartitionsFirst(t *testing.T) {
 	if got := w.query(t, "SELECT count() FROM log_threat"); got != "0" {
 		t.Fatalf("5일 전 파티션이 log_threat에 남았다: %s", got)
 	}
+	// 5일 전은 traffic(90일)·threat(180일) 보관 기간 안이다 — 보관 기간보다 일찍 지운 날로 센다(FX11). 표의 지금 TTL을 읽는다.
+	if n, ok := w.EarlyDeletedDays(); !ok || n != 1 {
+		t.Fatalf("이르게 지운 날 %d %v, 기대 1", n, ok)
+	}
 	res, err = w.ApplyRetention(ctx, now)
 	if err != nil || !res.More || res.DeletedRecords != 10 {
 		t.Fatalf("둘째 삭제(3일 전): %+v, %v", res, err)
+	}
+	if n, _ := w.EarlyDeletedDays(); n != 2 {
+		t.Fatalf("이르게 지운 날 %d, 기대 2", n)
 	}
 	// 오늘 파티션만 남았다. 상한을 넘어도 오늘은 지우지 않는다.
 	res, err = w.ApplyRetention(ctx, now)

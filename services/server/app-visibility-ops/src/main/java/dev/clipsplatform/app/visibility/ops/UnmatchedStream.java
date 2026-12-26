@@ -267,6 +267,14 @@ final class UnmatchedStream implements AutoCloseable {
          * {@link IOException}이다. 어느 쪽이든 연결 자리는 돌려준다.
          */
         void run(StreamSink sink, Map<String, String> headers) throws IOException {
+            run(sink, headers, SessionCheck.always());
+        }
+
+        /**
+         * {@link #run(StreamSink, Map)}과 같고, 쓰기 전에 세션을 다시 본다 — 세션이 끝났으면(로그아웃·만료·비활성화·종류 변경) 원본을
+         * 더 보내지 않고 정상 종료한다(AC-R6).
+         */
+        void run(StreamSink sink, Map<String, String> headers, SessionCheck session) throws IOException {
             writer = Thread.currentThread();
             try {
                 Appendable out = sink.start(200, SnapshotStreams.CONTENT_TYPE, headers);
@@ -282,7 +290,7 @@ final class UnmatchedStream implements AutoCloseable {
                         Thread.currentThread().interrupt();
                         throw new IOException("스트림이 중단되었다", e);
                     }
-                    if (isClosed()) {
+                    if (isClosed() || !session.stillAllowed()) {
                         return;
                     }
                     List<Json> mine = new ArrayList<>();

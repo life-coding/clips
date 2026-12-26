@@ -168,6 +168,34 @@ class AccessHttpIT {
         assertNoSecretsLogged();
     }
 
+    @Test
+    void openStreamEndsWhenTheSessionEnds() throws Exception {
+        // SSE는 요청 처음에 한 번 인증한다. 로그아웃(또는 만료·비활성화) 뒤에는 이미 연 스트림도 닫혀야 한다(AC-R6).
+        String oneTime = Files.readString(dir.resolve("initial-admin-password"), StandardCharsets.UTF_8).strip();
+        String chosen = fresh();
+        String admin = token(call("PUT", AccessApi.MY_PASSWORD_PATH, Optional.of(token(login("admin", oneTime))),
+                object("current_" + PW, oneTime, "new_" + PW, chosen)));
+        HttpRequest open = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port()
+                + "/api/v1/ops/pipeline/stream")).header("Cookie", AccessGate.SESSION_COOKIE + "=" + admin).GET().build();
+        HttpResponse<java.io.InputStream> stream = http.send(open, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, stream.statusCode());
+        java.util.concurrent.CompletableFuture<Void> drained = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try (java.io.InputStream in = stream.body()) {
+                in.transferTo(java.io.OutputStream.nullOutputStream());
+            } catch (IOException e) {
+                // 서버가 연결을 닫아도 끝난 것이다.
+                return;
+            }
+        });
+        Thread.sleep(500);
+        assertFalse(drained.isDone(), "세션이 살아 있으면 스트림은 이어진다");
+        assertEquals(204, call("DELETE", "/api/v1/session", Optional.of(admin), "").statusCode());
+        // 다시 보는 간격(5초) + 다음 깨어남(새 스냅샷 또는 keep-alive) 안에 끝난다.
+        drained.get(40, java.util.concurrent.TimeUnit.SECONDS);
+        secrets.addAll(List.of(oneTime, chosen, admin));
+        assertNoSecretsLogged();
+    }
+
     // ------------------------------------------------------------------ 도우미
 
     private HttpResponse<String> login(String loginId, String secret) throws IOException, InterruptedException {

@@ -43,7 +43,14 @@ final class BackupAssembly {
      * 범위 목록. 순서 = 아래 계층 먼저(BackupSection 계약): platform → device → data → app.
      */
     static List<BackupSection> sections(Clock clock) {
-        return List.of(new IamBackupSection(), new DeviceBackupSection(), new IngestConfigBackupSection(clock),
+        return sections(clock, () -> { });
+    }
+
+    /**
+     * @param iamRestored 계정 범위 복원이 커밋된 뒤 — 떠 있는 server가 보안 정책을 바로 다시 읽게
+     */
+    static List<BackupSection> sections(Clock clock, Runnable iamRestored) {
+        return List.of(new IamBackupSection(iamRestored), new DeviceBackupSection(), new IngestConfigBackupSection(clock),
                 new AlertingBackupSection(), new ForwardingBackupSection(), new SavedSearchBackupSection(),
                 new ReportBackupSection());
     }
@@ -53,8 +60,14 @@ final class BackupAssembly {
      * @param secrets 장비 키 상자. 임시 키(키 미설정 개발 실행)면 다른 프로세스가 잠근 비밀 값은 풀지 못한다 — 그만큼 {@code secrets_missing}
      */
     static Backups open(DataSource dataSource, ServerConfig config, SecretBox secrets, Clock clock) {
+        return open(dataSource, config, secrets, clock, () -> { });
+    }
+
+    /** @param iamRestored 계정 범위 복원이 커밋된 뒤 부른다(떠 있는 server의 보안 정책 다시 읽기) */
+    static Backups open(DataSource dataSource, ServerConfig config, SecretBox secrets, Clock clock,
+            Runnable iamRestored) {
         ServerConfig.BackupConfig backup = config.backup();
-        return Backups.open(dataSource, sections(clock), codec(secrets),
+        return Backups.open(dataSource, sections(clock, iamRestored), codec(secrets),
                 new Backups.Settings(backup.dir(), backup.keep(), backup.referenceFiles(),
                         productVersion(config.system().versionFile()), deviceName()),
                 new AuditLog(dataSource), clock);

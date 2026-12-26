@@ -31,6 +31,7 @@ import { diskDaysLeft, storeProcesses } from '../monitor/system-view.ts';
 import { Trend } from '../monitor/Trend.tsx';
 import { SystemInfoCard } from '../monitor/SystemInfoCard.tsx';
 import { StorageDailyCard } from '../monitor/StorageDailyCard.tsx';
+import { RetentionCard } from '../monitor/RetentionCard.tsx';
 import { useAuth } from '../access/AuthGate.tsx';
 import { has } from '../access/model.ts';
 import '../monitor/monitor.css';
@@ -74,6 +75,8 @@ export function MonitorSystemPage() {
         <DiskPanel snapshot={snapshot} />
         <StorePanel snapshot={full} />
         <StorageDailyCard />
+        {/* 원본 보관 기간(FX11): 바꾸기는 최상위 관리자만(줄이면 로그가 지워진다, system.yaml §7). 막는 것은 server다. */}
+        <RetentionCard canChange={canBackup} />
 
         <h2 className="ds-group-title">
           추이 · {TREND_NOTE}

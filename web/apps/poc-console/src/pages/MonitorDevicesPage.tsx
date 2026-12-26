@@ -143,7 +143,7 @@ export function MonitorDevicesPage() {
           <>
             <ToolbarSlot>
               <span className="ds-text-muted">
-                {data === null ? '불러오는 중' : `${formatTimestamp(data.collected_at)} 기준 · 수신 ${STATUS_POLL_MS / 1000}초·알람·자원 ${DETAIL_POLL_MS / 1000}초마다 갱신 · 끊김 기준 ${formatNumber(staleAfter)}초`}
+                {data === null ? '불러오는 중' : `${formatTimestamp(data.collected_at)} 기준 · 수신 ${STATUS_POLL_MS / 1000}초·알람·자원 ${DETAIL_POLL_MS / 1000}초마다 갱신 · 끊김 기준 장비별(평소 간격으로 배운 기준, 기본 ${formatNumber(staleAfter)}초)`}
               </span>
               {data?.history_available === false && <StatusBadge tone="warning" label="일 요약 못 읽음" title="ClickHouse 일 요약을 읽지 못해 '마지막으로 받은 날'이 비었다." />}
               {status.errorAt !== null && data !== null && (
@@ -178,9 +178,10 @@ export function MonitorDevicesPage() {
         }
         status={errors.length > 0 ? errors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}
       >
-        <section className="ds-grid ds-grid--tiles-4" aria-label="장비 상태 요약">
+        <section className="ds-grid ds-grid--tiles-5" aria-label="장비 상태 요약">
           <StatTile kpi label="장애" value={total(summary.down)} tone={summary.down > 0 ? 'critical' : 'neutral'} toneLabel={summary.down > 0 ? '장애' : undefined} hint="장비가 대상인 심각·치명 알람이 열려 있거나 CPU·메모리 95% 이상" />
-          <StatTile kpi label="끊김" value={total(summary.disconnected)} tone={summary.disconnected > 0 ? 'serious' : 'neutral'} toneLabel={summary.disconnected > 0 ? '끊김' : undefined} hint="받은 적이 있는데 끊김 기준 시간 동안 안 들어온 장비. 심각 알람이 함께 있어 상태가 장애인 장비도 센다." />
+          <StatTile kpi label="끊김" value={total(summary.disconnected)} tone={summary.disconnected > 0 ? 'serious' : 'neutral'} toneLabel={summary.disconnected > 0 ? '끊김' : undefined} hint="받은 적이 있는데 그 장비의 끊김 기준(평소 간격으로 배운 기준, 없으면 기본) 동안 안 들어온 장비 — 알람 '장비 로그 끊김'·Dashboard·보고서와 같은 기준. 심각 알람이 함께 있어 상태가 장애인 장비도 센다." />
+          <StatTile kpi label="받은 적 없음" value={total(summary.never)} hint="등록 뒤 아직 한 줄도 안 온 장비. 끊김이 아니라 따로 센다 — 수신 설정(출발지 IP·호스트 이름)을 확인한다." />
           <StatTile kpi label="경고" value={total(summary.warning)} tone={summary.warning > 0 ? 'warning' : 'neutral'} toneLabel={summary.warning > 0 ? '경고' : undefined} hint="열린 알람이 있거나 CPU·메모리 80% 이상" />
           <StatTile
             kpi
@@ -188,7 +189,6 @@ export function MonitorDevicesPage() {
             value={total(summary.ok)}
             hint={[
               summary.unknown > 0 ? `모름 ${formatNumber(summary.unknown)}대(ingest 지표 없음 — 끊김이 아니다)` : null,
-              summary.never > 0 ? `받은 적 없음 ${formatNumber(summary.never)}대` : null,
               unregisteredTotal !== null && unregisteredTotal > 0 ? `미등록 출발지 ${formatNumber(unregisteredTotal)}곳` : null,
             ]
               .filter((line) => line !== null)

@@ -121,7 +121,7 @@ describe('Monitor › Devices — 장비 단위 수신 (J11, IC-R10)', () => {
     render(<MonitorDevicesPage />);
     await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
     expect(screen.getAllByText('끊김').length).toBeGreaterThan(0);
-    expect(screen.getByText('받은 적 없음')).toBeTruthy();
+    expect(screen.getAllByText('받은 적 없음').length).toBeGreaterThan(1); // 표의 상태 + 요약 타일(FX8 — 끊김과 따로 센다)
     expect(screen.getByText('2026-12-05 (일 요약)')).toBeTruthy();
     expect(screen.getAllByText('방화벽 (NGFW)', { selector: 'td' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: '미등록 출발지 보기' }).getAttribute('href')).toBe('#/system/devices?unregistered=1');

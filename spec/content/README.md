@@ -860,6 +860,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | `forward.process_stale` | `process`(forwarder) | `stale_for`(지표가 오지 않은 길이, 기본 룰 30s) | – |
 | `audit.backlog` | `process`(server) | `max_pending`(감사 아웃박스에 쌓인 수, 기본 룰 10000), `max_age`(가장 오래된 것의 나이, 기본 룰 10m) — 둘 중 하나만 넘어도 발동(access.md §4.4.3·AC-R21, P5) | – |
 | `store.rollup_error` | `process`(ingest) | – (`io.store_rollup_errors_total`이 늘면 발동 — 첫 관측·되감김(재기동)은 기준만 잡는다. 빠진 롤업은 지나간 일이라 `auto_resolve: false`, 재계산 `clips-ctl rollup recompute`로 고친다 — H39 PA-4) | – |
+| `store.retention_early_delete` | `process`(ingest) | – (`io.store_retention_early_deleted_days_total`이 늘면 발동, 건수 = 늘어난 날 수 — 첫 관측·되감김(재기동)은 기준만 잡는다. 지운 날은 되돌릴 수 없어 `auto_resolve: false`. 디스크를 늘리거나 보관 기간을 줄인다 — FX11, system.yaml §7) | – |
 | `notify.failure` | `channel` | – (재시도까지 실패하면 발동). **화면 알림으로만** 보낸다 — 덮어쓰기의 `channels`를 무시한다 | – |
 | `report.failure` | `report`(예약 ID, 예약 없는 실행이면 실행 ID) | – (보고서 생성이 다시 시도까지 실패하면 발동, 같은 예약의 다음 성공으로 해소 — RP-R9·RP-D10, reports.yaml §3). **화면 알림으로만** — 소유자 메일은 보고서 모듈이 따로 보낸다 | – |
 | `report.delivery_failure` | `report` | – (보고서 메일이 재시도까지 실패하면 발동, 같은 예약의 다음 발송 성공으로 해소). **화면 알림으로만** | – |
@@ -876,6 +877,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | 한 탭에 보드 여럿 | 같은 `section`·`tab`의 보드는 `order` 순이고 첫 보드가 기본. 화면은 탭 안에서 `menu.label`(없으면 `title`)로 고르게 하고 주소 `board=`에 남긴다(§4.4). 같은 탭의 보드는 `tab_label`·`device_types`가 같다(V34) |
 | 장비 유형 탭 | `tab` ≠ `overview`. 보드 `device_types`(필수, 스키마)가 §4.2 1번으로 모든 위젯에 붙고, 장비 상태 위젯에는 `device_type_code`로 붙는다(§4.2). `global` 자리 없음(V34). `group: integrated` 위젯을 두지 않는다(§4.17 — 유형으로 거르면 뜻이 없다) |
 | 통합 탭 | `tab` = `overview`. 장비를 가로지르는 공통 질문만(T2) — `group: device_type` 위젯을 두지 않는다(V34). 유형 전용 정보는 그 유형 탭의 머리 숫자(`badge`)가 "숫자 + 링크" 몫을 한다 |
+| 한 정보는 한 곳에 | 같은 `section`에서 통합 탭 보드에 놓은 위젯을 장비 유형 탭 보드에 다시 놓지 않는다(V34, docs/ui/type-tabs.md T4 — 공통 위젯과 수신이 끊긴 장비는 통합 탭에만). 메뉴(구역) 사이의 반복은 묻는 기간이 달라 막지 않는다 |
 | 숨김 (T7, SC2-D16) | 장비 유형 탭 보드의 `enabled`는 전처럼 "테넌트에 `device_types`의 등록 장비가 있나"(content.yaml `Board.enabled`)다. **탭 보드에서는 흐리게(SC-D4)가 아니라 숨김**: 화면은 `enabled: false`인 장비 유형 탭을 탭 줄에 그리지 않고 "＋ 다른 장비 유형" 목록에 둔다. 질의·머리 숫자도 보내지 않는다. 통합 탭은 숨지 않는다(`enabled: false`면 전처럼 안내). 등록돼 있지만 로그가 없으면 탭은 보이고 화면이 "로그 없음 — 수신 설정" 안내를 둘 수 있다(화면 몫) |
 | 머리 숫자 `badge` | 보드의 `badge`(보기 `badge`와 같은 모양·뜻 — `stat` 위젯, `tone`, `range`, `when`, `refresh_s`). 질의 = 그 위젯을 이 보드에서 펼친 것(§4.2 1~4) + 이 보드의 장비 고르개, 기간 = `badge.range`(없으면 화면 기간). 한 탭에 하나(V34). 화면은 탭 줄을 그릴 때 구역의 탭 보드 응답(`GET /api/v1/content/boards/{id}`)에서 `badge`·`widgets`를 읽는다. 화면 동시 질의 8개(SC-N4)에 함께 센다 |
 | 기간·필터·장비 | 기간·필터 알약은 탭 사이에 이어진다(T6, SC2-D15) — 알약의 필드가 새 탭 보드의 `filter_fields`에 없으면 그 탭에서는 붙지 않는다(§4.20). 장비 고르개는 탭마다 따로(§4.16과 같다). 기간이 새 탭 보드의 `time.ranges`·`max_range` 밖이면 그 보드의 `default_range` |
@@ -996,6 +998,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 ## 8. 버전과 변경 규칙
 
 - 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
+- **FX8 (2026-12-26)** — 형식은 그대로(**v0 그대로**), 뜻 검사만 더했다: 같은 구역의 통합 탭과 장비 유형 탭에 같은 위젯을 두지 않는다(§4.34 V34). 장비 상태 원천(`device_status`·`device_outages`)의 끊김 기준이 장비별(학습한 평소 간격, 없으면 기본 300초 — device-registry.yaml)이 됐다 — 원천 모양은 그대로다.
 - **CC1 알람 원천 (2026-12-25, A27)** — 새 `source.kind`·내장 `screen` 값 추가라 **v0 그대로**: 위젯 원천 `alerts`(§4.35, docs/spec/type-content.md §4.7 CC1), 드릴다운 `screen: alerts`, content.yaml `AlertsWidgetSource`·`AlertsWidgetQuery`. 알람 목록 API(alerting.yaml)는 바꾸지 않는다. §4.2 조립 순서도 그대로다(알람 원천에는 적용하지 않는다). 화면은 모르는 원천을 "그릴 수 없는 위젯"으로 둔다. CC2(행 단위 파생 값)는 이 판에 넣지 않았다 — 쓰는 질문(DD11)이 P2라 A27 MVP 밖이다.
 - **J39 탭 보드 (2026-12-25)** — 선택 칸 추가라 **v0 그대로**: 화면 `menu.tab`·`menu.tab_label`·`badge`(§4.34), content.yaml `Menu.tab`·`tab_label`·`Board.badge`. §4.2 조립 순서는 그대로이고, 장비 유형 탭 보드의 `device_status` 원천에 `device_type_code`를 넣는 것만 더했다(H37 인자를 그대로 쓴다). 탭 보드를 모르는 server는 `menu.tab`을 버려 화면이 v1 메뉴 줄로 그린다 — 그래서 탭 보드 콘텐츠(A)는 `menu.tab`·`badge`를 옮기는 server(H)와 함께 나간다(H → A 순서, J39 3단계가 한 PR로 한다).
 - **H37 (2026-12-23)** — 콘텐츠 형식은 바뀌지 않는다(**v0 그대로**). `device_status` 원천이 §4.2 7번(보기의 장비 유형)을 API 인자 `device_type_code`(device-registry.yaml, 선택·여러 번)로 받는다. 옛 server는 모르는 인자를 무시해 전처럼 모든 유형을 돌려준다 — 그래서 유형 보기에 `device_status` 위젯을 두는 콘텐츠(A)는 인자를 읽는 server(H)와 함께 나간다(H → A 순서, 콘텐츠 팩이 server 안에 함께 배포된다).

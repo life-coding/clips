@@ -1,0 +1,73 @@
+/* 원본 보관 기간 카드(FX11). 표는 촘촘하게 — 묶음이 8개 남짓이라 한 화면에 든다. */
+
+.rt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.rt-table th,
+.rt-table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border-hairline);
+  text-align: left;
+  font-weight: normal;
+}
+
+.rt-table thead th {
+  color: var(--text-muted);
+}
+
+.rt-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rt-table .rt-num {
+  text-align: right;
+}
+
+.rt-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.rt-days {
+  width: 8rem;
+}
+
+.rt-days--bad {
+  border-color: var(--status-critical);
+}
+
+.rt-banner {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-size: var(--font-size-sm);
+}
+
+.rt-banner--warn {
+  border-left-color: var(--status-warning);
+}
+
+.rt-banner--bad {
+  border-left-color: var(--status-critical);
+}
+
+.rt-confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.rt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
