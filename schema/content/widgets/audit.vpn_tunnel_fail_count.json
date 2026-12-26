@@ -1,0 +1,96 @@
+{
+  "$comment": "F21 D 칸 '터널 실패 수'(type-content §4.4). audit.vpn_tunnel_failures(관제 방화벽 탭 목록)와 같은 조건 — 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2. FX8: Dashboard 방화벽 탭의 공통 위젯(차단 건수·끊긴 장비·출발지 국가)을 빼고 이 유형 고유 숫자로 채웠다.",
+  "version": "v0",
+  "id": "audit.vpn_tunnel_fail_count",
+  "spec_ref": "G6",
+  "title": "VPN 터널 실패",
+  "question": "IPSec·LW VPN 터널 협상이 몇 번 실패했나? 이전 기간보다 늘었나?",
+  "group": "any",
+  "scope": {
+    "category": "auth_vpn"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 99
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 99
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 99
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ]
+  }
+}
