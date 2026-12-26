@@ -68,6 +68,7 @@ type Runner struct {
 
 	// --- run 고루틴 전용 ---
 	view       record.View
+	pick       Picker
 	msg        []byte
 	batch      []byte
 	bounds     []int
@@ -386,14 +387,17 @@ func (r *Runner) add(c *Compiled, rec []byte, offset uint64) {
 		r.m.filtered.Add(1)
 		return
 	}
-	// ADR-0002: 규칙의 tenant_id와 레코드 tenant_id가 같을 때만. FW-R16: FLAG_SKIP_FORWARD는 보내지 않는다(위치는 진행).
-	if v.TenantID != c.Rule.TenantID || v.Flags&record.FlagSkipForward != 0 || !c.Filter.Eval(v) {
+	out, outOffset, send, filtered := r.pick.Pick(c, v, rec, offset)
+	if filtered {
 		r.m.filtered.Add(1)
-		return
 	}
-	if c.Encoder.Skip(v) {
-		return
+	if send {
+		r.emit(c, out, outOffset)
 	}
+}
+
+// emit은 레코드 하나에 형식을 입혀 배치에 붙인다.
+func (r *Runner) emit(c *Compiled, v *record.View, offset uint64) {
 	r.msg = c.Encoder.Append(r.msg[:0], v, offset)
 	var res msgfmt.FrameResult
 	r.batch, res = c.Framer.Append(r.batch, r.msg)

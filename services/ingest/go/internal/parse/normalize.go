@@ -155,6 +155,13 @@ func (p *Parser) applyRule(r *catalog.Rule, h *header) {
 			return
 		}
 		if r.EventTime {
+			if p.eventTimeOutOfRange(us, h.recvTimeUS) {
+				// 장비 시계가 틀렸다(SetEventTimeBounds). 발생 시각을 모르는 것으로 두면 수신 시각으로 채워진다. 원래 값은
+				// 변환 실패와 같이 raw.<시각 칸>으로 남긴다(spec/journal/README.md §2.2).
+				p.timeOutOfRange = true
+				p.addRaw(r.From[0], r.RawFieldIDs[0])
+				return
+			}
 			h.eventTimeUS = us // 헤더 칸이다. Field로 중복해 담지 않는다
 			p.eventTimeKnown = true
 			return

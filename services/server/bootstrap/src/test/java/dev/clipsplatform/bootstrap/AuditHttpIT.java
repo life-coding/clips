@@ -377,13 +377,28 @@ class AuditHttpIT {
         assertEquals(400, call("GET", "/api/v1/jobs?state=foo", superadmin, "").statusCode());
         assertEquals(400, call("GET", "/api/v1/jobs?kind=Bad", superadmin, "").statusCode());
 
-        // 감사 주체: 계정 ID + 출발지 IP.
-        JsonObject event = awaitEvent(superadmin, "actions=platform:job:create", "logs.export",
+        // 내보내기 요청 감사(logs:event:export, AC-D18): 주체는 계정 ID + 출발지 IP, 변경 후 칸에 내보낸 조건.
+        JsonObject event = awaitEvent(superadmin, "actions=logs:event:export", "logs.export",
                 candidate -> candidate.find("target").map(target -> target.toJson().contains(id)).orElse(false));
         JsonObject actor = (JsonObject) event.find("actor").orElseThrow();
         assertEquals("user", text(actor, "type"));
         assertEquals(superadminId, text(actor, "id"));
         assertEquals("127.0.0.1", text(actor, "source_ip"));
+        JsonObject conditions = (JsonObject) ((JsonObject) event.find("change").orElseThrow()).find("after").orElseThrow();
+        assertEquals("search", text(conditions, "target"));
+        assertEquals("raw", text(conditions, "format"));
+        assertEquals("export_job", text((JsonObject) event.find("target").orElseThrow(), "resource_type"));
+        // 같은 일이 두 줄이 되지 않는다 — 내보내기 작업의 platform:job:create는 없다.
+        assertFalse(list(superadmin, "actions=platform:job:create").body().contains(id));
+
+        // 로그인 감사(platform:session:login, AC-D18): 성공은 그 계정, 실패는 anonymous.
+        HttpResponse<String> failed = call("POST", "/api/v1/session", null, object("login_id", "other", PW, fresh()));
+        assertEquals(401, failed.statusCode(), failed.body());
+        JsonObject loginFailure = awaitEvent(superadmin, "actions=platform:session:login&outcome=failure", "other");
+        assertEquals("anonymous", text((JsonObject) loginFailure.find("actor").orElseThrow(), "id"));
+        assertEquals("비밀번호 틀림", text(loginFailure, "reason"));
+        JsonObject loginSuccess = awaitEvent(superadmin, "actions=platform:session:login&outcome=success", "admin");
+        assertEquals(superadminId, text((JsonObject) loginSuccess.find("actor").orElseThrow(), "id"));
     }
 
     // ------------------------------------------------------------------ 도우미

@@ -29,6 +29,8 @@ func TestRejects(t *testing.T) {
 		`{"settings":{"data.journal.root":"/x","data.forwarding.typo":"1"}}`,
 		`{"settings":{"data.journal.root":"/x","data.forwarding.server_url":"ftp://a"}}`,
 		`{"settings":{"data.journal.root":"/x","data.forwarding.config.wait":"5m"}}`,
+		`{"settings":{"data.journal.root":"/x","data.journal.mode":"durable","data.forwarding.config.wait":"0s"}}`, // 바쁜 고리가 된다
+		`{"settings":{"data.journal.root":"/x","data.journal.mode":"durable","data.forwarding.config.wait":"500ms"}}`,
 		`{"settings":{},"rules":[]}`,
 	} {
 		if _, err := Parse([]byte(body)); err == nil {

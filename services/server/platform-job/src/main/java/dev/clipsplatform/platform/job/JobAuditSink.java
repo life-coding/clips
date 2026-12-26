@@ -55,6 +55,16 @@ public interface JobAuditSink {
     void record(Connection tx, Event event, Job job, JobActor actor);
 
     /**
+     * 작업을 만들었다 — 작업 입력과 함께 받는다. 종류에 따라 감사 내용이 다른 구현(내보내기 요청은 "무엇을 내보냈나"를 남긴다 —
+     * access.md AC-D18)이 덮어쓴다. 기본은 {@link Event#CREATED}다.
+     *
+     * @param paramsJson 작업 입력(JSON). platform-job은 뜻을 모른다
+     */
+    default void recordCreated(Connection tx, Job job, JobActor actor, String paramsJson) {
+        record(tx, Event.CREATED, job, actor);
+    }
+
+    /**
      * 아무것도 하지 않는 구현.
      *
      * <p>{@code platform-audit}이 서기 전까지의 기본값이다. <b>조용히 버리는 것이 맞는 이유:</b> 감사가 없다고
