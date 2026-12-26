@@ -59,8 +59,11 @@ import org.postgresql.ds.PGSimpleDataSource;
 @Tag("postgres")
 class ReportsIT {
 
-    /** 이 작업의 DB. 다른 이름이면 스키마를 지우지 않고 멈춘다(다른 흐름의 DB를 지우지 않는다 — AGENTS.md §6). */
-    static final String DATABASE = "clips_h38";
+    /**
+     * 이 작업의 DB. 다른 이름이면 스키마를 지우지 않고 멈춘다(다른 흐름의 DB를 지우지 않는다 — AGENTS.md §6). 수정 작업마다
+     * {@code REPORT_IT_DATABASE}로 자기 DB를 줄 수 있다.
+     */
+    static final String DATABASE = System.getenv().getOrDefault("REPORT_IT_DATABASE", "clips_h38");
 
     private static final String RULES = "{\"version\":\"v0\",\"id\":\"sys.report_failure\",\"rule_version\":1,"
             + "\"kind\":\"health\",\"title\":\"보고서 생성 실패\",\"applies_to\":\"*\",\"scope\":\"report\","
@@ -159,10 +162,14 @@ class ReportsIT {
         String body = "{\"template_id\":\"report.summary\",\"from\":\"2026-12-20T15:00:00Z\",\"to\":\"2026-12-27T15:00:00Z\","
                 + "\"formats\":[\"pdf\",\"xlsx\"]}";
         assertEquals(403, call("POST", "/api/v1/reports/runs", body, READER).status(), "읽기 관리자는 만들지 못한다");
+        reports.api().useUserNames((tenantId, userId) -> "u-admin".equals(userId) ? Optional.of("관리자 지금 이름")
+                : Optional.empty());
         ReportApi.Response created = call("POST", "/api/v1/reports/runs", body, ADMIN);
         assertEquals(202, created.status(), created.body());
         String runId = Js.text(Js.object(json(created), "run"), "id").orElseThrow();
         JsonObject run = waitDone(runId);
+        // 이력의 "만든 주체"는 계정 이름으로 보인다(reports.yaml trigger.user_name — R3 검토 수정 FX4).
+        assertEquals("관리자 지금 이름", Js.text(Js.object(run, "trigger"), "user_name").orElseThrow(), run.toJson());
         assertEquals("succeeded", Js.text(run, "state").orElseThrow(), run.toJson());
         assertEquals("Asia/Seoul", Js.text(run, "time_zone").orElseThrow());
         assertEquals("2026-12-13T15:00:00Z", Js.text(run, "compare_from").orElseThrow(), "달력 주 비교(RP-D4)");

@@ -195,7 +195,7 @@ export function policyValueText(field: PolicyField, value: number | null): strin
 
 // ---------------------------------------------------------------- 감사
 
-/** 화면의 분류 7개 → 동작 목록(audit.yaml `actions`, access.md §4.4.5). */
+/** 화면의 분류 9개 → 동작 목록(audit.yaml `actions`, access.md §4.4.5 — 로그인·내보내기는 AC-D18). */
 export const AUDIT_CATEGORIES: readonly { readonly id: string; readonly label: string; readonly actions: readonly string[] }[] = [
   { id: 'ingest', label: '수신 설정', actions: ['ingest:*'] },
   { id: 'devices', label: '장비', actions: ['devices:*'] },
@@ -204,6 +204,8 @@ export const AUDIT_CATEGORIES: readonly { readonly id: string; readonly label: s
   { id: 'channels', label: '알림 채널', actions: ['alerts:channel:*'] },
   { id: 'accounts', label: '계정 관리', actions: ['platform:user:*'] },
   { id: 'system', label: '시스템 설정', actions: ['platform:security:*', 'platform:settings:*'] },
+  { id: 'login', label: '로그인', actions: ['platform:session:*'] },
+  { id: 'export', label: '내보내기', actions: ['logs:event:export'] },
 ];
 
 function actionMatches(action: string, pattern: string): boolean {
