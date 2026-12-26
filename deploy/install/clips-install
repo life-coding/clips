@@ -3,6 +3,7 @@
 #
 #   sudo ./clips-install [--profile S|M|L] [--address <콘솔 주소의 IP·이름>] [--yes]
 #                        [--trusted-key <공개 키 파일> | --allow-unsigned] [--skip-firewall]
+#   원격(ssh)에서는 접속이 끊겨도 이어지게 systemd 단위로 돌린다(README §1): sudo systemd-run --unit=clips-install --collect "$PWD/clips-install" … --yes
 #
 # 번들 맨 위에서 실행하면 번들 검사(체크섬·서명) → 번들 안 로컬 저장소에서 RPM 설치 → 설치된 /usr/sbin/clips-install로
 # 이어서 설정한다. 설치된 명령을 그대로 다시 실행하면 설정 단계만 다시 돈다. 여러 번 실행해도 안전하다(OP-N8):
@@ -23,7 +24,7 @@ readonly PACKAGES=(clips-deploy clips-server clips-ingest clips-realtime clips-f
   clickhouse-server clickhouse-client postgresql18-server)
 
 usage() {
-  sed -n '3,6p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '3,7p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -57,6 +58,8 @@ if [ -n "$address_arg" ] && [[ ! "$address_arg" =~ ^[A-Za-z0-9.:-]{1,253}$ ]]; t
 fi
 
 [ "$(id -u)" -eq 0 ] || { printf 'root로 실행한다(sudo)\n' >&2; exit 1; }
+# ssh가 끊겨 터미널이 닫혀도(SIGHUP) 설치 단계 중간에서 죽지 않게 한다. 설치된 명령으로 넘어가도(exec) 무시가 이어진다.
+trap '' HUP
 
 # 번들 단계는 lib.sh(clips-deploy RPM)가 아직 없을 때 돈다 — 그 단계가 쓰는 출력 함수만 여기 둔다. lib.sh가 같은 이름으로 다시 정의한다.
 log() { printf '[%s] %s\n' "$LOG_TAG" "$*"; }
@@ -82,7 +85,12 @@ verify_bundle() {
     log "번들 서명 확인"
   elif [ "$allow_unsigned" -eq 1 ]; then
     # 출시 빌드(릴리스가 0.<시각>.git<커밋>이 아닌 판)는 서명 없이 깔지 않는다 — --allow-unsigned는 개발 빌드만(lead 결정 2026-12-25).
-    if [[ "$(cat "$bundle/VERSION" 2>/dev/null)" =~ ^[0-9.]+-([0-9A-Za-z.]+)$ ]] && [[ "${BASH_REMATCH[1]}" != 0.* ]]; then
+    # 판을 모르면 개발 빌드라고 볼 수 없다: VERSION이 없거나 읽을 수 없거나 판 모양(lib.sh VERSION_PATTERN과 같다)이 아니면 거절한다.
+    local version
+    version="$(tr -d '[:space:]' <"$bundle/VERSION" 2>/dev/null || true)"
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+)*-([0-9A-Za-z]+(\.[0-9A-Za-z]+)*)$ ]] \
+      || die "번들 VERSION이 없거나 판 모양이 아니다 — 개발 빌드인지 알 수 없어 서명 없이 설치하지 않는다"
+    if [[ "${BASH_REMATCH[2]}" != 0.* ]]; then
       die "출시 빌드 번들에 서명이 없다 — --allow-unsigned는 개발 빌드만 받는다"
     fi
     warn "서명 없는 번들이다(개발·시험 빌드). --allow-unsigned로 진행한다"
@@ -126,7 +134,8 @@ readonly INSTALL_LOG=/var/log/clips-install.log
 touch "$INSTALL_LOG"
 chmod 0600 "$INSTALL_LOG"
 # 화면과 설치 로그에 같은 내용을 남긴다. 이 스크립트는 비밀 값을 출력하지 않으므로 로그에도 없다(OP-N2).
-exec > >(tee -a "$INSTALL_LOG") 2>&1
+# tee는 화면에 못 써도(접속 끊김) 로그 파일에는 계속 쓴다.
+exec > >(tee --output-error=warn -a "$INSTALL_LOG") 2>&1
 log "시작 $(date -u +%Y-%m-%dT%H:%M:%SZ), 판 $(rpm -q --qf '%{VERSION}-%{RELEASE}' clips-deploy)"
 
 [ -d /run/systemd/system ] || die "systemd로 부팅한 장비가 아니다"

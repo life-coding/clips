@@ -44,6 +44,27 @@ sudo ./clips-install [--profile S|M|L] [--address <관리망 IP>] [--yes] [--tru
 설치 로그는 `/var/log/clips-install.log`(0600 root). 비밀 값은 들어가지 않는다 — 비밀 값은 셸 변수와 0600 파일에만 있고,
 명령 인자(argv)로도 넘기지 않는다(PostgreSQL은 표준 입력, ClickHouse는 0600 임시 헤더 파일).
 
+### 원격(ssh)으로 설치·업그레이드할 때
+
+설치(수 분)·업그레이드(건강 확인까지 5~10분) 도중 ssh가 끊기면 단계 중간에서 멈출 수 있다. 명령은 터미널 끊김(SIGHUP)을 무시하고
+화면에 못 쓰게 돼도 로그 파일에는 계속 쓰지만, 로그인 세션 정리(logind) 등으로 같이 끝날 수 있다. **원격에서는 systemd 단위로 돌린다** —
+접속과 무관하게 끝까지 가고, 진행은 저널·로그 파일로 본다. 묻는 단계가 없게 `--yes`를 준다.
+
+```bash
+# 설치: 번들을 푼 디렉터리에서
+sudo systemd-run --unit=clips-install --collect "$PWD/clips-install" --yes --trusted-key <공개 키의 절대 경로>
+# 업그레이드·수동 되돌림
+sudo systemd-run --unit=clips-upgrade --collect /usr/sbin/clips-upgrade "$PWD/clips-bundle-<새 판>.x86_64.tar" --trusted-key <공개 키> --yes
+sudo systemd-run --unit=clips-upgrade --collect /usr/sbin/clips-upgrade --rollback --yes
+
+sudo journalctl -u clips-upgrade -f          # 진행 보기(끊겨도 다시 붙어 본다). 끝나면 systemctl status clips-upgrade의 결과 코드
+sudo tail -f /var/log/clips-upgrade.log      # 같은 내용(설치는 /var/log/clips-install.log)
+```
+
+경로는 절대 경로로 준다(단위는 `/`에서 돈다). `--pty`는 쓰지 않는다 — 터미널을 이어 붙이면 접속이 끊길 때 같이 끝난다.
+`systemd-run`을 쓸 수 없으면 `tmux`·`screen` 안에서 돌린다. 그래도 끊겼다면 같은 명령을 다시 실행한다 — 설치는 처음부터 다시 돌아도 안전하고,
+업그레이드는 `state.env`의 단계부터 이어서 한다(되돌림 도중이었으면 되돌림부터, §4).
+
 ### 이름
 
 제품 DB 이름에 제품명을 쓰지 않는다(ADR-0008): PostgreSQL DB `config`·역할 `config_svc`, ClickHouse DB `logs`·사용자 `logs_svc`, 감사 DB `audit`·사용자 `audit_writer`·`audit_admin`.
@@ -111,10 +132,14 @@ sudo clips-upgrade --rollback                                               # �
 | 4 | 정지: server → forwarder → realtime → ingest | – |
 | 5 | `current` 링크 교체 + 설정 이관(`config-changes.json`: 새 키는 장비 값으로 추가, 없어진 키는 주석) | 되돌림 |
 | 6 | 기동: ingest → server(Flyway) → realtime → forwarder. **건강 확인**(기본 300초 `--health-timeout`): 네 단위 실행 + 지표 포트 4개 응답 → 30초 더 지켜봐 재시작(`NRestarts`)이 늘지 않음 → 받던 로그가 있었으면 수신·저장 건수 > 0 | 되돌림 |
-| 7 | 되돌림: 정지 → 옛 판 링크 → PostgreSQL을 2의 덤프로 다시 만들기(Flyway는 앞으로만 간다) → `/etc/clips` 복원(새 판이 고친 것은 백업 디렉터리로 옮겨 둔다) → 기동 → 건강 확인 → 실패한 새 판 RPM 지움 | 옛 판도 건강하지 않으면 결과 `failed` — 사람이 복구 절차서로 |
+| 7 | 되돌림: **먼저 `state.env`에 `rolling-back`을 적는다** → 정지 → 옛 판 링크 → PostgreSQL을 2의 덤프로 다시 만들기(Flyway는 앞으로만 간다) → `/etc/clips` 복원(사본을 `/etc/clips.restore`에 다 푼 뒤 바꿔 끼운다. 새 판이 고친 것은 백업 디렉터리로 옮겨 둔다) → 기동 → 건강 확인 → 실패한 새 판 RPM 지움 | 옛 판도 건강하지 않으면 결과 `failed` — 사람이 복구 절차서로 |
 
 결과는 `/var/lib/clips/upgrade/last-result.json`(System 상태 화면의 "마지막 업그레이드")과 감사(`platform:system:upgrade`, 주체 `clips-upgrade`)에 남는다.
 업그레이드 로그는 `/var/log/clips-upgrade.log`(root 0600, 비밀 값 없음). 단계는 `state.env`에 적혀 끊겨도 같은 번들로 다시 돌리면 이어서 한다(OP-N8).
+되돌림 도중 끊겼으면 다시 실행(`clips-upgrade <번들>`이든 `clips-upgrade --rollback`이든)이 번들을 보지 않고 **되돌림부터 처음부터** 다시 한다 —
+DB는 덤프로 다시 만들고 `/etc/clips`는 사본으로 다시 바꿔 끼우므로 반쯤 복원된 상태(DB를 지운 뒤, `/etc/clips`를 옮긴 뒤)에서도 끝까지 간다.
+원격에서는 접속이 끊겨도 이어지게 `systemd-run`으로 돌린다(§1 "원격(ssh)으로 설치·업그레이드할 때").
+번들은 tar든 디렉터리든 root 전용 임시 자리(`/var/tmp/clips-upgrade.*`, 0700)에 복사한 사본으로 검사하고 깐다. 번들 안 링크는 거절한다.
 판은 지금 판 + 옛 판 2개를 남기고, 업그레이드 전 백업은 최근 3개를 남긴다. 정지 동안 UDP는 잃고 TCP 장비는 다시 보낸다(S2).
 
 **ClickHouse는 되돌리지 않는다** — 추가만 허용했으므로 옛 판이 새 표·칸을 무시한다(§4.5 이관 규칙). 3rd-party 판이 바뀌는 번들은 받지 않는다(다음 작업).
