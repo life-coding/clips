@@ -124,7 +124,10 @@ type Registry struct {
 
 	ParseFailed  atomic.Uint64
 	ParsePartial atomic.Uint64
-	Rejects      [16]atomic.Uint64 // schemagen.RejectReason별
+	// EventTimeOutOfRange는 장비 시계가 틀려 발생 시각을 수신 시각으로 바꾼 줄이다(ops-metrics.yaml
+	// IngestMetrics.event_time_out_of_range_total).
+	EventTimeOutOfRange atomic.Uint64
+	Rejects             [16]atomic.Uint64 // schemagen.RejectReason별
 
 	// 모듈별 수신은 module_id로 센다. 실행 중 등록한 로그 유형의 모듈도 적용한 다음 창부터 나온다(S5, D3 남은 문제 4).
 	modMu        sync.RWMutex
@@ -423,6 +426,7 @@ func (r *Registry) refresh() {
 	ing.ParseFailedTotal = u64p(r.ParseFailed.Load())
 	ing.ShapeUnmatchedTotal = u64p(r.Rejects[schemagen.RejectShapeUnmatched].Load())
 	ing.ParsePartialTotal = u64p(r.ParsePartial.Load())
+	ing.EventTimeOutOfRangeTotal = u64p(r.EventTimeOutOfRange.Load())
 	pm.Ingest = ing
 
 	lat := &latencyMetrics{}
