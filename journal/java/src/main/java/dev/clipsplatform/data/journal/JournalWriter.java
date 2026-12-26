@@ -255,11 +255,20 @@ public final class JournalWriter implements AutoCloseable {
         // 프레이밍까지 검사한다. 블록 CRC는 맞는데 프레이밍이 깨진 세그먼트에 이어 쓰면 그 블록을 읽는 소비자가
         // 전부 막힌다.
         SegmentScanner scanner = new SegmentScanner(new SegmentScanner.Options(cfg.maxRecordBytes(), true, false));
+        Head previous = null;
+        try {
+            previous = offsets.readHead().orElse(null);
+        } catch (IOException e) {
+            // 깨진 head는 reconcileDurablePositions가 경고하고 다시 쓴다. 여기서는 비교만 하지 않는다.
+        }
         SegmentScanner.StreamRecovery recovery = scanner.recoverStream(layout, this::warn);
         nextOffset = recovery.nextOffset;
+        // 복구가 head보다 앞에서 잘랐다: 지속된 블록이 손상돼 지속된 레코드를 버렸다(segment-format.md §6 9번). 잘라낸 구간의
+        // offset이 새 레코드에 다시 붙는데, reader는 손상 블록만 건너뛰고 그 뒤 블록을 이미 넘겼을 수 있다.
+        boolean durableCut = previous != null && Long.compareUnsigned(previous.nextOffset(), nextOffset) > 0;
         // 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 저장소가 멱등 키 (stream, generation, offset)로 이 Journal의
-        // 레코드를 옛 Journal의 같은 offset과 가른다(C7).
-        generation = Generation.ensure(layout, !recovery.segments.isEmpty(), cfg.generationSource(), this::warn);
+        // 레코드를 옛 Journal의 같은 offset과 가른다(C7). 복구가 head보다 앞에서 잘랐으면 새 세대다(§6 9번).
+        generation = Generation.ensure(layout, !recovery.segments.isEmpty(), durableCut, cfg.generationSource(), this::warn);
 
         if (recovery.active != null) {
             // 쓰다 말고 죽은(또는 close한) 세그먼트다. 논리적 끝부터 이어 쓴다.
@@ -318,6 +327,23 @@ public final class JournalWriter implements AutoCloseable {
             warn("소비자 offset이 복구된 next_offset보다 앞서 있다. 되돌린다(유실 발생) consumer=%s committed_next_offset=%d recovered_next_offset=%d"
                     .formatted(consumer, offset.committedNextOffset(), nextOffset));
             offsets.writeConsumer(consumer, new ConsumerOffset(nextOffset, nowUs(), offset.lastEventTimeUs()));
+        }
+        // 사본도 같이 되돌린다(§9.1 "사본은 원본과 같거나 뒤처진다"). 원본만 되돌리면 tmpfs를 한 번 더 잃었을 때 앞선 사본이
+        // 되살아나, 되돌린 뒤 같은 offset으로 새로 쓰인 구간을 소비자가 조용히 건너뛴다. 원본을 먼저 바꿨다.
+        for (String consumer : offsets.listConsumerCopies()) {
+            ConsumerOffset copy;
+            try {
+                copy = offsets.readConsumerCopy(consumer).orElse(null);
+            } catch (IOException e) {
+                warn("소비자 위치 사본을 읽을 수 없다. 그대로 둔다 consumer=%s error=%s".formatted(consumer, e.getMessage()));
+                continue;
+            }
+            if (copy == null || Long.compareUnsigned(copy.committedNextOffset(), nextOffset) <= 0) {
+                continue;
+            }
+            warn("소비자 위치 사본이 복구된 next_offset보다 앞서 있다. 되돌린다 consumer=%s copy_committed_next_offset=%d recovered_next_offset=%d"
+                    .formatted(consumer, copy.committedNextOffset(), nextOffset));
+            offsets.writeConsumerCopy(consumer, new ConsumerOffset(nextOffset, nowUs(), copy.lastEventTimeUs()));
         }
     }
 
@@ -470,6 +496,11 @@ public final class JournalWriter implements AutoCloseable {
         if (blockRecords > 0 && blockLen + need > cfg.blockBytes()) {
             flushBlockLocked();
         }
+        // 앞 레코드를 넣은 뒤의 commit이 실패해 지속되지 않은 양이 한도를 넘은 채다. 넣기 전에 다시 commit해 실패하면
+        // offset을 주지 않고 알린다 — 그래야 sync가 계속 실패하는 동안 append가 끝없이 앞서 나가지 않는다(역압).
+        if (unsyncedBytes >= cfg.commitBytes()) {
+            commitLocked();
+        }
         return blockLen;
     }
 
@@ -490,13 +521,21 @@ public final class JournalWriter implements AutoCloseable {
         statAppendedRecords++;
         statAppendedBytes += need;
 
-        // 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
-        if (blockLen >= cfg.blockBytes()) {
-            flushBlockLocked();
-        }
-        // 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져 fsync가 튄다.
-        if (unsyncedBytes >= cfg.commitBytes()) {
-            commitLocked();
+        // 여기부터의 실패는 <b>이 레코드의 실패가 아니다</b>: 레코드는 이미 offset을 받아 블록 버퍼(또는 세그먼트)에 들어 있고,
+        // 실패한 내보내기·commit은 상태를 그대로 두어 다음 호출이 다시 한다. 예외를 던지면 호출자는 offset을 받지 않은 것으로
+        // 보고 다시 넣어 같은 레코드가 두 번 저장된다. 실패는 다음 append(넣기 전에 다시 내보낸다)·commit·close가 알린다.
+        try {
+            // 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
+            if (blockLen >= cfg.blockBytes()) {
+                flushBlockLocked();
+            }
+            // 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져 fsync가 튄다.
+            if (unsyncedBytes >= cfg.commitBytes()) {
+                commitLocked();
+            }
+        } catch (IOException e) {
+            log.log(Level.WARNING, "stream=" + cfg.stream() + " 레코드를 넣은 뒤 블록 내보내기·commit이 실패했다. "
+                    + "다음 append·commit이 다시 시도한다: offset " + offset, e);
         }
         return offset;
     }
