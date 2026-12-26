@@ -189,9 +189,11 @@ chown -R tester:tester /home/tester/bundle
 b2_dir="$(find /home/tester/bundle -mindepth 1 -maxdepth 1 -type d -name 'clips-bundle-*')"
 set -m
 clips-upgrade "$b2_dir" --trusted-key /root/bundle-key.gpg --yes --health-timeout 300 >/root/b2.log 2>&1 &
+# shellcheck disable=SC2031 # $!는 바로 위 뒤 작업의 pid다(cut_rollback 안의 $!와 다른 셸 범위).
 upgrade_pid=$!
 set +m
 wait_log /root/b2.log '사전 점검 통과' 300 || { tail -40 /root/b2.log; fail "B2 사전 점검"; }
+# shellcheck disable=SC2016 # $1·$f는 tester 셸이 펼친다.
 runuser -u tester -- sh -c 'for f in "$1"/repo/clips-*.rpm; do printf x >"$f"; done' _ "$b2_dir"
 kill -HUP -- "-$upgrade_pid"
 wait "$upgrade_pid" || { tail -40 /root/b2.log; fail "B2 업그레이드(검사 뒤 원래 자리가 바뀜·SIGHUP)"; }
