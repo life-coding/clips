@@ -59,7 +59,7 @@ func TestS24RuleEnumsMatchContent(t *testing.T) {
 	}
 }
 
-// 공개 경로는 모두 x-permission(ADR-0003 형식)을 가진다. /internal/*은 전송 계층이 막으므로 뺀다.
+// 공개 경로는 모두 x-permission(ADR-0003 형식)을 가진다. /internal/*은 사용자 권한 대상이 아니라 뺀다(내부 토큰은 fx10 시험이 본다).
 func TestS24PublicOperationsDeclarePermission(t *testing.T) {
 	for _, file := range []string{"alerting.yaml", "forwarding.yaml"} {
 		doc := s19doc(t, file)
@@ -71,9 +71,6 @@ func TestS24PublicOperationsDeclarePermission(t *testing.T) {
 				if internal {
 					if ok {
 						t.Errorf("%s %s %s: 내부 경로에 x-permission이 있다", file, strings.ToUpper(op.Key()), path)
-					}
-					if len(op.Value().Security) != 0 {
-						t.Errorf("%s %s %s: 내부 경로는 security: []이다", file, strings.ToUpper(op.Key()), path)
 					}
 					continue
 				}
