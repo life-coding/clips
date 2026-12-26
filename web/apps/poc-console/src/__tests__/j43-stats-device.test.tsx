@@ -334,6 +334,27 @@ describe('Monitor › Devices 한 표 + 옆 패널', () => {
     expect(globalThis.location.hash).toBe('');
   });
 
+  it('갱신이 실패하면 마지막 값을 그대로 두고 "갱신 실패"를 알린다(장애가 정상으로 떨어지지 않는다)', async () => {
+    let failing = false;
+    stub((call) => (failing && call.url.pathname !== '/api/v1/device-types' ? undefined : answer(call)));
+    render(<MonitorDevicesPage />);
+    const table = await screen.findByRole('table', { name: '장비 상태' });
+    await waitFor(() => expect(within(table).getByText('열린 알람 1건 · 최고 심각도 심각')).toBeTruthy());
+    await waitFor(() => expect(within(table).getByText('42%')).toBeTruthy());
+    failing = true;
+    act(() => screen.getByRole('button', { name: '새로 고침' }).click());
+    await screen.findByText(/^수신 갱신 실패 /);
+    await screen.findByText(/^알람 갱신 실패 /);
+    await screen.findByText(/^자원 갱신 실패 /);
+    const after = screen.getByRole('table', { name: '장비 상태' });
+    expect(within(after).getByText('hq-fw-01')).toBeTruthy();
+    expect(within(after).getByText('열린 알람 1건 · 최고 심각도 심각')).toBeTruthy();
+    expect(within(after).getByText('42%')).toBeTruthy();
+    failing = false;
+    act(() => screen.getByRole('button', { name: '새로 고침' }).click());
+    await waitFor(() => expect(screen.queryByText(/갱신 실패 /)).toBeNull());
+  });
+
   it('주소 ?device= 로 들어오면 그 장비의 패널이 바로 열린다', async () => {
     globalThis.location.hash = '#/monitor/devices?device=1';
     stub(answer);

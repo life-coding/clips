@@ -43,12 +43,22 @@ const OPEN_ALERT_LIMIT = 500;
 
 type Filter = 'all' | 'problem' | DeviceHealth;
 
+const KEEP = { keepDataOnError: true } as const;
+
+/** 실패 시각 hh:mm:ss(브라우저 시간대 — 화면을 보는 사람의 시계와 맞춘다). */
+function clockOf(ms: number): string {
+  const at = new Date(ms);
+  return [at.getHours(), at.getMinutes(), at.getSeconds()].map((part) => String(part).padStart(2, '0')).join(':');
+}
+
 export function MonitorDevicesPage() {
-  const status = useRequest(useCallback((signal: AbortSignal) => listDeviceReceiveStatus({ limit: 1000 }, { signal, headers: BACKGROUND_HEADERS }), []));
-  const unregistered = useRequest(useCallback((signal: AbortSignal) => listUnregisteredSources({ limit: 1 }, { signal, headers: BACKGROUND_HEADERS }), []));
+  // 폴링하는 값은 실패해도 마지막 값을 남긴다(KEEP) — 한 번의 실패로 장애 장비가 '정상'으로, 표가 '불러오는 중'으로 떨어지지 않게.
+  const status = useRequest(useCallback((signal: AbortSignal) => listDeviceReceiveStatus({ limit: 1000 }, { signal, headers: BACKGROUND_HEADERS }), []), KEEP);
+  const unregistered = useRequest(useCallback((signal: AbortSignal) => listUnregisteredSources({ limit: 1 }, { signal, headers: BACKGROUND_HEADERS }), []), KEEP);
   const types = useRequest(useCallback((signal: AbortSignal) => listDeviceTypes({}, { signal }), []));
   const alerts = useRequest(
     useCallback((signal: AbortSignal) => listAlerts({ handlingStates: ['new', 'acknowledged', 'assigned'], limit: OPEN_ALERT_LIMIT }, { signal, headers: BACKGROUND_HEADERS }), []),
+    KEEP,
   );
   const resources = useRequest(
     useCallback((signal: AbortSignal) => {
@@ -69,6 +79,7 @@ export function MonitorDevicesPage() {
         signal,
       );
     }, []),
+    KEEP,
   );
   const { run: runStatus } = status;
   const { run: runUnregistered } = unregistered;
@@ -99,7 +110,8 @@ export function MonitorDevicesPage() {
   const data = status.data;
   const staleAfter = data?.stale_after_seconds ?? 300;
   const alertMap = useMemo(() => alertsByDevice(alerts.data?.alerts ?? []), [alerts.data]);
-  // 자원을 한 번도 못 읽었으면 `null`(자원 조건을 보지 않는다). 읽은 뒤 실패하면 마지막 값을 쓴다(useRequest가 남긴다).
+  // 자원을 한 번도 못 읽었으면 `null`(자원 조건을 보지 않는다). 읽은 뒤 실패하면 마지막 값을 쓴다(KEEP).
+  // 알람·수신도 같다 — 실패 사실은 툴바의 '갱신 실패 hh:mm'으로 알린다.
   const resourceMap = useMemo(() => (resources.data === null ? null : resourcesByDevice(resources.data)), [resources.data]);
   const rows = useMemo(() => healthRows(data?.devices ?? [], alertMap, resourceMap, staleAfter), [data, alertMap, resourceMap, staleAfter]);
   const summary = summarizeHealth(rows);
@@ -134,8 +146,21 @@ export function MonitorDevicesPage() {
                 {data === null ? '불러오는 중' : `${formatTimestamp(data.collected_at)} 기준 · 수신 ${STATUS_POLL_MS / 1000}초·알람·자원 ${DETAIL_POLL_MS / 1000}초마다 갱신 · 끊김 기준 ${formatNumber(staleAfter)}초`}
               </span>
               {data?.history_available === false && <StatusBadge tone="warning" label="일 요약 못 읽음" title="ClickHouse 일 요약을 읽지 못해 '마지막으로 받은 날'이 비었다." />}
-              {alerts.error !== null && <StatusBadge tone="warning" label="알람 못 읽음" title="열린 알람을 읽지 못해 알람 조건을 보지 않았다." />}
-              {resources.error !== null && resources.data === null && <StatusBadge tone="neutral" label="자원 못 읽음" title="장비 상태 로그(metrics)를 읽지 못해 CPU·메모리 조건을 보지 않았다." />}
+              {status.errorAt !== null && data !== null && (
+                <StatusBadge tone="warning" label={`수신 갱신 실패 ${clockOf(status.errorAt)}`} title="수신 상태를 다시 읽지 못했다. 표는 위 기준 시각의 마지막 값이다." />
+              )}
+              {alerts.errorAt !== null &&
+                (alerts.data === null ? (
+                  <StatusBadge tone="warning" label="알람 못 읽음" title="열린 알람을 읽지 못해 알람 조건을 보지 않았다." />
+                ) : (
+                  <StatusBadge tone="warning" label={`알람 갱신 실패 ${clockOf(alerts.errorAt)}`} title="열린 알람을 다시 읽지 못했다. 마지막으로 읽은 알람으로 판정한다." />
+                ))}
+              {resources.errorAt !== null &&
+                (resources.data === null ? (
+                  <StatusBadge tone="neutral" label="자원 못 읽음" title="장비 상태 로그(metrics)를 읽지 못해 CPU·메모리 조건을 보지 않았다." />
+                ) : (
+                  <StatusBadge tone="warning" label={`자원 갱신 실패 ${clockOf(resources.errorAt)}`} title="CPU·메모리를 다시 읽지 못했다. 마지막으로 읽은 값으로 판정한다." />
+                ))}
             </ToolbarSlot>
             <ToolbarSlot end>
               <Button
