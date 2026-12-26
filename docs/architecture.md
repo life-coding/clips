@@ -173,7 +173,7 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 | ingest → ClickHouse | 배치 insert (RowBinary) |
 | ingest → realtime, forwarder | Journal (공유 세그먼트 파일, 소비자별 offset). 스트림: `received`, `event` |
 | realtime → Journal(event) | 알람, 상태 변화 기록 (로컬 append) |
-| server → ingest | 내부 API (mTLS): 자체 분석 로그(알람, 인시던트, 감사, 통계 요약)를 event 스트림에 기록 |
+| server → ingest | 내부 API (mTLS): 자체 분석 로그(알람, 인시던트, 감사, 통계 요약)를 event 스트림에 기록 (**MVP 현재:** event 스트림은 쓰지 않는다. server ↔ ingest·realtime·forwarder 내부 API는 **루프백 HTTP + 설치 때 만든 공유 토큰 `X-Internal-Token`**이고 mTLS는 MVP 다음이다 — access.md §4.5.2, §4.8) |
 | server ↔ realtime | 내부 API (gRPC 또는 HTTP): 실시간 통계, 상태, Live Tail |
 | 외부(EDR/XDR/SOAR) → server | 연동 REST API (OpenAPI, OAuth2/API 키) |
 | 모든 프로세스 ← PostgreSQL | 설정 읽기. 변경은 LISTEN/NOTIFY로 즉시 반영 |
@@ -423,7 +423,8 @@ server ──(ingest 내부 API, mTLS)──▶ ingest ─▶ Journal(event 스�
 
 - **모니터링의 실시간성은 `갱신 주기 + 저장 지연`이다**(MO-K1). 화면 값이 ClickHouse에서 오므로, 수신 → 검색 가능(ST-K2)이 늦으면 5초·10초 갱신도 그만큼 늦다. 화면이 "기준 시각"을 보이는 이유다(P4).
 - **알람 판정·저장·통지가 모두 server 한 프로세스와 PostgreSQL에 있다.** 둘이 멈추면 알람이 조용해지므로, 알람 화면 머리에 "알람 엔진 마지막 판정 시각"을 늘 보이고 멈추면 경고 띠를 띄운다(§9.1). 밖으로 알리는 감시는 MVP 다음이다.
-- realtime → server 내부 API는 루프백 HTTP이고 인증이 없다 — 작업 FX10이 인증을 넣는 중이다(내부 API 인증).
+- **내부 API는 루프백 HTTP + 공유 토큰이다**(`X-Internal-Token`, FX10). 토큰은 설치·업그레이드가 만들어 root 전용 비밀 파일(`server.env`와 ingest·realtime·forwarder `.env`에 같은 값)로 넘기고, `/internal/metrics`만 토큰 없이 열려 있다. 값이 없거나 개발 기본값이면 설치물은 기동하지 않는다. 같은 `clips` 계정의 프로세스까지는 막지 못한다.
+- **보고서 시간대:** 보고서의 추이 막대(1일·6시간 등)는 **시스템 시간대 자정부터 간격씩** 나눈다(IR `time_series.time_zone`, 서울이면 00:00 경계). 시간대를 주지 않는 대시보드·관제 추이는 UTC 그대로다. **알람 요약**(기간 안 생긴·해결·기간 끝 미처리 알람과 평균 처리 시간)은 `GET /api/v1/alerts/summary`가 `data-alerting`의 같은 계산으로 내고 보고서 화면·PDF·Excel이 그 숫자를 쓴다.
 
 ---
 

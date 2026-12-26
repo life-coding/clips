@@ -69,7 +69,7 @@
 
 | 순서 | 영역 | 문서 | 접두어 | 상태 |
 |---|---|---|---|---|
-| 0 | **MVP 핵심 목표** — 모든 기능의 목표·시나리오·잴 수 있는 기준·MVP 범위. 아래 영역 명세를 판단하는 기준 | [mvp-goals.md](mvp-goals.md) | `MG` | **확정 v3** (2026-12-21, MG-D1~D14) + **v3.1 개정** (2026-12-26, MG-D15~D18 — 로그인·내보내기 감사 MVP, HTTPS 맨 마지막, 저장 모드별 기준; 미결정 MG-Q19~Q24). 점검 결과 [mvp-gap/](mvp-gap/README.md)·최신 [final-2026-12.md](mvp-gap/final-2026-12.md) 4판 |
+| 0 | **MVP 핵심 목표** — 모든 기능의 목표·시나리오·잴 수 있는 기준·MVP 범위. 아래 영역 명세를 판단하는 기준 | [mvp-goals.md](mvp-goals.md) | `MG` | **확정 v3** (2026-12-21, MG-D1~D14) + **v3.1 개정** (2026-12-26, MG-D15~D18 — 로그인·내보내기 감사 MVP, HTTPS 맨 마지막, 저장 모드별 기준; 미결정 MG-Q19~Q24). 점검 결과 [mvp-gap/](mvp-gap/README.md)·최신 [final-2026-12.md](mvp-gap/final-2026-12.md) 5판 |
 | 1 | 수신 설정 (장비·리스너·로그 유형·설정 저장과 전달) | [ingest-config.md](ingest-config.md) | `IC` | **확정 v1** (2026-12-06, 모든 절) + **v2 개정** (2026-12-21, MVP 정렬). 구현: S5 → H9·D4 → J11, H10 |
 | 2 | 파싱·정규화 (파서 정의, OCSF 매핑, 파싱 실패·부분 파싱) | `parse-normalize.md` (예정) | `PN` | – |
 | 3 | Journal (레코드, 세그먼트, 보관·복구) | [spec/journal/](../../spec/journal/README.md)가 **대신한다**(`journal.md`는 따로 쓰지 않는다 — 바이트·소비자·삭제 계약. 결정 모음은 4번 store.md) | `JN` | 계약으로 대신 |
