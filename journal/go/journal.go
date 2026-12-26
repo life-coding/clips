@@ -45,7 +45,9 @@ type Writer interface {
 	//
 	// 오류: 직렬화 결과가 max_record_bytes를 넘으면 ErrRecordTooLarge,
 	// primary와 spill이 모두 가득 차 보관 삭제로도 공간을 못 만들면 ErrNoSpace,
-	// 닫힌 writer면 ErrClosed. 오류가 나면 offset은 부여되지 않는다.
+	// 닫힌 writer면 ErrClosed. 오류가 나면 offset은 부여되지 않는다. 거꾸로 레코드를 넣은 뒤 이어진 블록
+	// 내보내기가 실패하면 이 호출은 성공이고(레코드는 버퍼에 남아 다시 내보내진다) 그 실패는 다음 Append·Commit이
+	// 알린다 — 호출자가 같은 레코드를 다시 넣어 중복되지 않게 하려는 것이다.
 	Append(rec *Record) (offset uint64, err error)
 
 	// AppendBatch는 레코드들을 순서대로 추가하고 첫 offset을 돌려준다.

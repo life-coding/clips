@@ -212,6 +212,42 @@ class WriterFailureTest {
         assertAllSegmentsIntact(cfg);
     }
 
+    /**
+     * 레코드를 블록에 넣은 <b>뒤</b> 이어진 블록 내보내기가 실패해도 그 append는 성공(offset)이다. 레코드는 블록 버퍼에 남아
+     * 다음 내보내기에 들어가므로, 예외를 던지면 호출자가 다시 넣어 같은 레코드가 두 offset으로 저장된다. 실패는 다음 호출이
+     * 넣기 전에 다시 내보내다 알린다 — 그때는 offset을 주지 않는다(Go {@code TestAppendReturnsOffsetWhenTrailingFlushFails}와 같다).
+     *
+     * <p>프레임 8192바이트 레코드 8건이 목표 블록(64KiB)을 정확히 채우므로 모든 내보내기가 "넣은 뒤"에 일어난다.
+     */
+    @Test
+    void appendThatFilledTheBlockSucceedsEvenIfTrailingFlushFails() throws Exception {
+        WriterConfig cfg = perfConfig(new WriterTestSupport.TestClock(WriterTestSupport.CLOCK_US))
+                .compression(SegmentFormat.COMPRESSION_NONE)
+                .primaryMaxBytes(SEGMENT_BYTES + 4096)
+                .spillMaxBytes(4096)
+                .build();
+        JournalWriter w = JournalWriter.open(cfg);
+        byte[] rec = new byte[8192 - SegmentFormat.RECORD_FRAME_LEN];
+        JournalWriteException failure = null;
+        long failedCall = -1;
+        for (int i = 0; i < 10_000 && failure == null; i++) {
+            long before = w.nextOffset();
+            try {
+                assertEquals(before, w.appendRaw(rec, 0, rec.length, i));
+            } catch (JournalWriteException e) {
+                failure = e;
+                failedCall = before;
+            }
+        }
+        assertNotNull(failure, "공간이 없는데 append가 계속 성공했다");
+        assertEquals(JournalWriteException.Reason.NO_SPACE, failure.reason());
+        // 실패한 호출은 offset을 받지 않았다: 다음 offset이 그대로다. 고치기 전에는 실패한 호출의 레코드가 이미 들어가 있었다.
+        assertEquals(failedCall, w.nextOffset(), "예외를 던진 append가 레코드를 넣었다(다시 넣으면 중복)");
+        // 실패는 넣기 전의 내보내기에서 났다: 블록 버퍼가 꽉 찬 채로 남아 있다(레코드 8건 단위).
+        assertEquals(0, failedCall % 8, "넣은 뒤의 내보내기 실패가 예외로 올라왔다");
+        assertThrows(IOException.class, w::close);
+    }
+
     @Test
     void spillsWhenPrimaryFills() throws Exception {
         WriterConfig cfg = perfConfig(new WriterTestSupport.TestClock(WriterTestSupport.CLOCK_US))

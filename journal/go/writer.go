@@ -498,9 +498,15 @@ func (w *StreamWriter) appendBytesLocked(rec []byte, eventTimeUS int64) (uint64,
 	w.stats.appendedBytes += uint64(need)
 
 	// 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
+	//
+	// 여기서 실패해도 **이 레코드는 성공이다**: 이미 offset을 받아 블록 버퍼에 들어 있고, 실패한 내보내기는 버퍼를 그대로
+	// 둔다. 오류를 돌려주면 호출자는 offset을 받지 않은 것으로 보고(Writer.Append 계약) 다시 넣어 같은 레코드가 두 번
+	// 저장된다. 실패는 다음 호출이 보고한다 — 블록이 이미 목표 크기라 다음 append가 넣기 전에 다시 내보내고, Commit도
+	// 먼저 내보낸다.
 	if len(w.blockBuf) >= w.cfg.BlockBytes {
 		if err := w.flushBlockLocked(); err != nil {
-			return offset, err
+			w.log.Warn("레코드를 넣은 뒤 블록 내보내기가 실패했다. 다음 append·commit이 다시 시도한다",
+				"offset", offset, "error", err)
 		}
 	}
 	// 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져

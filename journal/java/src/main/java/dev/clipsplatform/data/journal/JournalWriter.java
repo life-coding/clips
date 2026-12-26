@@ -470,6 +470,11 @@ public final class JournalWriter implements AutoCloseable {
         if (blockRecords > 0 && blockLen + need > cfg.blockBytes()) {
             flushBlockLocked();
         }
+        // 앞 레코드를 넣은 뒤의 commit이 실패해 지속되지 않은 양이 한도를 넘은 채다. 넣기 전에 다시 commit해 실패하면
+        // offset을 주지 않고 알린다 — 그래야 sync가 계속 실패하는 동안 append가 끝없이 앞서 나가지 않는다(역압).
+        if (unsyncedBytes >= cfg.commitBytes()) {
+            commitLocked();
+        }
         return blockLen;
     }
 
@@ -490,13 +495,21 @@ public final class JournalWriter implements AutoCloseable {
         statAppendedRecords++;
         statAppendedBytes += need;
 
-        // 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
-        if (blockLen >= cfg.blockBytes()) {
-            flushBlockLocked();
-        }
-        // 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져 fsync가 튄다.
-        if (unsyncedBytes >= cfg.commitBytes()) {
-            commitLocked();
+        // 여기부터의 실패는 <b>이 레코드의 실패가 아니다</b>: 레코드는 이미 offset을 받아 블록 버퍼(또는 세그먼트)에 들어 있고,
+        // 실패한 내보내기·commit은 상태를 그대로 두어 다음 호출이 다시 한다. 예외를 던지면 호출자는 offset을 받지 않은 것으로
+        // 보고 다시 넣어 같은 레코드가 두 번 저장된다. 실패는 다음 append(넣기 전에 다시 내보낸다)·commit·close가 알린다.
+        try {
+            // 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
+            if (blockLen >= cfg.blockBytes()) {
+                flushBlockLocked();
+            }
+            // 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져 fsync가 튄다.
+            if (unsyncedBytes >= cfg.commitBytes()) {
+                commitLocked();
+            }
+        } catch (IOException e) {
+            log.log(Level.WARNING, "stream=" + cfg.stream() + " 레코드를 넣은 뒤 블록 내보내기·commit이 실패했다. "
+                    + "다음 append·commit이 다시 시도한다: offset " + offset, e);
         }
         return offset;
     }
