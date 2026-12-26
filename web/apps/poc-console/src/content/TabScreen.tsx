@@ -58,7 +58,10 @@ export function TabScreen({ section, base, label, rotate = false, builtinOvervie
     current?.boards.find((candidate) => candidate.id === askedBoard) ??
     current?.boards.find((candidate) => candidate.enabled) ??
     current?.boards[0];
-  const badges = useTabBadges(shown, query);
+  // 탭 머리 숫자와 보드가 같은 질의 줄을 쓴다 — 같은 위젯 질의(예: DDoS 진행 중 공격 수)를 한 번만 보낸다.
+  const queue = useMemo(() => new QueryQueue(), []);
+  useEffect(() => () => queue.clear(), [queue]);
+  const badges = useTabBadges(shown, query, queue);
 
   if (current === undefined) {
     return (
@@ -134,6 +137,7 @@ export function TabScreen({ section, base, label, rotate = false, builtinOvervie
         fixed: [...(current.tab === OVERVIEW_TAB ? [] : ([['tab', current.tab]] as const)), ...(first ? [] : ([['board', board.id]] as const))],
         header,
         tabs,
+        queue,
       }}
     />
   );
@@ -143,12 +147,10 @@ export function TabScreen({ section, base, label, rotate = false, builtinOvervie
  * 탭 머리 숫자(README §4.34): 숨지 않은 탭의 보드 정의를 받아 `badge`가 있으면 그 위젯 값을 그린다. 기간 = `badge.range`(없으면 주소의
  * 기간), 장비 고르개는 넣지 않는다(다른 탭의 장비가 아니다). 질의는 탭 화면의 줄 하나를 함께 쓴다.
  */
-function useTabBadges(shown: readonly TabGroup[], query: URLSearchParams): ReadonlyMap<string, ReactNode> {
+function useTabBadges(shown: readonly TabGroup[], query: URLSearchParams, queue: QueryQueue): ReadonlyMap<string, ReactNode> {
   const ids = useMemo(() => shown.flatMap((group) => group.boards.map((board) => board.id)), [shown]);
   const key = ids.join(',');
   const [defs, setDefs] = useState<ReadonlyMap<string, ContentBoard>>(new Map());
-  const queue = useMemo(() => new QueryQueue(), []);
-  useEffect(() => () => queue.clear(), [queue]);
   useEffect(() => {
     const controller = new AbortController();
     const wanted = key.length === 0 ? [] : key.split(',');
