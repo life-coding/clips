@@ -12,7 +12,7 @@
         "platform.system.journal_file": "/etc/clips/journal.json",
         "platform.system.upgrade_result_file": "/var/lib/clips/upgrade/last-result.json"
       },
-      "remove": []
+      "remove": ["platform.audit.clickhouse.admin_user"]
     }
   }
 }

@@ -16,16 +16,21 @@ import java.util.function.Supplier;
 /**
  * 고른 시각 범위의 기록을 순번 순으로 읽어 해시를 다시 계산한다.
  *
+ * <p>시각 범위는 먼저 <b>순번 경계</b>(범위에 든 기록의 가장 작은·큰 순번)로 바꾸고 그 순번 사이를 모두 읽는다. 시각 순서는 순번
+ * 순서와 다를 수 있어(늦게 커밋한 기록) 시각으로만 고르면 경계에서 정상 기록이 빠져 거짓 빠짐이 난다. 범위에 기록이 하나도 없으면
+ * 범위 앞 마지막 기록과 그 다음 순번이 이어지는지 본다 — 한 기간을 통째로 지우면 여기서 드러난다.
+ *
  * <h2>무엇을 보나</h2>
  * <ol>
  *   <li><b>기록 자체:</b> {@code hash == SHA-256(prev_hash ‖ 정규화한 이벤트)}. 칸 하나만 고쳐도 어긋난다 → {@code broken}</li>
  *   <li><b>이음새:</b> 각 기록의 {@code prev_hash}가 바로 앞 순번의 {@code hash}와 같다. 범위 첫 기록은 범위 밖의 앞 기록과 잇는다</li>
  *   <li><b>빠짐:</b> 순번이 건너뛰면 그 사이가 빠졌다 → {@code missing}. 범위 뒤도 본다 — 전달된 마지막 순번까지 다음 기록이 있어야 한다</li>
- *   <li><b>끼워 넣기:</b> 같은 순번이 내용이 다르게 두 번 있으면 {@code broken}(같은 내용이면 at-least-once 중복이라 넘긴다)</li>
+ *   <li><b>끼워 넣기:</b> 같은 순번이 내용이 다르게 두 번 있으면 {@code broken}(같은 내용이면 at-least-once 중복이라 넘긴다).
+ *   같은 {@code event_id}가 다른 순번·해시로 또 있어도 {@code broken}</li>
  * </ol>
  * 보관 기간으로 지운 앞부분은 체크포인트({@link AuditCheckpoints})로 가른다 — 그 순번 이하의 빠짐은 빠짐이 아니다.
  *
- * <p>체인은 테넌트를 가로질러 하나다(아웃박스 순번이 하나라서). MVP는 테넌트가 하나(AU-G5)라 범위의 기록이 전부 그 테넌트 것이다.
+ * <p>체인은 테넌트를 가로질러 하나다(전달기가 매기는 체인 순번이 하나라서). MVP는 테넌트가 하나(AU-G5)라 범위의 기록이 전부 그 테넌트 것이다.
  *
  * <p>스레드 안전하지 않다 — 검사 한 번에 하나를 만든다.
  */
@@ -104,12 +109,18 @@ public final class AuditVerifier {
      */
     public Result verify(Instant from, Instant to, LongConsumer progress, BooleanSupplier cancelled) {
         Walk walk = new Walk(progress, cancelled);
+        Optional<AuditStore.SeqRange> range = store.seqRange(from, to);
+        if (range.isEmpty()) {
+            walk.checkGap(store.lastSeqBefore(from).orElse(0L));
+            return walk.result(false);
+        }
         try {
-            store.scan(from, to, walk::accept);
+            store.scan(range.get().first(), range.get().last(), walk::accept);
         } catch (Cancelled e) {
             return walk.result(true);
         }
         walk.checkTail();
+        store.firstConflictingEvent(range.get().first(), range.get().last()).ifPresent(walk::mismatch);
         return walk.result(false);
     }
 
@@ -172,6 +183,28 @@ public final class AuditVerifier {
             }
         }
 
+        /**
+         * 빈 범위: 범위 앞 마지막 기록({@code before}, 없으면 0) 다음 순번이 있어야 하고 그 기록이 앞과 이어져야 한다. 그 사이에 없는
+         * 순번은 빠짐이다. 전달된 마지막 순번 뒤는 아직 없는 것이 맞다.
+         */
+        void checkGap(long before) {
+            long delivered = deliveredSeq.getAsLong();
+            if (before >= delivered) {
+                return;
+            }
+            OptionalLong next = store.nextSeq(before);
+            long cutSeq = checkpoint.get().map(AuditCheckpoints.Checkpoint::seq).orElse(0L);
+            long gapEnd = next.isPresent() ? next.getAsLong() - 1 : delivered;
+            long gapStart = Math.max(before + 1, cutSeq + 1);
+            if (gapStart <= gapEnd) {
+                addMissing(gapStart, gapEnd);
+            }
+            // 바로 앞(또는 보관 기간으로 잘린 자리)과 붙어 있으면 이음새를 본다. 사이가 빠졌으면 위에서 빠짐으로 알렸다.
+            if (next.isPresent() && next.getAsLong() - 1 <= Math.max(before, cutSeq)) {
+                store.bySeq(next.getAsLong()).ifPresent(this::checkHead);
+            }
+        }
+
         /** 범위 첫 기록을 범위 밖의 앞 기록과 잇는다. */
         private void checkHead(AuditDeliverer.Chained first) {
             if (first.seq() == 1) {
@@ -218,7 +251,7 @@ public final class AuditVerifier {
             }
         }
 
-        private void mismatch(long seq) {
+        void mismatch(long seq) {
             if (firstMismatch.isEmpty() || seq < firstMismatch.getAsLong()) {
                 firstMismatch = OptionalLong.of(seq);
             }

@@ -11,7 +11,7 @@ D1(Go)·E1(Java)·F9(Java)의 writer가 **같은 테이블**에 넣는다.
 | `entity-backfill.sql` | 개체 상태 표 채우기(기존 DB에 한 번, §8) | **아니다 — 생성물** |
 | `columns.json` | 컬럼 대장: 컬럼마다 Journal 레코드의 어디에서 오는지, 장비 칸의 질의 이름·비교 키 방식 | **아니다 — 생성물** |
 | `equality-keys.json` | 비교 키 시험 벡터(Java `StringEquality`가 만든 [입력, 키]). 다른 언어 writer가 같은 키를 만드는지 대조한다 | **아니다 — 생성물** |
-| `audit/audit_event.sql` | **감사 본체**(작업 P4, docs/spec/access.md §4.4.4). server가 관리 계정으로 기동 때 만든다. 로그 표가 아니라 `drop.sql`·디스크 정리에 섞이지 않는다. 일반 계정에는 `INSERT`·`SELECT`만 | 예 (생성물 아님) |
+| `audit/audit_event_v2.sql` | **감사 본체**(작업 P4·FX5, docs/spec/access.md §4.4.4). MergeTree(같은 키로 다시 넣어도 원래 행이 남는다). 설치된 장비에서는 root(clips-install·clips-upgrade·clips-audit-upkeep)가 감사 관리 계정으로 만든다 — server는 관리 계정이 없다. 앞 판 `audit_event`(ReplacingMergeTree)는 clips-upgrade가 옮기고 남겨 둔다. 로그 표가 아니라 `drop.sql`·디스크 정리에 섞이지 않는다. 일반 계정에는 `INSERT`·`SELECT`만 | 예 (생성물 아님) |
 
 ## 1. 만드는 방법
 

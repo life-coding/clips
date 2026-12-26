@@ -15,11 +15,10 @@ data.store.clickhouse.url=http://127.0.0.1:8123
 data.store.clickhouse.database=@CH_DATABASE@
 data.store.clickhouse.user=@CH_USER@
 
-# 감사 본체(작업 P5, access.md §4.4.4): 로그 DB와 다른 DB. 일반 계정은 audit_event의 INSERT·SELECT만(server가 기동 때 확인한다),
-# 관리 계정은 표 만들기·보관 기간만. 비밀번호는 secrets/server.env.
+# 감사 본체(작업 P5·FX5, access.md §4.4.4): 로그 DB와 다른 DB. 일반 계정은 감사 표의 INSERT·SELECT만(server가 기동 때 확인한다).
+# 비밀번호는 secrets/server.env. 표 만들기·보관 기간은 root(clips-audit-upkeep)가 관리 계정으로 한다 — server에는 관리 계정을 주지 않는다.
 platform.audit.clickhouse.database=@CH_AUDIT_DATABASE@
 platform.audit.clickhouse.user=@CH_AUDIT_USER@
-platform.audit.clickhouse.admin_user=@CH_AUDIT_ADMIN@
 
 platform.db.postgresql.url=jdbc:postgresql://127.0.0.1:5432/@PG_DATABASE@
 platform.db.postgresql.user=@PG_USER@

@@ -2,7 +2,8 @@ package dev.clipsplatform.bootstrap;
 
 // 감사 본체를 조립한다 (ADR-0006 §결정 3·4, docs/spec/access.md §4.4, 작업 P4):
 //   아웃박스(PostgreSQL) ──전달기(1초마다)──▶ ClickHouse audit_event(해시체인) ◀── 조회·CSV·무결성 검사(AuditApi, AuditJobs)
-// 그리고 하루 몇 번 돌리는 정리: 보관 기간(TTL)을 보안 정책에 맞추고, 잘린 지점(체크포인트)을 남기고, 오래된 CSV를 지운다.
+// 그리고 하루 몇 번 돌리는 정리: 잘린 지점(체크포인트)을 남기고, 오래된 CSV를 지운다. 보관 기간(TTL)을 보안 정책에 맞추는 일은 설치된
+// 장비에서는 root(clips-audit-upkeep)가 한다 — server가 하는 것은 전용 계정이 없는 개발 구성뿐이다(FX5).
 
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
 import dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings;
@@ -126,9 +127,9 @@ final class AuditAssembly implements AutoCloseable {
         scheduler.schedule(delivery, 0, TimeUnit.MILLISECONDS);
         scheduler.scheduleWithFixedDelay(() -> upkeep(audit, dedicated, checkpoints, retentionDays, exportRoot, clock),
                 0, UPKEEP_INTERVAL.toSeconds(), TimeUnit.SECONDS);
-        LOG.log(System.Logger.Level.INFO, "감사 본체를 켰다: 전달 {0}초마다, 계정 {1}, 관리 계정 {2}",
+        LOG.log(System.Logger.Level.INFO, "감사 본체를 켰다: 전달 {0}초마다, 계정 {1}, 표·보관 기간 {2}",
                 String.valueOf(DELIVERY_INTERVAL.toSeconds()), dedicated ? "전용(추가만)" : "저장소 계정",
-                audit.hasAdmin() ? "있음" : "없음");
+                audit.hasAdmin() ? "server(개발 구성)" : "root(clips-audit-upkeep)");
         return new AuditAssembly(store, api, Optional.of(scheduler), backlog);
     }
 
@@ -145,11 +146,9 @@ final class AuditAssembly implements AutoCloseable {
         ClickHouseConnection writer = new ClickHouseConnection(base.url(), database,
                 audit.user().orElse(base.user()), dedicated ? audit.password().orElse("") : base.password(),
                 base.connectTimeout(), base.requestTimeout());
-        // 관리 계정: 주면 그것. 안 주면 일반 계정이 저장소 계정일 때만 그것이 관리도 한다(그 계정은 이미 모든 권한이 있다).
-        Optional<ClickHouseConnection> admin = audit.adminUser().isPresent()
-                ? Optional.of(new ClickHouseConnection(base.url(), database, audit.adminUser().get(),
-                        audit.adminPassword().orElse(""), base.connectTimeout(), base.requestTimeout()))
-                : dedicated ? Optional.empty() : Optional.of(writer);
+        // 표 만들기·보관 기간은 전용 계정이 없는 개발 구성에서만 server가 한다(저장소 계정은 이미 모든 권한이 있다). 설치된 장비는 전용
+        // 계정을 쓰고, 그 일은 root의 clips-audit-upkeep이 감사 관리 계정으로 한다 — server는 그 비밀번호를 갖지 않는다(FX5).
+        Optional<ClickHouseConnection> admin = dedicated ? Optional.empty() : Optional.of(writer);
         return Optional.of(new ClickHouseAuditStore(writer, admin, base.requestTimeout()));
     }
 
@@ -163,8 +162,8 @@ final class AuditAssembly implements AutoCloseable {
             if (audit.hasAdmin()) {
                 audit.ensureTable();
             } else if (!audit.tableExists()) {
-                LOG.log(System.Logger.Level.WARNING, "감사 표가 없는데 관리 계정이 없어 만들 수 없다 — "
-                        + "platform.audit.clickhouse.admin_user를 주거나 표를 미리 만든다(schema/ddl/clickhouse/audit)");
+                LOG.log(System.Logger.Level.WARNING, "감사 표({0})가 아직 없다 — root가 만든다(clips-install·clips-upgrade·"
+                        + "clips-audit-upkeep, schema/ddl/clickhouse/audit). 그때까지 감사는 아웃박스에 쌓인다", ClickHouseAuditStore.TABLE);
             }
             List<String> violations = audit.appendOnlyViolations();
             if (dedicated && !violations.isEmpty()) {

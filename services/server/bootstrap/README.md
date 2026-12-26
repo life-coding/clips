@@ -131,9 +131,9 @@ build/install/clips-server/bin/clips-server record-upgrade --from <판> --to <�
 | `platform.backup.reference_files` | (없음) | 참고 사본으로 넣을 설정 파일(쉼표). 복원하지 않는다(OP-Q7). `/secrets/` 안의 파일은 기동을 거절한다 |
 | `platform.system.version_file` · `profile_file` · `journal_file` · `upgrade_result_file` | (없음) | 시스템 정보(`GET /api/v1/system/info`)가 읽는 설치 파일 — 판(`/opt/clips/current/VERSION`)·프로파일·공유 Journal 설정·마지막 업그레이드 결과. 없거나 깨졌으면 그 칸이 `null`이다 |
 | `platform.iam.allowed_origins` | (없음) | 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)에 더 받아 줄 `Origin`(쉼표, `scheme://host[:port]`). 요청 `Host`와 같은 출처는 늘 받는다(CSRF, AC-N4) |
-| `platform.audit.clickhouse.database` | (저장소 DB) | 감사 본체 `audit_event`가 있는 ClickHouse DB(작업 P4). 영문·숫자·밑줄 64자 |
-| `platform.audit.clickhouse.user` · `PLATFORM_AUDIT_CLICKHOUSE_PASSWORD` | (저장소 계정) | 감사 전용 계정. **`audit_event`의 `INSERT`·`SELECT`만** 준다(AC-N9 — 지우기·고치기는 계정 권한이 막는다). 주면 기동 때 `CHECK GRANT`로 확인하고 `ALTER UPDATE/DELETE/COLUMN/TTL`·`TRUNCATE`·`DROP`·`OPTIMIZE` 중 하나라도 있으면 **기동을 멈춘다**. 안 주면 저장소 계정을 쓰고 경고를 남긴다(그 계정은 표를 지울 수 있다) |
-| `platform.audit.clickhouse.admin_user` · `PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD` | (없음) | 표 만들기(`schema/ddl/clickhouse/audit/audit_event.sql`)·보관 기간 TTL 맞추기(보안 정책 `audit.retention_days`)만 하는 관리 계정. 전용 계정을 주고 이것을 안 주면 표를 미리 만들어 둬야 하고 TTL을 바꾸지 않는다 |
+| `platform.audit.clickhouse.database` | (저장소 DB) | 감사 본체 `audit_event_v2`가 있는 ClickHouse DB(작업 P4). 영문·숫자·밑줄 64자 |
+| `platform.audit.clickhouse.user` · `PLATFORM_AUDIT_CLICKHOUSE_PASSWORD` | (저장소 계정) | 감사 전용 계정. **`audit_event_v2`의 `INSERT`·`SELECT`만** 준다(AC-N9 — 지우기·고치기는 계정 권한이 막는다). 주면 기동 때 `CHECK GRANT`로 확인하고 `ALTER UPDATE/DELETE/COLUMN/TTL`·`TRUNCATE`·`DROP`·`OPTIMIZE` 중 하나라도 있으면 **기동을 멈춘다**. 안 주면 저장소 계정을 쓰고 경고를 남긴다(그 계정은 표를 지울 수 있다) |
+| ~~`platform.audit.clickhouse.admin_user`~~ · ~~`PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD`~~ | — | **받지 않는다(FX5)** — 있으면 기동을 거절한다. 전용 계정을 쓰는 구성에서는 표 만들기(`schema/ddl/clickhouse/audit/audit_event_v2.sql`)·보관 기간 TTL은 root의 `clips-ctl audit upkeep`(타이머 `clips-audit-upkeep`)이 한다. 전용 계정이 없는 개발 구성에서만 server가 저장소 계정으로 표를 만들고 TTL을 맞춘다 |
 
 기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`platform.iam.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`data.forwarding.*`·`device.registry.*`·
 `app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
@@ -243,7 +243,7 @@ Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `C
 | `./gradlew :services:server:bootstrap:postgresIntegrationTest` | `ConfigStoreIT`: 공개 포트로 리스너 등록 → 내부 포트 long-poll이 깨어남 → 스냅샷, 적용 보고 → 리비전 상태 `in_sync`, 재기동 뒤 유지, 공개 포트에 `/internal/` 없음 | 공유 PostgreSQL, DB `clips_h9`만(`POSTGRES_USER`·`POSTGRES_PASSWORD`) |
 | `./gradlew :services:server:bootstrap:postgresIntegrationTest --tests "*BackupRoundTripIT"` | 설정 백업 → 새 장비 복원 왕복(OP2): 장비 A(키 K1)에서 넣은 설정 → HTTP 백업·받기 → 스키마를 지우고 장비 B(키 K2) → 올리기 → 틀린 암호 422 → 미리 보기 → 실행 → 장비 ID·시퀀스·계정 그대로, 채널·전송 비밀 값이 K2로만 풀림, 세션 비움, 리비전 증가, 감사, 파일·로그에 비밀 없음 | 공유 PostgreSQL, DB `clips_op2`만 |
 | `./gradlew :services:server:bootstrap:postgresIntegrationTest --tests "*AccessHttpIT"` | 첫 기동 → 1회용 비밀번호 로그인 → 변경 강제 → 계정 추가 → 읽기 관리자 거부 → 로그아웃, 비밀값이 로그에 없음(작업 P3) | 공유 PostgreSQL, DB `clips_p3`만 |
-| `./gradlew :services:server:bootstrap:auditIntegrationTest` | 감사 본체(작업 P4): 계정 추가 → 아웃박스 → ClickHouse `audit_event` → `GET /api/v1/audit-events`(거르기·쪽), CSV(읽기 관리자 403), 무결성 검사 정상 → 칸 고치기 `broken` → 행 지우기 `missing`, 감사 전용 계정의 `ALTER DELETE`·`TRUNCATE`·`DROP` 거부, 넓은 권한 보고 | 공유 ClickHouse·PostgreSQL, DB `clips_p4`만. 전용 계정 `p4_audit_writer`를 만들고 지운다 |
+| `./gradlew :services:server:bootstrap:auditIntegrationTest` | 감사 본체(작업 P4·FX5): 계정 추가 → 아웃박스 → ClickHouse `audit_event_v2` → `GET /api/v1/audit-events`(거르기·쪽), CSV(읽기 관리자 403), 무결성 검사 정상 → 칸 고치기 `broken` → 행 지우기 `missing`, 감사 전용 계정의 `ALTER DELETE`·`TRUNCATE`·`DROP` 거부, 넓은 권한 보고 | 공유 ClickHouse·PostgreSQL, DB `clips_p4`만. 전용 계정 `p4_audit_writer`를 만들고 지운다 |
 
 ```bash
 export CLICKHOUSE_USER=clips_dev          # deploy/compose/.env 의 값
