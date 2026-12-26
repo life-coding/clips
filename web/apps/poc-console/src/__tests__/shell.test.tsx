@@ -12,11 +12,13 @@ import {
   DEFAULT_PATH,
   LEGACY_REDIRECTS,
   NAV_COLLAPSED_KEY,
+  NAV_EXPANDED_KEY,
   NAV_SECTIONS,
   NotificationBell,
   PATHS,
   PageTools,
   buildNavSections,
+  flyoutAnchor,
   isKnownPath,
   legacyRedirect,
   locate,
@@ -237,6 +239,101 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     render(shell(PATHS.monitorSystem));
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
     expect(screen.getByRole('button', { name: '메뉴 펼치기' }).getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('아이콘은 대메뉴에만 있다. 하위 화면은 글자만 그린다', () => {
+    render(shell(PATHS.logTypes));
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    expect(lnb.getByRole('link', { name: 'System' }).querySelector('svg')).not.toBeNull();
+    const sub = within(lnb.getByRole('list', { name: 'System 화면' }));
+    for (const link of sub.getAllByRole('link')) {
+      expect(link.querySelector('svg'), link.textContent ?? '').toBeNull();
+    }
+  });
+
+  it('대메뉴는 ⌄ 단추로 이동 없이 펼치고 접으며, 고른 상태를 기억한다. 기본은 지금 대메뉴만 펼침이다', () => {
+    const onNavigate = vi.fn();
+    const { unmount } = render(shell(PATHS.devices, onNavigate));
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    // 기본: 지금 대메뉴(System)만 펼쳐 있다. 2단계가 없는 대메뉴(Dashboard·Search)에는 단추가 없다.
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).not.toBeNull();
+    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+    expect(lnb.queryByRole('button', { name: /Dashboard 하위 메뉴/ })).toBeNull();
+
+    // 다른 대메뉴를 펼친다 — 화면은 옮기지 않는다.
+    const openMonitor = lnb.getByRole('button', { name: 'Monitor 하위 메뉴 펼치기' });
+    expect(openMonitor.getAttribute('aria-expanded')).toBe('false');
+    act(() => openMonitor.click());
+    expect(onNavigate).not.toHaveBeenCalled();
+    const monitor = within(lnb.getByRole('list', { name: 'Monitor 화면' }));
+    expect(monitor.getAllByRole('link').map((link) => link.textContent)).toEqual(['보안 관제', '알람', 'Devices', 'System']);
+    expect(lnb.getByRole('button', { name: 'Monitor 하위 메뉴 접기' }).getAttribute('aria-expanded')).toBe('true');
+
+    // 지금 대메뉴도 접을 수 있다.
+    act(() => lnb.getByRole('button', { name: 'System 하위 메뉴 접기' }).click());
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).toBeNull();
+    expect(JSON.parse(globalThis.localStorage.getItem(NAV_EXPANDED_KEY) ?? '{}')).toEqual({ monitor: true, system: false });
+    unmount();
+
+    // 다시 열어도 고른 대로다.
+    render(shell(PATHS.devices));
+    const again = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    expect(again.queryByRole('list', { name: 'Monitor 화면' })).not.toBeNull();
+    expect(again.queryByRole('list', { name: 'System 화면' })).toBeNull();
+  });
+
+  it('접어 둔 대메뉴로 들어가면 다시 펼친다(지금 화면이 메뉴에서 보이게)', () => {
+    globalThis.localStorage.setItem(NAV_EXPANDED_KEY, JSON.stringify({ monitor: false }));
+    const { rerender } = render(shell(PATHS.devices));
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+    rerender(shell(PATHS.monitorAlerts));
+    const monitor = within(lnb.getByRole('list', { name: 'Monitor 화면' }));
+    expect(monitor.getByRole('link', { name: '알람' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('저장된 펼침 상태의 모양이 다르면 버린다(바깥 입력)', () => {
+    globalThis.localStorage.setItem(NAV_EXPANDED_KEY, '["system", {"x": 1}]');
+    render(shell(PATHS.devices));
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).not.toBeNull();
+    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+  });
+
+  it('레일에서는 대메뉴 아이콘만 보이고, 2단계가 있는 대메뉴에 마우스·포커스를 두면 하위 화면이 옆에 뜬다', () => {
+    globalThis.localStorage.setItem(NAV_COLLAPSED_KEY, '1');
+    const onNavigate = vi.fn();
+    render(shell(PATHS.devices, onNavigate));
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    // 레일: 펼친 목록도 펼침 단추도 없다.
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).toBeNull();
+    expect(lnb.queryByRole('button', { name: /하위 메뉴/ })).toBeNull();
+
+    const monitorRow = lnb.getByRole('link', { name: 'Monitor' }).closest('li');
+    expect(monitorRow).not.toBeNull();
+    fireEvent.mouseEnter(monitorRow as HTMLElement);
+    const flyout = within(lnb.getByRole('list', { name: 'Monitor 화면' }));
+    expect(flyout.getAllByRole('link').map((link) => link.textContent)).toEqual(['보안 관제', '알람', 'Devices', 'System']);
+    expect(document.querySelector('.shell__lnbflyout')).not.toBeNull();
+    act(() => flyout.getByRole('link', { name: '알람' }).click());
+    expect(onNavigate).toHaveBeenCalledWith(PATHS.monitorAlerts);
+    fireEvent.mouseLeave(monitorRow as HTMLElement);
+    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+
+    // 키보드: 대메뉴 링크에 포커스가 오면 뜨고, 메뉴 밖으로 나가면 닫는다.
+    fireEvent.focus(lnb.getByRole('link', { name: 'Report' }));
+    expect(lnb.queryByRole('list', { name: 'Report 화면' })).not.toBeNull();
+    fireEvent.blur(lnb.getByRole('link', { name: 'Report' }), { relatedTarget: document.body });
+    expect(lnb.queryByRole('list', { name: 'Report 화면' })).toBeNull();
+  });
+
+  it('레일에서 뜨는 목록은 자리가 넓은 쪽으로 펴고 화면 밖으로 나가지 않는다', () => {
+    // 위쪽 대메뉴: 아이콘 위쪽에 맞춰 아래로.
+    expect(flyoutAnchor({ top: 120, bottom: 156 }, 800)).toEqual({ top: 120, maxHeight: 672 });
+    // 아래쪽 대메뉴: 아이콘 아래쪽에 맞춰 위로.
+    expect(flyoutAnchor({ top: 700, bottom: 736 }, 800)).toEqual({ bottom: 64, maxHeight: 728 });
+    // 화면 가장자리에 붙지 않는다.
+    expect(flyoutAnchor({ top: 0, bottom: 36 }, 800)).toEqual({ top: 8, maxHeight: 784 });
   });
 
   it('[ 키로 접고 펴지만, 입력 칸에서 누른 [ 는 무시한다', () => {
