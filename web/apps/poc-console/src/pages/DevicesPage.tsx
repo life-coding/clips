@@ -1,5 +1,5 @@
 /**
- * System › Devices (`/system/devices`, J10 → J11 → J36) — 관리 장비 등록. 장비 대장 API(device-registry.yaml, S5)에 붙는다.
+ * System › 장비 (`/system/devices`, J10 → J11 → J36) — 관리 장비 등록. 장비 대장 API(device-registry.yaml, S5)에 붙는다.
  *
  * 연결 규칙(docs/ui/navigation.md §3, 수신 설정 명세 docs/spec/ingest-config.md): 장비(누가 보내나: 이름·장비 유형·site·식별 키·
  * 허용 출발지·시간대·토큰) ↔ 로그 유형(어떻게 해석하나: 장비가 고르고, 비우면 장비 유형의 기본값). **장비는 리스너에 묶이지 않는다**(§4.1).
@@ -8,7 +8,7 @@
  *
  * 화면 틀(J36): 타일 4칸 → 표 둘. **행을 누르면 오른쪽 패널**에 상세가 열리고, 그 패널 안에서 수정·저장·취소·토큰·삭제를 한다.
  * "장비 등록"·"이 장비 등록"도 같은 패널이다(ListPanel.tsx — 1600px 이상 밀기, 패널 안 ‹ 뒤로). 읽기 관리자는 바꾸는 단추가 없다.
- * 바꾸는 요청은 server 리비전을 올리고, ingest 반영 여부는 System › Ingestion › Status의 "설정 리비전"에서 본다.
+ * 바꾸는 요청은 server 리비전을 올리고, ingest 반영 여부는 System › 수신 상태의 "설정 리비전"에서 본다.
  * 수신 상태는 5초, 미등록 출발지는 10초마다 다시 읽는다(ops-metrics.yaml 권고 주기와 같다).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';

@@ -1,5 +1,5 @@
 /**
- * 원본 보관 기간 목 (spec/openapi/system.yaml §7, 작업 FX11). 개발 콘솔의 Monitor › System 보관 기간 카드가 그릴 만큼만.
+ * 원본 보관 기간 목 (spec/openapi/system.yaml §7, 작업 FX11). 개발 콘솔의 Monitor › 시스템 상태 보관 기간 카드가 그릴 만큼만.
  *
  * 묶음·기본 일수는 schema/ddl/clickhouse/storage.properties와 같다. 데이터는 "45일 전부터 쌓였다"로 두고, 위협은 디스크 상한이 일찍 지워
  * 30일치만 남은 것으로 둔다 — 화면이 "실제 < 설정"을 그리는지 보려는 것이다. 바꾸기는 목 안에서만 기억한다(재기동하면 기본값).

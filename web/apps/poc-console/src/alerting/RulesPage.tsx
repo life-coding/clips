@@ -432,7 +432,7 @@ function RulePanel({
       </div>
       <p className="lp-actions">
         <a href={`#${PATHS.monitorAlerts}`}>알람 보기 — Monitor › 알람</a>
-        <a href={`#${PATHS.accessAudit}`}>바꾼 기록 — System › Audit</a>
+        <a href={`#${PATHS.accessAudit}`}>바꾼 기록 — System › 감사 기록</a>
       </p>
       {!canChange && <p className="acc-readonly">읽기 관리자 — 보기만. 켜기·끄기·고치기는 일반 관리자 이상이다.</p>}
     </Flyout>

@@ -317,7 +317,7 @@ export function RuleEditor({ initial, rule, types, devices, onDirty, onClose, on
                     {device.name}
                   </button>
                 ))}
-              {devices.length === 0 && <span className="ds-text-muted">등록 장비가 없다 — System › Devices에서 등록한다.</span>}
+              {devices.length === 0 && <span className="ds-text-muted">등록 장비가 없다 — System › 장비에서 등록한다.</span>}
             </div>
           )}
           {preview.kind === 'ok' && (
@@ -347,7 +347,7 @@ export function RuleEditor({ initial, rule, types, devices, onDirty, onClose, on
           {preview.kind === 'error' &&
             (down ? (
               <p className="acc-banner acc-banner--bad" role="alert">
-                forwarder가 응답하지 않아 미리 보기·테스트를 할 수 없다. 저장은 되지만 돌아올 때까지 보내지 않는다 → <a href="#/monitor/system">Monitor › System</a>
+                forwarder가 응답하지 않아 미리 보기·테스트를 할 수 없다. 저장은 되지만 돌아올 때까지 보내지 않는다 → <a href="#/monitor/system">Monitor › 시스템 상태</a>
               </p>
             ) : (
               <ProblemView error={preview.error} />

@@ -1,5 +1,5 @@
 /**
- * System › Access › Audit (`/system/access/audit`, J34, access-forwarding.md ⑤ §1.5). 세 계정 종류 모두 본다.
+ * System › 감사 기록 (`/system/access/audit`, J34, access-forwarding.md ⑤ §1.5). 세 계정 종류 모두 본다.
  *
  * 거르기 줄(기간 · 분류 칩 7개와 건수 · 사람 · 결과) + 표 + 옆 패널 전후(바뀐 칸 ●, 가린 칸은 이름만). 위 오른편에 무결성 검사·CSV.
  * 분류는 동작 목록(`actions`)으로 바꿔 server에 보낸다(audit.yaml). CSV·무결성 검사는 작업이라 끝날 때까지 상태를 읽는다(jobs.yaml).

@@ -1,5 +1,5 @@
 /**
- * J34 System › Forwarding(access-forwarding.md ⑥⑦). 네트워크에 붙지 않는다(AGENTS.md §6).
+ * J34 System › 로그 전송(access-forwarding.md ⑥⑦). 네트워크에 붙지 않는다(AGENTS.md §6).
  *
  * 고정하는 것: 목록·상태(끊김·보류 %·잃은 구간), 넓은 옆 패널 하나에서 만들기(템플릿 syslog TCP 514가 골라진 채 → 주소 → 장비 유형 → 미리 보기 자동 →
  * 테스트 → 저장, 화면 이동 0), 테스트 없이도 저장(AF-D5), forwarder 응답 없음, 읽기 관리자는 보기만, 범위 IR 조립.
@@ -91,7 +91,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('System › Forwarding — 목록·상태 (⑥)', () => {
+describe('System › 로그 전송 — 목록·상태 (⑥)', () => {
   it('숫자 띠와 규칙 표: 다시 연결 중·보류 %·잃은 구간이 보이고, 행을 누르면 옆 패널에 무슨 일·할 일', async () => {
     mockFetch((method, path) => common(method, path));
     render(<ForwardingPage />);

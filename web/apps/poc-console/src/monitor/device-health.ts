@@ -1,5 +1,5 @@
 /**
- * Monitor › Devices 한 표의 장비 상태(J43, MO-G1 — docs/spec/monitoring.md §4.1 상태 모델).
+ * Monitor › 장비 상태 한 표의 장비 상태(J43, MO-G1 — docs/spec/monitoring.md §4.1 상태 모델).
  *
  * 세 원천을 합친다. 셋 다 이미 있는 계약이다 — 새 계약을 만들지 않는다.
  *

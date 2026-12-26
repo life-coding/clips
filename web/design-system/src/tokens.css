@@ -1460,7 +1460,7 @@ a {
   border-color: var(--border-strong);
 }
 
-/* 눌리는 단계(J10 Ingestion › Status): 단추 기본 모양을 걷고 칸 모양을 그대로 쓴다. */
+/* 눌리는 단계(J10 수신 상태): 단추 기본 모양을 걷고 칸 모양을 그대로 쓴다. */
 .ds-flow__stage--button {
   font: inherit;
   color: inherit;

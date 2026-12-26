@@ -339,7 +339,7 @@
       "default_enabled": true
     },
     "sys.forwarder_down": {
-      "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). forwarder 프로세스 지표가 30초 안 옴(Monitor › System 프로세스 알람과 같은 경로). sys.process_down(연속 2회 실패, 심각)과 판정이 다르다 — 그 룰이 forwarder도 덮는지는 server 구현(T8)이 정한다(A24 남은 문제).",
+      "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). forwarder 프로세스 지표가 30초 안 옴(Monitor › 시스템 상태 프로세스 알람과 같은 경로). sys.process_down(연속 2회 실패, 심각)과 판정이 다르다 — 그 룰이 forwarder도 덮는지는 server 구현(T8)이 정한다(A24 남은 문제).",
       "version": "v0",
       "id": "sys.forwarder_down",
       "rule_version": 1,
@@ -493,7 +493,7 @@
       "spec_ref": "ST-G3",
       "kind": "health",
       "title": "보관 기간보다 일찍 지움",
-      "help": "디스크가 상한에 닿아 보관 기간이 지나지 않은 날의 로그를 지웠다. 실제 보관 일수는 Monitor › System의 보관 기간 카드에서 본다. 디스크를 늘리거나 보관 기간을 줄인다",
+      "help": "디스크가 상한에 닿아 보관 기간이 지나지 않은 날의 로그를 지웠다. 실제 보관 일수는 Monitor › 시스템 상태의 보관 기간 카드에서 본다. 디스크를 늘리거나 보관 기간을 줄인다",
       "applies_to": "*",
       "scope": "process",
       "health": {

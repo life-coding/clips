@@ -88,9 +88,9 @@ describe('로그인 문 — 개발 중에는 입력 없이 바로 들어간다 (
     mockFetch((url, init) => (key(url, init) === 'GET /api/v1/session' ? { status: 200, body: session('superadmin') } : background(url, init)));
     globalThis.location.hash = '#/system/access/audit';
     render(<App authBypass={false} />);
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Audit'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('감사 기록'));
     expect(screen.queryByRole('form', { name: '로그인' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Users' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '사용자' })).toBeTruthy();
     expect(screen.getByRole('link', { name: '보안 정책' })).toBeTruthy();
     // 내 계정 메뉴(AF-D10): 이름 · 계정 종류.
     expect(screen.getByRole('button', { name: '내 계정: admin · 최상위 관리자' })).toBeTruthy();
@@ -202,12 +202,12 @@ describe('로그인 문 — 개발 중에는 입력 없이 바로 들어간다 (
       globalThis.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     const dialog = await screen.findByRole('dialog', { name: '로그인이 끝났다' });
-    // 뒤 화면(Forwarding)은 그대로다.
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Forwarding');
+    // 뒤 화면(로그 전송)은 그대로다.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('로그 전송');
     fireEvent.change(within(dialog).getByLabelText('비밀번호'), { target: { value: `t-${Date.now()}` } });
     fireEvent.click(within(dialog).getByRole('button', { name: '다시 로그인' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '로그인이 끝났다' })).toBeNull());
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Forwarding');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('로그 전송');
   });
 });
 
@@ -218,7 +218,7 @@ describe('System › Access — 권한별 메뉴·화면 (§1.2)', () => {
     render(<App authBypass={false} />);
     expect(await screen.findByRole('status', { name: '권한 없음' })).toBeTruthy();
     expect(screen.getByText(/계정 관리: 최상위 관리자만 한다/)).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '사용자' })).toBeNull();
   });
 
   it('최상위 관리자는 Users 목록을 보고, 계정 추가 패널에서 임시 비밀번호를 한 번 받는다', async () => {
@@ -259,7 +259,7 @@ describe('System › Access — 권한별 메뉴·화면 (§1.2)', () => {
   });
 });
 
-describe('System › Access › Audit (⑤)', () => {
+describe('System › 감사 기록 (⑤)', () => {
   const EVENT = {
     id: 'ae-1', seq: 88007, occurred_at: new Date(Date.now() - 3_600_000).toISOString(), action: 'platform:security:write', outcome: 'success',
     actor: { type: 'user', id: 'u-100', source_ip: '10.20.0.15', auth_method: 'session' }, scope: { tenant_id: 0 },

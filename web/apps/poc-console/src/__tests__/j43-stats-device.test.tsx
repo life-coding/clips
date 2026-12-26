@@ -1,5 +1,5 @@
 /**
- * J43: 통계 빌더(필드 고르기 → IR, 지난 기간 대비, 값 → 검색)와 Monitor › Devices 한 표(수신 + 장비 상태 로그 + 열린 알람) + 장비 옆 패널.
+ * J43: 통계 빌더(필드 고르기 → IR, 지난 기간 대비, 값 → 검색)와 Monitor › 장비 상태 한 표(수신 + 장비 상태 로그 + 열린 알람) + 장비 옆 패널.
  * fetch는 대역이다(AGENTS.md §6). 대역은 경로·본문으로 답을 고른다 — 모르는 요청은 실패로 드러낸다.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -205,7 +205,7 @@ describe('Analysis › 통계 빌더 화면', () => {
   });
 });
 
-// ------------------------------------------------------------------ Monitor › Devices
+// ------------------------------------------------------------------ Monitor › 장비 상태
 
 function alert(id: string, partial: Partial<Alert> = {}): Alert {
   return {
@@ -285,7 +285,7 @@ describe('장비 상태 판정(device-health.ts)', () => {
     expect(deviceFromHash('#/monitor/devices')).toBeNull();
   });
 
-  it('통합 모니터링의 장비 행 → Monitor › Devices의 그 장비 옆 패널(MO-K3), 알람 목록 인자는 scope_type·scope_id', () => {
+  it('통합 모니터링의 장비 행 → Monitor › 장비 상태의 그 장비 옆 패널(MO-K3), 알람 목록 인자는 scope_type·scope_id', () => {
     const drilldown = { default: 'open', actions: [{ kind: 'open', label: '장비' }], target: { screen: 'monitor.devices' }, pass: [], filter: null, time: 'board' } as never;
     const context = { board: { params: [] }, state: { range: { kind: 'relative', text: '1h' }, device: null, params: {} }, range: { fromMs: 0, toMs: 1 }, conditions: { device: null, params: new Map() } } as never;
     expect(drillAction(drilldown, { device_id: 6, name: 'dc-ddos-01' }, context)).toEqual({ kind: 'href', href: '#/monitor/devices?device=6' });
@@ -294,7 +294,7 @@ describe('장비 상태 판정(device-health.ts)', () => {
   });
 });
 
-describe('Monitor › Devices 한 표 + 옆 패널', () => {
+describe('Monitor › 장비 상태 한 표 + 옆 패널', () => {
   function answer(call: Call): unknown {
     const path = call.url.pathname;
     if (path === '/api/v1/devices/status') return DEVICE_STATUS;

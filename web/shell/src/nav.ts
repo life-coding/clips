@@ -7,7 +7,8 @@
  * - 화면이 아직 없는 항목은 `enabled: false`로 자리만 둔다. 숨겨지고, 그 경로로 와도 기본 화면으로 돌린다.
  * - 바깥 도구(loggen 화면)는 `externalUrl`을 가진 항목이다. 해시 경로가 아니라 새 탭으로 열린다.
  *
- * 메뉴 글자는 영문이다(사용자 결정 2026-12-06). 화면 안 글자는 한국어다.
+ * 메뉴 글자: **대메뉴는 영문, 하위 화면과 묶음 제목은 한국어**다(사용자 결정 2026-12-27 — 영문·한글이 섞여 있던 것을 하나로.
+ * 2026-12-06의 "메뉴 글자는 영문"을 대메뉴에만 남긴다). 화면 안 글자는 한국어다.
  *
  * 단계 2에서는 capability·권한으로 걸러진다 (target-architecture.md §3.2). PoC는 권한 검사가 없다 —
  * **권한은 서버에서 한다** (docs/coding-rules.md §3.3).
@@ -70,7 +71,7 @@ export const PATHS = {
   logTypes: '/system/ingestion/log-types',
   ingestionStatus: '/system/ingestion/status',
   devices: '/system/devices',
-  /** System › Forwarding(J34) — 전송 규칙 목록. `?new=1`이면 새 전송 패널, `?peek=rule:<id>`면 그 규칙의 옆 패널. */
+  /** System › 로그 전송(J34) — 전송 규칙 목록. `?new=1`이면 새 전송 패널, `?peek=rule:<id>`면 그 규칙의 옆 패널. */
   forwarding: '/system/forwarding',
   /**
    * System › Alerting(J41) — 알람 룰·통지 채널·유지보수 창. 설정이라 System에 둔다(alerting.md §4.10 "System > 알람 룰·알림").
@@ -83,7 +84,7 @@ export const PATHS = {
   accessUsers: '/system/access/users',
   accessSecurity: '/system/access/security',
   accessAudit: '/system/access/audit',
-  /** System › Backup(OP2) — 설정 백업 목록·만들기·올리기·받기·복원. 최상위 관리자만 메뉴에 있다(system.yaml §6). `?backup=<id>`면 그 백업의 옆 패널. */
+  /** System › 설정 백업(OP2) — 설정 백업 목록·만들기·올리기·받기·복원. 최상위 관리자만 메뉴에 있다(system.yaml §6). `?backup=<id>`면 그 백업의 옆 패널. */
   systemBackup: '/system/backup',
 } as const;
 
@@ -107,6 +108,12 @@ export function contentBoardId(path: string): string | null {
   return id.length <= 128 && CONTENT_ID.test(id) ? id : null;
 }
 
+/** System의 묶음 제목. 화면 코드·테스트가 글자를 흩어 쓰지 않게 한 곳에 둔다. */
+export const GROUP_PIPELINE = '수신·전송';
+export const GROUP_ALERTING = '알람';
+export const GROUP_ACCESS = '계정·감사';
+export const GROUP_OPERATIONS = '운영';
+
 /** 메뉴를 만들 때 바깥에서 받는 값. 빌드 설정에 따라 달라지는 항목만 둔다. */
 export interface NavOptions {
   /**
@@ -126,7 +133,7 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
   const tools: readonly NavScreen[] =
     loggenUrl === null
       ? []
-      : [{ path: '/system/tools/log-generator', label: 'Log generator', icon: 'wrench', group: 'Tools', externalUrl: loggenUrl }];
+      : [{ path: '/system/tools/log-generator', label: '로그 생성기', icon: 'wrench', group: GROUP_OPERATIONS, externalUrl: loggenUrl }];
   return [
     {
       id: 'dashboard',
@@ -147,7 +154,7 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
       // 조사는 장비 유형이 아니라 조사 대상(IP·존·공격명·공격·장비) 중심이다(SC2-D18). 콘텐츠 화면(DDoS 공격 이력 등)이 그 사이에 섞인다.
       screens: [
         { path: PATHS.investigate, label: '조사', icon: 'eye' },
-        { path: PATHS.stats, label: 'Statistics', icon: 'chart-column' },
+        { path: PATHS.stats, label: '통계', icon: 'chart-column' },
       ],
     },
     {
@@ -160,8 +167,9 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
         { path: PATHS.monitorSecurity, label: '보안 관제', icon: 'activity' },
         // 알람 목록·처리(J31, core-flow CF-D1). 관제 요원이 띄워 두는 Monitor 묶음에 있다.
         { path: PATHS.monitorAlerts, label: '알람', icon: 'bell' },
-        { path: PATHS.monitorDevices, label: 'Devices', icon: 'shield' },
-        { path: PATHS.monitorSystem, label: 'System', icon: 'heart-pulse' },
+        // 설정 쪽 "장비"(System › 수신·전송)와 이름이 겹치지 않게 "상태"를 붙인다 — 여기는 지켜보는 화면이다.
+        { path: PATHS.monitorDevices, label: '장비 상태', icon: 'shield' },
+        { path: PATHS.monitorSystem, label: '시스템 상태', icon: 'heart-pulse' },
       ],
     },
     {
@@ -170,7 +178,7 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
       icon: 'file-text',
       // 보고서 보기 + 받기(머리), 예약, 이력(J40, report.md §4.9).
       screens: [
-        { path: PATHS.report, label: 'Reports', icon: 'file-text' },
+        { path: PATHS.report, label: '보고서', icon: 'file-text' },
         { path: PATHS.reportSchedules, label: '예약', icon: 'calendar' },
         { path: PATHS.reportHistory, label: '이력', icon: 'clock' },
       ],
@@ -180,21 +188,24 @@ export function buildNavSections({ loggenUrl, accountAdmin = true }: NavOptions)
       label: 'System',
       icon: 'settings',
       screens: [
-        { path: PATHS.listeners, label: 'Listeners', icon: 'radio', group: 'Ingestion' },
-        { path: PATHS.logTypes, label: 'Log types', icon: 'list-plus', group: 'Ingestion' },
-        { path: PATHS.ingestionStatus, label: 'Status', icon: 'gauge', group: 'Ingestion' },
-        { path: PATHS.devices, label: 'Devices', icon: 'hard-drive' },
-        // 로그 전송·계정·감사(J34, access-forwarding.md §4). Access는 Ingestion처럼 묶음 제목이다(AF-D1).
-        { path: PATHS.forwarding, label: 'Forwarding', icon: 'send' },
+        // 묶음 밖 화면을 두지 않는다 — 묶음마다 소제목 아래 한 덩어리로 보이게(사용자 피드백 2026-12-27).
+        // 수신·전송: 로그가 들어와서 나가기까지의 설정. 순서는 처음 붙일 때의 순서다(장비 → 리스너 → 로그 유형 → 확인 → 전송).
+        { path: PATHS.devices, label: '장비', icon: 'hard-drive', group: GROUP_PIPELINE },
+        { path: PATHS.listeners, label: '리스너', icon: 'radio', group: GROUP_PIPELINE },
+        { path: PATHS.logTypes, label: '로그 유형', icon: 'list-plus', group: GROUP_PIPELINE },
+        { path: PATHS.ingestionStatus, label: '수신 상태', icon: 'gauge', group: GROUP_PIPELINE },
+        // 로그 전송(J34, access-forwarding.md §4).
+        { path: PATHS.forwarding, label: '로그 전송', icon: 'send', group: GROUP_PIPELINE },
         // 알람 설정(J41). 알람을 지켜보는 화면(Monitor › 알람)과 나눈다 — Monitor는 지켜보기, System은 설정(navigation.md §1).
-        { path: PATHS.alertRules, label: '알람 룰', icon: 'bell', group: 'Alerting' },
-        { path: PATHS.alertChannels, label: '알림 채널', icon: 'send', group: 'Alerting' },
-        { path: PATHS.alertMaintenance, label: '유지보수', icon: 'wrench', group: 'Alerting' },
-        { path: PATHS.accessUsers, label: 'Users', icon: 'user', group: 'Access', enabled: accountAdmin },
-        { path: PATHS.accessSecurity, label: '보안 정책', icon: 'shield', group: 'Access', enabled: accountAdmin },
-        { path: PATHS.accessAudit, label: 'Audit', icon: 'file-text', group: 'Access' },
+        { path: PATHS.alertRules, label: '알람 룰', icon: 'bell', group: GROUP_ALERTING },
+        { path: PATHS.alertChannels, label: '알림 채널', icon: 'send', group: GROUP_ALERTING },
+        { path: PATHS.alertMaintenance, label: '유지보수', icon: 'wrench', group: GROUP_ALERTING },
+        // 계정·감사(J34, AF-D1). 사용자·보안 정책은 최상위 관리자만 메뉴에 있다.
+        { path: PATHS.accessUsers, label: '사용자', icon: 'user', group: GROUP_ACCESS, enabled: accountAdmin },
+        { path: PATHS.accessSecurity, label: '보안 정책', icon: 'shield', group: GROUP_ACCESS, enabled: accountAdmin },
+        { path: PATHS.accessAudit, label: '감사 기록', icon: 'file-text', group: GROUP_ACCESS },
         // 설정 백업·복원(OP2, operations.md S3). 모든 계정 해시·비밀 값이 든 파일이라 최상위 관리자만(system.yaml §6).
-        { path: PATHS.systemBackup, label: 'Backup', icon: 'database', enabled: accountAdmin },
+        { path: PATHS.systemBackup, label: '설정 백업', icon: 'database', group: GROUP_OPERATIONS, enabled: accountAdmin },
         ...tools,
       ],
     },
@@ -211,8 +222,8 @@ export const DEFAULT_PATH: string = PATHS.dashboard;
 
 /**
  * 옛 경로 → 새 경로 (J10). 북마크·공유 링크가 깨지지 않게 돌린다. 단계 2에서 옛 경로를 쓰는 곳이 없어지면 지운다.
- * `/monitor`(옛 모니터링)의 핵심은 파이프라인이라 그것이 모인 Ingestion › Status로 보낸다. `/system/health`는 J10 PR 중에
- * 잠깐 있던 경로다(Monitor › System으로 옮겼다).
+ * `/monitor`(옛 모니터링)의 핵심은 파이프라인이라 그것이 모인 수신 상태로 보낸다. `/system/health`는 J10 PR 중에
+ * 잠깐 있던 경로다(Monitor › 시스템 상태으로 옮겼다).
  */
 export const LEGACY_REDIRECTS: Readonly<Record<string, string>> = {
   '/monitor': PATHS.ingestionStatus,

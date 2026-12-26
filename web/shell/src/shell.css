@@ -519,24 +519,47 @@
   margin: 0;
 }
 
-/* 대메뉴 안의 묶음 제목(System › Ingestion). 누를 수 없는 작은 제목이다 — 작은 글자·넓은 자간으로 화면 링크와 갈린다. */
+/* --- 묶음이 있는 대메뉴(System) ---
+   묶음마다 소제목 + 그 묶음만의 세로줄. 소제목은 대메뉴 글자와 같은 자리에서 시작하고, 화면은 한 칸 들여 세로줄에 매단다.
+   대메뉴 아이콘에서 내려오는 한 줄짜리 세로줄은 쓰지 않는다 — 줄이 묶음마다 끊겨야 덩어리로 보인다. */
+.shell__lnblist > li > .shell__lnbsub.shell__lnbsub--grouped,
+.shell__lnblist > li > div > .shell__lnbsub.shell__lnbsub--grouped {
+  margin-left: calc(var(--space-3) + var(--nav-icon-size) + var(--space-3));
+  padding-left: 0;
+  border-left: 0;
+  gap: var(--space-1);
+}
+
+/* 소제목: 누를 수 없다. 화면 링크보다 작지만 굵고 진하게 — 제목으로 읽히게. */
 .shell__lnbgrouplabel {
   display: block;
-  padding: var(--space-3) var(--space-3) 2px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  padding: 6px 0 3px;
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
 }
 
-.shell__lnbsub > .shell__lnbgroup:first-child > .shell__lnbgrouplabel {
-  padding-top: var(--space-1);
+/* 묶음의 화면들: 소제목 아래 그 묶음만의 세로줄. */
+.shell__lnbsub--group {
+  margin: 0 0 0 2px;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border-strong);
+  gap: 1px;
 }
 
-/* 묶음 안팎의 화면은 같은 깊이다. 묶음 바로 뒤의 묶음 밖 화면만 조금 띄워 앞 묶음과 가른다. */
-.shell__lnbaftergroup {
-  margin-top: var(--space-2);
+.shell__lnbsub--group .shell__lnbitem--sub {
+  padding: 0 var(--space-2);
+}
+
+/* 묶음 안에서는 목록 여백이 4px다 — "지금 화면" 표시를 그 세로줄 위에 얹는다. */
+.shell__lnbsub--group .shell__lnbitem--sub[aria-current='page']::before {
+  left: calc(-1 * var(--space-1) - 2px);
+}
+
+/* 묶음이 있는 대메뉴에 묶음 밖 화면이 섞이면(콘텐츠 화면 등) 묶음의 화면과 같은 자리에 둔다. */
+.shell__lnbloose .shell__lnbitem--sub {
+  margin-left: calc(2px + 1px + var(--space-1));
+  padding: 0 var(--space-2);
 }
 
 /* 바깥 도구(새 탭) 표시. 글자 끝에 작게 둔다. */
@@ -674,6 +697,12 @@
 
 .shell__lnbflyout .shell__lnbitem--sub[aria-current='page']::before {
   display: none;
+}
+
+.shell__lnblist > li > .shell__lnbflyout > .shell__lnbsub.shell__lnbsub--grouped {
+  margin-left: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
 }
 
 /* 레일에서는 대메뉴 아이콘만 보인다. 하위 화면은 마우스를 올리거나 포커스를 두면 오른쪽에 뜬다(shell__lnbflyout). */

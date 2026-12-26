@@ -10,7 +10,7 @@
 
 ## 1. 메뉴 트리
 
-대메뉴 6개(영문 표기). 상단 전역 바(GNB) = 대메뉴, 좌측 메뉴(LNB) = 지금 대메뉴의 화면. 묶음(Ingestion·Tools)은 좌측 메뉴의 작은 제목이다.
+대메뉴 6개(영문 표기). **하위 화면과 묶음 제목은 한국어다**(사용자 결정 2026-12-27 — 영문·한글이 섞여 있던 것을 맞췄다. 경로는 그대로다). 상단 전역 바(GNB) = 대메뉴, 좌측 메뉴(LNB) = 지금 대메뉴의 화면. 묶음(Ingestion·Tools)은 좌측 메뉴의 작은 제목이다.
 
 ```
 Dashboard
@@ -20,22 +20,28 @@ Search
 Analysis
 ├─ 조사                        #/analysis/investigate?entity=ip|zone|signature|attack|device&v=…   개체 중심 조사 — SC2-D18
 ├─ DDoS 공격 이력              #/board/analysis.ddos_history  (콘텐츠 화면, SC-D7)
-└─ Statistics                  #/analysis/stats              통계 빌더·지난 기간 대비 (엔진 비교는 `VITE_ENGINE_TOOLS=1`일 때만 — SS-D24)
+└─ 통계                        #/analysis/stats              통계 빌더·지난 기간 대비 (엔진 비교는 `VITE_ENGINE_TOOLS=1`일 때만 — SS-D24)
 Monitor
 ├─ 보안 관제                   #/monitor/security?tab=overview|firewall|ips|ddos|…   화면 하나 + 탭(첫 탭 통합) — SC2-D15·D16
 ├─ 알람                        #/monitor/alerts              알람 목록 + 옆 패널(침해 확인 흐름) — CF-D1, J31. 전역 종도 이 화면으로
-├─ Devices                     #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나, 장비 단위 — J11)
-└─ System                      #/monitor/system              어플라이언스 상태(프로세스·CPU·메모리·디스크·DB) + 파이프라인 요약
+├─ 장비 상태                   #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나, 장비 단위 — J11)
+└─ 시스템 상태                 #/monitor/system              어플라이언스 상태(프로세스·CPU·메모리·디스크·DB) + 파이프라인 요약
 Report
-└─ Reports                     #/report                      보안 요약·방화벽·IPS·DDoS 보고서(기간 고르기) · 이력(`#/report/history`) · 예약 · PDF·Excel 받기
-System
-├─ Ingestion
-│  ├─ Listeners                #/system/ingestion/listeners  리스너 관리 + 테스트 로그 보내기
-│  ├─ Log types                #/system/ingestion/log-types  로그 유형 등록 (J5)
-│  └─ Status                   #/system/ingestion/status     수신 → 파싱 → Journal → 저장 전 구간
-├─ Devices                     #/system/devices              관리 장비 등록 (장비 대장 API, J11 — §3)
-└─ Tools                       (조건부)
-   └─ Log generator            새 탭: loggen serve           부하 생성 (B3 단독 도구)
+└─ 보고서 · 예약 · 이력        #/report                      보안 요약·방화벽·IPS·DDoS 보고서(기간 고르기) · 이력(`#/report/history`) · 예약 · PDF·Excel 받기
+System                                                       묶음 넷(소제목). 묶음 밖 화면은 없다 — 2026-12-27
+├─ 수신·전송                                                 로그가 들어와서 나가기까지. 순서 = 처음 붙일 때의 순서
+│  ├─ 장비                     #/system/devices              관리 장비 등록 (장비 대장 API, J11 — §3). System의 첫 화면
+│  ├─ 리스너                   #/system/ingestion/listeners  리스너 관리 + 테스트 로그 보내기
+│  ├─ 로그 유형                #/system/ingestion/log-types  로그 유형 등록 (J5)
+│  ├─ 수신 상태                #/system/ingestion/status     수신 → 파싱 → Journal → 저장 전 구간
+│  └─ 로그 전송                #/system/forwarding           전송 규칙 (J34)
+├─ 알람
+│  └─ 알람 룰 · 알림 채널 · 유지보수   #/system/alerting/rules|channels|maintenance   (J41)
+├─ 계정·감사
+│  └─ 사용자 · 보안 정책 · 감사 기록   #/system/access/users|security|audit           (J34. 사용자·보안 정책은 최상위 관리자만)
+└─ 운영
+   ├─ 설정 백업                #/system/backup               (OP2, 최상위 관리자만)
+   └─ 로그 생성기              새 탭: loggen serve           부하 생성 (B3 단독 도구, 조건부)
 ```
 
 **보안 화면 정보 구조 (2026-12-09, 사용자 결정 — [security-content-v2.md](../spec/security-content-v2.md) SC2-D15~D21, 화면 규칙 [security-boards-design.md](security-boards-design.md) §1~§2)**
@@ -95,8 +101,9 @@ System
 - GNB: 제품 표지(J12 BrandMark — 메인 파란색 둥근 정사각형 위 흰 "T", 직접 그린 모양, 파비콘과 같다) + 제품명(한 곳에만) · 전역 도구 아이콘. 대메뉴 탭은 없다(메뉴 이동은 좌측 메뉴).
 - 네비게이션 막대: ≡(좌측 메뉴 접기·펼치기, 상태 기억) · 알약 경로(마지막이 화면 이름) · 화면 도구 · 기간 알약.
 - 좌측 메뉴: 네비게이션 막대 아래에서 시작. 대메뉴 6개 + 지금 대메뉴의 하위 메뉴(묶음 제목 + 항목), 일하는 메뉴와 System 사이 구분선, 접으면 아이콘 레일.
-  - **아이콘은 대메뉴에만**(사용자 결정 2026-12-27: 줄마다 아이콘이 있어 메뉴가 잘 안 보였다). 하위 화면은 글자만, 대메뉴 아이콘 아래로 내려오는 가는 세로줄에 매단다. 묶음 제목은 작은 글자이고, 묶음 안팎의 화면은 같은 깊이다.
-  - **대메뉴는 펼치고 접는다.** 글자를 누르면 그 대메뉴의 첫 화면으로 가고, 오른쪽 ⌄ 단추는 이동 없이 펼침만 바꾼다. 기본은 "지금 대메뉴만 펼침", ⌄로 고른 상태는 기억한다. 접어 둔 대메뉴로 들어가면 다시 펼친다.
+  - **아이콘은 대메뉴에만**(사용자 결정 2026-12-27: 줄마다 아이콘이 있어 메뉴가 잘 안 보였다). 하위 화면은 글자만, 대메뉴 아이콘 아래로 내려오는 가는 세로줄에 매단다.
+  - **묶음이 있는 대메뉴(System)**: 묶음마다 굵은 소제목 + 그 묶음만의 세로줄(줄이 묶음마다 끊긴다). 화면은 소제목보다 한 칸 들어간다. 묶음 밖 화면을 두지 않는다.
+  - **대메뉴는 펼치고 접는다. 한 번에 하나만 펼친다.** 글자를 누르면 그 대메뉴의 첫 화면으로 가고, 오른쪽 ⌄ 단추는 이동 없이 펼침만 바꾼다. 기본은 "지금 대메뉴만 펼침"이고, 다른 대메뉴를 펼치면 나머지는 접힌다. 다른 대메뉴로 들어가면 그 대메뉴만 펼친다. 펼침은 저장하지 않는다.
   - **레일**(≡ 또는 좁은 화면)에서는 대메뉴 아이콘만 보이고, 2단계가 있는 대메뉴에 마우스·포커스를 두면 하위 화면 목록이 옆에 뜬다.
 - 고른 화면은 메인 색 옅은 바탕 + 강조 글자 + 왼쪽 3px 막대, 고른 대메뉴는 강조 글자만(J10 마지막 수정). 주 단추는 메인 색 채움.
 - 본문 글자는 토큰으로 키웠다(본문·표 14px, 패널 제목 16px, 표 행 약 37px, 입력·단추 34px). 값과 대비는 [J10](../plan/tasks/J10.md) "셸 스타일 3차".

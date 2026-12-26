@@ -295,7 +295,7 @@ describe('드릴다운 (README §4.4)', () => {
     expect(parsed?.timeRange.to).toBe(new Date(10 * H + 60_000).toISOString());
   });
 
-  it('로그 상세·Monitor › Devices', () => {
+  it('로그 상세·Monitor › 장비 상태', () => {
     const row = { event_time: '2026-12-01T00:00:00Z' };
     expect(drillAction({ target: { screen: 'log_detail' }, pass: [], filter: null, time: 'board' }, row, context)).toEqual({ kind: 'log', row });
     expect(drillAction({ target: { screen: 'monitor.devices' }, pass: [], filter: null, time: 'board' }, row, context)).toEqual({
@@ -337,7 +337,7 @@ describe('메뉴 섞기 (README §4.6)', () => {
   it('J16: Monitor = 보안 관제 · 알람(J31) · Devices · System — 유형 화면은 메뉴가 아니라 탭이다. 탭이 될 화면이 모두 꺼졌을 때만 흐리게', () => {
     const merged = mergeContentMenu(NAV_SECTIONS, boards);
     const monitor = merged.find((section) => section.id === 'monitor');
-    expect(monitor?.screens.map((screen) => screen.label)).toEqual(['보안 관제', '알람', 'Devices', 'System']);
+    expect(monitor?.screens.map((screen) => screen.label)).toEqual(['보안 관제', '알람', '장비 상태', '시스템 상태']);
     expect(monitor?.screens[0]?.path).toBe(PATHS.monitorSecurity);
     expect(monitor?.screens[0]?.dimmed).toBeUndefined();
     const allOff = boards.map((board) => (board.menu?.section === 'monitor' ? { ...board, enabled: false } : board));
@@ -349,12 +349,12 @@ describe('메뉴 섞기 (README §4.6)', () => {
     expect(mergeContentMenu(NAV_SECTIONS, tabs).find((section) => section.id === 'monitor')?.screens[0]?.dimmed).toBe(true);
   });
 
-  it('J16: Analysis = 조사 · 콘텐츠 화면 · Statistics, 개체 전체 화면(v1 대상 조사)은 조사가 그리므로 뺀다', () => {
+  it('J16: Analysis = 조사 · 콘텐츠 화면 · 통계, 개체 전체 화면(v1 대상 조사)은 조사가 그리므로 뺀다', () => {
     const merged = mergeContentMenu(NAV_SECTIONS, [...boards, summary('analysis.ddos_history', { section: 'analysis', order: 20, label: 'DDoS 공격 이력' })]);
-    expect(merged.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['조사', '대상 조사', 'DDoS 공격 이력', 'Statistics']);
+    expect(merged.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['조사', '대상 조사', 'DDoS 공격 이력', '통계']);
     const entities = [{ kind: 'ip', title: 'IP', type: 'ip' as const, fields: ['src_ip'], drawer: 'entity.ip', page: 'analysis.target', order: 10 }];
     const withEntities = mergeContentMenu(NAV_SECTIONS, boards, entities);
-    expect(withEntities.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['조사', 'Statistics']);
+    expect(withEntities.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['조사', '통계']);
   });
 
   it('J16: Dashboard는 내장 Overview(#/dashboard) 하나 — 그 화면이 콘텐츠를 그린다. 메뉴 없는 화면은 메뉴에 없다', () => {

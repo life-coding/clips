@@ -118,7 +118,7 @@
   padding: 0 6px;
 }
 
-/* Monitor › System의 파이프라인 요약 카드(J10): 카드 본문 전체가 Ingestion › Status로 가는 링크다. */
+/* Monitor › 시스템 상태의 파이프라인 요약 카드(J10): 카드 본문 전체가 수신 상태로 가는 링크다. */
 .mon-summary-link {
   display: flex;
   flex-direction: column;
@@ -162,7 +162,7 @@
   font-size: var(--font-size-sm);
 }
 
-/* ---- J43 장비 상세 옆 패널(Monitor › Devices). 칸마다 작은 제목 + 내용, 촘촘하게. ---- */
+/* ---- J43 장비 상세 옆 패널(Monitor › 장비 상태). 칸마다 작은 제목 + 내용, 촘촘하게. ---- */
 
 .mon-dp__title {
   display: inline-flex;

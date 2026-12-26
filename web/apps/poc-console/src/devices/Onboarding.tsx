@@ -80,7 +80,7 @@ export function LogCheck({ device, receiving, apply, listeners }: LogCheckProps)
           {showTargets ? (
             <span className="devices-targets">
               {open === null && <span className="ds-text-muted">리스너 목록을 읽는 중</span>}
-              {open !== null && open.length === 0 && <span className="ds-text-critical">열린 리스너가 없다 — System › Ingestion › Listeners에서 연다</span>}
+              {open !== null && open.length === 0 && <span className="ds-text-critical">열린 리스너가 없다 — System › 리스너에서 연다</span>}
               {open?.map((listener) => (
                 <code key={listener.id} className="devices-target">
                   {listenerTarget(listener, host)}

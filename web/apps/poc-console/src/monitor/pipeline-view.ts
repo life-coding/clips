@@ -1,5 +1,5 @@
 /**
- * System › Ingestion › Status의 순수 계산 (J10): 어느 단계의 상세를 보일지, 유실 합계.
+ * System › 수신 상태의 순수 계산 (J10): 어느 단계의 상세를 보일지, 유실 합계.
  * 테스트: __tests__/menu-ia.test.tsx.
  */
 import { STAGE_ORDER, isCollecting, sameProcess, type PipelineSnapshot, type StageName } from '@web/api-client';

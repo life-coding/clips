@@ -498,8 +498,8 @@ function EvidenceRows({ detail, limit, onAll }: { readonly detail: AlertDetail; 
       <div className="al-sect" id="evidence">
         <h3>근거 로그</h3>
         <p className="al-small al-sec">
-          장애 알람은 로그 조건이 없다(AlertEvidence). {detail.scope_type === 'device' ? '장비 상태는 Monitor › Devices에서 본다.' : '상태는 Monitor › System에서 본다.'}{' '}
-          <a href={detail.scope_type === 'device' ? '#/monitor/devices' : '#/monitor/system'}>{detail.scope_type === 'device' ? 'Monitor › Devices ↗' : 'Monitor › System ↗'}</a>
+          장애 알람은 로그 조건이 없다(AlertEvidence). {detail.scope_type === 'device' ? '장비 상태는 Monitor › 장비 상태에서 본다.' : '상태는 Monitor › 시스템 상태에서 본다.'}{' '}
+          <a href={detail.scope_type === 'device' ? '#/monitor/devices' : '#/monitor/system'}>{detail.scope_type === 'device' ? 'Monitor › 장비 상태 ↗' : 'Monitor › 시스템 상태 ↗'}</a>
         </p>
       </div>
     );

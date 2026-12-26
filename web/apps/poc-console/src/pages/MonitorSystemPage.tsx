@@ -1,8 +1,8 @@
 /**
- * Monitor › System (`/monitor/system`, J10) — **어플라이언스 자체 상태만.**
+ * Monitor › 시스템 상태 (`/monitor/system`, J10) — **어플라이언스 자체 상태만.**
  *
  * 사용자 결정(2026-12-06): Monitor는 계속 지켜보는 화면, System은 설정이다. 그래서 옛 Health를 Monitor 아래로 옮기고
- * 수신 파이프라인 상세는 System › Ingestion › Status 한 곳에 모았다(파이프라인을 두 화면으로 끊지 않는다).
+ * 수신 파이프라인 상세는 System › 수신 상태 한 곳에 모았다(파이프라인을 두 화면으로 끊지 않는다).
  * 이 화면에는 파이프라인 요약 카드 하나만 두고 누르면 Status로 간다.
  *
  * 위에서 아래로: KPI(프로세스 생존·CPU·메모리·디스크·디스크 여유 예상·시스템 이상 신호) → 운영 정보(판·프로파일·Journal 모드·
@@ -160,7 +160,7 @@ function KpiStrip({ snapshot, signals }: { readonly snapshot: PipelineSnapshot |
   );
 }
 
-/** 수신 파이프라인 요약 카드 하나. 상세는 System › Ingestion › Status 한 곳에만 둔다 — 카드 전체가 그리로 가는 링크다. */
+/** 수신 파이프라인 요약 카드 하나. 상세는 System › 수신 상태 한 곳에만 둔다 — 카드 전체가 그리로 가는 링크다. */
 function PipelineSummary({ snapshot, signals }: { readonly snapshot: PipelineSnapshot | null; readonly signals: readonly Signal[] }) {
   const eps = (name: 'recv' | 'store_insert') => snapshot?.stages?.find((entry) => entry.stage === name)?.eps;
   const lag = snapshot?.consumers?.find((consumer) => consumer.consumer === 'store')?.lag_records;
@@ -172,7 +172,7 @@ function PipelineSummary({ snapshot, signals }: { readonly snapshot: PipelineSna
       title="수신 파이프라인"
       actions={<StatusBadge tone={worst?.tone ?? 'good'} label={worst === undefined ? '정상' : `${signals.length}건`} title={worst?.title} />}
     >
-      <a className="mon-summary-link" href={`#${PATHS.ingestionStatus}`} aria-label="수신 파이프라인 상세: Ingestion › Status에서 보기">
+      <a className="mon-summary-link" href={`#${PATHS.ingestionStatus}`} aria-label="수신 파이프라인 상세: 수신 상태에서 보기">
         <MetricList
           items={[
             { label: '수신 EPS', value: known(formatNumber(eps('recv'))) },

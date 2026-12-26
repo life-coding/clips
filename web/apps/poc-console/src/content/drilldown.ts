@@ -237,7 +237,7 @@ export function drillLabel(drilldown: ContentDrilldown | null, boardTitles: Read
     case 'log_detail':
       return '로그 상세 보기';
     case 'monitor.devices':
-      return 'Monitor › Devices로';
+      return 'Monitor › 장비 상태로';
     case 'alerts':
       return 'Alerts 화면으로';
     default: {

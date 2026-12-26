@@ -200,7 +200,7 @@ export type OnboardingView =
   | { readonly kind: 'candidate'; readonly candidateId: string }
   | { readonly kind: 'logType'; readonly logTypeId: string };
 
-/** System › Ingestion › Log types (J10). 옛 `/ingest/onboarding`은 shell이 이 경로로 돌린다. */
+/** System › 로그 유형 (J10). 옛 `/ingest/onboarding`은 shell이 이 경로로 돌린다. */
 export const ONBOARDING_PATH = PATHS.logTypes;
 
 export function readView(hash: string): OnboardingView {

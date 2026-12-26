@@ -1,9 +1,9 @@
 /**
- * System › Forwarding (`/system/forwarding`, J34, access-forwarding.md ⑥ §1.3·§1.4, forwarding.md §4.14).
+ * System › 로그 전송 (`/system/forwarding`, J34, access-forwarding.md ⑥ §1.3·§1.4, forwarding.md §4.14).
  *
  * 숫자 띠 4칸(켜진 규칙 n/상한 · 보내는 양 · 가장 나쁜 상태 · 잃은 구간) + 규칙 표(상태·이름·대상·범위·형식·EPS·지연·적체·보류 %·잃은 구간).
  * 행을 한 번 누르면 오른쪽에 규칙 상세(무슨 일·할 일 → 지금 → 보류 한도 → 잃은 구간 → 설정 요약 → 관련 알람·감사), "＋ 새 전송"은 넓은 옆 패널
- * (RuleEditor)이다. 화면을 떠나지 않는다(AF-D2). 주소: `?new=1` 새 전송, `?peek=rule:<id>` 그 규칙의 옆 패널(Monitor › System 카드가 연다).
+ * (RuleEditor)이다. 화면을 떠나지 않는다(AF-D2). 주소: `?new=1` 새 전송, `?peek=rule:<id>` 그 규칙의 옆 패널(Monitor › 시스템 상태 카드가 연다).
  *
  * 상태는 5초마다 다시 읽는다(`X-Background: 1` — 세션 유휴 시계를 늘리지 않는다). forwarder 지표가 없으면 0이 아니라 "데이터 없음"이다.
  * 읽기 관리자는 목록·상태·잃은 구간만 보고, 새 전송·켜기/끄기·고치기·지우기는 숨긴다(AC-R12). 막는 것은 server다.
@@ -245,7 +245,7 @@ export function ForwardingPage() {
           )}
           {forwarderDown && (
             <p className="acc-banner acc-banner--warn" role="status">
-              지표를 기다리는 중 — forwarder가 답하지 않는다. 규칙은 저장되지만 돌아올 때까지 보내지 않는다 → <a href={`#${PATHS.monitorSystem}`}>Monitor › System</a>
+              지표를 기다리는 중 — forwarder가 답하지 않는다. 규칙은 저장되지만 돌아올 때까지 보내지 않는다 → <a href={`#${PATHS.monitorSystem}`}>Monitor › 시스템 상태</a>
             </p>
           )}
           {actionError !== null && <ProblemView error={actionError} />}
@@ -555,7 +555,7 @@ function RulePanel({
       </div>
       <p className="lp-actions">
         <a href={`#${PATHS.monitorAlerts}`}>관련 알람 — Monitor › 알람</a>
-        <a href={`#${PATHS.accessAudit}`}>감사 기록 — System › Audit</a>
+        <a href={`#${PATHS.accessAudit}`}>감사 기록 — System › 감사 기록</a>
       </p>
       {!canChange && <p className="acc-readonly">읽기 관리자 — 보기만. 켜기·끄기·고치기·지우기는 일반 관리자 이상이다.</p>}
     </Flyout>

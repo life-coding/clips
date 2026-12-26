@@ -1,5 +1,5 @@
 /**
- * OP2 System › Backup·Monitor › System 운영 정보(spec/openapi/system.yaml). 네트워크에 붙지 않는다(AGENTS.md §6).
+ * OP2 System › 설정 백업·Monitor › 시스템 상태 운영 정보(spec/openapi/system.yaml). 네트워크에 붙지 않는다(AGENTS.md §6).
  *
  * 고정하는 것:
  * - 백업 암호 두 칸 검사(12자 이상·같음) — 보낸 뒤 화면에 남기지 않는다.
@@ -97,7 +97,7 @@ describe('백업 암호·목록 칸', () => {
   });
 });
 
-describe('System › Backup 화면', () => {
+describe('System › 설정 백업 화면', () => {
   it('미리 보기 → 확인 → 실행 → 다시 로그인', async () => {
     const calls: string[] = [];
     mockFetch((method, path, init) => {

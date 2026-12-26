@@ -12,7 +12,6 @@ import {
   DEFAULT_PATH,
   LEGACY_REDIRECTS,
   NAV_COLLAPSED_KEY,
-  NAV_EXPANDED_KEY,
   NAV_SECTIONS,
   NotificationBell,
   PATHS,
@@ -87,38 +86,42 @@ describe('메뉴 구조(nav.ts, J10)', () => {
       '/analysis/investigate',
       '/monitor/security',
       '/report',
-      '/system/ingestion/listeners',
+      '/system/devices',
     ]);
   });
 
-  it('Monitor는 보안 관제 · 알람(J31) · Devices · System(J16), System은 Ingestion 묶음 · Devices · Forwarding · Alerting 묶음(J41) · Access 묶음(J34)이다(Health 없음)', () => {
+  it('Monitor는 보안 관제 · 알람 · 장비 상태 · 시스템 상태, System은 묶음 넷(수신·전송 / 알람 / 계정·감사 / 운영)이고 묶음 밖 화면이 없다', () => {
     const monitor = NAV_SECTIONS.find((section) => section.id === 'monitor');
     expect(monitor?.screens.map((screen) => [screen.label, screen.path])).toEqual([
       ['보안 관제', '/monitor/security'],
       ['알람', '/monitor/alerts'],
-      ['Devices', '/monitor/devices'],
-      ['System', '/monitor/system'],
+      ['장비 상태', '/monitor/devices'],
+      ['시스템 상태', '/monitor/system'],
     ]);
     const system = NAV_SECTIONS.find((section) => section.id === 'system');
     expect(system).toBeDefined();
     const blocks = navBlocks(system as NavSection).map((block) =>
       block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label,
     );
-    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices', 'Forwarding', 'Alerting: 알람 룰, 알림 채널, 유지보수', 'Access: Users, 보안 정책, Audit', 'Backup']);
-    // 최상위 관리자가 아니면 Users·보안 정책·Backup(OP2 — 모든 계정 해시·비밀 값이 든 파일)은 메뉴에 없다(AF-D1). Audit은 세 종류 모두 본다.
+    // 수신·전송의 순서는 처음 붙일 때의 순서다: 장비 → 리스너 → 로그 유형 → 수신 상태 → 로그 전송(사용자 결정 2026-12-27).
+    expect(blocks).toEqual([
+      '수신·전송: 장비, 리스너, 로그 유형, 수신 상태, 로그 전송',
+      '알람: 알람 룰, 알림 채널, 유지보수',
+      '계정·감사: 사용자, 보안 정책, 감사 기록',
+      '운영: 설정 백업',
+    ]);
+    // 최상위 관리자가 아니면 사용자·보안 정책·설정 백업(OP2 — 모든 계정 해시·비밀 값이 든 파일)은 메뉴에 없다(AF-D1). 감사 기록은 세 종류 모두 본다.
     const limited = buildNavSections({ loggenUrl: null, accountAdmin: false }).find((section) => section.id === 'system') as NavSection;
     expect(navBlocks(limited).map((block) => (block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label))).toEqual([
-      'Ingestion: Listeners, Log types, Status',
-      'Devices',
-      'Forwarding',
-      'Alerting: 알람 룰, 알림 채널, 유지보수',
-      'Access: Audit',
+      '수신·전송: 장비, 리스너, 로그 유형, 수신 상태, 로그 전송',
+      '알람: 알람 룰, 알림 채널, 유지보수',
+      '계정·감사: 감사 기록',
     ]);
   });
 
-  it('Log generator는 주소가 있을 때만 System › Tools에 있고, 경로로는 열리지 않는다', () => {
+  it('로그 생성기는 주소가 있을 때만 System › 운영에 있고, 경로로는 열리지 않는다', () => {
     const tools = (sections: readonly NavSection[]) =>
-      sections.flatMap((section) => section.screens).filter((screen) => screen.group === 'Tools');
+      sections.flatMap((section) => section.screens).filter((screen) => screen.externalUrl !== undefined);
     expect(tools(NAV_SECTIONS)).toEqual([]);
     expect(tools(WITH_LOGGEN).map((screen) => screen.externalUrl)).toEqual(['http://127.0.0.1:8090/']);
     expect(isKnownPath('/system/tools/log-generator', WITH_LOGGEN)).toBe(false);
@@ -181,31 +184,33 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['Search']);
   });
 
-  it('System은 좌측에 묶음 제목과 하위 화면을 펼치고, 머리말은 System / Ingestion / 화면이다', () => {
+  it('System은 좌측에 묶음 소제목과 그 화면들을 펼치고, 머리말은 System / 묶음 / 화면이다', () => {
     const onNavigate = vi.fn();
     render(shell(PATHS.logTypes, onNavigate));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
     const sub = within(lnb.getByRole('list', { name: 'System 화면' }));
-    const ingestion = within(sub.getByRole('list', { name: 'Ingestion' }));
-    expect(ingestion.getAllByRole('link').map((link) => link.textContent)).toEqual(['Listeners', 'Log types', 'Status']);
-    expect(ingestion.getByRole('link', { name: 'Log types' }).getAttribute('aria-current')).toBe('page');
-    expect(ingestion.getByRole('link', { name: 'Log types' }).getAttribute('href')).toBe('#/system/ingestion/log-types');
-    // 묶음 밖 화면
-    expect(sub.getByRole('link', { name: 'Devices' }).getAttribute('href')).toBe('#/system/devices');
-    expect(sub.queryByRole('link', { name: 'Health' })).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Log types');
-    expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['System', 'Ingestion']);
+    const pipeline = within(sub.getByRole('list', { name: '수신·전송' }));
+    expect(pipeline.getAllByRole('link').map((link) => link.textContent)).toEqual(['장비', '리스너', '로그 유형', '수신 상태', '로그 전송']);
+    expect(pipeline.getByRole('link', { name: '로그 유형' }).getAttribute('aria-current')).toBe('page');
+    expect(pipeline.getByRole('link', { name: '로그 유형' }).getAttribute('href')).toBe('#/system/ingestion/log-types');
+    expect(pipeline.getByRole('link', { name: '장비' }).getAttribute('href')).toBe('#/system/devices');
+    // 묶음 밖 화면이 없다 — 화면은 모두 어느 묶음의 목록 안에 있다.
+    expect(document.querySelectorAll('.shell__lnbloose').length).toBe(0);
+    expect(sub.getAllByRole('list').map((list) => list.getAttribute('aria-label'))).toEqual(['수신·전송', '알람', '계정·감사', '운영']);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('로그 유형');
+    expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['System', '수신·전송']);
     act(() => {
       within(screen.getByRole('navigation', { name: '화면 메뉴' })).getByRole('link', { name: 'System' }).click();
     });
-    expect(onNavigate).toHaveBeenCalledWith('/system/ingestion/listeners');
+    // 대메뉴 글자를 누르면 그 대메뉴의 첫 화면(장비)으로 간다.
+    expect(onNavigate).toHaveBeenCalledWith('/system/devices');
   });
 
-  it('Log generator는 새 탭으로 여는 바깥 링크다(해시 라우팅을 거치지 않는다)', () => {
+  it('로그 생성기는 새 탭으로 여는 바깥 링크다(해시 라우팅을 거치지 않는다)', () => {
     const onNavigate = vi.fn();
     render(shell(PATHS.devices, onNavigate, WITH_LOGGEN));
-    const tools = within(screen.getByRole('list', { name: 'Tools' }));
-    const link = tools.getByRole('link', { name: 'Log generator (새 탭)' });
+    const tools = within(screen.getByRole('list', { name: '운영' }));
+    const link = tools.getByRole('link', { name: '로그 생성기 (새 탭)' });
     expect(link.getAttribute('href')).toBe('http://127.0.0.1:8090/');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
@@ -216,9 +221,9 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   it('하위 화면이 하나뿐이면 좌측 대메뉴 링크가 곧 화면이다', () => {
     render(shell(PATHS.devices, () => undefined, SYSTEM_DEVICES_ONLY));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
-    expect(lnb.queryByRole('link', { name: 'Listeners' })).toBeNull();
+    expect(lnb.queryByRole('link', { name: '리스너' })).toBeNull();
     expect(lnb.getByRole('link', { name: 'System' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Devices');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('장비');
   });
 
   it('좌측 메뉴는 접으면 레일이 되고, 접힘 상태를 저장해 다시 열어도 유지한다', () => {
@@ -251,53 +256,47 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     }
   });
 
-  it('대메뉴는 ⌄ 단추로 이동 없이 펼치고 접으며, 고른 상태를 기억한다. 기본은 지금 대메뉴만 펼침이다', () => {
+  it('대메뉴는 ⌄ 단추로 이동 없이 펼치고 접는다. 한 번에 하나만 펼친다(기본은 지금 대메뉴)', () => {
     const onNavigate = vi.fn();
-    const { unmount } = render(shell(PATHS.devices, onNavigate));
+    render(shell(PATHS.devices, onNavigate));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
     // 기본: 지금 대메뉴(System)만 펼쳐 있다. 2단계가 없는 대메뉴(Dashboard·Search)에는 단추가 없다.
     expect(lnb.queryByRole('list', { name: 'System 화면' })).not.toBeNull();
     expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
     expect(lnb.queryByRole('button', { name: /Dashboard 하위 메뉴/ })).toBeNull();
 
-    // 다른 대메뉴를 펼친다 — 화면은 옮기지 않는다.
+    // 다른 대메뉴를 펼치면 그것만 펼친다 — 화면은 옮기지 않고, 펼쳐 있던 System은 접힌다.
     const openMonitor = lnb.getByRole('button', { name: 'Monitor 하위 메뉴 펼치기' });
     expect(openMonitor.getAttribute('aria-expanded')).toBe('false');
     act(() => openMonitor.click());
     expect(onNavigate).not.toHaveBeenCalled();
     const monitor = within(lnb.getByRole('list', { name: 'Monitor 화면' }));
-    expect(monitor.getAllByRole('link').map((link) => link.textContent)).toEqual(['보안 관제', '알람', 'Devices', 'System']);
-    expect(lnb.getByRole('button', { name: 'Monitor 하위 메뉴 접기' }).getAttribute('aria-expanded')).toBe('true');
-
-    // 지금 대메뉴도 접을 수 있다.
-    act(() => lnb.getByRole('button', { name: 'System 하위 메뉴 접기' }).click());
+    expect(monitor.getAllByRole('link').map((link) => link.textContent)).toEqual(['보안 관제', '알람', '장비 상태', '시스템 상태']);
     expect(lnb.queryByRole('list', { name: 'System 화면' })).toBeNull();
-    expect(JSON.parse(globalThis.localStorage.getItem(NAV_EXPANDED_KEY) ?? '{}')).toEqual({ monitor: true, system: false });
-    unmount();
+    expect(lnb.getByRole('button', { name: 'System 하위 메뉴 펼치기' }).getAttribute('aria-expanded')).toBe('false');
 
-    // 다시 열어도 고른 대로다.
-    render(shell(PATHS.devices));
-    const again = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
-    expect(again.queryByRole('list', { name: 'Monitor 화면' })).not.toBeNull();
-    expect(again.queryByRole('list', { name: 'System 화면' })).toBeNull();
+    // 펼친 것을 다시 누르면 모두 접힌다.
+    act(() => lnb.getByRole('button', { name: 'Monitor 하위 메뉴 접기' }).click());
+    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).toBeNull();
+
+    // 지금 대메뉴를 다시 펼칠 수 있다.
+    act(() => lnb.getByRole('button', { name: 'System 하위 메뉴 펼치기' }).click());
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).not.toBeNull();
   });
 
-  it('접어 둔 대메뉴로 들어가면 다시 펼친다(지금 화면이 메뉴에서 보이게)', () => {
-    globalThis.localStorage.setItem(NAV_EXPANDED_KEY, JSON.stringify({ monitor: false }));
+  it('다른 대메뉴로 들어가면 그 대메뉴만 펼친다(지금 화면이 메뉴에서 보이게)', () => {
     const { rerender } = render(shell(PATHS.devices));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
-    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+    // System에 있으면서 Report를 펼쳐 둔다.
+    act(() => lnb.getByRole('button', { name: 'Report 하위 메뉴 펼치기' }).click());
+    expect(lnb.queryByRole('list', { name: 'Report 화면' })).not.toBeNull();
+    // Monitor로 들어가면 Monitor만 펼쳐 있다.
     rerender(shell(PATHS.monitorAlerts));
     const monitor = within(lnb.getByRole('list', { name: 'Monitor 화면' }));
     expect(monitor.getByRole('link', { name: '알람' }).getAttribute('aria-current')).toBe('page');
-  });
-
-  it('저장된 펼침 상태의 모양이 다르면 버린다(바깥 입력)', () => {
-    globalThis.localStorage.setItem(NAV_EXPANDED_KEY, '["system", {"x": 1}]');
-    render(shell(PATHS.devices));
-    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
-    expect(lnb.queryByRole('list', { name: 'System 화면' })).not.toBeNull();
-    expect(lnb.queryByRole('list', { name: 'Monitor 화면' })).toBeNull();
+    expect(lnb.queryByRole('list', { name: 'Report 화면' })).toBeNull();
+    expect(lnb.queryByRole('list', { name: 'System 화면' })).toBeNull();
   });
 
   it('레일에서는 대메뉴 아이콘만 보이고, 2단계가 있는 대메뉴에 마우스·포커스를 두면 하위 화면이 옆에 뜬다', () => {
@@ -313,7 +312,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect(monitorRow).not.toBeNull();
     fireEvent.mouseEnter(monitorRow as HTMLElement);
     const flyout = within(lnb.getByRole('list', { name: 'Monitor 화면' }));
-    expect(flyout.getAllByRole('link').map((link) => link.textContent)).toEqual(['보안 관제', '알람', 'Devices', 'System']);
+    expect(flyout.getAllByRole('link').map((link) => link.textContent)).toEqual(['보안 관제', '알람', '장비 상태', '시스템 상태']);
     expect(document.querySelector('.shell__lnbflyout')).not.toBeNull();
     act(() => flyout.getByRole('link', { name: '알람' }).click());
     expect(onNavigate).toHaveBeenCalledWith(PATHS.monitorAlerts);

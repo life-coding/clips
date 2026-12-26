@@ -5,15 +5,17 @@
  * - **아이콘은 대메뉴에만 둔다.** 하위 화면은 글자만, 대메뉴 아이콘 아래로 내려오는 가는 세로줄에 매달아 그린다
  *   (사용자 피드백 2026-12-27: 아이콘이 줄마다 있어 메뉴가 잘 안 보였다).
  * - 2단계가 있는 대메뉴는 **펼치고 접을 수 있다.** 글자를 누르면 그 대메뉴의 첫 화면으로 가고(전과 같다), 오른쪽 ⌄ 단추는
- *   이동 없이 펼침만 바꾼다. 기본은 "지금 대메뉴만 펼침"이고, 사람이 ⌄로 바꾼 것은 기억한다.
+ *   이동 없이 펼침만 바꾼다. **한 번에 하나만 펼친다**(사용자 결정 2026-12-27): 기본은 "지금 대메뉴만 펼침"이고,
+ *   다른 대메뉴를 펼치면 나머지는 접힌다.
  * - 2단계가 없는 대메뉴는 항목이 곧 화면 링크다.
- * - 대메뉴 안의 묶음(System › Ingestion, J10)은 누를 수 없는 작은 제목이다. 묶음 안팎의 화면은 **같은 깊이**에 둔다.
+ * - 대메뉴 안의 묶음(System › 수신·전송 등)은 누를 수 없는 **소제목**이고, 묶음의 화면은 소제목 아래 한 칸 들여 묶음마다
+ *   따로 세로줄에 매단다 — 묶음이 덩어리로 갈려 보이게(사용자 피드백 2026-12-27: System 하위 메뉴가 구분이 안 됐다).
  * - 바깥 도구는 새 탭으로 연다.
  *
  * 접힌 레일(≡ 또는 좁은 화면)에서는 대메뉴 아이콘만 보인다. 2단계가 있는 대메뉴에 마우스를 올리거나 포커스를 두면
  * 하위 화면 목록이 오른쪽에 뜬다. 2단계가 없는 대메뉴는 이름 툴팁이 뜬다.
  *
- * 접힘·펼침 상태는 저장해서 다시 열어도 유지한다. `[` 키로도 레일을 접고 편다(입력 중에는 듣지 않는다).
+ * 레일 접힘 상태는 저장해서 다시 열어도 유지한다. `[` 키로도 레일을 접고 편다(입력 중에는 듣지 않는다).
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '@web/design-system';
@@ -21,8 +23,6 @@ import { hasSubmenu, navBlocks, sectionPath, type NavScreen, type NavSection } f
 import { preferenceStorage } from './storage.ts';
 
 export const NAV_COLLAPSED_KEY = 'console.nav.collapsed';
-/** 대메뉴마다 사람이 고른 펼침 상태(`{"system": true, "monitor": false}`). 고르지 않은 대메뉴는 "지금 대메뉴만 펼침"을 따른다. */
-export const NAV_EXPANDED_KEY = 'console.nav.expanded';
 
 /** 접고 펴는 단축키. 단일 키라서 입력 칸에서는 듣지 않는다. */
 const TOGGLE_KEY = '[';
@@ -64,61 +64,33 @@ export function useNavCollapse(): NavCollapse {
   return { collapsed, toggle };
 }
 
-type ExpandChoices = Readonly<Record<string, boolean>>;
-
-/** 저장된 값은 사람이 고칠 수 있는 바깥 입력이다. 모양이 다르면 버린다. */
-function readExpandChoices(): ExpandChoices {
-  try {
-    const parsed: unknown = JSON.parse(preferenceStorage()?.getItem(NAV_EXPANDED_KEY) ?? '{}');
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const choices: Record<string, boolean> = {};
-    for (const [id, open] of Object.entries(parsed)) {
-      if (typeof open === 'boolean') choices[id] = open;
-    }
-    return choices;
-  } catch {
-    return {};
-  }
-}
-
 export interface NavExpansion {
   readonly isOpen: (sectionId: string) => boolean;
   readonly toggle: (sectionId: string) => void;
 }
 
 /**
- * 대메뉴의 펼침 상태. 고르지 않은 대메뉴는 지금 대메뉴일 때만 펼친다.
- * 다른 대메뉴로 **들어가면** 그 대메뉴는 펼친다 — 접어 둔 채 들어가면 지금 화면이 메뉴에서 안 보이기 때문이다.
+ * 대메뉴의 펼침 상태. **한 번에 하나만** 펼친다.
+ * - 고르지 않았으면 지금 대메뉴가 펼쳐 있다.
+ * - ⌄로 다른 대메뉴를 펼치면 그것만 펼치고, 펼친 것을 다시 누르면 모두 접는다.
+ * - 다른 대메뉴로 **들어가면** 고른 것을 잊고 그 대메뉴를 펼친다 — 지금 화면이 메뉴에서 늘 보이게.
+ *
+ * 저장하지 않는다: 새로 열면 지금 대메뉴가 펼쳐 있는 것이 늘 맞다.
  */
 export function useNavExpansion(currentSectionId: string | null): NavExpansion {
-  const [choices, setChoices] = useState<ExpandChoices>(readExpandChoices);
+  // undefined = 고르지 않음(지금 대메뉴를 따른다), null = 모두 접음, 문자열 = 그 대메뉴만 펼침.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
 
-  useEffect(() => {
-    preferenceStorage()?.setItem(NAV_EXPANDED_KEY, JSON.stringify(choices));
-  }, [choices]);
-
-  // 처음 그릴 때는 저장된 선택을 그대로 따른다(접어 둔 채 새로 고치면 접힌 채다). 그 뒤 대메뉴가 **바뀔 때만** 펼친다.
   const previousSectionId = useRef(currentSectionId);
   useEffect(() => {
     if (previousSectionId.current === currentSectionId) return;
     previousSectionId.current = currentSectionId;
-    if (currentSectionId === null) return;
-    setChoices((current) => {
-      if (current[currentSectionId] !== false) return current;
-      const { [currentSectionId]: _closed, ...rest } = current;
-      return rest;
-    });
+    setChosen(undefined);
   }, [currentSectionId]);
 
-  const isOpen = useCallback(
-    (sectionId: string) => choices[sectionId] ?? sectionId === currentSectionId,
-    [choices, currentSectionId],
-  );
-  const toggle = useCallback(
-    (sectionId: string) =>
-      setChoices((current) => ({ ...current, [sectionId]: !(current[sectionId] ?? sectionId === currentSectionId) })),
-    [currentSectionId],
-  );
+  const openId = chosen === undefined ? currentSectionId : chosen;
+  const isOpen = useCallback((sectionId: string) => sectionId === openId, [openId]);
+  const toggle = useCallback((sectionId: string) => setChosen(sectionId === openId ? null : sectionId), [openId]);
   return { isOpen, toggle };
 }
 
@@ -213,6 +185,9 @@ export function SideNav({ id, sections, currentSection, current, onNavigate, col
             const open = submenu && !rail && expansion.isOpen(section.id);
             const floating = submenu && rail && flyout?.sectionId === section.id;
             const listId = `${subId}-${section.id}`;
+            const blocks = navBlocks(section);
+            // 묶음이 있는 대메뉴(System)는 묶음마다 소제목 + 따로 선 세로줄로 그린다.
+            const grouped = blocks.some((block) => block.kind === 'group');
             const classes = [DIVIDER_BEFORE.has(section.id) ? 'shell__lnbdivided' : '', floating ? 'shell__lnbfloating' : '']
               .filter((name) => name !== '')
               .join(' ');
@@ -280,14 +255,14 @@ export function SideNav({ id, sections, currentSection, current, onNavigate, col
                         {section.label}
                       </span>
                     )}
-                    <ul className="shell__lnbsub" id={listId} aria-label={`${section.label} 화면`}>
-                      {navBlocks(section).map((block, index, blocks) =>
+                    <ul
+                      className={grouped ? 'shell__lnbsub shell__lnbsub--grouped' : 'shell__lnbsub'}
+                      id={listId}
+                      aria-label={`${section.label} 화면`}
+                    >
+                      {blocks.map((block) =>
                         block.kind === 'screen' ? (
-                          <li
-                            key={block.screen.path}
-                            // 묶음 바로 뒤의 묶음 밖 화면은 조금 띄운다. 같은 깊이라 붙이면 앞 묶음에 속한 것처럼 읽힌다.
-                            className={blocks[index - 1]?.kind === 'group' ? 'shell__lnbaftergroup' : undefined}
-                          >
+                          <li key={block.screen.path} className={grouped ? 'shell__lnbloose' : undefined}>
                             <ScreenLink screen={block.screen} current={current} onNavigate={onNavigate} />
                           </li>
                         ) : (

@@ -1,5 +1,5 @@
 /**
- * System › Devices(J11): 장비 대장 API(device-registry.yaml, S5)에 붙은 등록·수정·삭제·토큰·미등록 출발지, 그리고 그 모델.
+ * System › 장비(J11): 장비 대장 API(device-registry.yaml, S5)에 붙은 등록·수정·삭제·토큰·미등록 출발지, 그리고 그 모델.
  * 상태 있는 가짜 API를 fetch 자리에 꽂는다 — 네트워크에 붙지 않는다(AGENTS.md §6). 규칙 자체(409·422)는 목 서버의 적합성 테스트가 본다.
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -112,7 +112,7 @@ async function pickRowMenu(menuLabel: string, item: string | RegExp): Promise<vo
   });
 }
 
-describe('System › Devices 모델 (J11)', () => {
+describe('System › 장비 모델 (J11)', () => {
   const active = DEVICES.filter((entry) => entry.deleted_at === null);
 
   it('식별 방법에 필요한 키·허용 출발지, 키 중복(대소문자 무시), 모양을 미리 막는다', () => {
@@ -190,7 +190,7 @@ describe('System › Devices 모델 (J11)', () => {
   });
 });
 
-describe('System › Devices 화면 (J11)', () => {
+describe('System › 장비 화면 (J11)', () => {
   it('미등록 출발지 → "이 장비 등록" → 등록하면 목록에 들어가고 미등록에서 빠진다(리스너 칸 없음)', async () => {
     const api = installFakeApi();
     render(<DevicesPage />);

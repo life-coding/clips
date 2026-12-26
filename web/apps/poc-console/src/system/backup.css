@@ -1,4 +1,4 @@
-/* System › Backup(OP2). 목록 + 옆 패널은 J36 틀(list-panel.css), 띠·표는 access.css(acc-banner·acc-diff)를 그대로 쓴다. */
+/* System › 설정 백업(OP2). 목록 + 옆 패널은 J36 틀(list-panel.css), 띠·표는 access.css(acc-banner·acc-diff)를 그대로 쓴다. */
 
 /* 파일 고르기 창은 "파일 올리기" 단추가 연다 — 입력 칸 자체는 보이지 않게(스크린 리더에는 이름이 있다). */
 .bk-file {

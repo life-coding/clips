@@ -184,7 +184,7 @@ describe('콘텐츠 화면 그리기', () => {
     const calls = serve({ ...BOARD, enabled: false, disabled_reason: 'no_registered_device' }, statsAnswer);
     render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('이 유형의 장비를 등록하면 보입니다');
-    expect(screen.getByRole('link', { name: 'System › Devices' }).getAttribute('href')).toBe('#/system/devices');
+    expect(screen.getByRole('link', { name: 'System › 장비' }).getAttribute('href')).toBe('#/system/devices');
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(calls.some((call) => call.path === '/api/v1/stats/query')).toBe(false);
   });
