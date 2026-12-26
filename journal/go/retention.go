@@ -309,8 +309,8 @@ func (w *StreamWriter) spillLocked(candidates []retentionCandidate, reserveBytes
 		// spill 위치에 들어갈 자리가 없으면 옮기지 않는다. 옮기면 디스크 한도를
 		// 넘기고, 그 결과 디스크 쪽에서 강제 삭제가 돌아 더 많은 데이터를 잃는다.
 		// 자리가 없으면 아래 강제 삭제 단계가 primary에서 처리한다.
-		if room, err := w.spillHasRoomLocked(c.info.size); err != nil {
-			return candidates, err
+		if room, rerr := w.spillHasRoomLocked(c.info.size); rerr != nil {
+			return candidates, rerr
 		} else if !room {
 			break
 		}
@@ -419,9 +419,9 @@ func (w *StreamWriter) spillSegmentUnlocked(c retentionCandidate) (int64, bool, 
 	}
 
 	w.mu.Lock()
-	cancelled := w.spillCancelled
+	canceled := w.spillCancelled
 	w.spilling, w.spillCancelled = false, false
-	if cancelled {
+	if canceled {
 		removeTemp(segTmp)
 		removeTemp(idxTmp)
 		w.log.Info("옮기는 사이 세그먼트가 지워졌다. 복사본을 버린다", "base_offset", base)

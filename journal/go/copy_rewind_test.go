@@ -16,24 +16,24 @@ func TestRewindAlsoRewindsConsumerCopy(t *testing.T) {
 		t.Fatalf("OpenWriter: %v", err)
 	}
 	writeRecords(t, w, 10)
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
 	// 소비자가 복구될 위치(10)보다 앞선 50을 커밋해 둔 상태(장애로 꼬리를 잃었다).
 	store := offsetStore{lay: newLayout(env.cfg)}
 	ahead := format.ConsumerOffset{CommittedNextOffset: 50, CommitTimeUS: 1, LastEventTimeUS: 7}
-	if err := store.writeConsumer(format.ConsumerStore, ahead); err != nil {
+	if err = store.writeConsumer(format.ConsumerStore, ahead); err != nil {
 		t.Fatalf("writeConsumer: %v", err)
 	}
-	if err := store.ensureConsumerCopyDir(); err != nil {
+	if err = store.ensureConsumerCopyDir(); err != nil {
 		t.Fatalf("ensureConsumerCopyDir: %v", err)
 	}
-	if err := store.writeConsumerCopy(format.ConsumerStore, ahead); err != nil {
+	if err = store.writeConsumerCopy(format.ConsumerStore, ahead); err != nil {
 		t.Fatalf("writeConsumerCopy: %v", err)
 	}
 	// 원본은 없고 사본만 앞선 소비자도 되돌린다(사본 ≤ 원본이 깨진 상태로 남기지 않는다).
-	if err := store.writeConsumerCopy("forward-a", ahead); err != nil {
+	if err = store.writeConsumerCopy("forward-a", ahead); err != nil {
 		t.Fatalf("writeConsumerCopy: %v", err)
 	}
 

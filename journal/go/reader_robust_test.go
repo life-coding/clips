@@ -156,16 +156,16 @@ func breakSecondFrameLen(t *testing.T, path string, entry format.IndexEntry) {
 		t.Fatalf("세그먼트 열기: %v", err)
 	}
 	defer func() {
-		if err := file.Close(); err != nil {
-			t.Errorf("Close: %v", err)
+		if cerr := file.Close(); cerr != nil {
+			t.Errorf("Close: %v", cerr)
 		}
 	}()
 	headerBuf := make([]byte, format.BlockHeaderLen)
-	if _, err := readFullAt(file, headerBuf, int64(entry.FilePos)); err != nil {
+	if _, err = readFullAt(file, headerBuf, int64(entry.FilePos)); err != nil {
 		t.Fatalf("블록 헤더 읽기: %v", err)
 	}
 	var header format.BlockHeader
-	if err := header.Unmarshal(headerBuf); err != nil {
+	if err = header.Unmarshal(headerBuf); err != nil {
 		t.Fatalf("블록 헤더 해석: %v", err)
 	}
 	if header.Compression != format.CompressionNone {
@@ -173,7 +173,7 @@ func breakSecondFrameLen(t *testing.T, path string, entry format.IndexEntry) {
 	}
 	payload := make([]byte, header.CompressedLen)
 	payloadPos := int64(entry.FilePos) + format.BlockHeaderLen
-	if _, err := readFullAt(file, payload, payloadPos); err != nil {
+	if _, err = readFullAt(file, payload, payloadPos); err != nil {
 		t.Fatalf("payload 읽기: %v", err)
 	}
 	first, err := format.ReadRecordFrame(payload, 0, format.DefaultMaxRecordBytes)

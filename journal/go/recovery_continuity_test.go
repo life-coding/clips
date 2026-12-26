@@ -18,7 +18,7 @@ func TestRecoveryCutsAtDiscontinuousFirstOffset(t *testing.T) {
 	}
 	writeRecords(t, w, 4)
 	writeRecords(t, w, 4)
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	lay := newLayout(env.cfg)
@@ -51,7 +51,7 @@ func TestRecoveryRefusesBaseOffsetNotMatchingName(t *testing.T) {
 		t.Fatalf("OpenWriter: %v", err)
 	}
 	writeRecords(t, w, 4)
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 	lay := newLayout(env.cfg)
