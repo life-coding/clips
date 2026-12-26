@@ -1,6 +1,6 @@
 # 장비 유형별 콘텐츠 목록 — 방화벽·IPS·DDoS × Dashboard·Monitor·Analysis·Report (type-content)
 
-- 상태: **확정 v1** (2026-12-25, lead — 사용자 위임). 모든 절 확정, TC-D1~Q4 → TC-D1~D4 추천안대로
+- 상태: **확정(위임) v1** (2026-12-25, lead — 사용자 위임). 모든 절 확정, TC-D1~Q4 → TC-D1~D4 추천안대로
 - 판: 초안 v0 (2026-12-25, A26 작업자) → **v1 (2026-12-25)**: TC-D1~D4, 계약 변경 CC1 = MVP 필수(A27 spec PR), CC2 = A27에서 가능하면
 - 관련: [ui/type-tabs.md](../ui/type-tabs.md) **확정 v1** T1~T7, [security-content.md](security-content.md) v1.2, [security-content-v2.md](security-content-v2.md) v2(제안 ID BL·NW·EN·RK·CO·BH·DL·DH·PE·VA), [mvp-goals.md](mvp-goals.md) MG-D5·AN-G1·AN-K3, [alerting.md](alerting.md) 기본 알람(A24), [report.md](report.md) RP-R1, 작업 [A26](../plan/tasks/A26.md) → 후행 [J39](../plan/tasks/J39.md)(탭 구조)·A27(콘텐츠 구현)
 - 근거: `schema/model/mappings/*.json`(47개 모듈, `registry.json` `poc_modules`), `schema/model/field-index.json`(장비 고유 필드), `schema/log-schema.json` 원천 칸·example, `schema/ddl/clickhouse/create.sql`(롤업 차원·보관 기간), `schema/content/widgets|boards|alerts`
