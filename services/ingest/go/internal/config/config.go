@@ -60,12 +60,16 @@ const (
 	KeyConfigMaxSnapshotBytes = KeyPrefix + "config.max_snapshot_bytes"
 	// KeyContentDir는 콘텐츠 팩 디렉터리(schema/)다. 사용자 로그 유형을 컴파일할 때 쓴다(mapcompile.LoadReference).
 	// 비면 사용자 로그 유형이 든 스냅샷을 적용하지 못한다(compile_failed).
-	KeyContentDir       = KeyPrefix + "content_dir"
-	KeyCandidatesMax    = KeyPrefix + "candidates.max"
-	KeyQuarantineDir    = KeyPrefix + "quarantine.dir"
-	KeyQuarantineRetain = KeyPrefix + "quarantine.retention"
-	KeyQuarantineBytes  = KeyPrefix + "quarantine.max_bytes"
-	KeyReprocessEPS     = KeyPrefix + "quarantine.reprocess_eps"
+	KeyContentDir    = KeyPrefix + "content_dir"
+	KeyCandidatesMax = KeyPrefix + "candidates.max"
+	// KeyEventTimeMaxPast·KeyEventTimeMaxFuture는 발생 시각이 수신 시각보다 이전·이후로 벗어날 수 있는 폭이다. 넘으면 장비
+	// 시계가 틀린 것으로 보고 수신 시각으로 저장한다(spec/journal/README.md §2.2).
+	KeyEventTimeMaxPast   = KeyPrefix + "event_time.max_past"
+	KeyEventTimeMaxFuture = KeyPrefix + "event_time.max_future"
+	KeyQuarantineDir      = KeyPrefix + "quarantine.dir"
+	KeyQuarantineRetain   = KeyPrefix + "quarantine.retention"
+	KeyQuarantineBytes    = KeyPrefix + "quarantine.max_bytes"
+	KeyReprocessEPS       = KeyPrefix + "quarantine.reprocess_eps"
 
 	KeyMaxRawBytes    = KeyPrefix + "max_raw_bytes"
 	KeyParseWorkers   = KeyPrefix + "parse_workers"
@@ -96,10 +100,12 @@ type Settings struct {
 	ConfigMaxSnapshotBytes int64
 	ContentDir             string
 	CandidatesMax          int
-	QuarantineDir          string // 비면 Journal 옆 ingest-quarantine
-	QuarantineRetention    time.Duration
-	QuarantineMaxBytes     int64
-	ReprocessEPS           int
+	// EventTimeMaxPast·EventTimeMaxFuture는 KeyEventTimeMaxPast·KeyEventTimeMaxFuture다.
+	EventTimeMaxPast, EventTimeMaxFuture time.Duration
+	QuarantineDir                        string // 비면 Journal 옆 ingest-quarantine
+	QuarantineRetention                  time.Duration
+	QuarantineMaxBytes                   int64
+	ReprocessEPS                         int
 
 	MaxRawBytes     int // JournalRecord.raw 상한 (segment-format.md §7)
 	ParseWorkers    int // 0이면 GOMAXPROCS
@@ -123,13 +129,17 @@ func Defaults() Settings {
 		ConfigWait:             30 * time.Second, // ingest-config.yaml wait 권고값
 		ConfigMaxSnapshotBytes: 64 << 20,
 		CandidatesMax:          1000,
-		QuarantineRetention:    7 * 24 * time.Hour,
-		QuarantineMaxBytes:     1 << 30,
-		ReprocessEPS:           5000,
-		MaxRawBytes:            256 << 10, // HTTP 줄 상한과 같게: 받은 원문은 자르지 않는 것이 기본
-		QueueBatches:           64,
-		BatchMaxLines:          512,
-		ShutdownTimeout:        10 * time.Second,
+		// 과거 90일 = 트래픽 로그 보관 기간(schema/ddl/clickhouse/create.sql log_traffic TTL). 그보다 오래된 시각이면 저장하자마자
+		// 지워진다. 미래 1일은 시간대 설정 실수(최대 ±14시간)를 넘는 값이다.
+		EventTimeMaxPast:    90 * 24 * time.Hour,
+		EventTimeMaxFuture:  24 * time.Hour,
+		QuarantineRetention: 7 * 24 * time.Hour,
+		QuarantineMaxBytes:  1 << 30,
+		ReprocessEPS:        5000,
+		MaxRawBytes:         256 << 10, // HTTP 줄 상한과 같게: 받은 원문은 자르지 않는 것이 기본
+		QueueBatches:        64,
+		BatchMaxLines:       512,
+		ShutdownTimeout:     10 * time.Second,
 	}
 }
 
@@ -387,6 +397,8 @@ func parseSettings(raw map[string]string) (Settings, error) {
 		s.ConfigMaxSnapshotBytes = int64(snapMax)
 	}
 	num(KeyCandidatesMax, &s.CandidatesMax, 1, 100_000)
+	dur(KeyEventTimeMaxPast, &s.EventTimeMaxPast)
+	dur(KeyEventTimeMaxFuture, &s.EventTimeMaxFuture)
 	dur(KeyQuarantineRetain, &s.QuarantineRetention)
 	num(KeyQuarantineBytes, &qMax, 1<<20, 1<<40)
 	if qMax > 0 {
@@ -409,7 +421,7 @@ func knownKey(k string) bool {
 	case KeyMetricsAddr, KeyListenersMax, KeyHTTPMaxRequestBytes, KeyHTTPMaxLines, KeyHTTPMaxLineBytes,
 		KeySyslogMaxMessageBytes, KeyTCPMaxConnections, KeyTCPIdleTimeout, KeyUDPRecvBufferBytes,
 		KeyMaxRawBytes, KeyParseWorkers, KeyQueueBatches, KeyBatchMaxLines, KeyShutdownTimout,
-		KeyConfigServerURL, KeyConfigDir, KeyConfigWait, KeyConfigMaxSnapshotBytes, KeyContentDir, KeyCandidatesMax,
+		KeyConfigServerURL, KeyConfigDir, KeyConfigWait, KeyConfigMaxSnapshotBytes, KeyContentDir, KeyCandidatesMax, KeyEventTimeMaxPast, KeyEventTimeMaxFuture,
 		KeyQuarantineDir, KeyQuarantineRetain, KeyQuarantineBytes, KeyReprocessEPS:
 		return true
 	}
