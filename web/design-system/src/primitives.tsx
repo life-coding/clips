@@ -77,8 +77,11 @@ export function StatusBadge({ tone, label, title }: StatusBadgeProps) {
   );
 }
 
-/** 상태 요약 타일의 색. `info`는 상태가 아니라 "할 일"(예: 미등록 출발지), `muted`는 아직 판단할 것이 없는 상태(받은 적 없음)다. */
-export type TileAccent = 'good' | 'warning' | 'serious' | 'critical' | 'info' | 'muted';
+/**
+ * 상태 요약 타일의 색. `muted`는 아직 판단할 것이 없는 상태(받은 적 없음), `info`는 강조할 할 일이다.
+ * `none`은 색 없이 같은 글자 모양만 맞춘다 — 상태가 아닌 숫자(예: 미등록 출발지)를 상태 타일 옆에 둘 때 쓴다.
+ */
+export type TileAccent = 'good' | 'warning' | 'serious' | 'critical' | 'info' | 'muted' | 'none';
 
 export interface StatTileProps {
   readonly label: string;
@@ -140,7 +143,7 @@ export function StatTile({
     >
       <span className="ds-tile__head">
         <span className="ds-tile__labelgroup">
-          {accent !== undefined && <span className="ds-tile__dot" aria-hidden="true" />}
+          {accent !== undefined && accent !== 'none' && <span className="ds-tile__dot" aria-hidden="true" />}
           <span className="ds-tile__label">{label}</span>
           {labelExtra}
           {helpHint && <HelpTip label={`${label} 자세히`}>{hint}</HelpTip>}

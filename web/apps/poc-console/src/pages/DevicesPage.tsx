@@ -254,7 +254,7 @@ export function DevicesPage() {
     <ListPanelHost open={panel !== null}>
       <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
         <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
-          {/* 요약 타일의 색은 아래 표의 상태 점과 같다(수신 중 초록·끊김 주황·받은 적 없음 회색). 미등록 출발지는 상태가 아니라 할 일이라 다른 색이다.
+          {/* 요약 타일의 색은 아래 표의 상태 점과 같다(수신 중 초록·끊김 주황·받은 적 없음 회색). 미등록 출발지는 장비 상태가 아니라서 색을 두지 않는다(사용자 결정 2026-12-27).
               숫자를 크게(kpi) 두고 설명은 ⓘ 뒤에 둔다 — 설정 화면이어도 "지금 몇 대가 어떤가"가 먼저 읽혀야 다음 할 일이 보인다. */}
           <StatTile
             kpi
@@ -281,7 +281,7 @@ export function DevicesPage() {
           />
           <StatTile
             kpi
-            accent="info"
+            accent="none"
             label="미등록 출발지"
             value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
             delta={unregisteredTotal !== null && unregisteredTotal > 0 ? '등록 필요 — 아래 표에서 등록' : undefined}

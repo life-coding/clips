@@ -1013,6 +1013,10 @@ a {
 .ds-tile--accent-muted {
   --tile-accent: var(--text-muted);
 }
+/* 색 없음: 막대도 점도 없다. 글자 모양만 옆의 상태 타일과 같다. */
+.ds-tile--accent-none {
+  box-shadow: none;
+}
 
 .ds-tile__dot {
   flex: none;
