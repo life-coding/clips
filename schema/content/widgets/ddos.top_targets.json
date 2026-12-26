@@ -1,5 +1,5 @@
 {
-  "$comment": "DD4: 존 안의 어느 서버가 표적인가. 공격 로그(Attack_Start·End)에는 표적 칸이 없어 탐지 로그 dpxIps의 dst_ip로 센다(type-content §4.3 주의). 공격 수는 threat_attack_id 고유 수 — 시그니처형 탐지는 attack_id가 빌 수 있다(추정).",
+  "$comment": "DD4: 존 안의 어느 서버가 표적인가. 공격 로그(Attack_Start·End)에는 표적 칸이 없어 탐지 로그 dpxIps의 dst_ip로 센다(type-content §4.3 주의). 공격 수는 threat_attack_id 고유 수 — 시그니처형 탐지는 attack_id가 빌 수 있다(추정). FX8(R3-22): 최고 속도는 장비가 정한 단위라(원천에 단위가 없다 — threat_rate·ddos.rate 설명) pps·bps로 적지 않고 '장비 단위'라고 밝힌다. 다른 표와 같은 수 표기(count).",
   "version": "v0",
   "id": "ddos.top_targets",
   "spec_ref": "DD4",
@@ -65,7 +65,8 @@
       },
       {
         "column": "max_rate",
-        "label": "최고 속도"
+        "label": "최고 속도(장비 단위)",
+        "unit": "count"
       },
       {
         "column": "count",

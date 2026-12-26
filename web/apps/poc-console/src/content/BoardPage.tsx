@@ -21,6 +21,7 @@ import { BoardGrid, slotKey, useAsOf, useLabeler } from './BoardGrid.tsx';
 import { searchHref, type DrillAction, type DrillContext } from './drilldown.ts';
 import { ROTATE_CHOICES, useRotateSetting, useTabRotation, type RotateSetting, type RotateSeconds } from './rotation.ts';
 import { DeviceProbeContext, DeviceStatusProbe } from './EmptyReason.tsx';
+import { AlertPeek } from './AlertPeek.tsx';
 import { EntityDrawer, MAX_DRAWER_STACK, type DrawerEntry, type DrawerSibling } from './EntityDrawer.tsx';
 import { useContentEnv } from './environment.tsx';
 import { defaultPlan, entityTable, firstNavigation, hoverPlans, planActions, type ClickTarget, type PlanContext, type PlannedAction } from './interaction.ts';
@@ -277,6 +278,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const deviceProbe = useMemo(() => new DeviceStatusProbe(probeKey), [probeKey]);
   useEffect(() => () => deviceProbe.dispose(), [deviceProbe]);
   const [logRow, setLogRow] = useState<ResultRow | null>(null);
+  const [alertPeek, setAlertPeek] = useState<{ readonly id: string; readonly row: ResultRow } | null>(null);
   const [undo, setUndo] = useState<readonly UndoEntry[]>([]);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [announce, setAnnounce] = useState('');
@@ -399,6 +401,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const onDrill = useCallback(
     (action: DrillAction): void => {
       if (action.kind === 'log') setLogRow(action.row);
+      else if (action.kind === 'alert') setAlertPeek({ id: action.id, row: action.row });
       else globalThis.location.hash = rewrite(action.href).slice(1);
     },
     [rewrite],
@@ -525,6 +528,10 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
           return;
         case 'search':
         case 'open':
+          if (plan.alert !== undefined && !newTab) {
+            setAlertPeek(plan.alert);
+            return;
+          }
           if (plan.href === null) {
             if (plan.log !== undefined) setLogRow(plan.log);
             return;
@@ -909,6 +916,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
         </div>
       )}
       {logRow !== null && <RecordFlyout title="로그 상세" record={logRow} onClose={() => setLogRow(null)} />}
+      {alertPeek !== null && <AlertPeek key={alertPeek.id} id={alertPeek.id} row={alertPeek.row} onClose={() => setAlertPeek(null)} />}
     </Page>
   );
 }

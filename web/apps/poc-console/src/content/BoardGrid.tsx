@@ -21,6 +21,7 @@ import type { DynamicConditions, BoardUrlState, IrNode, ResultRow } from './mode
 import { slotPills, type ConstTable, type Pill } from './pills.ts';
 import type { QueryQueue } from './queue.ts';
 import { PLAIN_LABELER, makeLabeler, shortTitle, type Labeler } from './shape.ts';
+import { loadDeviceNames } from './device-names.ts';
 import { tabTypeCodes, tabTypeLabel, viewTypeCodes, viewTypeNode } from './views.ts';
 import { WidgetView, type WidgetViewProps } from './WidgetView.tsx';
 
@@ -66,8 +67,8 @@ export function useLabeler(): Labeler {
   const [labeler, setLabeler] = useState(PLAIN_LABELER);
   useEffect(() => {
     let alive = true;
-    void Promise.all([loadDictionaries(), loadFieldTitles()]).then(([dictionaries, titles]) => {
-      if (alive) setLabeler(makeLabeler(dictionaries, titles));
+    void Promise.all([loadDictionaries(), loadFieldTitles(), loadDeviceNames()]).then(([dictionaries, titles, devices]) => {
+      if (alive) setLabeler(makeLabeler(dictionaries, titles, devices));
     });
     return () => {
       alive = false;
