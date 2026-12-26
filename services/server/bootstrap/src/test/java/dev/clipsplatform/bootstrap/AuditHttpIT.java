@@ -1,7 +1,7 @@
 package dev.clipsplatform.bootstrap;
 
 // 감사 본체 끝에서 끝 (작업 P4 할 일 5). 공유 PostgreSQL·ClickHouse의 clips_p4만 쓴다(AGENTS.md §6).
-//   설정 변경(계정 추가) → 아웃박스 → 전달 → ClickHouse audit_event → GET /api/v1/audit-events에 나온다
+//   설정 변경(계정 추가) → 아웃박스 → 전달 → ClickHouse audit_event_v2 → GET /api/v1/audit-events에 나온다
 //   CSV(일반 관리자 이상 — 읽기 관리자 403), 무결성 검사(정상 → 칸 하나 고치기 → broken, 행 지우기 → missing)
 //   일반 계정이 지우지 못한다(ALTER DELETE·TRUNCATE·DROP 거부 — 계정 권한, AC-N9), 넓은 권한이면 기동을 멈춘다.
 // 비밀번호는 실행 중에 만든다(1회용 파일, 임시 비밀번호 응답, 난수).
@@ -18,6 +18,9 @@ import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
+import dev.clipsplatform.platform.audit.AuditDeliverer;
+import dev.clipsplatform.platform.audit.AuditEvent;
+import dev.clipsplatform.platform.audit.HashChain;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -88,10 +91,12 @@ class AuditHttpIT {
         admin.execute("DROP USER IF EXISTS " + WRITER);
         admin.execute("CREATE USER " + WRITER + " IDENTIFIED WITH sha256_password BY {secret:String}",
                 Map.of("secret", writerSecret), Map.of(), Duration.ofSeconds(10));
-        // 추가만 하는 계정: 표의 INSERT·SELECT뿐(schema/ddl/clickhouse/audit/audit_event.sql 머리 주석).
+        // 추가만 하는 계정: 표의 INSERT·SELECT뿐(schema/ddl/clickhouse/audit/audit_event_v2.sql 머리 주석).
         admin.execute("GRANT INSERT, SELECT ON " + DATABASE + "." + ClickHouseAuditStore.TABLE + " TO " + WRITER);
         writer = new ClickHouseConnection(chUrl, DATABASE, WRITER, writerSecret, Duration.ofSeconds(5),
                 Duration.ofSeconds(60));
+        // 설치된 장비처럼 표는 server 밖(root)이 만든다 — server에는 관리 계정이 없다(FX5).
+        admin.execute(ClickHouseAuditStore.ddl());
 
         Map<String, String> values = new HashMap<>();
         values.put(ServerConfig.HTTP_PORT, "0");
@@ -102,7 +107,6 @@ class AuditHttpIT {
         values.put("data.store.clickhouse.database", DATABASE);
         values.put("data.store.clickhouse.user", chUser);
         values.put(ServerConfig.AUDIT_CH_USER, WRITER);
-        values.put(ServerConfig.AUDIT_CH_ADMIN_USER, chUser);
         values.put(ServerConfig.OPS_TARGETS, "");
         values.put(ServerConfig.OPS_LOADGEN_URL, "");
         values.put(ServerConfig.DB_URL, url());
@@ -114,7 +118,6 @@ class AuditHttpIT {
                 .ifPresent(secret -> environment.put("PLATFORM_DB_POSTGRESQL_PASSWORD", secret));
         environment.put("DATA_STORE_CLICKHOUSE_PASSWORD", chSecret);
         environment.put("PLATFORM_AUDIT_CLICKHOUSE_PASSWORD", writerSecret);
-        environment.put("PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD", chSecret);
         server = ServerApplication.serve(ServerConfig.from(values, environment),
                 List.of(new InMemoryQueryEngine(List.of())), System.nanoTime());
     }
@@ -189,25 +192,44 @@ class AuditHttpIT {
         assertTrue(checked >= 2, "검사한 기록: " + checked);
 
         // 6) 일반 계정은 지우지도 고치지도 못한다 — 계정 권한이 막는다(AC-N9).
-        for (String forbidden : List.of("ALTER TABLE audit_event DELETE WHERE 1", "ALTER TABLE audit_event UPDATE"
-                + " resource_name = 'x' WHERE 1", "TRUNCATE TABLE audit_event", "DROP TABLE audit_event",
-                "ALTER TABLE audit_event MODIFY TTL toDateTime(occurred_at) + INTERVAL 1 DAY")) {
+        String t = ClickHouseAuditStore.TABLE;
+        for (String forbidden : List.of("ALTER TABLE " + t + " DELETE WHERE 1", "ALTER TABLE " + t + " UPDATE"
+                + " resource_name = 'x' WHERE 1", "TRUNCATE TABLE " + t, "DROP TABLE " + t,
+                "ALTER TABLE " + t + " MODIFY TTL toDateTime(occurred_at) + INTERVAL 1 DAY")) {
             IOException denied = assertThrows(IOException.class, () -> writer.execute(forbidden), forbidden);
             assertTrue(String.valueOf(denied.getMessage()).contains("497") || String.valueOf(denied.getMessage())
                     .contains("ACCESS_DENIED") || String.valueOf(denied.getMessage()).contains("privileges"),
                     forbidden + " → " + denied.getMessage());
         }
 
-        // 7) 변조: DB를 쥔 사람(관리 계정)이 칸 하나를 고치면 검사가 그 순번을 짚는다.
+        // 7) 추가만 하는 계정으로 끝 기록을 고쳐(해시도 다시 계산해) 같은 순번으로 다시 넣고 병합해도, 원래 행이 남아 검사가 짚는다.
+        //    앞 판 표(ReplacingMergeTree)는 병합 뒤 원래 행이 사라져 "정상"이 나왔다(FX5).
+        long last = Long.parseLong(writer.execute("SELECT max(seq) FROM " + t).strip());
+        ClickHouseAuditStore asWriter = new ClickHouseAuditStore(writer, Optional.empty(), Duration.ofSeconds(30));
+        AuditDeliverer.Chained original = asWriter.bySeq(last).orElseThrow();
+        AuditEvent o = original.event();
+        AuditEvent edited = new AuditEvent(o.eventId(), o.occurredAt(), o.actor(), o.action(), o.resourceType(),
+                o.resourceId(), Optional.of("바꾼 이름"), o.tenantId(), o.siteId(), o.outcome(), o.reason(), o.change(),
+                o.requestId(), o.jobId());
+        asWriter.write(List.of(new AuditDeliverer.Chained(last, edited,
+                HashChain.next(original.previousHash(), last, edited), original.previousHash())));
+        admin.execute("OPTIMIZE TABLE " + t + " FINAL");
+        JsonObject forged = verify(viewer);
+        assertEquals("broken", text(forged, "status"), forged.toJson());
+        assertEquals(last, ((JsonNumber) forged.find("first_mismatch_seq").orElseThrow()).longValue());
+        admin.execute("ALTER TABLE " + t + " DELETE WHERE resource_name = '바꾼 이름' SETTINGS mutations_sync = 2");
+        assertEquals("intact", text(verify(viewer), "status"), "되돌리면 다시 정상");
+
+        // 8) 변조: DB를 쥔 사람(관리 계정)이 칸 하나를 고치면 검사가 그 순번을 짚는다.
         long target2 = ((JsonNumber) event.find("seq").orElseThrow()).longValue();
-        admin.execute("ALTER TABLE audit_event UPDATE resource_name = 'tampered' WHERE seq = " + target2
+        admin.execute("ALTER TABLE " + t + " UPDATE resource_name = 'tampered' WHERE seq = " + target2
                 + " SETTINGS mutations_sync = 2");
         JsonObject broken = verify(viewer);
         assertEquals("broken", text(broken, "status"), broken.toJson());
         assertEquals(target2, ((JsonNumber) broken.find("first_mismatch_seq").orElseThrow()).longValue());
 
-        // 8) 행을 지우면 빠짐으로 드러난다(고친 행을 지워 불일치를 없앤 뒤 본다).
-        admin.execute("ALTER TABLE audit_event DELETE WHERE seq = " + target2 + " SETTINGS mutations_sync = 2");
+        // 9) 행을 지우면 빠짐으로 드러난다(고친 행을 지워 불일치를 없앤 뒤 본다).
+        admin.execute("ALTER TABLE " + t + " DELETE WHERE seq = " + target2 + " SETTINGS mutations_sync = 2");
         JsonObject missing = verify(viewer);
         assertEquals("missing", text(missing, "status"), missing.toJson());
         assertTrue(missing.find("missing_seqs").orElseThrow().toJson().contains(String.valueOf(target2)),
@@ -320,7 +342,7 @@ class AuditHttpIT {
         assertEquals(java.util.OptionalLong.of(365), narrow.retentionDays());
         narrow.applyRetention(200);
         assertEquals(java.util.OptionalLong.of(200), narrow.retentionDays());
-        admin.execute("GRANT ALTER DELETE, TRUNCATE ON " + DATABASE + ".audit_event TO " + WRITER);
+        admin.execute("GRANT ALTER DELETE, TRUNCATE ON " + DATABASE + "." + ClickHouseAuditStore.TABLE + " TO " + WRITER);
         List<String> violations = narrow.appendOnlyViolations();
         assertTrue(violations.toString().contains("ALTER DELETE") && violations.toString().contains("TRUNCATE"),
                 violations.toString());

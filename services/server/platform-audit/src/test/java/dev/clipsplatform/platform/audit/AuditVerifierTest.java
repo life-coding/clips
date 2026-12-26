@@ -160,6 +160,86 @@ class AuditVerifierTest {
         assertTrue(result.retentionCutSeq().isEmpty());
     }
 
+    private AuditVerifier.Result verifyRange(Instant from, Instant to, long delivered) {
+        return new AuditVerifier(store, Optional::empty, () -> delivered).verify(from, to, done -> { }, () -> false);
+    }
+
+    /** 순번 seq 행의 시각을 at으로 바꾸고 그 뒤 체인을 다시 잇는다(정상 체인인데 시각이 순번 순서와 다른 경우). */
+    private void moveTime(List<AuditDeliverer.Chained> rows, int seq, Instant at) {
+        String previous = HashChain.GENESIS;
+        for (int i = 0; i < rows.size(); i++) {
+            AuditDeliverer.Chained row = rows.get(i);
+            AuditEvent e = row.seq() == seq ? new AuditEvent(row.event().eventId(), at, row.event().actor(),
+                    row.event().action(), row.event().resourceType(), row.event().resourceId(), row.event().resourceName(),
+                    0L, OptionalLong.empty(), AuditOutcome.SUCCESS, Optional.empty(), row.event().change(),
+                    row.event().requestId(), Optional.empty()) : row.event();
+            String hash = HashChain.next(previous, row.seq(), e);
+            rows.set(i, new AuditDeliverer.Chained(row.seq(), e, hash, previous));
+            previous = hash;
+        }
+    }
+
+    // 한 기간의 기록을 모두 지운 뒤 그 기간을 검사해도 "정상, 0건"이 아니다 — 범위 앞 마지막 기록과 뒤 첫 기록이 이어지는지 본다.
+    @Test
+    void emptyRangeAfterDeletingThePeriodIsMissing() {
+        List<AuditDeliverer.Chained> rows = chain(5);
+        rows.subList(1, 4).clear();
+        AuditVerifier.Result result = verifyRange(T0.plusSeconds(90), T0.plusSeconds(270), 5);
+        assertEquals(AuditVerifier.Status.MISSING, result.status());
+        assertEquals(List.of(2L, 3L, 4L), result.missingSeqs());
+        assertEquals(0, result.checkedEvents());
+
+        rows.clear();
+        chain(3);
+        rows.subList(1, 3).clear();
+        AuditVerifier.Result tail = verifyRange(T0.plusSeconds(90), FAR, 3);
+        assertEquals(List.of(2L, 3L), tail.missingSeqs(), "끝까지 지웠으면 전달된 마지막 순번까지 빠짐이다");
+    }
+
+    @Test
+    void emptyRangeOfAnIntactChainIsIntact() {
+        chain(5);
+        AuditVerifier.Result result = verifyRange(T0.plusSeconds(150), T0.plusSeconds(170), 5);
+        assertEquals(AuditVerifier.Status.INTACT, result.status());
+        assertEquals(0, result.checkedEvents());
+    }
+
+    // 범위가 비었는데 범위 앞뒤의 이음새가 바뀌었으면(앞 기록을 지우고 해시를 다시 계산해 넣음) 불일치다.
+    @Test
+    void emptyRangeChecksTheLinkAcrossIt() {
+        List<AuditDeliverer.Chained> rows = chain(4);
+        AuditDeliverer.Chained third = rows.get(2);
+        rows.set(2, new AuditDeliverer.Chained(3, third.event(), third.hash(), "00"));
+        AuditVerifier.Result result = verifyRange(T0.plusSeconds(150), T0.plusSeconds(170), 4);
+        assertEquals(AuditVerifier.Status.BROKEN, result.status());
+        assertEquals(OptionalLong.of(3), result.firstMismatchSeq());
+    }
+
+    // 시각 순서가 순번 순서와 달라도(늦게 커밋한 기록) 경계에서 거짓 빠짐을 내지 않는다 — 시각을 순번 경계로 바꿔 순번 범위로 본다.
+    @Test
+    void timeOrderDifferentFromSeqOrderIsNotMissing() {
+        List<AuditDeliverer.Chained> rows = chain(5);
+        moveTime(rows, 3, T0.plusSeconds(90));
+        AuditVerifier.Result result = verifyRange(T0.plusSeconds(120), FAR, 5);
+        assertEquals(AuditVerifier.Status.INTACT, result.status(), result.toString());
+        assertEquals(OptionalLong.of(2), result.firstSeq());
+        assertEquals(OptionalLong.of(5), result.lastSeq());
+
+        AuditVerifier.Result head = verifyRange(T0, T0.plusSeconds(150), 5);
+        assertEquals(AuditVerifier.Status.INTACT, head.status(), head.toString());
+    }
+
+    // 같은 event_id가 다른 순번으로 또 있으면(기록을 고쳐 새 순번으로 더 넣음) 변조다.
+    @Test
+    void sameEventIdUnderAnotherSeqIsBroken() {
+        List<AuditDeliverer.Chained> rows = chain(3);
+        AuditEvent copy = withName(rows.get(1).event(), "고친 이름");
+        rows.add(new AuditDeliverer.Chained(4, copy, HashChain.next(rows.get(2).hash(), 4, copy), rows.get(2).hash()));
+        AuditVerifier.Result result = verify(3, Optional.empty());
+        assertEquals(AuditVerifier.Status.BROKEN, result.status());
+        assertEquals(OptionalLong.of(2), result.firstMismatchSeq());
+    }
+
     @Test
     void missingListIsCapped() {
         List<AuditDeliverer.Chained> rows = chain(300);

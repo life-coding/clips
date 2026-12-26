@@ -22,7 +22,8 @@ import java.util.Optional;
  *
  * <b>못 막는 것은 전체 재작성이다.</b> DB를 통째로 쥔 사람은 체인을 처음부터 다시 계산할 수 있다.
  * 그것까지 막으려면 외부에 앵커(주기적으로 최신 해시를 다른 곳에 남기기)가 필요하다 — 단계 2 이후다.
- * 그래서 이 체인은 "고치면 티가 난다"까지이고, 그 이상을 약속하지 않는다.
+ * 그래서 이 체인은 "고치면 티가 난다"까지이고, 그 이상을 약속하지 않는다. 키가 없으므로 계산법을 공개해도 잃는 것이 없다 —
+ * 지켜 주는 것은 본체가 추가만 되는 구조(MergeTree, 추가만 하는 계정)와 이 체인을 함께 쓴 결과다.
  *
  * <h2>왜 전달기에서 계산하나</h2>
  *
@@ -30,10 +31,10 @@ import java.util.Optional;
  * 모르는데 앞의 해시를 품을 수 없다. 아웃박스 순번도 커밋 순서와 다를 수 있다. 그래서 전달기가 진행 행을 잠근 채
  * 체인 순번을 빈틈 없이 매기고 해시를 계산한다({@code AuditDeliverer}, V5).
  */
-final class HashChain {
+public final class HashChain {
 
     /** 체인의 시작. 앞이 없다는 뜻이다. */
-    static final String GENESIS = "";
+    public static final String GENESIS = "";
 
     private HashChain() {
     }
@@ -46,7 +47,7 @@ final class HashChain {
      * @param event 이벤트
      * @return 16진 소문자 SHA-256
      */
-    static String next(String previous, long seq, AuditEvent event) {
+    public static String next(String previous, long seq, AuditEvent event) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update(previous.getBytes(StandardCharsets.UTF_8));
