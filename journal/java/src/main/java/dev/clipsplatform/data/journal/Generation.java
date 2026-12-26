@@ -134,6 +134,16 @@ public final class Generation {
      */
     static Generation ensure(StreamLayout layout, boolean hasSegments, Supplier<byte[]> source,
             java.util.function.Consumer<String> warn) throws IOException {
+        return ensure(layout, hasSegments, false, source, warn);
+    }
+
+    /**
+     * {@link #ensure(StreamLayout, boolean, Supplier, java.util.function.Consumer)}와 같되, {@code forceNew}면 있는 값을 버리고
+     * 새 값을 모든 자리에 쓴다. 복구가 {@code head}보다 앞에서 잘라 지속된 레코드의 offset을 새 레코드에 다시 붙일 때다
+     * ({@code segment-format.md} §6 9번). 같은 세대면 저장소가 새 레코드를 이미 저장한 것으로 거른다.
+     */
+    static Generation ensure(StreamLayout layout, boolean hasSegments, boolean forceNew, Supplier<byte[]> source,
+            java.util.function.Consumer<String> warn) throws IOException {
         List<Path> paths = paths(layout);
         Generation chosen = null;
         List<Generation> values = new ArrayList<>();
@@ -147,13 +157,16 @@ public final class Generation {
                 warn.accept("세대 파일이 깨졌다: " + p + ": " + e.getMessage());
             }
             values.add(g);
-            if (chosen == null && g != null) {
+            if (chosen == null && g != null && !forceNew) {
                 chosen = g;
             }
         }
         if (chosen == null) {
             chosen = random(source);
-            if (hasSegments) {
+            if (forceNew) {
+                warn.accept("지속된 레코드를 잃은 스트림이라 새 세대로 연다(복구가 head보다 앞에서 잘랐다, segment-format.md §6 9번). "
+                        + "잃은 구간의 offset이 새 레코드에 다시 붙는다: " + chosen);
+            } else if (hasSegments) {
                 warn.accept("세대 파일이 없거나 깨져 새 세대를 만들었다. 이미 소비한 구간이 저장소에 다시 들어갈 수 있다"
                         + "(빠지지는 않는다): " + chosen);
             }
@@ -164,7 +177,7 @@ public final class Generation {
             if (chosen.equals(had)) {
                 continue;
             }
-            if (had != null) {
+            if (had != null && !forceNew) {
                 warn.accept("세대 파일 두 자리가 다르다. 디스크(spill) 값으로 맞춘다: " + paths.get(i));
             }
             DurableFiles.writeAtomic(paths.get(i), raw);

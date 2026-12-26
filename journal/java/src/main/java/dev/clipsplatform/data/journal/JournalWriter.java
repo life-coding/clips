@@ -255,11 +255,20 @@ public final class JournalWriter implements AutoCloseable {
         // 프레이밍까지 검사한다. 블록 CRC는 맞는데 프레이밍이 깨진 세그먼트에 이어 쓰면 그 블록을 읽는 소비자가
         // 전부 막힌다.
         SegmentScanner scanner = new SegmentScanner(new SegmentScanner.Options(cfg.maxRecordBytes(), true, false));
+        Head previous = null;
+        try {
+            previous = offsets.readHead().orElse(null);
+        } catch (IOException e) {
+            // 깨진 head는 reconcileDurablePositions가 경고하고 다시 쓴다. 여기서는 비교만 하지 않는다.
+        }
         SegmentScanner.StreamRecovery recovery = scanner.recoverStream(layout, this::warn);
         nextOffset = recovery.nextOffset;
+        // 복구가 head보다 앞에서 잘랐다: 지속된 블록이 손상돼 지속된 레코드를 버렸다(segment-format.md §6 9번). 잘라낸 구간의
+        // offset이 새 레코드에 다시 붙는데, reader는 손상 블록만 건너뛰고 그 뒤 블록을 이미 넘겼을 수 있다.
+        boolean durableCut = previous != null && Long.compareUnsigned(previous.nextOffset(), nextOffset) > 0;
         // 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 저장소가 멱등 키 (stream, generation, offset)로 이 Journal의
-        // 레코드를 옛 Journal의 같은 offset과 가른다(C7).
-        generation = Generation.ensure(layout, !recovery.segments.isEmpty(), cfg.generationSource(), this::warn);
+        // 레코드를 옛 Journal의 같은 offset과 가른다(C7). 복구가 head보다 앞에서 잘랐으면 새 세대다(§6 9번).
+        generation = Generation.ensure(layout, !recovery.segments.isEmpty(), durableCut, cfg.generationSource(), this::warn);
 
         if (recovery.active != null) {
             // 쓰다 말고 죽은(또는 close한) 세그먼트다. 논리적 끝부터 이어 쓴다.

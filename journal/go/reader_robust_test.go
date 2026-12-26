@@ -61,22 +61,137 @@ func TestReaderStopsBeforeLimitWithoutConsumingFrame(t *testing.T) {
 	}
 }
 
-// TestReaderSkipsCorruptBlockInSealedSegment는 닫힌 세그먼트의 중간 블록 payload가 깨졌을 때 reader가 멈추지 않고 그
-// 세그먼트의 나머지를 버린 뒤 다음 세그먼트로 넘어가는지, 버린 레코드 수를 SkippedRecords로 세는지 본다(segment-format.md
-// §6 5번 "손상 지점에서 끊는다").
+// TestReaderSkipsOnlyCorruptBlock은 블록 하나가 깨졌을 때 reader가 멈추지 않고 **그 블록만** 건너뛰어 뒤의 온전한 블록을
+// 계속 읽는지, 건너뛴 레코드 수를 SkippedRecords로 세는지 본다(segment-format.md §6 5번 reader 규칙). 닫힌 세그먼트와 쓰는 중인
+// 세그먼트, payload 손상(블록 헤더로 끝을 안다)과 헤더 손상(.idx로 다음 블록을 찾는다)을 다 본다.
 //
-// 고치기 전: 꼬리 자리로 뛰었지만 nextReadOffset < footer.next_offset이라 오류 없이 영원히 기다렸다.
-func TestReaderSkipsCorruptBlockInSealedSegment(t *testing.T) {
+// 고치기 전: 닫힌 세그먼트에서는 꼬리 자리로 뛰었지만 nextReadOffset < footer.next_offset이라 영원히 기다렸다.
+func TestReaderSkipsOnlyCorruptBlock(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		sealed bool
+		header bool // true면 블록 헤더를 깨뜨린다(헤더 CRC 불일치)
+	}{
+		{"닫힌 세그먼트·payload", true, false},
+		{"닫힌 세그먼트·헤더", true, true},
+		{"쓰는 중·payload", false, false},
+		{"쓰는 중·헤더", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newTestEnv(t)
+			w := env.openWriter(t)
+			const perBlock = 4
+			for b := 0; b < 3; b++ { // 세그먼트 0에 블록 3개(offset 0..11)
+				writeRecords(t, w, perBlock)
+			}
+			if tc.sealed {
+				if err := w.Rotate(); err != nil {
+					t.Fatalf("Rotate: %v", err)
+				}
+			}
+			writeRecords(t, w, 5) // offset 12..16
+
+			lay := newLayout(env.cfg)
+			segments, err := lay.listSegments()
+			if err != nil {
+				t.Fatalf("listSegments: %v", err)
+			}
+			index, err := readIndex(segments[0].indexPath, segments[0].baseOffset)
+			if err != nil {
+				t.Fatalf("readIndex: %v", err)
+			}
+			at := int64(index.entries[1].FilePos) + format.BlockHeaderLen + 3 // payload 한 바이트
+			if tc.header {
+				at = int64(index.entries[1].FilePos) + 12 // uncompressed_len 한 바이트 → 헤더 CRC 불일치
+			}
+			flipByteAt(t, segments[0].path, at)
+
+			r := env.openReader(t, format.ConsumerStore, StartEarliest)
+			got := readRecords(t, r, perBlock*2+5)
+			want := []uint64{0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+			for i := range want {
+				if got[i] != want[i] {
+					t.Fatalf("읽은 offset %v, 기대 %v", got, want)
+				}
+			}
+			if r.SkippedRecords() != perBlock {
+				t.Fatalf("건너뛴 레코드 %d, 기대 %d", r.SkippedRecords(), perBlock)
+			}
+			if env.warns.countContaining("손상된 블록을 건너뛴다") == 0 {
+				t.Fatalf("손상 경고가 없다: %v", env.warns.warnings())
+			}
+		})
+	}
+}
+
+// TestReaderWaitsAtCorruptLastBlockUntilNextCommit은 쓰는 중인 세그먼트의 **마지막** 블록 헤더가 깨져 건너뛸 자리를 아직 모를 때
+// reader가 기다렸다가, writer가 다음 블록을 commit해 .idx에 항목이 생기면 그리로 건너뛰어 이어 읽는지 본다. 세그먼트가 넘어갈
+// 때까지(저조량 현장에서는 하루 가까이) 멈추지 않는다.
+func TestReaderWaitsAtCorruptLastBlockUntilNextCommit(t *testing.T) {
 	env := newTestEnv(t)
 	w := env.openWriter(t)
-	const perBlock = 4
-	for b := 0; b < 3; b++ { // 세그먼트 0에 블록 3개(offset 0..11)
-		writeRecords(t, w, perBlock)
+	writeRecords(t, w, 4)
+	writeRecords(t, w, 4) // 마지막 블록 offset 4..7
+	lay := newLayout(env.cfg)
+	segments, err := lay.listSegments()
+	if err != nil {
+		t.Fatalf("listSegments: %v", err)
 	}
-	if err := w.Rotate(); err != nil {
-		t.Fatalf("Rotate: %v", err)
+	index, err := readIndex(segments[0].indexPath, segments[0].baseOffset)
+	if err != nil {
+		t.Fatalf("readIndex: %v", err)
 	}
-	writeRecords(t, w, 5) // 세그먼트 1: offset 12..16
+	flipByteAt(t, segments[0].path, int64(index.entries[1].FilePos)+12)
+
+	r := env.openReader(t, format.ConsumerStore, StartEarliest)
+	readRecords(t, r, 4)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ok, err := r.Next(ctx)
+	cancel()
+	if ok || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("건너뛸 자리가 없는데 Next = (%v, %v)", ok, err)
+	}
+	if n := env.warns.countContaining("건너뛸 자리"); n != 1 {
+		t.Fatalf("기다림 경고 %d건, 기대 1(polling마다 쌓지 않는다)", n)
+	}
+
+	writeRecords(t, w, 3) // offset 8..10. .idx에 손상 블록 뒤 항목이 생긴다
+	got := readRecords(t, r, 3)
+	if got[0] != 8 || got[2] != 10 {
+		t.Fatalf("읽은 offset %v, 기대 8..10", got)
+	}
+	if r.SkippedRecords() != 4 {
+		t.Fatalf("건너뛴 레코드 %d, 기대 4", r.SkippedRecords())
+	}
+}
+
+// TestRecoveryCutBelowHeadStartsNewGeneration은 writer 복구가 손상 지점에서 잘라 head보다 앞으로 돌아가면 새 세대를 여는지 본다
+// (segment-format.md §6 9번). reader는 손상 블록만 건너뛰고 그 뒤 블록을 이미 넘겼을 수 있으므로, 같은 세대로 offset을 다시
+// 붙이면 저장소가 새 레코드를 이미 저장한 것으로 거른다. 손상이 없으면 세대는 그대로다.
+func TestRecoveryCutBelowHeadStartsNewGeneration(t *testing.T) {
+	env := newTestEnv(t)
+	env.cfg.Mode = ModeDurable
+	env.cfg.SpillRoot = ""
+	w, err := OpenWriter(env.cfg)
+	if err != nil {
+		t.Fatalf("OpenWriter: %v", err)
+	}
+	writeRecords(t, w, 4)
+	writeRecords(t, w, 4)
+	first := w.Generation()
+	if err = w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	// 손상 없이 다시 열면 세대는 그대로다.
+	if w, err = OpenWriter(env.cfg); err != nil {
+		t.Fatalf("OpenWriter: %v", err)
+	}
+	if w.Generation() != first {
+		t.Fatalf("손상이 없는데 세대가 바뀌었다")
+	}
+	if err = w.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 
 	lay := newLayout(env.cfg)
 	segments, err := lay.listSegments()
@@ -87,25 +202,17 @@ func TestReaderSkipsCorruptBlockInSealedSegment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readIndex: %v", err)
 	}
-	if len(index.entries) != 3 {
-		t.Fatalf("세그먼트 0 블록 %d개, 기대 3", len(index.entries))
-	}
-	// 가운데 블록의 payload 한 바이트를 뒤집는다(payload CRC 불일치).
 	flipByteAt(t, segments[0].path, int64(index.entries[1].FilePos)+format.BlockHeaderLen+3)
 
-	r := env.openReader(t, format.ConsumerStore, StartEarliest)
-	got := readRecords(t, r, perBlock+5)
-	want := []uint64{0, 1, 2, 3, 12, 13, 14, 15, 16}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("읽은 offset %v, 기대 %v", got, want)
-		}
+	w = env.openWriter(t)
+	if w.NextOffset() != 4 {
+		t.Fatalf("복구된 next_offset %d, 기대 4", w.NextOffset())
 	}
-	if r.SkippedRecords() != 2*perBlock {
-		t.Fatalf("건너뛴 레코드 %d, 기대 %d", r.SkippedRecords(), 2*perBlock)
+	if w.Generation() == first {
+		t.Fatal("복구가 head(8)보다 앞(4)에서 잘랐는데 세대가 그대로다")
 	}
-	if env.warns.countContaining("payload CRC 불일치") == 0 {
-		t.Fatalf("손상 경고가 없다: %v", env.warns.warnings())
+	if env.warns.countContaining("새 세대로 연다") == 0 {
+		t.Fatalf("새 세대 경고가 없다: %v", env.warns.warnings())
 	}
 }
 
@@ -190,5 +297,70 @@ func breakSecondFrameLen(t *testing.T, path string, entry format.IndexEntry) {
 	}
 	if _, err := file.WriteAt(headerBuf, int64(entry.FilePos)); err != nil {
 		t.Fatalf("블록 헤더 쓰기: %v", err)
+	}
+}
+
+// TestCorruptSkipThenWriterRestart는 reader가 쓰는 중인 세그먼트의 손상 블록을 건너뛰어 그 뒤를 읽고 커밋한 다음 writer가 다시
+// 열 때(복구가 손상 지점에서 자른다) 어떻게 맞물리는지 본다: 새 세대가 열리고, 소비자 위치는 복구된 next_offset으로 되돌아가며,
+// 되돌린 자리부터 새로 쓴 레코드를 빠짐없이 읽는다. 세대가 바뀌므로 저장소는 이 레코드를 이미 저장한 것으로 거르지 않는다.
+func TestCorruptSkipThenWriterRestart(t *testing.T) {
+	env := newTestEnv(t)
+	env.cfg.Mode = ModeDurable
+	env.cfg.SpillRoot = ""
+	w, err := OpenWriter(env.cfg)
+	if err != nil {
+		t.Fatalf("OpenWriter: %v", err)
+	}
+	for b := 0; b < 3; b++ {
+		writeRecords(t, w, 4) // offset 0..11
+	}
+	firstGen := w.Generation()
+	lay := newLayout(env.cfg)
+	segments, err := lay.listSegments()
+	if err != nil {
+		t.Fatalf("listSegments: %v", err)
+	}
+	index, err := readIndex(segments[0].indexPath, segments[0].baseOffset)
+	if err != nil {
+		t.Fatalf("readIndex: %v", err)
+	}
+	flipByteAt(t, segments[0].path, int64(index.entries[1].FilePos)+format.BlockHeaderLen+3)
+
+	r, err := OpenReader(env.cfg, ReaderConfig{Consumer: format.ConsumerStore, Start: StartEarliest})
+	if err != nil {
+		t.Fatalf("OpenReader: %v", err)
+	}
+	got := readRecords(t, r, 8)
+	if got[3] != 3 || got[4] != 8 || got[7] != 11 {
+		t.Fatalf("읽은 offset %v, 기대 0..3, 8..11", got)
+	}
+	if err = r.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if err = r.Close(); err != nil {
+		t.Fatalf("reader Close: %v", err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatalf("writer Close: %v", err)
+	}
+
+	w = env.openWriter(t)
+	if w.NextOffset() != 4 {
+		t.Fatalf("복구된 next_offset %d, 기대 4", w.NextOffset())
+	}
+	if w.Generation() == firstGen {
+		t.Fatal("복구가 head보다 앞에서 잘랐는데 세대가 그대로다")
+	}
+	committed, found, err := (offsetStore{lay: lay}).readConsumer(format.ConsumerStore)
+	if err != nil || !found || committed.CommittedNextOffset != 4 {
+		t.Fatalf("소비자 위치 %+v found=%v err=%v, 기대 4로 되돌림", committed, found, err)
+	}
+	writeRecords(t, w, 6) // 새 레코드 offset 4..9
+	r2 := env.openReader(t, format.ConsumerStore, StartEarliest)
+	got = readRecords(t, r2, 6)
+	for i, off := range got {
+		if off != uint64(4+i) {
+			t.Fatalf("다시 연 뒤 읽은 offset %v, 기대 4..9", got)
+		}
 	}
 }

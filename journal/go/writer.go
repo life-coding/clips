@@ -243,16 +243,25 @@ func (w *StreamWriter) recoverAndOpen() error {
 	}
 	// 지속 위치를 잃었는지는 복구가 head를 건드리기 전에 본다(segment-format.md §9.2): 세대는 있는데 head가 없다.
 	// writer는 열 때마다 head를 쓰므로, 이것은 앞 writer의 head를 잃었다는 뜻이다(tmpfs가 비었다, 모드를 바꾸며 head를 옮기지 않았다).
-	_, headFound, headErr := w.offsets.readHead()
+	prevHead, headFound, headErr := w.offsets.readHead()
 	lost := headErr == nil && !headFound && generationExists(w.lay)
 
 	recovery, err := recoverStream(w.lay, opts, w.warner)
 	if err != nil {
 		return err
 	}
+	// 복구가 head보다 앞에서 잘랐다: 지속된 블록이 손상돼 지속된 레코드를 버렸다(segment-format.md §6 9번). 잘라낸 구간의
+	// offset이 새 레코드에 다시 붙는데, reader는 손상 블록만 건너뛰고 그 뒤 블록을 이미 넘겼을 수 있다. 세대가 같으면 저장소가
+	// 새 레코드를 이미 저장한 것으로 거른다.
+	durableCut := headErr == nil && headFound && prevHead.NextOffset > recovery.nextOffset
+	if durableCut {
+		w.log.Warn("복구가 지속된 위치(head)보다 앞에서 잘랐다. 새 세대로 연다",
+			"head_next_offset", prevHead.NextOffset, "recovered_next_offset", recovery.nextOffset)
+	}
 	// 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 소비자가 멱등 키 (stream, generation, offset)로
-	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7). 지속 위치를 잃었으면 새 세대다(§9.2 2번).
-	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, lost, w.cfg.GenerationRand, w.log.Warn)
+	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7). 지속 위치를 잃었거나(§9.2 2번) 복구가 head보다 앞에서
+	// 잘랐으면(§6 9번) 새 세대다.
+	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, lost || durableCut, w.cfg.GenerationRand, w.log.Warn)
 	if err != nil {
 		return err
 	}

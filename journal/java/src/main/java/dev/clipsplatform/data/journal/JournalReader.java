@@ -127,6 +127,12 @@ public final class JournalReader implements AutoCloseable {
 
     private boolean sealedSegment;
     private long segmentDataEnd = -1;
+    /** 꼬리의 {@code next_offset}. {@link #sealedSegment}일 때만 뜻이 있다. */
+    private long segmentNextOffset;
+    /** 블록 헤더는 온전한데 payload가 깨져 {@link #readBlockAt}이 실패했을 때 그 헤더. 아니면 {@code null}. */
+    private BlockHeader corruptHeader;
+    /** 건너뛸 자리를 아직 못 정해 기다리는 손상 위치(이미 경고했다). 없으면 -1. polling마다 경고를 쌓지 않는다. */
+    private long corruptWarnedAt = -1;
 
     /** 현재 레코드. */
     private boolean hasCurrent;
@@ -673,13 +679,11 @@ public final class JournalReader implements AutoCloseable {
                     return notYetVisible("블록 자리가 " + marker, blockPos);
                 }
                 if (marker == SegmentFormat.Marker.CORRUPT) {
-                    // 손상 지점에서 끊는다. 뒤에 온전한 블록이 더 있어도 버린다 (§6 5번).
-                    long at = blockPos;
-                    LOG.log(
-                            Level.WARNING,
-                            () ->
-                                    "블록 영역에서 손상된 바이트를 만났다. 이 세그먼트를 여기서 끊는다: %s 위치 %d"
-                                            .formatted(segment.ref.segmentPath(), at));
+                    // 손상이다. 블록 길이를 모르므로 .idx로 그 블록만 건너뛴다(§6 5번 reader 규칙).
+                    if (!skipCorruptBlock(blockPos, null, "블록 자리의 4바이트가 블록이 아니다")) {
+                        return false;
+                    }
+                    continue;
                 }
                 if (!advanceToNextSegment()) {
                     return false;
@@ -693,11 +697,85 @@ public final class JournalReader implements AutoCloseable {
             if (tentative) {
                 return notYetVisible("블록 검사 실패", at);
             }
-            // 블록이 손상됐다. 이 세그먼트를 끊는다.
-            if (!advanceToNextSegment()) {
+            // 블록이 손상됐다. 그 블록만 건너뛴다(§6 5번 reader 규칙). 건너뛸 자리를 아직 모르면 기다린다.
+            if (!skipCorruptBlock(at, corruptHeader, "블록 검사 실패")) {
                 return false;
             }
         }
+    }
+
+    /**
+     * {@code pos}의 손상 블록을 <b>그 블록만</b> 건너뛴다(§6 5번 reader 규칙, Go {@code onCorruptBlock}과 같다). 순서: 블록 헤더가
+     * 온전하면({@code known}) 그 블록의 끝 → {@code .idx}(다시 읽는다)에서 {@code pos} 뒤의 첫 항목 → 닫힌 세그먼트면 꼬리의
+     * {@code next_offset} → 다음 세그먼트가 있으면 그 {@code base_offset}. 건너뛴 레코드는 {@link #skippedRecords}로 센다.
+     *
+     * <p>아무것도 없으면(쓰는 중인 세그먼트의 마지막 블록) 위치를 그대로 두고 {@code false}다 — 다음 polling에서 같은 자리를 다시
+     * 본다. writer가 commit하면 {@code .idx}에 뒤 항목이 생기고, writer가 다시 열어 복구했으면 그 자리에 새 블록이 있다. 세그먼트
+     * 끝까지 기다리지 않는다: 저조량 현장에서는 256MiB가 찰 때까지 하루 가까이 걸린다.
+     *
+     * @return 위치를 옮겼으면 {@code true}(이어서 읽는다)
+     */
+    private boolean skipCorruptBlock(long pos, BlockHeader known, String why) throws IOException {
+        if (known != null) {
+            long end = SegmentFormat.align(pos + SegmentFormat.BLOCK_HEADER_LEN + known.compressedLen(),
+                    segment.header.writeAlignBytes());
+            moveOverCorrupt(pos, end, known.nextOffset(), why);
+            return true;
+        }
+        SegmentIndex index = SegmentIndex.readOrNull(segment.ref);
+        if (index != null) {
+            for (IndexEntry entry : index.entries()) {
+                if (Long.compareUnsigned(entry.filePos(), pos) > 0) {
+                    moveOverCorrupt(pos, entry.filePos(), entry.firstOffset(), why);
+                    return true;
+                }
+            }
+        }
+        if (sealedSegment && segmentDataEnd >= 0) {
+            moveOverCorrupt(pos, segmentDataEnd, segmentNextOffset, why);
+            return true;
+        }
+        long currentBase = segment.ref.baseOffset();
+        for (StreamLayout.SegmentRef ref : layout.listSegments()) {
+            if (Long.compareUnsigned(ref.baseOffset(), currentBase) > 0) {
+                // 다음 세그먼트로 넘어간다. 건너뛴 수는 advanceToNextSegment(skipTo)가 센다.
+                LOG.log(Level.WARNING, () -> "손상된 블록을 건너뛰어 다음 세그먼트로 넘어간다: %s 위치 %d: %s"
+                        .formatted(segment.ref.segmentPath(), pos, why));
+                advanceToNextSegment();
+                return true;
+            }
+        }
+        if (corruptWarnedAt != pos) {
+            corruptWarnedAt = pos;
+            LOG.log(Level.WARNING, () -> "손상된 블록을 만났다. 건너뛸 자리(.idx의 다음 블록·다음 세그먼트)가 생길 때까지 기다린다: "
+                    + "%s 위치 %d: %s".formatted(segment.ref.segmentPath(), pos, why));
+        }
+        blockPos = pos;
+        blockRecordCount = 0;
+        blockRecordsRead = 0;
+        return false;
+    }
+
+    /** 손상 블록을 건너뛰어 {@code to}(파일 위치)·{@code toOffset}(그 자리의 첫 offset)으로 옮기고 건너뛴 수를 센다. */
+    private void moveOverCorrupt(long pos, long to, long toOffset, String why) {
+        long lost = 0;
+        if (Long.compareUnsigned(toOffset, nextReadOffset) > 0) {
+            lost = toOffset - nextReadOffset;
+            skippedRecords += lost;
+        }
+        long from = nextReadOffset;
+        long counted = lost;
+        LOG.log(Level.WARNING, () -> "손상된 블록을 건너뛴다: %s 위치 %d → %d, offset %d..%d (%d건): %s"
+                .formatted(segment.ref.segmentPath(), pos, to, from, toOffset, counted, why));
+        if (Long.compareUnsigned(toOffset, nextReadOffset) > 0) {
+            nextReadOffset = toOffset;
+        }
+        blockPos = to;
+        blockRecordCount = 0;
+        blockRecordsRead = 0;
+        plainLength = 0;
+        framePos = 0;
+        corruptWarnedAt = -1;
     }
 
     /**
@@ -746,7 +824,9 @@ public final class JournalReader implements AutoCloseable {
      * @return 블록을 읽었으면 {@code true}. 손상(또는 아직 안 보임)이면 {@code false}
      */
     private boolean readBlockAt(long pos, long limit, boolean tentative) throws IOException {
-        Level level = tentative ? Level.DEBUG : Level.WARNING;
+        // 이미 경고하고 기다리는 손상 자리는 polling마다 다시 보므로 디버그로 낮춘다(skipCorruptBlock).
+        Level level = tentative || pos == corruptWarnedAt ? Level.DEBUG : Level.WARNING;
+        corruptHeader = null;
         BlockHeader header;
         try {
             header = BlockHeader.read(readWindow(pos, SegmentFormat.BLOCK_HEADER_LEN), 0, crc);
@@ -791,6 +871,7 @@ public final class JournalReader implements AutoCloseable {
             LOG.log(level, () ->
                     "블록 payload_crc32c 불일치. 손상으로 본다: %s 위치 %d"
                             .formatted(segment.ref.segmentPath(), pos));
+            corruptHeader = header; // 헤더는 온전하다: 이 블록의 끝을 안다
             return false;
         }
         try {
@@ -799,6 +880,7 @@ public final class JournalReader implements AutoCloseable {
         } catch (JournalFormatException e) {
             LOG.log(level, () -> "블록 압축 해제 실패. 손상으로 본다: %s 위치 %d: %s"
                     .formatted(segment.ref.segmentPath(), pos, e.getMessage()));
+            corruptHeader = header;
             return false;
         }
 
@@ -1021,6 +1103,7 @@ public final class JournalReader implements AutoCloseable {
             if (footer.dataEnd() == dataEnd) {
                 sealedSegment = true;
                 segmentDataEnd = dataEnd;
+                segmentNextOffset = footer.nextOffset();
             }
         } catch (JournalFormatException e) {
             // 꼬리를 못 읽으면 sealed가 아닌 것으로 다룬다. marker가 끊어 준다.
@@ -1030,6 +1113,7 @@ public final class JournalReader implements AutoCloseable {
     }
 
     private void closeSegment() {
+        corruptWarnedAt = -1;
         // 채널을 바로 닫는다. 지운 세그먼트의 공간(tmpfs면 RAM)이 이때 돌아온다.
         if (segment != null) {
             closeQuietly(segment.channel);

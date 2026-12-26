@@ -86,30 +86,69 @@ class ReaderRobustnessTest {
         }
     }
 
+    /**
+     * 블록 하나가 깨지면 그 블록만 건너뛰고 뒤의 온전한 블록을 계속 읽는다(§6 5번 reader 규칙). 닫힌 세그먼트와 쓰는 중인
+     * 세그먼트, payload 손상(블록 헤더로 끝을 안다)과 헤더 손상({@code .idx}로 다음 블록을 찾는다)을 다 본다. Go
+     * {@code TestReaderSkipsOnlyCorruptBlock}과 같다.
+     */
     @Test
-    void corruptBlockInSealedSegmentSkipsToNextSegmentAndCounts() throws Exception {
+    void skipsOnlyTheCorruptBlock() throws Exception {
+        for (boolean sealed : new boolean[] {true, false}) {
+            for (boolean header : new boolean[] {false, true}) {
+                Path dir = base.resolve("s" + sealed + "-h" + header);
+                WriterConfig cfg = WriterTestSupport.smallConfig(dir).build();
+                try (JournalWriter w = JournalWriter.open(cfg)) {
+                    write(w, 0, 4);
+                    write(w, 4, 4);
+                    write(w, 8, 4);
+                    if (sealed) {
+                        w.rotate();
+                    }
+                    write(w, 12, 5);
+                }
+                StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
+                List<IndexEntry> entries = SegmentIndex.readOrNull(first).entries();
+                long pos = entries.get(1).filePos() + (header ? 12 : SegmentFormat.BLOCK_HEADER_LEN + 3);
+                flip(first.segmentPath(), pos);
+
+                try (JournalReader r = new JournalReader(WriterTestSupport.readerConfig(cfg, STORE))) {
+                    readExpect(r, 0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16);
+                    assertFalse(r.next());
+                    assertEquals(4, r.skippedRecords(), "sealed=" + sealed + " header=" + header);
+                    assertEquals(17, r.nextReadOffset());
+                }
+            }
+        }
+    }
+
+    /**
+     * 쓰는 중인 세그먼트의 마지막 블록 헤더가 깨져 건너뛸 자리를 아직 모르면 기다렸다가, writer가 다음 블록을 commit하면
+     * ({@code .idx}에 뒤 항목이 생긴다) 그리로 건너뛴다. 세그먼트가 넘어갈 때까지 멈추지 않는다.
+     */
+    @Test
+    void waitsAtCorruptLastBlockUntilNextCommit() throws Exception {
         WriterConfig cfg = WriterTestSupport.smallConfig(base).build();
         try (JournalWriter w = JournalWriter.open(cfg)) {
             write(w, 0, 4);
             write(w, 4, 4);
-            write(w, 8, 4);
-            w.rotate();
-            write(w, 12, 5);
+            StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
+            List<IndexEntry> entries = SegmentIndex.readOrNull(first).entries();
+            flip(first.segmentPath(), entries.get(1).filePos() + 12);
+            try (JournalReader r = new JournalReader(WriterTestSupport.readerConfig(cfg, STORE))) {
+                readExpect(r, 0, 1, 2, 3);
+                assertFalse(r.next(), "건너뛸 자리가 없는데 읽었다");
+                assertFalse(r.next());
+                write(w, 8, 3);
+                readExpect(r, 8, 9, 10);
+                assertEquals(4, r.skippedRecords());
+            }
         }
-        StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
-        List<IndexEntry> entries = SegmentIndex.readOrNull(first).entries();
-        assertEquals(3, entries.size(), "블록 3개");
-        long pos = entries.get(1).filePos() + SegmentFormat.BLOCK_HEADER_LEN + 3;
-        byte[] one = readAt(first.segmentPath(), pos, 1);
-        one[0] ^= (byte) 0xFF;
-        rewrite(first.segmentPath(), pos, one);
+    }
 
-        try (JournalReader r = new JournalReader(WriterTestSupport.readerConfig(cfg, STORE))) {
-            readExpect(r, 0, 1, 2, 3, 12, 13, 14, 15, 16);
-            assertFalse(r.next());
-            assertEquals(8, r.skippedRecords(), "끊어 버린 레코드 수");
-            assertEquals(17, r.nextReadOffset());
-        }
+    private static void flip(Path file, long pos) throws IOException {
+        byte[] one = readAt(file, pos, 1);
+        one[0] ^= (byte) 0xFF;
+        rewrite(file, pos, one);
     }
 
     @Test

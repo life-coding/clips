@@ -243,6 +243,36 @@ class WriterFailureTest {
         }
     }
 
+    /**
+     * 복구가 손상 지점에서 잘라 {@code head}보다 앞으로 돌아가면 새 세대를 연다(§6 9번, Go
+     * {@code TestRecoveryCutBelowHeadStartsNewGeneration}와 같다). 손상이 없으면 세대는 그대로다.
+     */
+    @Test
+    void recoveryCutBelowHeadStartsNewGeneration() throws Exception {
+        WriterConfig cfg = killConfig(base);
+        Generation first;
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 4);
+            write(w, 4, 4);
+            first = w.generation();
+        }
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(first, w.generation(), "손상이 없는데 세대가 바뀌었다");
+        }
+        StreamLayout.SegmentRef seg = cfg.layout().listSegments().get(0);
+        long pos = SegmentIndex.readOrNull(seg).entries().get(1).filePos() + SegmentFormat.BLOCK_HEADER_LEN + 3;
+        try (FileChannel ch = FileChannel.open(seg.segmentPath(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            ByteBuffer one = ByteBuffer.allocate(1);
+            ch.read(one, pos);
+            one.put(0, (byte) (one.get(0) ^ 0xFF));
+            DurableFiles.writeFully(ch, one.clear(), pos);
+        }
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(4, w.nextOffset());
+            assertFalse(first.equals(w.generation()), "복구가 head(8)보다 앞(4)에서 잘랐는데 세대가 그대로다");
+        }
+    }
+
     /** 세그먼트 헤더의 {@code base_offset}이 파일 이름과 다르면 열기를 거부한다(§6 3번). 이어 쓸 offset을 정할 수 없다. */
     @Test
     void recoveryRefusesBaseOffsetNotMatchingName() throws Exception {
