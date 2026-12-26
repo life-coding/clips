@@ -181,6 +181,14 @@ final class SnapshotStreams implements AutoCloseable {
          * @param headers 응답 헤더({@code X-Request-Id} 등)
          */
         void run(StreamSink sink, Map<String, String> headers) throws IOException {
+            run(sink, headers, SessionCheck.always());
+        }
+
+        /**
+         * {@link #run(StreamSink, Map)}과 같고, 쓰기 전에 세션을 다시 본다 — 세션이 끝났으면 스트림을 정상 종료한다(브라우저가 다시
+         * 연결하면 401을 받는다).
+         */
+        void run(StreamSink sink, Map<String, String> headers, SessionCheck session) throws IOException {
             writer = Thread.currentThread();
             try {
                 Appendable out = sink.start(200, CONTENT_TYPE, headers);
@@ -194,7 +202,7 @@ final class SnapshotStreams implements AutoCloseable {
                         Thread.currentThread().interrupt();
                         throw new IOException("스트림이 중단되었다", e);
                     }
-                    if (next.closed()) {
+                    if (next.closed() || !session.stillAllowed()) {
                         return;
                     }
                     writingSince = System.nanoTime();

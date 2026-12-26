@@ -60,4 +60,12 @@ public interface BackupSection {
     default void afterRestore(Connection tx) throws SQLException {
         // 대부분의 범위는 넣기만 하면 된다.
     }
+
+    /**
+     * 복원이 커밋된 뒤(같은 프로세스에서 복원했을 때만). 메모리에 들고 있는 설정을 다시 읽는 자리다 — 커밋 전에 읽으면 아직 안 보인다.
+     * 던져도 복원은 이미 끝났다(호출자가 기록만 남긴다).
+     */
+    default void afterCommit() {
+        // 대부분의 범위는 메모리에 든 것이 없다.
+    }
 }

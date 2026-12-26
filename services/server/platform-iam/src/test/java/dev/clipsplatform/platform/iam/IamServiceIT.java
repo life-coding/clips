@@ -291,6 +291,26 @@ class IamServiceIT {
     }
 
     @Test
+    void policyChangedUnderneathIsPickedUpWithoutRestart() throws SQLException {
+        // 설정 복원(또는 복구 명령)이 표를 바꾸면, 떠 있는 server가 재기동 없이 새 정책·감사 보관 일수로 판정한다.
+        assertEquals(365, iam.securitySettings().auditRetentionDays());
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("UPDATE platform.security_settings SET password_min_length = 14, audit_retention_days = 500");
+        }
+        assertEquals(365, iam.securitySettings().auditRetentionDays(), "다시 읽는 주기 안에서는 지금 값");
+        clock.advance(IamService.REVALIDATE_AFTER.plusSeconds(1));
+        assertEquals(500, iam.securitySettings().auditRetentionDays());
+        assertEquals(14, iam.securitySettings().password().minLength());
+
+        // 같은 프로세스의 복원은 커밋 뒤 바로 다시 읽는다(IamBackupSection.afterCommit).
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.execute("UPDATE platform.security_settings SET audit_retention_days = 700");
+        }
+        new IamBackupSection(iam::reloadSecuritySettings).afterCommit();
+        assertEquals(700, iam.securitySettings().auditRetentionDays());
+    }
+
+    @Test
     void auditFailureRejectsTheChange() throws SQLException {
         Principal superadmin = superadmin();
         try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
