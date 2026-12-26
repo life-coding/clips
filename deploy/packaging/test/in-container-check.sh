@@ -81,7 +81,7 @@ for statement in "ALTER TABLE $AT DELETE WHERE 1" "TRUNCATE TABLE $AT" "DROP TAB
 done
 ch_as logs_svc DATA_STORE_CLICKHOUSE_PASSWORD "DROP TABLE $AT" | grep -q 'ACCESS_DENIED'   || fail "로그 서비스 계정이 감사 표를 지울 수 있다"
 [ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE $AT")" = 1 ] || fail "감사 표가 사라졌다"
-journalctl --namespace='*' --no-pager -o cat | grep -q '계정 전용(추가만)' || fail "server가 감사 전용 계정으로 뜨지 않았다(저널)"
+grep -q '계정 전용(추가만)' < <(journalctl --namespace='*' --no-pager -o cat) || fail "server가 감사 전용 계정으로 뜨지 않았다(저널)"
 ok "감사 계정: 지우기·고치기·TTL·병합 거부(ACCESS_DENIED), 관리 계정도 행 지우기 거부, 로그 계정 거부, 관리 비밀번호는 root 전용(server에 없음)"
 
 # 3c. 감사 보관 기간은 root 타이머가 맞춘다(FX5): 보안 설정 값을 따르고, 설정 값이 하한보다 짧아도 183일 밑으로 내리지 않는다.
@@ -104,7 +104,7 @@ upkeep_since="$(date '+%Y-%m-%d %H:%M:%S')"
 systemctl stop postgresql-18
 if systemctl start clips-audit-upkeep.service; then fail "PostgreSQL이 멈췄는데 감사 정리가 성공으로 끝났다"; fi
 systemctl start postgresql-18
-journalctl -u clips-audit-upkeep --since "$upkeep_since" --no-pager -o cat | grep -q '보관 일수를 PostgreSQL에서 읽지 못했다' \
+grep -q '보관 일수를 PostgreSQL에서 읽지 못했다' < <(journalctl -u clips-audit-upkeep --since "$upkeep_since" --no-pager -o cat) \
   || fail "감사 정리 실패가 journald에 없다"
 systemctl reset-failed clips-audit-upkeep.service
 systemctl start clips-audit-upkeep.service || fail "PostgreSQL을 다시 띄운 뒤 감사 정리"

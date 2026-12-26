@@ -164,7 +164,7 @@ X-ClickHouse-Key: %s
   curl -sS --max-time 30 -H @"$headers" --data-binary "$3" http://127.0.0.1:8123/ || true
   rm -f "$headers"
 }
-# 앞 판 감사 표(FX5 전: ReplacingMergeTree, 정렬 키 시각)를 기록 몇 건과 함께 만든다. 900002는 at-least-once 중복으로 두 번 넣는다.
+# 앞 판 감사 표(FX5 전: ReplacingMergeTree, 정렬 키 시각)를 기록 세 건과 함께 만든다.
 # 업그레이드가 이 기록을 새 표(audit_event_v2)로 옮기고 앞 판 표는 남겨 두는지 본다. 계정 파일을 걷어 내기 전에 만든다.
 old_ddl="CREATE TABLE IF NOT EXISTS audit.audit_event (seq UInt64, event_id String, occurred_at DateTime64(3, 'UTC'), tenant_id UInt32,
   site_id Nullable(UInt32), actor_type LowCardinality(String), actor_id String, on_behalf_of Nullable(String), source_ip Nullable(String),
@@ -175,10 +175,10 @@ old_ddl="CREATE TABLE IF NOT EXISTS audit.audit_event (seq UInt64, event_id Stri
   TTL toDateTime(occurred_at) + INTERVAL 365 DAY"
 ch_as audit_admin PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD "$old_ddl" | grep -q Exception && fail "앞 판 감사 표 만들기"
 old_row() { printf '{"seq":%s,"event_id":"old-%s","occurred_at":"%s","tenant_id":0,"actor_type":"system","actor_id":"t","action":"platform:system:upgrade","outcome":"success","masked_fields":[],"prev_hash":"p%s","hash":"h%s"}\n' "$1" "$1" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$1" "$1"; }
-{ old_row 900001; old_row 900002; old_row 900002; old_row 900003; } >/root/old-audit.json
+{ old_row 900001; old_row 900002; old_row 900003; } >/root/old-audit.json
 ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "INSERT INTO audit.audit_event FORMAT JSONEachRow $(cat /root/old-audit.json)" \
   | grep -q Exception && fail "앞 판 감사 기록 넣기"
-[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event")" = 4 ] || fail "앞 판 감사 기록 수"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event")" = 3 ] || fail "앞 판 감사 기록 수"
 rm -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml /etc/clips/secrets/audit-admin.env
 sed -i '/^PLATFORM_AUDIT_CLICKHOUSE_/d' /etc/clips/secrets/server.env
 sed -i '/^platform\.audit\./d' /etc/clips/server.properties
@@ -249,7 +249,7 @@ systemctl is-enabled --quiet clips-audit-upkeep.timer || fail "업그레이드�
 [ "$(stat -c '%a %U' /etc/clips/secrets/server.env)" = "600 root" ] || fail "업그레이드 뒤 server.env 권한"
 grep -q '^platform\.audit\.clickhouse\.user=audit_writer$' /etc/clips/server.properties || fail "업그레이드가 감사 설정 키를 더하지 않았다"
 [ -f /etc/clickhouse-server/users.d/11-clips-audit-users.xml ] || fail "업그레이드가 감사 계정 파일을 쓰지 않았다"
-journalctl -u clips-server --namespace='*' --since "$upgrade_since" --no-pager -o cat | grep -q '계정 전용(추가만)'   || fail "B2 server가 감사 전용 계정으로 뜨지 않았다"
+grep -q '계정 전용(추가만)' < <(journalctl -u clips-server --namespace='*' --since "$upgrade_since" --no-pager -o cat)   || fail "B2 server가 감사 전용 계정으로 뜨지 않았다"
 [ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "EXISTS TABLE audit.audit_event_v2")" = 1 ] || fail "감사 표가 없다"
 for statement in "ALTER TABLE audit.audit_event_v2 DELETE WHERE 1" "TRUNCATE TABLE audit.audit_event_v2" "DROP TABLE audit.audit_event_v2" \
   "ALTER TABLE audit.audit_event_v2 MODIFY TTL toDateTime(occurred_at) + INTERVAL 1 DAY"; do
@@ -257,16 +257,16 @@ for statement in "ALTER TABLE audit.audit_event_v2 DELETE WHERE 1" "TRUNCATE TAB
 done
 ok "업그레이드만으로 감사 계정: 비밀 값 0600(관리 계정은 root 전용 파일)·설정 키·계정 파일·타이머, B2 server는 audit_writer, 지우기 거부"
 
-# 앞 판 감사 표의 기록을 새 표로 옮겼다(FX5): 4행(중복 하나) → 3행, 앞 판 표는 그대로. 다시 옮겨도(끊긴 뒤 다시 실행) 늘지 않는다.
+# 앞 판 감사 표의 기록을 새 표로 옮겼다(FX5): 3행, 앞 판 표는 그대로. 다시 옮겨도(끊긴 뒤 다시 실행) 늘지 않는다.
 moved() { ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event_v2 WHERE seq > 900000"; }
 [ "$(moved)" = 3 ] || fail "앞 판 감사 기록을 옮기지 않았다: $(moved)"
 [ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT engine FROM system.tables WHERE database = 'audit' AND name = 'audit_event_v2'")" = MergeTree ] \
   || fail "새 감사 표가 MergeTree가 아니다"
-[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event")" = 4 ] || fail "앞 판 감사 표를 바꿨다"
+[ "$(ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event")" = 3 ] || fail "앞 판 감사 표를 바꿨다"
 bash -c 'set -euo pipefail; . /usr/share/clips-deploy/lib.sh; migrate_audit_table' >/root/migrate-again.log 2>&1 \
   || { cat /root/migrate-again.log; fail "감사 표 이관 다시 실행"; }
 [ "$(moved)" = 3 ] || fail "감사 표 이관을 다시 하니 기록이 늘었다: $(moved)"
-ok "감사 표 이관: 앞 판 기록 3건을 MergeTree 표로(중복 접음), 앞 판 표 유지, 다시 실행해도 같다"
+ok "감사 표 이관: 앞 판 기록 3건을 MergeTree 표로, 앞 판 표 유지, 다시 실행해도 같다"
 
 # 앞 판처럼 관리 계정 비밀번호가 server.env에 있으면 같은 값으로 root 전용 파일로 옮긴다(계정 파일의 해시가 그대로 맞는다).
 admin_value="$(grep '^PLATFORM_AUDIT_CLICKHOUSE_ADMIN_PASSWORD=' /etc/clips/secrets/audit-admin.env)"

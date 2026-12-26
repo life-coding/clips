@@ -8,7 +8,7 @@
   @CH_AUDIT_ADMIN@: 감사 DB·표 만들기와 보관 기간(TTL) 바꾸기, 앞 판 표의 기록 옮기기만. 행을 고치거나 지우는 권한은 없다(TTL이 보관
                    기간으로만 지운다). 비밀번호는 root 전용 파일(secrets/audit-admin.env)에만 있고 server는 갖지 않는다(FX5) — root의
                    clips-audit-upkeep(타이머)·clips-install·clips-upgrade만 쓴다.
-  앞 판 표(@CH_AUDIT_OLD_TABLE@, ReplacingMergeTree)의 권한도 둔다: 옛 판으로 되돌리면(clips-upgrade --rollback) 그 판 server가 그 표를
+  앞 판 표(@CH_AUDIT_OLD_TABLE@, ReplacingMergeTree)의 권한도 둔다: 옛 판으로 되돌리면(clips-upgrade 되돌림) 그 판 server가 그 표를
   쓰는데, 이 파일은 되돌림이 복원하지 않는다.
   로그 서비스 계정(@CH_USER@)은 이 DB에 권한이 없다.
 -->
