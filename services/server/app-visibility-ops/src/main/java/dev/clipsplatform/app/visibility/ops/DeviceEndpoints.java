@@ -71,15 +71,21 @@ final class DeviceEndpoints {
     private final IngestTables tables;
     private final Optional<DeviceHistory> history;
     private final Duration staleAfter;
+    private final DeviceStaleThreshold threshold;
     private final ChangeAudit audit;
     private final Clock clock;
 
+    /**
+     * @param staleAfter 기본 끊김 기준(응답 {@code stale_after_seconds})
+     * @param threshold 장비별 끊김 기준(알람과 같은 학습 문턱). {@link DeviceStaleThreshold#fixed()}면 모든 장비가 기본 기준
+     */
     DeviceEndpoints(IngestConfig config, IngestTables tables, Optional<DeviceHistory> history, Duration staleAfter,
-            ChangeAudit audit, Clock clock) {
+            DeviceStaleThreshold threshold, ChangeAudit audit, Clock clock) {
         this.config = config;
         this.tables = tables;
         this.history = history;
         this.staleAfter = staleAfter;
+        this.threshold = threshold;
         this.audit = audit;
         this.clock = clock;
     }
@@ -385,7 +391,9 @@ final class DeviceEndpoints {
         for (Device device : devices) {
             Receipt receipt = receipts.get(device.id());
             Optional<LocalDate> day = dates.map(map -> map.get(device.id()));
-            String deviceState = state(fresh.isEmpty(), receipt, day, now);
+            Duration deviceStaleAfter = DeviceStaleThreshold.resolve(threshold, caller.tenantId(), device.id(), staleAfter, now);
+            String deviceState = state(fresh.isEmpty(), receipt == null ? Optional.<Instant>empty() : receipt.lastReceivedAt, day,
+                    deviceStaleAfter, now);
             if (state.isPresent() && !state.get().equals(deviceState)) {
                 continue;
             }
@@ -397,6 +405,7 @@ final class DeviceEndpoints {
                     .put("eps", receipt == null || receipt.eps.isEmpty() ? Json.ofNull() : Json.of(receipt.eps.get()))
                     .put("last_received_at", receipt == null ? Json.ofNull() : ConfigJson.time(receipt.lastReceivedAt))
                     .put("last_received_date", day.map(d -> Json.of(d.toString())).orElse(Json.ofNull()))
+                    .put("stale_after_seconds", Math.max(1, deviceStaleAfter.toSeconds()))
                     .build());
         }
         int from = Math.min(offset.orElse(0), rows.size());
@@ -451,15 +460,15 @@ final class DeviceEndpoints {
     }
 
     /**
-     * spec "state 판단": 메모리의 마지막 수신이 기준 안이면 receiving, 오래됐거나 메모리에 없고 일 요약에 날짜가 있으면
+     * spec "state 판단": 메모리의 마지막 수신이 그 장비의 끊김 기준 안이면 receiving, 오래됐거나 메모리에 없고 일 요약에 날짜가 있으면
      * stale, 둘 다 없으면 never. ingest 지표를 못 받는 동안은 unknown — "끊김"으로 그리지 않는다.
      * 장비의 {@code enabled: false}는 판단을 바꾸지 않는다(lead 결정 2026-12-07: 화면의 끊김 알림에서만 뺀다).
      */
-    private String state(boolean noMetrics, Receipt receipt, Optional<LocalDate> day, Instant now) {
+    static String state(boolean noMetrics, Optional<Instant> last, Optional<LocalDate> day, Duration staleAfter,
+            Instant now) {
         if (noMetrics) {
             return "unknown";
         }
-        Optional<Instant> last = receipt == null ? Optional.empty() : receipt.lastReceivedAt;
         if (last.filter(at -> Duration.between(at, now).compareTo(staleAfter) <= 0).isPresent()) {
             return "receiving";
         }

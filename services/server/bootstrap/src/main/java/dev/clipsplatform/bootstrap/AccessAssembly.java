@@ -99,6 +99,21 @@ final class AccessAssembly {
         };
     }
 
+    /**
+     * 오래 가는 응답(SSE)이 세션을 다시 볼 때: 처음과 같은 규칙으로 다시 판정한다(세션·비밀번호 변경 요구·경로 분류). 유휴 시계는 늘리지
+     * 않는다 — 사람이 보고 있지 않아도 스트림은 돈다. 로그아웃·만료·비활성화·종류 변경 뒤면 거짓이다(AC-R6).
+     *
+     * @param headersOnly 처음 요청의 메서드·경로·헤더(쿠키)
+     */
+    boolean stillAllowed(ApiRequest headersOnly) {
+        return check(headersOnly.withHeader(AccessGate.BACKGROUND_HEADER, "1")).denial().isEmpty();
+    }
+
+    /** 설정 복원이 커밋된 뒤: 보안 정책(감사 보관 일수 포함)을 바로 다시 읽는다. 계정 저장소가 없으면 할 일이 없다. */
+    void reloadSecuritySettings() {
+        iam.ifPresent(IamService::reloadSecuritySettings);
+    }
+
     /** 감사 보관 일수(보안 정책, AC-R20). 계정 저장소가 없으면 빈 값. 감사 조립(AuditAssembly)이 본체 TTL을 맞춘다. */
     java.util.OptionalInt auditRetentionDays() {
         return iam.map(service -> java.util.OptionalInt.of(service.securitySettings().auditRetentionDays()))

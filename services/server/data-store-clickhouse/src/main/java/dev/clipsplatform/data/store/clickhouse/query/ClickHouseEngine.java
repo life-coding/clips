@@ -115,7 +115,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
     /** 페이지 상한. LIMIT(페이지 + 1)이 지연 읽기 기본 상한(10000)을 넘지 않게 한다. */
     public static final int MAX_SEARCH_PAGE_ROWS = 9999;
 
-    private static final String CURSOR_FORMAT = "c1";
+    /** 커서 판. c2: 끝 키에 (stream, generation) 해시를 더했다 — c1 커서는 받지 않는다(다시 검색하면 된다, 수명이 짧다). */
+    private static final String CURSOR_FORMAT = "c2";
     private static final Duration PING_CACHE = Duration.ofSeconds(1);
     private static final DateTimeFormatter DT64 = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS")
             .withZone(ZoneOffset.UTC);
@@ -289,6 +290,9 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             String condition = where(table.name(), query.timeRange(), query.filter(), ctx, filter);
             List<String> head = new ArrayList<>();
             head.add("toString(`category`) AS __cat");
+            // offset은 (stream, generation)마다 따로 센다 — 한 표 안에서 겹칠 수 있다. 행 신원에 둘의 해시를 넣어야 페이지 경계에서
+            // 정렬 값·offset이 같은 두 행 중 하나가 빠지지 않는다. 해시는 정수라 2단계 키 목록에 글자로 실어도 주입될 것이 없다.
+            head.add("cityHash64(`journal_stream`, `journal_generation`) AS __sg");
             head.add("`journal_offset` AS __off");
             head.add("toUnixTimestamp64Micro(`" + query.timeRange().field().wireName() + "`) AS __t");
             for (int i = 0; i < sort.size(); i++) {
@@ -307,7 +311,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             // %KEYS%·%LO%·%HI%는 페이지마다 바꾼다.
             String time = "`" + query.timeRange().field().wireName() + "`";
             fullByCategory.put(table.category(), "SELECT " + String.join(", ", select) + " FROM `" + table.name()
-                    + "` PREWHERE (`journal_offset`, toUnixTimestamp64Micro(" + time + ")) IN %KEYS% WHERE " + condition
+                    + "` PREWHERE (cityHash64(`journal_stream`, `journal_generation`), `journal_offset`, toUnixTimestamp64Micro("
+                    + time + ")) IN %KEYS% WHERE " + condition
                     + " AND " + time + " >= fromUnixTimestamp64Micro(%LO%, 'UTC')"
                     + " AND " + time + " <= fromUnixTimestamp64Micro(%HI%, 'UTC')");
             scanned[0] |= filter.scannedMatch();
@@ -320,6 +325,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     : "__s" + i + " ASC NULLS FIRST");
         }
         order.add("__cat ASC");
+        order.add("__sg ASC");
         order.add("__off ASC");
         String orderBy = " ORDER BY " + String.join(", ", order);
 
@@ -335,14 +341,14 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         CursorState position = cursor.orElse(null);
         Long scannedSum = 0L;
         Long tookSum = 0L;
-        // 큰 결과는 페이지(searchPageRows)로 나눠 (정렬 키…, 카테고리, offset) 다음부터 차례로 묻는다
+        // 큰 결과는 페이지(searchPageRows)로 나눠 (정렬 키…, 카테고리, stream·generation, offset) 다음부터 차례로 묻는다
         // (DEFAULT_SEARCH_PAGE_ROWS의 이유). 이 순서는 전순서라 페이지 경계에서 행이 빠지거나 겹치지 않는다.
         // 페이지들은 한 스냅샷이 아니다: 읽는 동안 이미 지나간 위치에 새로 들어온 행은 보이지 않는다 — 커서로 이어
         // 읽을 때와 같은 의미다. 뒤 페이지에서 실패하면 앞 행은 이미 sink에 갔다(스트리밍 중 오류, data-query.yaml).
         while (true) {
             long page = Math.min(limit - returned, searchPageRows);
             SqlParams pageParams = params.copy();
-            StringBuilder sql = new StringBuilder("SELECT __cat, __off, __t FROM (").append(keys).append(")");
+            StringBuilder sql = new StringBuilder("SELECT __cat, __sg, __off, __t FROM (").append(keys).append(")");
             if (position != null) {
                 sql.append(" WHERE ").append(after(position.values(), sort, sortTypes, pageParams,
                         recordTail(position, pageParams)));
@@ -362,13 +368,14 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     RowBinaryReader in = new RowBinaryReader(body);
                     while (in.hasMore()) {
                         String category = in.readString();
+                        long streamGeneration = in.readUInt64();
                         long offset = in.readUInt64();
                         long time = in.readInt64();
                         if (keyRows++ >= page) {
                             continue;
                         }
-                        picked.computeIfAbsent(category, k -> new ArrayList<>())
-                                .add("(" + Long.toUnsignedString(offset) + "," + time + ")");
+                        picked.computeIfAbsent(category, k -> new ArrayList<>()).add("(" + Long.toUnsignedString(
+                                streamGeneration) + "," + Long.toUnsignedString(offset) + "," + time + ")");
                         window[0] = Math.min(window[0], time);
                         window[1] = Math.max(window[1], time);
                     }
@@ -414,6 +421,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     RowBinaryReader in = new RowBinaryReader(body);
                     while (in.hasMore()) {
                         String category = in.readString();
+                        long streamGeneration = in.readUInt64();
                         long offset = in.readUInt64();
                         long time = in.readInt64();
                         List<Object> sortValues = new ArrayList<>(sort.size());
@@ -425,7 +433,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                         readRow(in, columns, row, projection, tablesByCategory.get(category));
                         inPage++;
                         returned++;
-                        last = new CursorState(fingerprint, sortValues, category, offset);
+                        last = new CursorState(fingerprint, sortValues, category, streamGeneration, offset);
                         if (!sink.accept(row)) {
                             stopped = true;
                             break;
@@ -1835,11 +1843,12 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
 
     // ------------------------------------------------------------------ 커서
 
-    /** 레코드 검색의 tiebreaker 조건: (카테고리, offset)가 마지막 행보다 뒤. */
+    /** 레코드 검색의 tiebreaker 조건: (카테고리, stream·generation 해시, offset)가 마지막 행보다 뒤. */
     private static String recordTail(CursorState c, SqlParams params) {
         String cat = params.add("String", c.category());
+        String sg = params.add("UInt64", Long.toUnsignedString(c.streamGeneration()));
         String off = params.add("UInt64", Long.toUnsignedString(c.offset()));
-        return "(__cat > " + cat + " OR (__cat = " + cat + " AND __off > " + off + "))";
+        return "(__cat, __sg, __off) > (" + cat + ", " + sg + ", " + off + ")";
     }
 
     /**
@@ -1899,12 +1908,14 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         }
     }
 
-    /** 커서 내용: 지문, 마지막 행의 정렬 값, 카테고리, offset. */
-    private record CursorState(String fingerprint, List<Object> values, String category, long offset) {
+    /** 커서 내용: 지문, 마지막 행의 정렬 값, 카테고리, (stream, generation) 해시, offset. */
+    private record CursorState(String fingerprint, List<Object> values, String category, long streamGeneration,
+            long offset) {
 
         String encode(List<FieldValueType> types) {
             StringBuilder payload = new StringBuilder(CURSOR_FORMAT).append('\n').append(fingerprint).append('\n')
-                    .append(category).append('\n').append(Long.toUnsignedString(offset));
+                    .append(category).append('\n').append(Long.toUnsignedString(streamGeneration)).append('\n')
+                    .append(Long.toUnsignedString(offset));
             for (int i = 0; i < values.size(); i++) {
                 Object v = values.get(i);
                 payload.append('\n').append(v == null ? "-" : "+" + b64(paramText(v, types.get(i))));
@@ -1920,7 +1931,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             } catch (IllegalArgumentException e) {
                 throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
             }
-            if (parts.length < 4 || !CURSOR_FORMAT.equals(parts[0])) {
+            if (parts.length < 5 || !CURSOR_FORMAT.equals(parts[0])) {
                 throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
             }
             if (!expectedFingerprint.equals(parts[1])) {
@@ -1928,7 +1939,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             }
             List<Object> values = new ArrayList<>();
             try {
-                for (int i = 4; i < parts.length; i++) {
+                for (int i = 5; i < parts.length; i++) {
                     // 값은 글자 그대로 매개변수로 보낸다(SQL에 이어 붙이지 않는다). 타입이 틀리면 ClickHouse가 거절한다.
                     values.add(parts[i].equals("-") ? null : new String(Base64.getUrlDecoder()
                             .decode(parts[i].substring(1)), StandardCharsets.UTF_8));
@@ -1936,7 +1947,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 if (!parts[2].matches("[a-z_]{1,32}")) {
                     throw new IllegalArgumentException("카테고리");
                 }
-                return new CursorState(parts[1], values, parts[2], Long.parseUnsignedLong(parts[3]));
+                return new CursorState(parts[1], values, parts[2], Long.parseUnsignedLong(parts[3]),
+                        Long.parseUnsignedLong(parts[4]));
             } catch (IllegalArgumentException e) {
                 throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
             }
@@ -2138,8 +2150,17 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY, message);
     }
 
-    private static long micros(Instant instant) {
-        return instant.getEpochSecond() * 1_000_000L + instant.getNano() / 1_000L;
+    /** ClickHouse {@code DateTime64}가 담는 가장 이른·늦은 시각. 저장된 행은 이 밖에 없다. */
+    static final Instant MIN_TIME = Instant.parse("1900-01-01T00:00:00Z");
+    static final Instant MAX_TIME = Instant.parse("2299-12-31T23:59:59.999999Z");
+
+    /**
+     * 시각 → Unix 마이크로초. IR·DSL의 시각에는 연도 상한이 없어(예: {@code +300000-01-01}) 그대로 곱하면 long이 넘쳐 음수가 되고 빈 결과나
+     * 오류가 난다. {@code DateTime64} 범위 끝으로 당긴다 — 저장된 행은 그 밖에 없으므로 비교 결과가 같다.
+     */
+    static long micros(Instant instant) {
+        Instant clamped = instant.isBefore(MIN_TIME) ? MIN_TIME : instant.isAfter(MAX_TIME) ? MAX_TIME : instant;
+        return clamped.getEpochSecond() * 1_000_000L + clamped.getNano() / 1_000L;
     }
 
     private static long intervalMicros(String interval) {

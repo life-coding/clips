@@ -183,7 +183,9 @@ export function DevicesPage() {
   const statusById = new Map((status.data?.devices ?? []).map((row) => [row.device_id, row]));
   const sources = unregistered.data?.sources ?? [];
   const receiving = (status.data?.devices ?? []).filter((row) => row.state === 'receiving').length;
-  const silent = (status.data?.devices ?? []).filter((row) => row.state === 'stale' || row.state === 'never').length;
+  // 끊김(받은 적은 있다)과 받은 적 없음은 따로 센다 — Monitor Devices·Dashboard·알람과 같은 정의(device-registry.yaml "끊김 기준").
+  const stale = (status.data?.devices ?? []).filter((row) => row.state === 'stale').length;
+  const never = (status.data?.devices ?? []).filter((row) => row.state === 'never').length;
   const unregisteredTotal = unregistered.data?.counters.total ?? null;
   const defaultType = typeList[0]?.code ?? 1;
 
@@ -252,13 +254,22 @@ export function DevicesPage() {
     <ListPanelHost open={panel !== null}>
       <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
         <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
-          <StatTile label="등록 장비" value={devices.data === null ? null : formatNumber(active.length)} />
-          <StatTile label="수신 중" value={status.data === null ? null : formatNumber(receiving)} />
           <StatTile
-            label="끊김·받은 적 없음"
-            value={status.data === null ? null : formatNumber(silent)}
-            tone={silent > 0 ? 'warning' : 'neutral'}
-            toneLabel={silent > 0 ? '확인' : undefined}
+            label="수신 중"
+            value={status.data === null ? null : formatNumber(receiving)}
+            hint={devices.data === null ? undefined : `등록 장비 ${formatNumber(active.length)}대 중`}
+          />
+          <StatTile
+            label="끊김"
+            value={status.data === null ? null : formatNumber(stale)}
+            tone={stale > 0 ? 'warning' : 'neutral'}
+            toneLabel={stale > 0 ? '확인' : undefined}
+            hint="받은 적이 있는데 그 장비의 끊김 기준 동안 안 들어온 장비"
+          />
+          <StatTile
+            label="받은 적 없음"
+            value={status.data === null ? null : formatNumber(never)}
+            hint="등록 뒤 아직 한 줄도 안 온 장비 — 끊김과 따로 센다"
           />
           <StatTile
             label="미등록 출발지"

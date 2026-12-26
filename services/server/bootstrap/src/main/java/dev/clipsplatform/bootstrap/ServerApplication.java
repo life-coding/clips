@@ -190,7 +190,10 @@ final class ServerApplication implements AutoCloseable {
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
                     opened.health()::rows,
                     // 수신 설정·장비 변경의 감사를 변경과 같은 트랜잭션에 넣는다(작업 P5). platform 스키마는 작업 조립이 이미 올렸다.
-                    Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())))));
+                    Optional.of(new dev.clipsplatform.platform.audit.AuditLog(opened.dataSource())),
+                    // 화면 수신 상태·끊김 기록이 알람과 같은 장비별 끊김 기준을 쓴다(device-registry.yaml "끊김 기준").
+                    alerting.map(AlertingAssembly::deviceStaleThreshold)
+                            .orElseGet(dev.clipsplatform.app.visibility.ops.DeviceStaleThreshold::fixed))));
         } catch (RuntimeException e) {
             forwarding.ifPresent(ForwardingAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
@@ -240,8 +243,9 @@ final class ServerApplication implements AutoCloseable {
         // 설정 백업(OP2): 모든 모듈의 이관이 끝난 뒤(표가 있어야 한다)에 연다. 비밀 값 상자는 알람 모듈의 것(채널·전송이 같은 키).
         Optional<Backups> backups;
         try {
+            AccessAssembly bound = access;
             backups = store.flatMap(opened -> alerting.map(assembly -> BackupAssembly.open(opened.dataSource(), config,
-                    assembly.secrets(), clock)));
+                    assembly.secrets(), clock, bound::reloadSecuritySettings)));
         } catch (RuntimeException e) {
             reports.ifPresent(ReportAssembly::close);
             ops.close();
@@ -267,8 +271,12 @@ final class ServerApplication implements AutoCloseable {
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        // 원본 보관 기간(FX11, system.yaml §7): 저장소 표의 TTL을 저장소 계정으로 읽고 바꾼다. 바꾸기는 감사(아웃박스)를 먼저 쓴다.
+        RetentionApi retention = new RetentionApi(logRetention(config, clock),
+                store.map(opened -> RetentionApi.AuditSink.of(new dev.clipsplatform.platform.audit.AuditLog(
+                        opened.dataSource()))), clock);
         SystemApi system = new SystemApi(new SystemInfoReader(config.system(), config.report().zone(),
-                () -> backups.flatMap(Backups::lastCreated)), backups, clock);
+                () -> backups.flatMap(Backups::lastCreated)), backups, retention, clock);
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
                 forwarding, reports, access, config.staticDir(), system, audit);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
@@ -288,6 +296,23 @@ final class ServerApplication implements AutoCloseable {
             }
             return Optional.of(codes);
         };
+    }
+
+    /**
+     * 원본 보관 기간(FX11). 저장소 계정(이미 로그 DB 전체 권한)으로 표 TTL을 바꾼다 — 권한을 넓히지 않는다. ClickHouse 저장소가 아니면 빈 값.
+     */
+    private static java.util.Optional<dev.clipsplatform.data.store.clickhouse.retention.LogRetention> logRetention(
+            ServerConfig config, Clock clock) {
+        if (!config.engines().contains(EngineAssembly.CLICKHOUSE) || !config.storeProperties()
+                .containsKey(dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings.PREFIX + "database")) {
+            return java.util.Optional.empty();
+        }
+        var base = dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings.from(config.storeProperties());
+        var connection = new dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection(base.url(), base.database(),
+                base.user(), base.password(), base.connectTimeout(), base.requestTimeout());
+        return java.util.Optional.of(new dev.clipsplatform.data.store.clickhouse.retention.LogRetention(
+                dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout.load(),
+                new dev.clipsplatform.data.store.clickhouse.retention.ClickHouseRetentionStore(connection), clock));
     }
 
     /** 저장소 계정으로 system.parts를 읽는 일별 사용량. ClickHouse 저장소가 아니면 빈 값(감사 본체 조립과 같은 판단). */

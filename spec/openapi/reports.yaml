@@ -59,13 +59,13 @@ info:
     |---|---|---|---|
     | 이력·예약 보기 | `reports:report:read`, `reports:schedule:read` | `view` | – |
     | 만들기(수시)·다시 시도 | `reports:run:create` | `change` | – |
-    | 파일 받기 | `reports:report:export` | `export` | – (AC-D4) |
+    | 파일 받기(만들어진 보고서) | `reports:file:read` | `view` | – (AC-D4) |
     | 다시 보내기 | `reports:delivery:send` | `change` | **남긴다**(받는 사람) |
     | 예약 만들기·바꾸기·지우기 | `reports:schedule:write` | `change` | **남긴다**(받는 사람 포함, 바꾸기는 전후) |
     | 지금 한 번 보내 보기 | `reports:schedule:test` | `change` | – |
 
-    **읽기 관리자는 화면에서 보기만 한다**(RP-D8 ②) — 보고서 화면은 콘텐츠 API(`view`)로 보고, 이 API로는 이력·예약 **보기**만 된다.
-    PDF·Excel 만들기·받기·예약은 일반 관리자 이상이다(AC-D1 "읽기 관리자는 내보내기 불가").
+    **읽기 관리자는 만들어진 보고서를 보고 받는다**(access.md §4.2 `view` — "만들어진 보고서 보기·받기(집계 문서라 보기로 둔다)"). 이 API로는 이력·예약
+    보기와 만들어진 파일 받기가 된다. PDF·Excel 만들기(수시)·다시 시도·예약은 일반 관리자 이상이다.
     `tenant_id`는 받지 않는다 — server가 세션의 주체에서 주입한다(ADR-0002).
 
     # 6. 파일 받기 (RP-N5)
@@ -214,7 +214,7 @@ paths:
     get:
       tags: [reports]
       operationId: downloadReportFile
-      x-permission: 'reports:report:export'
+      x-permission: 'reports:file:read'
       summary: 파일 받기
       description: |
         `Content-Disposition: attachment; filename="report.<형식>"; filename*=UTF-8''<템플릿 제목>_<기간>.<형식>`.

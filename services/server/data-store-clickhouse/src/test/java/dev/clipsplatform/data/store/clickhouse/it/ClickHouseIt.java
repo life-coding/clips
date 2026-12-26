@@ -22,11 +22,11 @@ final class ClickHouseIt {
     /**
      * 기본은 F 흐름의 {@code clips_f}다. 다른 흐름이 이 테스트를 자기 DB에서 돌릴 때(H14: {@code clips_h})
      * 환경 변수 {@code CLICKHOUSE_IT_DATABASE}로 바꾼다. 테이블을 지우고 만드는 테스트라 {@code clips_<흐름>} 꼴만 받는다 —
-     * 오타로 다른 DB를 지우지 않게.
+     * 오타로 다른 DB를 지우지 않게. 흐름 이름은 글자 하나 + 작업 번호까지(FX11: {@code clips_fx11}).
      */
     private static String database() {
         String name = System.getenv().getOrDefault("CLICKHOUSE_IT_DATABASE", "clips_f");
-        if (!name.matches("clips_[a-z]")) {
+        if (!name.matches("clips_[a-z]{1,2}[0-9]{0,3}")) {
             throw new IllegalStateException("CLICKHOUSE_IT_DATABASE는 clips_<흐름 글자> 꼴이다: " + name);
         }
         return name;

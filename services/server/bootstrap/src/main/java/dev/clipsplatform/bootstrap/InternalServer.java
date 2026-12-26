@@ -89,7 +89,12 @@ final class InternalServer implements AutoCloseable {
                     query.put(name, values.get(0));
                 }
             }));
-            String body = readBody(exchange.getRequestBody());
+            Optional<String> read = readCapped(exchange.getRequestBody(), InternalConfigApi.MAX_REPORT_BYTES);
+            if (read.isEmpty()) {
+                tooLarge(exchange, InternalConfigApi.MAX_REPORT_BYTES);
+                return;
+            }
+            String body = read.get();
             InternalConfigApi.Response response = parsed.isEmpty()
                     // 질의 문자열이 상한을 넘었거나 깨졌다. 같은 400 모양을 api가 만들도록 틀린 값을 넘긴다.
                     ? api.handle(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
@@ -110,12 +115,16 @@ final class InternalServer implements AutoCloseable {
         }
     }
 
-    /** {@code POST /internal/alerting/firings}. 본문 상한 1 MiB(+1바이트까지 읽어 넘었는지 api가 413으로 본다). */
+    /** {@code POST /internal/alerting/firings}. 본문 상한 1 MiB(+1바이트까지 읽어 바이트 수로 넘었는지 보고 413). */
     private void handleAlerting(HttpExchange exchange) throws IOException {
         try (exchange) {
             AlertingApi api = alerting.get();
-            String body = new String(exchange.getRequestBody().readNBytes(Firing.MAX_BATCH_BYTES + 1),
-                    StandardCharsets.UTF_8);
+            Optional<String> read = readCapped(exchange.getRequestBody(), Firing.MAX_BATCH_BYTES);
+            if (read.isEmpty()) {
+                tooLarge(exchange, Firing.MAX_BATCH_BYTES);
+                return;
+            }
+            String body = read.get();
             AlertingApi.Response response;
             if (api == null) {
                 String id = requestId(exchange).orElse("-");
@@ -144,7 +153,7 @@ final class InternalServer implements AutoCloseable {
 
     /**
      * {@code GET /internal/forwarding/snapshot}·{@code POST /internal/forwarding/applied}(forwarding.yaml internal). 본문은
-     * 보고 상한 + 1바이트까지만 읽는다(넘었는지는 api가 길이로 보고 413을 준다). long-poll이 이 가상 스레드를 최대 60초 붙잡는다.
+     * 보고 상한 + 1바이트까지만 읽는다(넘었으면 바이트 수로 보고 413). long-poll이 이 가상 스레드를 최대 60초 붙잡는다.
      */
     private void handleForwarding(HttpExchange exchange) throws IOException {
         try (exchange) {
@@ -156,8 +165,12 @@ final class InternalServer implements AutoCloseable {
                     query.put(name, values.get(0));
                 }
             }));
-            String body = new String(exchange.getRequestBody().readNBytes(InternalForwardingApi.MAX_REPORT_BYTES + 1),
-                    StandardCharsets.UTF_8);
+            Optional<String> read = readCapped(exchange.getRequestBody(), InternalForwardingApi.MAX_REPORT_BYTES);
+            if (read.isEmpty()) {
+                tooLarge(exchange, InternalForwardingApi.MAX_REPORT_BYTES);
+                return;
+            }
+            String body = read.get();
             dev.clipsplatform.data.forwarding.Response response;
             if (api == null) {
                 String id = requestId(exchange).orElse("-");
@@ -190,12 +203,27 @@ final class InternalServer implements AutoCloseable {
     }
 
     /**
-     * 본문을 상한 + 1바이트까지만 읽는다. 넘었는지는 api가 길이로 보고 413을 준다(적용 보고 64 KiB).
-     * 깨진 UTF-8은 대체 문자가 되어 JSON 해석에서 400이 된다.
+     * 본문을 상한 + 1바이트까지만 읽고 <b>바이트 수로</b> 넘었는지 본다. 넘었으면 빈 값(413). 글자 수로 비교하면 다바이트 글자가 든 본문은
+     * 상한을 넘어도 통과해, 잘린 JSON이 413 대신 400이 된다. 깨진 UTF-8은 대체 문자가 되어 JSON 해석에서 400이 된다.
      */
-    private static String readBody(InputStream in) throws IOException {
-        byte[] bytes = in.readNBytes(InternalConfigApi.MAX_REPORT_BYTES + 1);
-        return new String(bytes, StandardCharsets.UTF_8);
+    static Optional<String> readCapped(InputStream in, int limit) throws IOException {
+        byte[] bytes = in.readNBytes(limit + 1);
+        return bytes.length > limit ? Optional.empty() : Optional.of(new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    /** 413 problem(common.yaml §7). 남은 본문은 읽지 않는다 — 응답 뒤 연결이 닫힌다. */
+    private static void tooLarge(HttpExchange exchange, int limit) throws IOException {
+        String id = requestId(exchange).orElse("-");
+        byte[] bytes = JsonObject.builder().put("type", "urn:problem:common.payload-too-large")
+                .put("title", "요청 본문이 너무 크다").put("status", 413)
+                .put("detail", "본문 상한은 " + limit + "바이트다").put("request_id", id).build().toJson()
+                .getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/problem+json");
+        exchange.getResponseHeaders().set("X-Request-Id", id);
+        exchange.sendResponseHeaders(413, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
     }
 
     /** 새 요청을 받지 않고, 진행 중인 long-poll을 끊는다(ingest는 다시 묻는다). */

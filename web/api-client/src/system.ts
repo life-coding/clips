@@ -99,3 +99,38 @@ export const UPGRADE_OUTCOME_TONES: Readonly<Record<UpgradeOutcome, 'good' | 'wa
 export function sectionRows(section: BackupSection): number {
   return section.tables.reduce((sum, table) => sum + table.rows, 0);
 }
+
+// ---------------------------------------------------------------- 원본 보관 기간 (system.yaml §7, FX11)
+
+export type RetentionSettings = Schemas['RetentionSettings'];
+export type LogRetention = Schemas['LogRetention'];
+export type RollupRetention = Schemas['RollupRetention'];
+export type RetentionUpdate = Schemas['RetentionUpdate'];
+export type RetentionPreview = Schemas['RetentionPreview'];
+export type RetentionChange = Schemas['RetentionChange'];
+
+/** 바꿀 수 있는 일수 범위(system.yaml `RetentionDays` — 기술 범위). 화면이 먼저 알려 주는 편의이고 막는 것은 server다(422). */
+export const RETENTION_MIN_DAYS = 1;
+export const RETENTION_MAX_DAYS = 3650;
+
+/** 보기(`view`). 묶음마다 설정 일수·실제 보관 일수(가장 오래된 날), 롤업 보관(보기만). */
+export function getRetention(options?: RequestOptions): Promise<RetentionSettings> {
+  return getJson('/api/v1/system/retention', options);
+}
+
+/** 바꾸면 바로 지워질 양(`account`). 아무것도 바꾸지 않는다. */
+export function previewRetention(logs: Readonly<Record<string, number>>, options?: RequestOptions): Promise<RetentionPreview> {
+  return sendJson('POST', '/api/v1/system/retention/preview', { logs }, options);
+}
+
+/**
+ * 바꾸기(`account`, 감사). 지울 날이 생기는 줄이기는 `confirmDelete`가 참이어야 한다 — 아니면 409 `data.retention.confirm-required`.
+ * 화면은 먼저 {@link previewRetention}으로 지울 양을 보이고 사람이 확인한 뒤 참으로 보낸다.
+ */
+export function updateRetention(
+  logs: Readonly<Record<string, number>>,
+  confirmDelete: boolean,
+  options?: RequestOptions,
+): Promise<RetentionSettings> {
+  return sendJson('PUT', '/api/v1/system/retention', { logs, confirm_delete: confirmDelete }, options);
+}

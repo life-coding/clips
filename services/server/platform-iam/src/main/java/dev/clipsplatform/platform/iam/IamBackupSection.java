@@ -7,8 +7,28 @@ import dev.clipsplatform.platform.backup.BackupSection;
 import dev.clipsplatform.platform.backup.BackupTable;
 import java.util.List;
 
-/** 상태가 없다. */
+/** 복원 뒤 알릴 곳 하나만 쥔다. */
 public final class IamBackupSection implements BackupSection {
+
+    private final Runnable restored;
+
+    /** 복원 뒤 알릴 곳이 없다(복구 명령처럼 떠 있는 server 밖에서 복원할 때 — 떠 있는 server는 30초 안에 다시 읽는다). */
+    public IamBackupSection() {
+        this(() -> { });
+    }
+
+    /**
+     * @param restored 복원이 커밋된 뒤 부른다 — 떠 있는 server가 보안 정책(감사 보관 일수 포함)을 바로 다시 읽게
+     *        ({@link IamService#reloadSecuritySettings})
+     */
+    public IamBackupSection(Runnable restored) {
+        this.restored = restored;
+    }
+
+    @Override
+    public void afterCommit() {
+        restored.run();
+    }
 
     @Override
     public String name() {

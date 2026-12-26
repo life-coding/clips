@@ -195,6 +195,11 @@ describe('System › Devices 화면 (J11)', () => {
     const api = installFakeApi();
     render(<DevicesPage />);
     await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
+    // FX8: 끊김과 받은 적 없음은 따로 센다(Monitor Devices·Dashboard·알람과 같은 정의).
+    const summary = screen.getByRole('region', { name: '장비 요약' });
+    expect(within(summary).queryByText('끊김·받은 적 없음')).toBeNull();
+    expect(within(summary).getByText('끊김')).toBeTruthy();
+    expect(within(summary).getByText('받은 적 없음')).toBeTruthy();
     // 호스트 이름은 장비가 보낸 적대적 입력이다 — 글자로만 그린다.
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
     expect(document.querySelector('img')).toBeNull();

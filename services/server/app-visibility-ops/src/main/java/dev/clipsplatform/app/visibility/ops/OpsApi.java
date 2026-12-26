@@ -84,7 +84,14 @@ public final class OpsApi implements AutoCloseable {
      * @param databases server가 쓰는 DB의 상태 행(ops-metrics.yaml DatabaseStatus)
      */
     public record ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
-            Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox) {
+            Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox,
+            DeviceStaleThreshold staleThreshold) {
+
+        /** 장비별 학습 기준 없이(모든 장비가 기본 끊김 기준). 알람의 학습 문턱을 꽂는 것은 조립(bootstrap)이다. */
+        public ConfigWiring(IngestConfig config, Optional<QueryExecutor> executor, Duration deviceStaleAfter,
+                Supplier<List<Json>> databases, Optional<dev.clipsplatform.platform.audit.AuditLog> auditOutbox) {
+            this(config, executor, deviceStaleAfter, databases, auditOutbox, DeviceStaleThreshold.fixed());
+        }
 
         /**
          * 감사 아웃박스 없이(수신 설정·장비 변경의 감사를 전용 로거에 남긴다). 아웃박스를 꽂는 것은 조립(bootstrap)이다 — 작업 P5.
@@ -118,7 +125,7 @@ public final class OpsApi implements AutoCloseable {
         }
         AuditLog audit = AuditLog.logger(clock);
         this.configApis = wiring.map(w -> new ConfigApis(w.config(), settings.targets(), collector::latest,
-                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), audit,
+                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), w.staleThreshold(), audit,
                 new ChangeAudit(w.auditOutbox(), audit, clock), clock, settings.streamWriteTimeout()));
     }
 
@@ -257,14 +264,22 @@ public final class OpsApi implements AutoCloseable {
      * @throws IOException 출력이 실패했다
      */
     public void handle(ApiRequest request, OpsActor who, StreamSink sink) throws IOException {
+        handle(request, who, sink, SessionCheck.always());
+    }
+
+    /**
+     * {@link #handle(ApiRequest, OpsActor, StreamSink)}과 같고, SSE는 쓰기 전에 {@code session}으로 세션을 다시 본다 — 로그아웃·만료·
+     * 비활성화·종류 변경 뒤에는 스트림을 닫는다(AC-R6).
+     */
+    public void handle(ApiRequest request, OpsActor who, StreamSink sink, SessionCheck session) throws IOException {
         java.util.Objects.requireNonNull(who, "who");
         String requestId = OpsProblems.requestId(request);
         if ("GET".equals(request.method()) && STREAM_PATH.equals(request.path())) {
-            stream(requestId, sink);
+            stream(requestId, sink, session);
             return;
         }
         if ("GET".equals(request.method()) && UnmatchedStream.PATH.equals(request.path())) {
-            unmatchedStream(request, requestId, who, sink);
+            unmatchedStream(request, requestId, who, sink, session);
             return;
         }
         ApiResponse response;
@@ -289,7 +304,7 @@ public final class OpsApi implements AutoCloseable {
         sink.start(response.status(), response.contentType(), response.headers()).append(response.body());
     }
 
-    private void stream(String requestId, StreamSink sink) throws IOException {
+    private void stream(String requestId, StreamSink sink, SessionCheck session) throws IOException {
         Optional<SnapshotStreams.Connection> connection = streams.open();
         if (connection.isEmpty()) {
             ApiResponse rejected = OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE,
@@ -300,12 +315,12 @@ public final class OpsApi implements AutoCloseable {
         Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
         // 중간 캐시·프록시가 스트림을 모아 두지 않게 한다.
         headers.put("Cache-Control", "no-cache");
-        connection.get().run(sink, headers);
+        connection.get().run(sink, headers, session);
     }
 
     /** {@code GET /api/v1/ingest/unmatched/stream} (H13). */
-    private void unmatchedStream(ApiRequest request, String requestId, OpsActor who, StreamSink sink)
-            throws IOException {
+    private void unmatchedStream(ApiRequest request, String requestId, OpsActor who, StreamSink sink,
+            SessionCheck session) throws IOException {
         Optional<String> candidate = request.queryParameter("candidate_id");
         ApiResponse rejected = null;
         if (configApis.isEmpty()) {
@@ -326,7 +341,7 @@ public final class OpsApi implements AutoCloseable {
         }
         Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
         headers.put("Cache-Control", "no-cache");
-        connection.get().run(sink, headers);
+        connection.get().run(sink, headers, session);
     }
 
     private ApiResponse route(ApiRequest request, String requestId, OpsActor who) {
