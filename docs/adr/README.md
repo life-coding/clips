@@ -15,10 +15,11 @@
 | [0007](0007-job-execution-framework.md) | 작업 실행 프레임워크 | 승인 | 2026-12-20 |
 | [0008](0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 승인 | 2026-12-20 |
 | [0009](0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 승인 | 2026-12-20 |
-| [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 승인 | 2026-12-20 |
+| [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 승인 (일부 대체: 세션 줄 → 0014) | 2026-12-20 |
 | [0011](0011-ocsf-conformance.md) | OCSF 준수 방식 (평탄화 저장, 분류 필드, 버전·확장 규칙) | 승인 | 2026-12-03 |
 | [0012](0012-primary-log-store.md) | 기본 로그 저장소 선택 (ClickHouse) | 승인 | 2026-12-12 |
 | [0013](0013-ingest-language.md) | clips-ingest·clips-forwarder 구현 언어 (Go) | 승인 | 2026-12-18 |
+| [0014](0014-server-side-session.md) | 세션은 서버 세션(PostgreSQL)으로 둔다 | 승인 | 2026-12-26 |
 
 > **상태 점검 (2026-12-20):** ADR-0001~0010이 *제안* 상태인 채로 쓰이고 구현돼 있어 코드·계약과 대조했다 → [status-review-2026-12-20.md](status-review-2026-12-20.md). 결정 내용에 틀린 것은 없었고, 미구현은 **④ platform 계층을 아직 열지 않은 것**으로 모인다.
 
@@ -30,7 +31,6 @@
 - OCSF 기반 공통 모델과 3계층 저장(공통, 카테고리, 장비 고유 + 원본) — OCSF 준수 규칙은 ADR-0011
 - 프로세스 분리 기준(ingest / realtime / forwarder / server / web / worker)
 - capability 기반 환경 차이 처리(환경 분기 금지)
-- ingest 언어 결정(Go / Java): 스파이크 결과 후
 - 정책 객체 모델(공통 정책 모델 필드, 승인 절차, 배포 상태와 drift, 동시 편집): 단계 4 착수 시 (ADR-0010 후속)
 
 ## 상태 값
