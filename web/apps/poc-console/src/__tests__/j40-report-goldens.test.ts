@@ -26,6 +26,8 @@ const isoOf = (ms: number): string => new Date(ms).toISOString().replace('.000Z'
 const GOLDEN_PATH = resolve(here, '../../../../../spec/content/report-goldens.json');
 
 interface GoldenResult {
+  /** FX12 기간 알람 요약 응답(alerting.yaml AlertPeriodSummary) — 원천 alert_summary 사례. */
+  readonly summary?: Record<string, unknown>;
   readonly columns?: readonly string[];
   readonly rows?: readonly (readonly unknown[])[];
   readonly error?: string;
@@ -82,6 +84,15 @@ async function run(golden: GoldenCase): Promise<{ readonly sent: Record<string, 
     'fetch',
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(typeof input === 'string' ? input : input.toString(), 'http://test');
+      if (widget.source.kind === 'alert_summary') {
+        // FX12: 기간 알람 요약은 통계 질의가 아니다 — 부른 기간(from·to)을 차례로 적는다.
+        if (url.pathname !== '/api/v1/alerts/summary') throw new Error(`골든 위젯이 다른 API를 불렀다: ${url.pathname}`);
+        const result = golden.results[sent.length];
+        sent.push({ time_range: { from: url.searchParams.get('from'), to: url.searchParams.get('to') } });
+        if (result === undefined) throw new Error(`골든보다 요약을 더 불렀다(${sent.length})`);
+        if (result.error !== undefined) return respond(result);
+        return new Response(JSON.stringify(result.summary), { status: 200, headers: { 'Content-Type': 'application/json', 'X-Request-Id': 'golden' } });
+      }
       if (url.pathname !== '/api/v1/stats/query') throw new Error(`골든 위젯이 다른 API를 불렀다: ${url.pathname}`);
       const body = JSON.parse(String(init?.body)) as { ir: Record<string, unknown> };
       // 화면에만 있는 보조 질의(표 행 추이 `row_trend` 입력 — 보고서 파일은 그리지 않는다)는 골든 차례에 넣지 않고 빈 결과로 답한다.
@@ -226,6 +237,7 @@ describe('보고서 위젯 해석 골든 (server와 같은 파일)', () => {
         const ir = sent[at] ?? {};
         const time = ir['time_range'] as { from: string; to: string };
         expect({ from: Date.parse(time.from), to: Date.parse(time.to) }, `질의 ${at + 1}의 기간`).toEqual({ from: Date.parse(expected.time_range.from), to: Date.parse(expected.time_range.to) });
+        if (widget.source.kind === 'alert_summary') return;
         const aggregation = ir['aggregation'] as Record<string, unknown>;
         const interval = typeof aggregation['interval'] === 'string' && aggregation['kind'] === 'time_series' ? aggregation['interval'] : null;
         expect(interval, `질의 ${at + 1}의 간격`).toBe(expected.interval);

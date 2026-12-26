@@ -54,7 +54,8 @@ class ReportGenerationTest {
                 inFlight.decrementAndGet();
             }
         });
-        ReportGenerator generator = new ReportGenerator(ReportFixture.labels(), 4, CLOCK);
+        ReportGenerator generator = new ReportGenerator(ReportFixture.labels(), 4, CLOCK, java.util.Optional::empty,
+                ReportGenerator.NO_OUTAGES, ALERTS);
         ReportGenerator.Generated generated = generator.generate(ReportFixture.summary(), WEEK, Set.of(), stats,
                 () -> false);
 
@@ -103,6 +104,64 @@ class ReportGenerationTest {
         String all = sheets.toString().replace("&quot;", "\"").replace("&apos;", "'");
         assertTrue(all.contains("'=HYPERLINK("), "수식 주입 방지(RP-N4)");
         assertFalse(all.contains(">=HYPERLINK("));
+    }
+
+    /** 기간 알람 요약 가짜(FX12): 이번 주 생김 12·해결 9·끝에 남음 5·평균 5400초, 지난주 생김 8·해결 8·끝에 남음 2·평균 7200초. */
+    private static final ReportGenerator.AlertSummaries ALERTS = range -> range.from().equals(WEEK.from())
+            ? new dev.clipsplatform.data.alerting.AlertPeriodSummary(range.from(), range.to(), 12, 9, 5,
+                    java.util.OptionalDouble.of(5400))
+            : new dev.clipsplatform.data.alerting.AlertPeriodSummary(range.from(), range.to(), 8, 8, 2,
+                    java.util.OptionalDouble.of(7200));
+
+    @Test
+    @DisplayName("FX12 기간 알람 요약: 보안 요약의 네 타일이 PDF와 xlsx에 같은 숫자로 — 생김 12·해결 9·끝에 남음 5·평균 1.5시간(5400초)")
+    void alertSummaryTilesInPdfAndXlsx(@TempDir Path dir) throws Exception {
+        ReportFixture.RecordingStats stats = new ReportFixture.RecordingStats(ReportFixture::sample);
+        ReportGenerator generator = new ReportGenerator(ReportFixture.labels(), 4, CLOCK, java.util.Optional::empty,
+                ReportGenerator.NO_OUTAGES, ALERTS);
+        ReportGenerator.Generated generated = generator.generate(ReportFixture.summary(), WEEK, Set.of(), stats,
+                () -> false);
+        java.util.Map<String, ItemView.Stat> tiles = new java.util.HashMap<>();
+        for (ReportBuilder.ItemResult item : generated.items()) {
+            if (item.widgetId().startsWith("report.alerts_")) {
+                tiles.put(item.widgetId(), (ItemView.Stat) item.view().orElseThrow(() -> new AssertionError(item.error())));
+            }
+        }
+        assertEquals(java.util.Optional.of(12.0), tiles.get("report.alerts_raised").value());
+        assertEquals(java.util.Optional.of(8.0), tiles.get("report.alerts_raised").previous());
+        assertEquals(java.util.Optional.of(9.0), tiles.get("report.alerts_resolved").value());
+        assertEquals(java.util.Optional.of(5.0), tiles.get("report.alerts_open_at_end").value());
+        assertEquals(java.util.Optional.of(5400.0), tiles.get("report.alerts_mean_resolve").value());
+
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        new PdfRenderer(RenderLimits.defaults()).render(generated.built().pdf(), pdf);
+        try (PDDocument document = Loader.loadPDF(pdf.toByteArray())) {
+            String text = new PDFTextStripper().getText(document);
+            for (String expected : java.util.List.of("생긴 알람", "해결한 알람", "기간 끝 미처리", "평균 처리 시간", "1.5시간")) {
+                assertTrue(text.contains(expected), expected + " — PDF: " + text);
+            }
+        }
+        ByteArrayOutputStream xlsx = new ByteArrayOutputStream();
+        new XlsxRenderer(RenderLimits.defaults()).render(generated.built().xlsx(), xlsx);
+        Path file = dir.resolve("alerts.xlsx");
+        Files.write(file, xlsx.toByteArray());
+        StringBuilder all = new StringBuilder();
+        try (var zip = new java.util.zip.ZipFile(file.toFile())) {
+            for (var entry : java.util.Collections.list(zip.entries())) {
+                try (var in = zip.getInputStream(entry)) {
+                    all.append(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+        }
+        // Excel은 표 데이터(RP-R13) — 숫자 칸은 화면·PDF와 같은 값이다(처리 시간은 초). 글자는 문자 참조(&#…;)로 쓸 수 있어 풀어서 본다.
+        String xml = java.util.regex.Pattern.compile("&#x([0-9a-fA-F]+);").matcher(all).replaceAll(
+                match -> new String(Character.toChars(Integer.parseInt(match.group(1), 16))));
+        for (String expected : java.util.List.of("생긴 알람", "평균 처리 시간")) {
+            assertTrue(xml.contains(expected), expected);
+        }
+        for (String number : java.util.List.of("12", "9", "5400")) {
+            assertTrue(java.util.regex.Pattern.compile("<v>" + number + "(\\.0)?</v>").matcher(xml).find(), number);
+        }
     }
 
     @ParameterizedTest

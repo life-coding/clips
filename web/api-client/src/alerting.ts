@@ -17,6 +17,8 @@ type Schemas = components['schemas'];
 export type Alert = Schemas['Alert'];
 export type AlertDetail = Schemas['AlertDetail'];
 export type AlertListResponse = Schemas['AlertListResponse'];
+/** 기간 알람 요약(FX12, alerting.yaml `summarizeAlerts`). */
+export type AlertPeriodSummary = Schemas['AlertPeriodSummary'];
 export type AlertActivity = Schemas['AlertActivity'];
 export type AlertEvidence = Schemas['AlertEvidence'];
 export type AlertActor = Schemas['Actor'];
@@ -88,6 +90,22 @@ export const BACKGROUND_HEADERS: Readonly<Record<string, string>> = { 'X-Backgro
 
 export function listAlerts(filter: AlertListFilter = {}, options?: RequestOptions): Promise<AlertListResponse> {
   return getJson(`${BASE}${alertListQuery(filter)}`, options);
+}
+
+/**
+ * 기간 알람 요약(FX12): `[from, to)`에 생긴·해결한·기간 끝에 남은 알람 수와 평균 처리 시간. 보고서 타일(콘텐츠 원천 `alert_summary`)이 쓰고,
+ * server 보고서(PDF·Excel)와 같은 계산이다. `kinds`는 룰 종류, `deviceTypeCodes`는 목록과 같은 뜻(룰 `applies_to`로 고른다).
+ */
+export function summarizeAlerts(
+  filter: { readonly from: string; readonly to: string; readonly kinds?: readonly AlertRuleKind[]; readonly deviceTypeCodes?: readonly number[] },
+  options?: RequestOptions,
+): Promise<AlertPeriodSummary> {
+  const search = new URLSearchParams();
+  search.set('from', filter.from);
+  search.set('to', filter.to);
+  for (const kind of filter.kinds ?? []) search.append('kind', kind);
+  for (const code of filter.deviceTypeCodes ?? []) search.append('device_type_code', String(code));
+  return getJson(`${BASE}/summary?${search.toString()}`, options);
 }
 
 export function getAlert(alertId: string, options?: RequestOptions): Promise<AlertDetail> {

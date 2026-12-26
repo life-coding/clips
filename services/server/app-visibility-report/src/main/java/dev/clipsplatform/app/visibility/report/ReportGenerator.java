@@ -71,6 +71,29 @@ final class ReportGenerator {
 
     ReportGenerator(Labels labels, int parallel, Clock clock,
             java.util.function.Supplier<Optional<java.time.Duration>> storeLag, Outages outages) {
+        this(labels, parallel, clock, storeLag, outages, NO_ALERT_SUMMARIES);
+    }
+
+    /**
+     * 기간 → 기간 알람 요약(FX12, 콘텐츠 원천 alert_summary — 화면의 GET /api/v1/alerts/summary와 같은 계산). 스레드 안전해야 한다.
+     * 알람 저장소를 읽지 못하면 {@link dev.clipsplatform.data.alerting.AlertingStorageException}을 던진다.
+     */
+    @FunctionalInterface
+    interface AlertSummaries {
+        dev.clipsplatform.data.alerting.AlertPeriodSummary summarize(WidgetQuery.Range range);
+    }
+
+    /** 알람 모듈이 없는 구성(시험). 그 항목은 실패가 아니라 "쓸 수 없음"이다. */
+    static final AlertSummaries NO_ALERT_SUMMARIES = range -> {
+        throw new IllegalStateException("기간 알람 요약이 꽂히지 않았다");
+    };
+
+    private final AlertSummaries alertSummaries;
+
+    ReportGenerator(Labels labels, int parallel, Clock clock,
+            java.util.function.Supplier<Optional<java.time.Duration>> storeLag, Outages outages,
+            AlertSummaries alertSummaries) {
+        this.alertSummaries = alertSummaries;
         this.labels = labels;
         this.parallel = parallel;
         this.clock = clock;
@@ -150,12 +173,14 @@ final class ReportGenerator {
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.empty(), Optional.of(UNAVAILABLE),
                     Optional.empty(), false);
         }
-        if (isOutages(widget) && outages == NO_OUTAGES) {
+        boolean alertSummary = sourceKind(widget).filter(ALERT_SUMMARY::equals).isPresent();
+        if (isOutages(widget) && outages == NO_OUTAGES || alertSummary && alertSummaries == NO_ALERT_SUMMARIES) {
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.empty(), Optional.of(UNAVAILABLE),
                     Optional.empty(), false);
         }
         try {
             WidgetData data = isOutages(widget) ? outageData(widget, range, outageTotals)
+                    : alertSummary ? alertSummaryData(widget, range, compare, alertSummaries, labels.zone())
                     : WidgetRunner.run(widget, range, compare, labels.zone(), stats);
             ItemView view = ItemShaper.shape(widget, data);
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.of(view), Optional.empty(),
@@ -166,7 +191,50 @@ final class ReportGenerator {
         } catch (WidgetRunner.UnsupportedWidget e) {
             return new ReportBuilder.ItemResult(id, title, question, basis, Optional.empty(),
                     Optional.of(e.getMessage()), Optional.empty(), false);
+        } catch (dev.clipsplatform.data.alerting.AlertingStorageException e) {
+            // 알람 저장소를 못 읽어도 보고서는 만든다 — 그 칸만 실패(RP-R9 "일부 성공"). 원인 메시지는 넣지 않는다(내부 정보).
+            LOG.log(System.Logger.Level.WARNING, "기간 알람 요약을 읽지 못했다: {0}", e.getClass().getName());
+            return new ReportBuilder.ItemResult(id, title, question, basis, Optional.empty(),
+                    Optional.of("알람 저장소를 읽을 수 없다"), Optional.empty(), false);
         }
+    }
+
+    private static Optional<String> sourceKind(JsonObject widget) {
+        return Js.optionalObject(widget, "source").flatMap(source -> Js.text(source, "kind"));
+    }
+
+    /** 기간 알람 요약 원천 이름(spec/content/widget.schema.json AlertSummarySource). */
+    static final String ALERT_SUMMARY = "alert_summary";
+
+    /**
+     * 원천 alert_summary → 한 행(칸 이름은 alerting.yaml AlertPeriodSummary — 화면과 같다). {@code compare: previous_period}면 비교 기간도
+     * 한 번 더 — 비교가 실패해도 지금 값은 낸다(SC-R2, stats 원천과 같다). 같은 보고서 안 네 타일이 같은 기간을 따로 묻는다 — 알람 표
+     * 하나를 색인으로 세는 가벼운 질의라 묶지 않는다.
+     */
+    static WidgetData alertSummaryData(JsonObject widget, WidgetQuery.Range range, WidgetQuery.Range compare,
+            AlertSummaries alertSummaries, java.time.ZoneId zone) {
+        List<java.util.Map<String, Object>> rows = List.of(summaryRow(alertSummaries.summarize(range)));
+        Optional<List<java.util.Map<String, Object>>> previous = Optional.empty();
+        if (Js.optionalObject(widget, "source").flatMap(source -> Js.text(source, "compare"))
+                .filter("previous_period"::equals).isPresent()) {
+            try {
+                previous = Optional.of(List.of(summaryRow(alertSummaries.summarize(compare))));
+            } catch (dev.clipsplatform.data.alerting.AlertingStorageException e) {
+                // 비교 실패는 지금 값을 막지 않는다 — 칸에 "비교 불가".
+                previous = Optional.empty();
+            }
+        }
+        return new WidgetData(rows, previous, Optional.empty(), range, false, Optional.empty(), zone);
+    }
+
+    private static java.util.Map<String, Object> summaryRow(dev.clipsplatform.data.alerting.AlertPeriodSummary summary) {
+        java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+        row.put("raised", summary.raised());
+        row.put("resolved", summary.resolved());
+        row.put("open_at_end", summary.openAtEnd());
+        row.put("mean_resolve_seconds", summary.meanResolveSeconds().isPresent()
+                ? summary.meanResolveSeconds().getAsDouble() : null);
+        return row;
     }
 
     private static boolean isOutages(JsonObject widget) {

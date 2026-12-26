@@ -63,6 +63,19 @@ function trim(value: number): string {
 }
 
 /**
+ * 걸린 시간(초)을 읽기 쉬운 단위로: 1분 안은 초, 1시간 안은 분, 하루 안은 시간(소수 한 자리), 그 위는 일.
+ * 평균 처리 시간·끊긴 시간이 "5400s"처럼 보이지 않게(FX12). server 보고서(Labels.number "seconds")와 같은 규칙이다.
+ */
+export function formatSeconds(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs < 60) return `${sign}${Math.round(abs)}초`;
+  if (abs < 3600) return `${sign}${Math.round(abs / 60)}분`;
+  if (abs < 86_400) return `${sign}${trim(Math.round(abs / 360) / 10)}시간`;
+  return `${sign}${trim(Math.round(abs / 8640) / 10)}일`;
+}
+
+/**
  * 값을 단위에 맞게 짧게 적는다. 축·칸·풍선이 같은 함수를 쓴다(같은 값이 자리마다 다르게 보이지 않게).
  * `null`은 "데이터 없음"을 뜻하는 대시다 — 0과 섞지 않는다(common.yaml §6).
  */
@@ -85,7 +98,7 @@ export function formatValue(value: number | null, unit: ValueUnit = 'count'): st
     case 'ms':
       return `${trim(value)}ms`;
     case 'seconds':
-      return `${trim(value)}s`;
+      return formatSeconds(value);
     case 'timestamp':
       return formatDateTime(value) ?? '–';
     case 'text':

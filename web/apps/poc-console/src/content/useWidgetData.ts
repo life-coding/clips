@@ -17,11 +17,13 @@ import {
   ApiError,
   PROBLEM_TYPES,
   listAlerts,
+  summarizeAlerts,
   listDeviceOutages,
   listDeviceReceiveStatus,
   queryStats,
   type Alert,
   type ContentAlertsSource,
+  type ContentAlertSummarySource,
   searchLogs,
   type ContentBoard,
   type ContentWidget,
@@ -306,6 +308,35 @@ export function sharedNow(): number {
   return sharedEpoch;
 }
 
+/**
+ * 기간 알람 요약(FX12, README §4.36): 화면 기간을 `from`·`to`로, 보기·탭 보드의 유형을 `device_type_code`로. 결과는 한 행이다.
+ * `compare: previous_period`면 비교 기간(보고서는 달력 단위 RP-D4)으로 한 번 더 — 실패해도 지금 값은 보인다("비교 불가").
+ * 같은 기간을 쓰는 네 타일은 같은 열쇠라 요청 하나를 같이 쓴다(§4.7).
+ */
+async function fetchAlertSummary(source: ContentAlertSummarySource, inputs: WidgetDataInputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+  const codes = inputs.slot?.typeCodes ?? [];
+  const ask = (asked: ResolvedRange) => {
+    const filter = {
+      from: new Date(asked.fromMs).toISOString(),
+      to: new Date(asked.toMs).toISOString(),
+      ...(source.query.kind === undefined ? {} : { kinds: source.query.kind }),
+      ...(codes.length === 0 ? {} : { deviceTypeCodes: codes }),
+    };
+    return inputs.queue.run(`alert_summary:${JSON.stringify(filter)}`, (taskSignal) => summarizeAlerts(filter, { signal: taskSignal }), signal);
+  };
+  const current = await ask(range);
+  let previous: ResultRow[] | null = null;
+  if (source.compare === 'previous_period') {
+    try {
+      previous = [await ask(compareRangeFor(inputs.board, range))];
+    } catch (cause) {
+      if (isAbortError(cause)) throw cause;
+      previous = null;
+    }
+  }
+  return { rows: [current], previous, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: false };
+}
+
 /** 위젯 하나를 한 번 읽는다(훅 밖 — 보고서 골든 시험 `j40-report-goldens`가 화면과 같은 경로로 부른다). */
 export function loadWidgetData(inputs: WidgetDataInputs, signal: AbortSignal): Promise<WidgetData> {
   return load(inputs, signal);
@@ -341,6 +372,8 @@ async function load(inputs: WidgetDataInputs, signal: AbortSignal): Promise<Widg
     }
     case 'alerts':
       return fetchAlerts(widget.source, inputs, range, signal);
+    case 'alert_summary':
+      return fetchAlertSummary(widget.source, inputs, range, signal);
     case 'device_outages': {
       // H39: 화면 기간을 from·to로, 보기의 유형(§4.2 7번)을 device_type_code로. 다른 조건은 그 API에 없다.
       const codes = inputs.slot?.typeCodes ?? [];

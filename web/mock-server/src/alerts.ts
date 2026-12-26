@@ -491,6 +491,45 @@ export class AlertStore {
     };
   }
 
+  /**
+   * 기간 알람 요약(FX12, alerting.yaml `summarizeAlerts`): `[from, to)`에 생긴(first_at)·해결한(resolution.at)·기간 끝에 남은 알람과
+   * 해결한 알람의 평균 처리 시간(초, 없으면 null). 실제 server와 같은 뜻 — 알람의 지금 값으로 센다. 인자 검사도 같다.
+   */
+  summary(params: URLSearchParams, nowMs: number): { from: string; to: string; raised: number; resolved: number; open_at_end: number; mean_resolve_seconds: number | null } {
+    this.requireSession();
+    const fromText = params.get('from');
+    const toText = params.get('to');
+    if (fromText === null || toText === null) throw badRequest('from·to가 필요하다(기간 요약은 기간이 필수다).');
+    const fromMs = Date.parse(fromText);
+    const toMs = Date.parse(toText);
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) throw badRequest('from·to는 RFC 3339 시각이다.');
+    if (toMs <= fromMs) throw badRequest('to는 from보다 뒤다.');
+    if (toMs - fromMs > 400 * 86_400_000) throw badRequest('기간은 400일 이하다.');
+    const kinds = params.getAll('kind');
+    for (const kind of kinds) if (!['realtime', 'periodic', 'health'].includes(kind)) throw badRequest(`kind 값이 아니다: ${kind.slice(0, 32)}`);
+    // 장비 유형은 목록과 같은 규칙(FC1) — 목록 함수의 거르기를 그대로 쓰려고 그 인자만 넘겨 모든 알람을 받는다.
+    const scoped = new URLSearchParams();
+    for (const code of params.getAll('device_type_code')) scoped.append('device_type_code', code);
+    for (const kind of kinds) scoped.append('kind', kind);
+    scoped.set('limit', '1000');
+    const alerts = this.list(scoped, nowMs).alerts;
+    let raised = 0;
+    let resolved = 0;
+    let open = 0;
+    let handled = 0;
+    for (const alert of alerts) {
+      const firstMs = Date.parse(alert.first_at);
+      const resolvedMs = alert.resolution === null || alert.resolution === undefined ? null : Date.parse(alert.resolution.at);
+      if (firstMs >= fromMs && firstMs < toMs) raised += 1;
+      if (resolvedMs !== null && resolvedMs >= fromMs && resolvedMs < toMs) {
+        resolved += 1;
+        handled += Math.max(0, resolvedMs - firstMs) / 1000;
+      }
+      if (firstMs < toMs && (resolvedMs === null || resolvedMs >= toMs)) open += 1;
+    }
+    return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString(), raised, resolved, open_at_end: open, mean_resolve_seconds: resolved === 0 ? null : handled / resolved };
+  }
+
   detail(id: string, nowMs: number): AlertDetail {
     this.requireSession();
     const record = this.record(id, nowMs);

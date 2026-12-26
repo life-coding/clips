@@ -219,6 +219,29 @@ public final class Alerting implements AutoCloseable {
         accept(List.of(event), System.nanoTime());
     }
 
+    /**
+     * 기간 알람 요약 — 보고서 모듈이 쓴다(FX12, alerting.yaml summarizeAlerts, 콘텐츠 원천 alert_summary). 화면의
+     * {@code GET /api/v1/alerts/summary}와 같은 계산이라 화면과 PDF·Excel의 숫자가 같다(RP-R12). 스레드 안전하다.
+     *
+     * @param kinds 룰 종류(alerting.yaml AlertRuleKind). 비어 있으면 모두
+     * @param deviceTypeCodes 장비 유형 코드. 비어 있으면 모두(있으면 룰 applies_to로 고른다 — 목록의 같은 인자와 같다)
+     * @throws IllegalArgumentException 기간이 거꾸로이거나 400일을 넘는다, 모르는 룰 종류
+     * @throws AlertingStorageException 저장소를 읽지 못했다
+     */
+    public AlertPeriodSummary summarizeAlerts(long tenantId, Instant from, Instant to, Set<String> kinds,
+            Set<Long> deviceTypeCodes) {
+        for (String kind : kinds) {
+            if (Wire.RuleKind.of(kind).isEmpty()) {
+                throw new IllegalArgumentException("모르는 룰 종류다: " + kind);
+            }
+        }
+        try {
+            return queries.summarize(tenantId, from, to, Set.copyOf(kinds), Set.copyOf(deviceTypeCodes));
+        } catch (Rejection e) {
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
+    }
+
     /** 보고서 생성 실패 시스템 알람의 룰 ID(RP-D10, spec/content/README.md §4.33 {@code report.failure}). */
     public static final String REPORT_FAILURE_RULE = RuleDefinition.REPORT_FAILURE_RULE;
     /** 보고서 발송 실패 시스템 알람의 룰 ID({@code report.delivery_failure}). */

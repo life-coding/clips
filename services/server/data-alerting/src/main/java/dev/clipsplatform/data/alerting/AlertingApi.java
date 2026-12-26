@@ -30,6 +30,8 @@ import java.util.regex.Pattern;
 public final class AlertingApi {
 
     static final String ALERTS = "/api/v1/alerts";
+    /** 기간 알람 요약(alerting.yaml summarizeAlerts, FX12). */
+    static final String SUMMARY = ALERTS + "/summary";
     static final String RULES = "/api/v1/alert-rules";
     static final String CHANNELS = "/api/v1/notification-channels";
     static final String MAINTENANCE = "/api/v1/maintenance-windows";
@@ -217,6 +219,11 @@ public final class AlertingApi {
         if (ALERTS.equals(path)) {
             requireMethod(method, "GET");
             return json(200, withEngine(alerting.queries().list(operator, query)), id);
+        }
+        if (SUMMARY.equals(path)) {
+            // 알람 ID는 22자 무작위라 "summary"와 겹치지 않는다(alerting.yaml AlertId) — 상세보다 먼저 본다.
+            requireMethod(method, "GET");
+            return json(200, alerting.queries().summary(operator, query), id);
         }
         String[] parts = path.substring(ALERTS.length() + 1).split("/", -1);
         String alertId = parts[0];

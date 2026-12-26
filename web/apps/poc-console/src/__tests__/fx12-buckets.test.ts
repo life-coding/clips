@@ -47,9 +47,9 @@ describe('질의의 버킷 시간대', () => {
     expect(bucketZoneFor({ menu: { section: 'report' } } as never)).toBe('Asia/Tokyo');
     expect(bucketZoneFor({ menu: { section: 'dashboard' } } as never)).toBeNull();
     const r = range('2026-12-19T15:00:00Z', '2026-12-26T15:00:00Z');
-    const report = buildStatsRequest(source, { params: [] } as never, conditions, r, '1d', undefined, 'Asia/Tokyo');
+    const report = buildStatsRequest(source, { params: [] } as never, conditions, r, '1d', undefined, 'Asia/Tokyo') as { ir: Record<string, unknown> };
     expect((report.ir['aggregation'] as Record<string, unknown>)['time_zone']).toBe('Asia/Tokyo');
-    const dashboard = buildStatsRequest(source, { params: [] } as never, conditions, r, '1d');
+    const dashboard = buildStatsRequest(source, { params: [] } as never, conditions, r, '1d') as { ir: Record<string, unknown> };
     expect('time_zone' in (dashboard.ir['aggregation'] as Record<string, unknown>)).toBe(false);
   });
 });
