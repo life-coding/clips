@@ -2,9 +2,11 @@ package dev.clipsplatform.data.forwarding;
 
 // server → forwarder 내부 호출 (forwarding.yaml /internal/forwarding/preview·test, ops-metrics.yaml GET /internal/metrics).
 //
-// forwarder의 내부 포트(기본 127.0.0.1:9401)는 루프백 평문이다(v0의 /internal — mTLS는 단계 2). 응답은 다른 프로세스의 값이라
+// forwarder의 내부 포트(기본 127.0.0.1:9401)는 루프백 평문이고, 요청마다 내부 토큰을 보낸다(FX10, common.yaml internalToken —
+// 미리 보기·테스트는 토큰을 요구하고 지표는 요구하지 않지만 한 가지로 보낸다). 응답은 다른 프로세스의 값이라
 // 크기 상한까지만 읽고(자원 고갈 방지), 해석은 부르는 쪽이 다시 검증한다.
 
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -26,10 +28,15 @@ final class ForwarderClient implements AutoCloseable {
 
     private final URI base;
     private final HttpClient http;
+    private final InternalToken internalToken;
 
-    /** @param base {@code http://host:port}(검증은 설정이 한다) */
-    ForwarderClient(URI base) {
+    /**
+     * @param base {@code http://host:port}(검증은 설정이 한다)
+     * @param internalToken forwarder 내부 API에 보낼 공유 토큰
+     */
+    ForwarderClient(URI base, InternalToken internalToken) {
         this.base = base;
+        this.internalToken = java.util.Objects.requireNonNull(internalToken);
         this.http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT)
                 .followRedirects(HttpClient.Redirect.NEVER).build();
     }
@@ -50,13 +57,14 @@ final class ForwarderClient implements AutoCloseable {
      * @return 응답. 연결·시간 초과면 빈 값
      */
     Optional<Reply> get(String path, Duration timeout, int maxBytes) {
-        return send(HttpRequest.newBuilder(base.resolve(path)).timeout(timeout).GET().build(), maxBytes);
+        return send(HttpRequest.newBuilder(base.resolve(path)).timeout(timeout)
+                .header(InternalToken.HEADER, internalToken.value()).GET().build(), maxBytes);
     }
 
     /** POST JSON 하나. 연결·시간 초과면 빈 값. */
     Optional<Reply> post(String path, String json, Optional<String> requestId, Duration timeout, int maxBytes) {
         HttpRequest.Builder request = HttpRequest.newBuilder(base.resolve(path)).timeout(timeout)
-                .header("Content-Type", "application/json")
+                .header("Content-Type", "application/json").header(InternalToken.HEADER, internalToken.value())
                 .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8));
         requestId.ifPresent(id -> request.header("X-Request-Id", id));
         return send(request.build(), maxBytes);

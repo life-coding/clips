@@ -15,6 +15,12 @@ Type=simple
 User=clips
 Group=clips
 EnvironmentFile=/etc/clips/profile.env
+# 앞에 -: 이 판 전에 설치한 장비는 업그레이드가 만들 때까지 파일이 없다(되돌리면 다시 없다). 없으면 새 판은 토큰이 없어 기동을 거절하고
+# (clips-upgrade·clips-install을 다시 실행하면 만든다), 옛 판은 그대로 뜬다.
+EnvironmentFile=-/etc/clips/secrets/realtime.env
+# 내부 API 공유 토큰(FX10): PLATFORM_INTERNAL_TOKEN은 아래 root 0600 환경 파일에서 온다. 설치물은 토큰이 없거나 개발 기본값이면
+# 기동을 거절한다(옛 판 프로그램은 이 변수를 보지 않는다 — 되돌려도 뜬다).
+Environment=PLATFORM_INTERNAL_TOKEN_REQUIRED=true
 ExecStart=/opt/clips/current/runtime/bin/java $REALTIME_JAVA_OPTS -XX:+ExitOnOutOfMemoryError -cp /opt/clips/current/realtime/lib/* dev.clipsplatform.data.realtime.RealtimeMain --journal-config /etc/clips/journal.json /etc/clips/realtime.properties
 SuccessExitStatus=143
 TimeoutStopSec=30

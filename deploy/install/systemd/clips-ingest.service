@@ -15,6 +15,9 @@ Type=simple
 User=clips
 Group=clips
 EnvironmentFile=/etc/clips/secrets/ingest.env
+# 내부 API 공유 토큰(FX10): PLATFORM_INTERNAL_TOKEN은 아래 root 0600 환경 파일에서 온다. 설치물은 토큰이 없거나 개발 기본값이면
+# 기동을 거절한다(옛 판 프로그램은 이 변수를 보지 않는다 — 되돌려도 뜬다).
+Environment=PLATFORM_INTERNAL_TOKEN_REQUIRED=true
 ExecStart=/opt/clips/current/ingest/bin/ingest-go -config /etc/clips/ingest.json -journal-config /etc/clips/journal.json -crash-log /var/log/clips/ingest-crash.log
 # 정상 종료 = 소켓 비우기 → Journal 마지막 commit(D7 §3). ingest 기본 shutdown_timeout(10s)보다 넉넉히 둔다.
 TimeoutStopSec=60

@@ -114,7 +114,9 @@ build/install/clips-server/bin/clips-server record-upgrade --from <판> --to <�
 | `platform.db.postgresql.user` | | 사용자 |
 | `platform.db.postgresql.password` | | **환경 변수 `PLATFORM_DB_POSTGRESQL_PASSWORD`로만.** 파일에 있으면 기동을 거절한다 |
 | `platform.db.postgresql.max_connections` | `8` | 동시 연결 상한(2~64). LISTEN 연결 하나와 상태 검사가 여기서 쓴다 |
-| `platform.http.internal_port` | `8081` | `/internal/config/*`를 여는 **루프백 전용** 포트(ingest의 `data.ingest.config.server_url`). 0이면 빈 포트 |
+| `platform.http.internal_port` | `8081` | `/internal/config/*`·`/internal/alerting/*`·`/internal/forwarding/*`를 여는 **루프백 전용** 포트(ingest의 `data.ingest.config.server_url`). 0이면 빈 포트. 모든 경로가 내부 토큰을 요구한다(아래) |
+| (환경 변수) `PLATFORM_INTERNAL_TOKEN` | 개발 기본값 | **내부 API 공유 토큰(FX10, common.yaml `internalToken`).** 환경 변수로만 받는다(`platform.internal.*` 키가 파일에 있으면 기동 거절). 내부 포트가 요구하고, server가 ingest(`/internal/quarantine*`)·forwarder(미리 보기·테스트)를 부를 때 보낸다. 없으면 개발 기본값으로 뜨고 경고한다. 32~256자 보이는 ASCII |
+| (환경 변수) `PLATFORM_INTERNAL_TOKEN_REQUIRED` | | `true`면 토큰이 없거나 개발 기본값일 때 기동을 거절한다. 설치물의 systemd 단위가 켠다 |
 | `device.registry.max_devices` | `10000` | 장비 수 상한(1~10000, spec 상한을 넘지 못한다) |
 | `data.ingest.listeners.max` | `32` | 리스너 수 상한(1~32, 모든 ingest 합계 — 스냅샷 `listeners[]` 상한이 32다) |
 | `data.ingest.config.seed_file` | (없음) | 첫 기동 씨앗: ingest 설정 파일(`listeners`·`devices`). **DB가 처음일 때 한 번만** 넣는다(IC-D10) |

@@ -17,6 +17,8 @@ dependencies {
     "api"(project(":services:server:data-alerting"))
     // 수신 설정·장비 변경의 감사(작업 P5): 변경과 같은 트랜잭션에 감사 아웃박스를 쓴다(TransactionAudit·AuditLog).
     "implementation"(project(":services:server:platform-audit"))
+    // ingest 내부 API(/internal/quarantine*)에 공유 토큰을 보낸다(FX10). 조립(bootstrap)이 ConfigWiring으로 넘긴다.
+    "api"(project(":services:server:platform-internal-auth"))
     // SpotBugs 애너테이션 (LGPL-2.1, 컴파일 때만): data-ingest-config·device-registry 클래스가 달고 있어 없으면 javac가
     // classfile 경고를 내고 -Werror로 실패한다(bootstrap과 같은 이유). 런타임에는 들어가지 않는다.
     "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")

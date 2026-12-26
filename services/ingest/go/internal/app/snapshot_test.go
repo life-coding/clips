@@ -21,6 +21,7 @@ import (
 	journalv1alpha1 "github.com/life-coding/clips/journal/go/gen/journalv1alpha1"
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/confsync"
+	"github.com/life-coding/clips/services/ingest/go/internal/internaltoken"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
 )
 
@@ -43,7 +44,8 @@ func newMockServer(t *testing.T) *mockServer {
 	mux := http.NewServeMux()
 	mux.HandleFunc(confsync.SnapshotPath, m.snapshot)
 	mux.HandleFunc(confsync.AppliedPath, m.applied)
-	m.srv = httptest.NewServer(mux)
+	// 진짜 server 내부 포트처럼 내부 토큰(시험은 개발 기본값)을 요구한다(FX10). ingest가 헤더를 빠뜨리면 따라가기가 멈춘다.
+	m.srv = httptest.NewServer(internaltoken.Token{}.OrDevelopment().Require(mux))
 	t.Cleanup(m.srv.Close)
 	return m
 }

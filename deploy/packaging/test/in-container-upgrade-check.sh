@@ -191,6 +191,8 @@ journalctl -u clips-server --namespace='*' --no-pager -o cat | tail -n 400 | gre
 login
 ok "이전 판 흉내: 감사 계정 없음(B1 server는 저장소 계정 + 경고)"
 upgrade_since="$(date '+%Y-%m-%d %H:%M:%S')"
+token_before="$(sed -n 's/^PLATFORM_INTERNAL_TOKEN=//p' /etc/clips/secrets/server.env)"
+[[ "$token_before" =~ ^[0-9a-f]{64}$ ]] || fail "B1 설치가 내부 API 토큰을 만들지 않았다"
 
 # ---- 3. B2로 업그레이드(서명된 번들, **일반 계정이 쓸 수 있는 번들 디렉터리**) → 성공
 #      사전 점검(서명·체크섬)이 끝난 뒤 원래 자리의 RPM을 일반 계정으로 바꾸고, 접속 끊김(SIGHUP)을 프로세스 무리에 보낸다.
@@ -256,6 +258,16 @@ for statement in "ALTER TABLE audit.audit_event_v2 DELETE WHERE 1" "TRUNCATE TAB
   ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "$statement" | grep -q 'ACCESS_DENIED' || fail "감사 계정이 거부되지 않았다: $statement"
 done
 ok "업그레이드만으로 감사 계정: 비밀 값 0600(관리 계정은 root 전용 파일)·설정 키·계정 파일·타이머, B2 server는 audit_writer, 지우기 거부"
+
+# 내부 API 토큰(FX10): 업그레이드는 있는 토큰을 바꾸지 않고, 네 서비스 환경 파일(0600 root)이 같은 값이다. 값은 업그레이드 로그에 없다.
+for name in server ingest realtime forwarder; do
+  [ "$(stat -c '%a %U' "/etc/clips/secrets/$name.env")" = "600 root" ] || fail "업그레이드 뒤 $name.env 권한"
+  [ "$(sed -n 's/^PLATFORM_INTERNAL_TOKEN=//p' "/etc/clips/secrets/$name.env")" = "$token_before" ] || fail "업그레이드 뒤 $name.env의 내부 토큰이 다르다"
+done
+# 백업(etc-clips.tar)에는 비밀 파일이 들어 있으므로 로그 파일만 본다.
+if { find /var/log -maxdepth 1 -name 'clips-upgrade*.log' -print0; find /var/lib/clips/upgrade -name '*.log' -print0; } \
+  | xargs -0 -r grep -qF -f <(printf '%s\n' "$token_before"); then fail "내부 토큰이 업그레이드 로그에 있다"; fi
+ok "업그레이드 뒤 내부 API 토큰: 그대로·네 파일 같은 값·로그에 없음"
 
 # 앞 판 감사 표의 기록을 새 표로 옮겼다(FX5): 3행, 앞 판 표는 그대로. 다시 옮겨도(끊긴 뒤 다시 실행) 늘지 않는다.
 moved() { ch_as audit_writer PLATFORM_AUDIT_CLICKHOUSE_PASSWORD "SELECT count() FROM audit.audit_event_v2 WHERE seq > 900000"; }

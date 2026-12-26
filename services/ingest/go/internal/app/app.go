@@ -184,7 +184,8 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	if cdir == "" {
 		cdir = siblingDir(configuredRoot, "ingest-config")
 	}
-	a.sync = confsync.New(confsync.Options{ServerURL: strings.TrimRight(cfg.Ingest.ConfigServerURL, "/"), Dir: cdir,
+	token := cfg.Ingest.InternalToken.OrDevelopment()
+	a.sync = confsync.New(confsync.Options{ServerURL: strings.TrimRight(cfg.Ingest.ConfigServerURL, "/"), Dir: cdir, Token: token,
 		Wait: cfg.Ingest.ConfigWait, MaxBytes: cfg.Ingest.ConfigMaxSnapshotBytes, Process: metrics.ProcessName,
 		Instance: metrics.Instance, Base: base, Seed: cfg, Target: a, Logger: log})
 	if err = a.sync.Start(ctx); err != nil {
@@ -200,10 +201,15 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	mux := http.NewServeMux()
 	mux.Handle("/internal/metrics", reg)
 	if isLoopback(a.metricsLn.Addr()) {
-		// 리스너 조회·격리 원본 경로는 루프백에서만 연다. 인증 스킴이 없고(전송 계층에서 한다, ADR-0008) 격리 원본은
-		// 관리자만 볼 원문이라(IC-N13), 지표 주소를 바깥 인터페이스로 바꾼 설정에서 함께 노출되면 안 된다.
-		a.mountListenerAPI(mux)
-		a.mountQuarantineAPI(mux)
+		// 리스너 조회·격리 원본 경로는 루프백에서만 연다. 격리 원본은 관리자만 볼 원문이라(IC-N13), 지표 주소를 바깥 인터페이스로
+		// 바꾼 설정에서 함께 노출되면 안 된다. 루프백만으로는 같은 장비의 다른 계정·프로세스를 막지 못하므로 내부 토큰도 요구한다
+		// (FX10, common.yaml internalToken — 본문을 읽기 전에 보고 틀리면 401). 지표(/internal/metrics)는 조회만이라 토큰 없이 연다.
+		guarded := http.NewServeMux()
+		a.mountListenerAPI(guarded)
+		a.mountQuarantineAPI(guarded)
+		for _, path := range []string{listenersPath, listenersPath + "/", quarantinePath, reprocessPath} {
+			mux.Handle(path, token.Require(guarded))
+		}
 	} else {
 		log.Warn("지표 주소가 루프백이 아니라 /internal/listeners·/internal/quarantine을 열지 않는다", "addr", a.metricsLn.Addr().String())
 	}

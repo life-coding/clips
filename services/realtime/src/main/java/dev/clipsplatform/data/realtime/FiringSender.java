@@ -8,6 +8,7 @@ package dev.clipsplatform.data.realtime;
 // - 위치 확정 판단: completedThrough() = server가 받은(또는 버린) 순번의 끝. 소비 스레드는 그 순번까지 낸 묶음만 커밋한다(§4).
 
 import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
@@ -75,8 +76,12 @@ final class FiringSender implements RuleEngine.Sink, AutoCloseable {
         long current();
     }
 
+    /** server 내부 포트에 보낼 공유 토큰(FX10). 401은 설정이 어긋난 것이라 버리지 않고 다시 보낸다(realtime-alerting.md §3). */
+    private final InternalToken internalToken;
+
     FiringSender(HttpClient http, URI serverBase, Optional<String> instance, Clock clock, RealtimeMetrics metrics,
-            int queueLimit, RevisionSource revision) {
+            int queueLimit, RevisionSource revision, InternalToken internalToken) {
+        this.internalToken = java.util.Objects.requireNonNull(internalToken);
         this.http = http;
         this.firingsUri = serverBase.resolve("/internal/alerting/firings");
         this.instance = instance;
@@ -257,7 +262,7 @@ final class FiringSender implements RuleEngine.Sink, AutoCloseable {
                 .put("rule_revision", Math.max(0, revision.current()))
                 .put("firings", JsonArray.of(firings));
         HttpRequest request = HttpRequest.newBuilder(firingsUri).timeout(REQUEST_TIMEOUT)
-                .header("Content-Type", "application/json")
+                .header("Content-Type", "application/json").header(InternalToken.HEADER, internalToken.value())
                 .POST(HttpRequest.BodyPublishers.ofString(body.build().toJson(), StandardCharsets.UTF_8)).build();
         try {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

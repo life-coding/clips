@@ -2,9 +2,10 @@ package dev.clipsplatform.data.realtime;
 
 // realtime 내부 포트(기본 9301, alerting.yaml getRealtimeRuleState servers): GET /internal/alerting/state(realtime-alerting.md §5),
 // GET /internal/metrics(ops-metrics.yaml ProcessMetrics — consumers[]에 소비자 지연, realtime에 평가·발동·넘김 지표(S29 RealtimeMetrics)). /internal/...은 외부 노출 금지라 루프백에만
-// 묶고 인증을 걸지 않는다(ADR-0008, alerting.yaml "노출과 인증").
+// 묶는다(ADR-0008). 상태 경로는 내부 토큰을 요구하고(FX10, common.yaml internalToken), 지표는 조회만이라 토큰 없이 연다.
 
 import com.sun.net.httpserver.HttpExchange;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import com.sun.net.httpserver.HttpServer;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
@@ -50,13 +51,20 @@ final class InternalServer implements AutoCloseable {
 
     /**
      * @param port 0이면 빈 포트(테스트)
+     * @param token 상태 경로가 요구할 공유 토큰
      * @throws IOException 묶을 수 없다
      */
-    static InternalServer start(int port, Sources sources) throws IOException {
+    static InternalServer start(int port, Sources sources, InternalToken token) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
-        server.createContext(STATE_PATH, exchange -> respond(exchange, () -> state(sources)));
+        server.createContext(STATE_PATH, exchange -> {
+            if (token.matches(Optional.ofNullable(exchange.getRequestHeaders().getFirst(InternalToken.HEADER)))) {
+                respond(exchange, () -> state(sources));
+            } else {
+                unauthorized(exchange);
+            }
+        });
         server.createContext(METRICS_PATH, exchange -> respond(exchange, () -> metrics(sources)));
         server.start();
         return new InternalServer(server, executor);
@@ -64,6 +72,20 @@ final class InternalServer implements AutoCloseable {
 
     int port() {
         return server.getAddress().getPort();
+    }
+
+    /** 401 problem. 없음과 틀림을 가르지 않고 이유를 적지 않는다(common.yaml internalToken). */
+    private static void unauthorized(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            byte[] bytes = JsonObject.builder().put("type", "urn:problem:common.unauthorized")
+                    .put("title", "인증이 없거나 유효하지 않다").put("status", 401).build().toJson()
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/problem+json");
+            exchange.sendResponseHeaders(401, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        }
     }
 
     private interface Body {

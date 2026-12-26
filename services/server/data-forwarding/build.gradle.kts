@@ -13,6 +13,8 @@ dependencies {
     // 비밀 값 암호화(SecretBox — FW-D9 "server 비밀 저장 방식")와 JCS digest(CanonicalJson), 감사 아웃박스(platform-audit).
     // 같은 데이터 계층이다. 복사본을 만들지 않는다(docs/coding-rules.md §2.8).
     "api"(project(":services:server:data-alerting"))
+    // forwarder 내부 API(미리 보기·테스트)에 공유 토큰을 보낸다(FX10).
+    "api"(project(":services:server:platform-internal-auth"))
 
     // Flyway (Apache License 2.0): 다른 data-* 모듈과 같은 버전. data 스키마에 이 모듈 전용 이력 표를 둔다(ADR-0005 결정 4).
     "implementation"("org.flywaydb:flyway-core:11.20.0")

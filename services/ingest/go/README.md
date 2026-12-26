@@ -41,9 +41,14 @@ go run ./services/ingest/go/cmd/ingest-go -config services/ingest/go/ingest.exam
 `data.ingest.metrics_addr`가 **루프백 주소**(`127.0.0.1`, `::1`)일 때만 `/internal/listeners*`를 단다.
 루프백이 아니면(`0.0.0.0` 등) 지표만 내고 관리 경로는 **404**다. 기동 로그에 경고가 남는다.
 
-이유: 이 경로에는 인증이 없다. 인증은 전송 계층(루프백·mTLS·Unix socket)이 맡는다(ADR-0008). 그런데 이
-API는 장비 트래픽을 받는 소켓을 열고 닫는다. 지표를 바깥에서 긁으려고 주소를 바꾼 설정에서 이 API까지
-함께 노출되면 안 된다. 404를 받은 server는 "ingest가 관리 API를 열지 않았다"로 보고 `503`을 낸다.
+이유: 지표를 바깥에서 긁으려고 주소를 바꾼 설정에서 리스너·격리 원본 API까지 함께 노출되면 안 된다. 404를 받은
+server는 "ingest가 관리 API를 열지 않았다"로 보고 `503`을 낸다.
+
+**내부 토큰(FX10).** 루프백만으로는 같은 장비의 다른 계정·프로세스를 막지 못하므로 `/internal/listeners*`·`/internal/quarantine*`는
+`X-Internal-Token`을 요구한다(없음·틀림 401, 본문을 읽기 전에 본다). 지표(`/internal/metrics`)는 조회만이라 토큰 없이 연다. ingest가
+server 내부 포트(설정 스냅샷·적용 보고)를 부를 때도 같은 토큰을 보낸다. 토큰은 환경 변수 `PLATFORM_INTERNAL_TOKEN`으로만 받고, 없으면
+개발 기본값으로 뜨며 경고한다. `PLATFORM_INTERNAL_TOKEN_REQUIRED=true`(설치물의 systemd 단위)면 없거나 개발 기본값일 때 기동을
+거절한다. 규칙은 `internal/internaltoken`(server 쪽 같은 규칙: `services/server/platform-internal-auth`).
 
 ### 규칙
 

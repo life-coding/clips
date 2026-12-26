@@ -10,6 +10,8 @@ plugins {
 dependencies {
     // Journal reader(C1). 레코드마다 객체를 만들지 않는 재사용 뷰로 읽는다.
     "implementation"(project(":journal:java"))
+    // 내부 API 공유 토큰(FX10, common.yaml internalToken) — server와 같은 규칙.
+    "implementation"(project(":services:server:platform-internal-auth"))
     // IR 필터 읽기(IrReader·FilterNode)와 최소 JSON. 검색과 같은 IR을 같은 코드로 읽어야 룰 뜻이 갈라지지 않는다(AL-R11).
     "implementation"(project(":services:server:data-query"))
     // 필드 이름 → field_id·타입·collation (A2 생성물). 필드 이름을 이 모듈에 복사하지 않는다(ADR-0009).

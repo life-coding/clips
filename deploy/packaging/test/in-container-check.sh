@@ -113,6 +113,82 @@ systemctl start clips-audit-upkeep.service || fail "PostgreSQL을 다시 띄운 
 for _ in $(seq 1 60); do curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:8080/internal/metrics && break; sleep 2; done
 ok "감사 보관 기간: root 타이머가 보안 설정을 따른다(200), 하한 183 강제, PostgreSQL 정지 때 실패·journald에 남고 다시 하면 맞춘다"
 
+# 3d. 내부 API 공유 토큰(FX10): 설치가 만든 값이 서비스 환경 파일(root 0600)에만 있고, 내부 경로는 토큰 없이·틀린 토큰으로 401,
+#     맞는 토큰으로만 열린다. 지표는 토큰 없이 연다. 토큰은 헤더 파일로만 넘긴다(argv에 남기지 않는다).
+token="$(sed -n 's/^PLATFORM_INTERNAL_TOKEN=//p' /etc/clips/secrets/server.env)"
+[[ "$token" =~ ^[0-9a-f]{64}$ ]] || fail "server.env의 내부 토큰 모양이 틀렸다"
+for name in ingest realtime forwarder; do
+  file="/etc/clips/secrets/$name.env"
+  [ "$(stat -c '%a %U' "$file")" = "600 root" ] || fail "$name.env 권한: $(stat -c '%a %U' "$file")"
+  [ "$(sed -n 's/^PLATFORM_INTERNAL_TOKEN=//p' "$file")" = "$token" ] || fail "$name.env의 내부 토큰이 server.env와 다르다"
+  if runuser -u clips -- cat "$file" >/dev/null 2>&1; then fail "clips 계정이 $name.env를 읽는다"; fi
+done
+for unit in clips-ingest clips-server clips-realtime clips-forwarder; do
+  pid="$(systemctl show -p MainPID --value "$unit")"
+  tr '\0' '\n' <"/proc/$pid/environ" | grep -qx 'PLATFORM_INTERNAL_TOKEN_REQUIRED=true' || fail "$unit에 토큰 필수 표시가 없다"
+  tr '\0' '\n' <"/proc/$pid/environ" | grep -qxF -f <(printf 'PLATFORM_INTERNAL_TOKEN=%s\n' "$token") || fail "$unit이 내부 토큰을 받지 못했다"
+done
+# 찾는 값도 인자로 넘기지 않는다(grep 자신의 인자에 걸리지 않게 -f로).
+if grep -lF -f <(printf '%s\n' "$token") /proc/[0-9]*/cmdline 2>/dev/null | grep -q .; then fail "내부 토큰이 프로세스 인자에 있다"; fi
+good_headers="$(mktemp /run/check.XXXXXX)"
+bad_headers="$(mktemp /run/check.XXXXXX)"
+printf 'X-Internal-Token: %s\n' "$token" >"$good_headers"
+printf 'X-Internal-Token: %s\n' "dev-not-a-real-internal-api-token" >"$bad_headers"
+internal_status() { # <헤더 파일 또는 -> <메서드> <URL>
+  local extra=()
+  [ "$1" = - ] || extra=(-H @"$1")
+  curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "${extra[@]}" -X "$2" -H 'Content-Type: application/json' --data-binary '{}' "$3" || true
+}
+for target in "GET http://127.0.0.1:8081/internal/config/snapshot?process=ingest&wait=0" \
+  "GET http://127.0.0.1:8081/internal/forwarding/snapshot?process=forwarder&wait=0" \
+  "POST http://127.0.0.1:8081/internal/alerting/firings" "GET http://127.0.0.1:9101/internal/listeners" \
+  "GET http://127.0.0.1:9301/internal/alerting/state" "POST http://127.0.0.1:9401/internal/forwarding/preview"; do
+  method="${target%% *}"; url="${target#* }"
+  [ "$(internal_status - "$method" "$url")" = 401 ] || fail "토큰 없이 401이 아니다: $target"
+  [ "$(internal_status "$bad_headers" "$method" "$url")" = 401 ] || fail "개발 기본값 토큰으로 401이 아니다: $target"
+  status="$(internal_status "$good_headers" "$method" "$url")"
+  [ "$status" != 401 ] || fail "맞는 토큰으로 401이다: $target"
+done
+[ "$(curl -sS -o /dev/null -w '%{http_code}' -H @"$good_headers" "http://127.0.0.1:8081/internal/config/snapshot?process=ingest&wait=0")" = 200 ] \
+  || fail "맞는 토큰으로 설정 스냅샷이 200이 아니다"
+rm -f "$good_headers" "$bad_headers"
+for url in http://127.0.0.1:9101/internal/metrics http://127.0.0.1:8080/internal/metrics http://127.0.0.1:9301/internal/metrics \
+  http://127.0.0.1:9401/internal/metrics; do
+  [ "$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url")" = 200 ] || fail "지표가 토큰 없이 열리지 않는다: $url"
+done
+ok "내부 API 토큰: 서비스 환경 파일 0600 root(clips 계정도 못 읽음), 프로세스 인자에 없음, 없음·개발 기본값 401, 맞는 토큰만 통과, 지표는 열림"
+
+# 3e. 업그레이드의 토큰 만들기(lib.sh ensure_internal_token)를 앞 판 장비 모양의 따로 둔 비밀 디렉터리에서 본다: 토큰이 없으면 만들어
+#     네 파일에 같은 값을 넣고(다른 줄은 그대로, 0600 root), 다시 해도 바뀌지 않고, 중간에 끊겨 파일 하나가 빠져도 다시 하면 같은 값으로
+#     채운다. (업그레이드 시험의 B1은 이 소스로 만든 판이라 토큰 없는 앞 판을 그대로 흉내 낼 수 없다 — 되돌리면 B1이 토큰을 요구한다.)
+sim=/root/secrets-sim
+rm -rf "$sim" && install -d -m 0700 "$sim"
+sed "s|^readonly CLIPS_SECRETS=.*|readonly CLIPS_SECRETS=$sim|" /usr/share/clips-deploy/lib.sh >/root/lib-sim.sh
+printf '%s\n' 'DATA_ALERTING_SECRET_KEY=dev-not-a-real-password' 'PLATFORM_DB_POSTGRESQL_PASSWORD=dev-not-a-real-password' >"$sim/server.env"
+printf '%s\n' 'DATA_STORE_CLICKHOUSE_PASSWORD=dev-not-a-real-password' >"$sim/ingest.env"
+chmod 600 "$sim"/*.env
+bash -c 'set -euo pipefail; . /root/lib-sim.sh; ensure_internal_token' >/root/sim1.log 2>&1 || { cat /root/sim1.log; fail "토큰 만들기(앞 판 모양)"; }
+sim_token="$(sed -n 's/^PLATFORM_INTERNAL_TOKEN=//p' "$sim/server.env")"
+[[ "$sim_token" =~ ^[0-9a-f]{64}$ ]] || fail "만든 토큰 모양"
+[ "$sim_token" != "$token" ] || fail "따로 만든 토큰이 장비 토큰과 같다"
+for name in server ingest realtime forwarder; do
+  [ "$(stat -c '%a %U' "$sim/$name.env")" = "600 root" ] || fail "만든 $name.env 권한"
+  [ "$(grep -c '^PLATFORM_INTERNAL_TOKEN=' "$sim/$name.env")" = 1 ] || fail "$name.env에 토큰 줄이 하나가 아니다"
+  [ "$(sed -n 's/^PLATFORM_INTERNAL_TOKEN=//p' "$sim/$name.env")" = "$sim_token" ] || fail "$name.env의 토큰이 다르다"
+done
+grep -q '^PLATFORM_DB_POSTGRESQL_PASSWORD=dev-not-a-real-password$' "$sim/server.env" || fail "server.env의 다른 줄이 사라졌다"
+grep -q '^DATA_STORE_CLICKHOUSE_PASSWORD=dev-not-a-real-password$' "$sim/ingest.env" || fail "ingest.env의 다른 줄이 사라졌다"
+if grep -qF -f <(printf '%s\n' "$sim_token") /root/sim1.log; then fail "토큰 값이 출력에 나왔다"; fi
+before_sim="$(sha256sum "$sim"/*.env)"
+bash -c 'set -euo pipefail; . /root/lib-sim.sh; ensure_internal_token' >/root/sim2.log 2>&1 || fail "토큰 만들기 다시 실행"
+[ "$before_sim" = "$(sha256sum "$sim"/*.env)" ] || fail "다시 실행이 토큰 파일을 바꿨다"
+rm -f "$sim/forwarder.env"
+sed -i '/^PLATFORM_INTERNAL_TOKEN=/d' "$sim/realtime.env"
+bash -c 'set -euo pipefail; . /root/lib-sim.sh; ensure_internal_token' >/root/sim3.log 2>&1 || fail "끊긴 뒤 다시 실행"
+[ "$before_sim" = "$(sha256sum "$sim"/*.env)" ] || fail "끊긴 뒤 다시 실행이 같은 값으로 채우지 않았다"
+rm -rf "$sim" /root/lib-sim.sh /root/sim*.log
+ok "토큰 만들기(업그레이드 경로): 앞 판 모양에서 생성·네 파일 같은 값·다른 줄 유지·출력에 값 없음, 다시 실행 멱등, 끊긴 뒤 재실행이 채움"
+
 # 4. cgroup 상한(프로파일 S)과 실행 계정.
 [ "$(systemctl show -p MemoryMax --value clips-ingest)" = $((1536 * 1024 * 1024)) ] || fail "ingest MemoryMax"
 [ "$(systemctl show -p CPUWeight --value clips-ingest)" = 1000 ] || fail "ingest CPUWeight"
@@ -143,9 +219,9 @@ for unit in clips-ingest clips-realtime clips-forwarder; do systemctl is-active 
 ok "Journal 모드 전환 performance → durable → performance (읽는 쪽 함께 재기동)"
 
 # 7. 다시 실행해도 안전하다(OP-N8): 비밀 값·설정이 바뀌지 않는다.
-before="$(sha256sum /etc/clips/secrets/server.env /etc/clips/secrets/audit-admin.env /etc/clips/server.properties | sha256sum)"
+before="$(sha256sum /etc/clips/secrets/*.env /etc/clips/server.properties | sha256sum)"
 /usr/sbin/clips-install --yes --address 127.0.0.1 >/root/reinstall.log 2>&1 || { tail -30 /root/reinstall.log; fail "재실행 실패"; }
-after="$(sha256sum /etc/clips/secrets/server.env /etc/clips/secrets/audit-admin.env /etc/clips/server.properties | sha256sum)"
+after="$(sha256sum /etc/clips/secrets/*.env /etc/clips/server.properties | sha256sum)"
 [ "$before" = "$after" ] || fail "재실행이 비밀 값·설정을 바꿨다"
 ok "재실행(멱등)"
 

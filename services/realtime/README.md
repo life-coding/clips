@@ -22,7 +22,8 @@ GET /internal/alerting/state · /internal/metrics (루프백 9301) ◀── ser
 | `RuleEngine`·`KeyTable`·`GroupKey` | 미끄럼 창(키마다 1초 칸 고리), M번째 레코드에서 `fire`, 억제 창 동안 10초마다 `update`, 연속 2번 평가 아래면 `clear`(AL-D7), `clear_filter`면 `clear`+memo(AL-D24), 키 상한·메모리 예산 |
 | `FiringSender` | 큐(상한 10,000 — 넘치면 오래된 `update`부터 버림, `fire`·`clear`로 차면 읽기를 막음), 묶음 1,000개/1 MiB, 같은 `firing_id`로 재전송(0.2→30초) |
 | `RealtimeConsumer`·`CommitCandidates`·`GapLog` | 묶음 읽기·평가(읽기 한도 `written`), 발동 확인 뒤 1초마다 커밋, 지워진 구간(열 때·읽는 중)은 Journal 알림을 기록(근사 시각 포함, 같은 세대·`from_offset`은 합침) 후 건너뜀 |
-| `InternalServer` | `GET /internal/alerting/state`(RealtimeRuleState), `GET /internal/metrics`(ProcessMetrics `consumers[]`) |
+| `InternalServer` | `GET /internal/alerting/state`(RealtimeRuleState — 내부 토큰 필요), `GET /internal/metrics`(ProcessMetrics `consumers[]` — 토큰 없이) |
+| 내부 토큰(FX10) | 환경 변수 `PLATFORM_INTERNAL_TOKEN`(없으면 개발 기본값 + 경고, `PLATFORM_INTERNAL_TOKEN_REQUIRED=true`면 기동 거절). 룰 스냅샷·발동 넘김에 `X-Internal-Token`을 보낸다. 401은 버리지 않고 다시 보낸다 |
 
 ## 2. 결정 (작업 R1)
 

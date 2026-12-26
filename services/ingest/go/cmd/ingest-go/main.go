@@ -19,6 +19,7 @@ import (
 
 	"github.com/life-coding/clips/services/ingest/go/internal/app"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
+	"github.com/life-coding/clips/services/ingest/go/internal/internaltoken"
 	"github.com/life-coding/clips/services/ingest/go/internal/rollupcmd"
 )
 
@@ -76,6 +77,17 @@ func run() int {
 		log.Error("설정 오류", "err", err)
 		return 2
 	}
+
+	// 내부 API 공유 토큰(FX10)은 환경 변수로만 받는다. 설치물(PLATFORM_INTERNAL_TOKEN_REQUIRED=true)은 없으면 여기서 멈춘다.
+	token, err := internaltoken.FromEnv(os.LookupEnv)
+	if err != nil {
+		log.Error("설정 오류", "err", err)
+		return 2
+	}
+	if token.Development() {
+		log.Warn("내부 API 토큰(" + internaltoken.EnvToken + ")이 없어 개발 기본값을 쓴다 — 개발 실행 전용이다")
+	}
+	cfg.Ingest.InternalToken = token
 
 	a, err := app.Start(cfg, log)
 	if err != nil {

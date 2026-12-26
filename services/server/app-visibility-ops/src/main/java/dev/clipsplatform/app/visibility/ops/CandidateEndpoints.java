@@ -11,6 +11,7 @@ package dev.clipsplatform.app.visibility.ops;
 // 원본(raw)은 적대적 입력이다. 그대로 옮기되 감사에는 줄 수만 남긴다(IC-N13).
 
 import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import dev.clipsplatform.app.visibility.search.ApiResponse;
 import dev.clipsplatform.data.ingestconfig.CandidateLink;
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
@@ -84,7 +85,11 @@ final class CandidateEndpoints implements AutoCloseable {
     private final Set<String> ignored = ConcurrentHashMap.newKeySet();
     private final ExecutorService retries = Executors.newVirtualThreadPerTaskExecutor();
 
-    CandidateEndpoints(IngestConfig config, IngestTables tables, AuditLog audit, Clock clock) {
+    /** ingest 내부 API에 보낼 공유 토큰(FX10, common.yaml internalToken). */
+    private final InternalToken internalToken;
+
+    CandidateEndpoints(IngestConfig config, IngestTables tables, AuditLog audit, Clock clock, InternalToken internalToken) {
+        this.internalToken = java.util.Objects.requireNonNull(internalToken);
         this.config = config;
         this.tables = tables;
         this.audit = audit;
@@ -492,7 +497,8 @@ final class CandidateEndpoints implements AutoCloseable {
         StringBuilder query = new StringBuilder("/internal/quarantine?candidate=").append(candidate)
                 .append("&limit=").append(limit);
         cursor.ifPresent(c -> query.append("&cursor=").append(URLEncoder.encode(c, StandardCharsets.UTF_8)));
-        HttpRequest request = BoundedHttp.get(internal(ingest, query.toString()), CALL_TIMEOUT, requestId);
+        HttpRequest request = HttpRequest.newBuilder(internal(ingest, query.toString())).timeout(CALL_TIMEOUT)
+                .header("X-Request-Id", requestId).header(InternalToken.HEADER, internalToken.value()).GET().build();
         return call(request).filter(response -> response.statusCode() == 200).flatMap(response -> object(response));
     }
 
@@ -616,6 +622,7 @@ final class CandidateEndpoints implements AutoCloseable {
                 .toJson();
         HttpRequest request = HttpRequest.newBuilder(internal(ingest, "/internal/quarantine/reprocess"))
                 .timeout(CALL_TIMEOUT).header("X-Request-Id", requestId).header("Content-Type", "application/json")
+                .header(InternalToken.HEADER, internalToken.value())
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
         return call(request);
     }

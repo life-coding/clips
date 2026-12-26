@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
+	"github.com/life-coding/clips/services/ingest/go/internal/internaltoken"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 )
 
@@ -61,8 +62,9 @@ type ListenerError struct {
 
 // Options는 클라이언트 설정이다.
 type Options struct {
-	ServerURL  string // 비면 server에 묻지 않는다
-	Dir        string // 로컬 스냅샷 디렉터리
+	ServerURL  string              // 비면 server에 묻지 않는다
+	Token      internaltoken.Token // server 내부 포트에 보낼 공유 토큰(FX10). 비면 개발 기본값
+	Dir        string              // 로컬 스냅샷 디렉터리
 	Wait       time.Duration
 	MaxBytes   int64
 	Process    string
@@ -359,6 +361,7 @@ func (c *Client) flushReport(ctx context.Context) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Request-Id", newRequestID())
+	c.opt.Token.OrDevelopment().Set(req.Header)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.log.Debug("적용 보고를 보내지 못했다. 다음에 다시 보낸다", "err", err)
@@ -397,6 +400,7 @@ func (c *Client) fetch(ctx context.Context, since uint64, withSince bool, wait t
 		return nil, 0, false, err
 	}
 	req.Header.Set("X-Request-Id", newRequestID())
+	c.opt.Token.OrDevelopment().Set(req.Header)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, 0, false, err

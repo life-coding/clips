@@ -15,6 +15,7 @@ package dev.clipsplatform.bootstrap;
 // 이름의 룰은 저장부터 422다.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.json.Json;
@@ -154,7 +155,7 @@ class AlertEvidenceE2eIT {
     private static long awaitStartupRevision() throws Exception {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
         HttpResponse<String> snapshot = client.send(HttpRequest.newBuilder(
-                internal("/internal/alerting/rules/snapshot?since=0&wait=10")).timeout(Duration.ofSeconds(20)).build(),
+                internal("/internal/alerting/rules/snapshot?since=0&wait=10")).header(InternalToken.HEADER, InternalToken.DEVELOPMENT_DEFAULT).timeout(Duration.ofSeconds(20)).build(),
                 HttpResponse.BodyHandlers.ofString());
         return snapshot.statusCode() == 200 ? Fixture.number(Fixture.parse(snapshot.body()), "/revision") : 0;
     }
@@ -479,8 +480,9 @@ class AlertEvidenceE2eIT {
     }
 
     private HttpResponse<String> send(String method, URI uri, String body) throws Exception {
+        // 내부 포트 호출에는 개발 기본 토큰을 붙인다(FX10). 공개 API는 이 헤더를 보지 않는다.
         HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json");
+                .header("Content-Type", "application/json").header(InternalToken.HEADER, InternalToken.DEVELOPMENT_DEFAULT);
         request.method(method, Optional.ofNullable(body).map(HttpRequest.BodyPublishers::ofString)
                 .orElse(HttpRequest.BodyPublishers.noBody()));
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());

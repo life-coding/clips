@@ -4,7 +4,8 @@ package dev.clipsplatform.bootstrap;
 // POST /internal/alerting/firings (alerting.yaml), GET /internal/forwarding/snapshot, POST /internal/forwarding/applied (forwarding.yaml).
 //
 // 공개 API 포트(platform.http.port)와 나눈다 — /internal/을 바깥에 열지 않으려고(ADR-0008). 바인드는 루프백 고정이다.
-// 인증 스킴이 없는 경로라 전송 계층(루프백)이 유일한 막이다. long-poll(최대 60초)이 요청 스레드를 붙잡으므로 가상 스레드다.
+// 루프백만으로는 같은 장비의 다른 계정·프로세스를 막지 못하므로 모든 경로가 내부 토큰(X-Internal-Token, common.yaml internalToken)을
+// 요구한다(FX10). 본문을 읽기 전에 보고, 없음·틀림은 이유 없이 401이다. long-poll(최대 60초)이 요청 스레드를 붙잡으므로 가상 스레드다.
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -13,6 +14,7 @@ import dev.clipsplatform.data.alerting.Firing;
 import dev.clipsplatform.data.forwarding.InternalForwardingApi;
 import dev.clipsplatform.data.ingestconfig.InternalConfigApi;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.platform.internalauth.InternalToken;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -45,9 +47,12 @@ final class InternalServer implements AutoCloseable {
     /** 전송 내부 API(H32 — forwarder의 스냅샷 long-poll·적용 보고). 알람처럼 나중에 꽂고, 꽂기 전에는 503이다. */
     private final AtomicReference<InternalForwardingApi> forwarding = new AtomicReference<>();
 
-    private InternalServer(HttpServer server, ExecutorService executor) {
+    private final InternalToken token;
+
+    private InternalServer(HttpServer server, ExecutorService executor, InternalToken token) {
         this.server = server;
         this.executor = executor;
+        this.token = token;
     }
 
     void useAlerting(AlertingApi api) {
@@ -62,22 +67,53 @@ final class InternalServer implements AutoCloseable {
      * 루프백 {@code port}에 바인딩하고 받기 시작한다.
      *
      * @param port 0이면 빈 포트(테스트)
+     * @param token 모든 경로가 요구할 공유 토큰
      * @throws IOException 바인딩할 수 없다
      */
-    static InternalServer start(int port, InternalConfigApi api) throws IOException {
+    static InternalServer start(int port, InternalConfigApi api, InternalToken token) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-        server.createContext(PREFIX, exchange -> handle(exchange, api));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
-        InternalServer internal = new InternalServer(server, executor);
-        server.createContext(ALERTING_PREFIX, internal::handleAlerting);
-        server.createContext(InternalForwardingApi.PREFIX, internal::handleForwarding);
+        InternalServer internal = new InternalServer(server, executor, token);
+        server.createContext(PREFIX, exchange -> internal.guarded(exchange, () -> handle(exchange, api)));
+        server.createContext(ALERTING_PREFIX, exchange -> internal.guarded(exchange, () -> internal.handleAlerting(exchange)));
+        server.createContext(InternalForwardingApi.PREFIX,
+                exchange -> internal.guarded(exchange, () -> internal.handleForwarding(exchange)));
         server.start();
         return internal;
     }
 
     int port() {
         return server.getAddress().getPort();
+    }
+
+    private interface Handler {
+        void run() throws IOException;
+    }
+
+    /** 토큰이 맞을 때만 {@code handler}를 부른다. 틀리면 본문을 읽지 않고 401로 닫는다. */
+    private void guarded(HttpExchange exchange, Handler handler) throws IOException {
+        if (token.matches(Optional.ofNullable(exchange.getRequestHeaders().getFirst(InternalToken.HEADER)))) {
+            handler.run();
+            return;
+        }
+        try (exchange) {
+            unauthorized(exchange);
+        }
+    }
+
+    /** 401 problem(common.yaml internalToken). 없음과 틀림을 가르지 않고 이유를 적지 않는다 — 받은 값도 쓰지 않는다. */
+    private static void unauthorized(HttpExchange exchange) throws IOException {
+        String id = requestId(exchange).orElse("-");
+        byte[] bytes = JsonObject.builder().put("type", "urn:problem:common.unauthorized")
+                .put("title", "인증이 없거나 유효하지 않다").put("status", 401).put("request_id", id).build().toJson()
+                .getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/problem+json");
+        exchange.getResponseHeaders().set("X-Request-Id", id);
+        exchange.sendResponseHeaders(401, bytes.length);
+        try (OutputStream out = exchange.getResponseBody()) {
+            out.write(bytes);
+        }
     }
 
     private static void handle(HttpExchange exchange, InternalConfigApi api) throws IOException {

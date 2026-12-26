@@ -30,7 +30,7 @@ sudo ./clips-install [--profile S|M|L] [--address <관리망 IP>] [--yes] [--tru
 | 2 | 번들 안 로컬 저장소에서만 `dnf install`(다른 저장소 끔) → 설치된 `/usr/sbin/clips-install`로 넘긴다 | 이미 깔렸으면 그대로 |
 | 3 | 계정 `clips`(로그인 셸 없음), 디렉터리·권한(§4.2) | 같음 |
 | 4 | 프로파일: CPU·메모리로 추천 → 확인(`--yes`면 생략) → `/etc/clips/profile`, `profile.env` | 있으면 그대로, 바꾸려면 `--profile X --yes` |
-| 5 | **비밀 값 생성**: `DATA_ALERTING_SECRET_KEY`(32 B Base64), PostgreSQL·ClickHouse 서비스 계정 비밀번호(16 B → 32자), 감사 계정 2개 비밀번호(P5) → `/etc/clips/secrets/server.env`·`ingest.env`(0600 root). 감사 관리 계정 비밀번호는 root 전용 `audit-admin.env`(0600 root)에만 둔다 — server는 갖지 않는다(FX5). 화면·로그에 내지 않는다 | **덮지 않는다**. 감사 계정 값이 없는 옛 `server.env`에는 일반 계정 줄만 덧붙이고, 관리 계정 줄이 있으면 같은 값으로 `audit-admin.env`로 옮긴다 |
+| 5 | **비밀 값 생성**: `DATA_ALERTING_SECRET_KEY`(32 B Base64), PostgreSQL·ClickHouse 서비스 계정 비밀번호(16 B → 32자), 감사 계정 2개 비밀번호(P5), 내부 API 공유 토큰(FX10, 32 B → 64자) → `/etc/clips/secrets/server.env`·`ingest.env`·`realtime.env`·`forwarder.env`(0600 root, 토큰은 네 파일에 같은 값 — systemd가 환경 변수로 넘긴다). 감사 관리 계정 비밀번호는 root 전용 `audit-admin.env`(0600 root)에만 둔다 — server는 갖지 않는다(FX5). 화면·로그에 내지 않는다 | **덮지 않는다**. 내부 토큰이 없는 옛 장비는 업그레이드가 만들어 네 파일에 넣는다(있으면 그대로, 끊겨도 다시 실행하면 채운다). 감사 계정 값이 없는 옛 `server.env`에는 일반 계정 줄만 덧붙이고, 관리 계정 줄이 있으면 같은 값으로 `audit-admin.env`로 옮긴다 |
 | 6 | 설정 파일 `/etc/clips/{server.properties,ingest.json,realtime.properties,forwarder.json,journal.json}`(0640 root:clips) | **덮지 않는다** |
 | 7 | systemd drop-in(`*.d/50-clips-profile.conf`): `MemoryMax`·`CPUWeight`(우리 4개 + ClickHouse·PostgreSQL), tmpfs 크기·소유 | 프로파일 값으로 다시 쓴다 |
 | 8 | Journal tmpfs 마운트(`/run/clips/journal`) | 마운트돼 있으면 건드리지 않는다(메모리 Journal을 잃지 않게) |
