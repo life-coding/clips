@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -223,6 +224,10 @@ func (a *App) handleReprocess(w http.ResponseWriter, req *http.Request) {
 		a.writeProblem(w, reqID, &apiError{http.StatusMethodNotAllowed, "about:blank", "POST만 받는다"})
 		return
 	}
+	if e := internalCommandError(req); e != nil {
+		a.writeProblem(w, reqID, e)
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(req.Body, maxCommandBytes+1))
 	if err != nil || len(body) > maxCommandBytes {
 		a.writeProblem(w, reqID, badRequest("본문을 읽을 수 없거나 %d바이트를 넘는다", maxCommandBytes))
@@ -257,6 +262,21 @@ func (a *App) handleReprocess(w http.ResponseWriter, req *http.Request) {
 	}
 	a.log.Info("격리분 재처리를 시작했다", "request_id", reqID, "candidate", id.String(), "revision", applied, "lines", st.LinesTotal)
 	a.writeJSON(w, http.StatusAccepted, stateView(st))
+}
+
+// internalCommandError는 바꾸는 내부 요청(재처리)이 server가 보낸 모양인지 본다. 아니면 돌려줄 오류다.
+//
+// 이 경로는 루프백에서만 열지만, 같은 장비의 브라우저가 연 다른 사이트도 루프백으로 요청을 보낼 수 있다. 브라우저가 검사 없이
+// 보내는 요청(단순 요청)은 Content-Type이 application/json일 수 없고, 브라우저는 다른 출처로 POST할 때 Origin을 붙인다. server는
+// 서버끼리 부르므로 Origin을 붙이지 않고 본문은 JSON이다(ingest-config.yaml requestBody). 그래서 둘 다 본다.
+func internalCommandError(req *http.Request) *apiError {
+	if req.Header.Get("Origin") != "" {
+		return &apiError{http.StatusForbidden, "about:blank", "브라우저 요청은 받지 않는다"}
+	}
+	if mt, _, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		return &apiError{http.StatusUnsupportedMediaType, "about:blank", "Content-Type은 application/json이어야 한다"}
+	}
+	return nil
 }
 
 // reprocessListener는 재처리 배치의 리스너 자리다(로그·오류 위치용). 리스너 지표에 등록하지 않는다 — 재처리는 수신이 아니다.

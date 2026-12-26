@@ -42,6 +42,9 @@ import (
 const (
 	DefaultRetention = 7 * 24 * time.Hour
 	DefaultMaxBytes  = 1 << 30
+	// DefaultMaxCandidates는 격리 후보(디렉터리) 수의 기본 상한이다. 처음 보는 로그 종류 후보 표의 기본 상한
+	// (data.ingest.candidates.max)과 같다.
+	DefaultMaxCandidates = 1000
 	// maxFileBytes는 파일 하나의 상한이다. 넘으면 세대를 올려 새 파일에 쓴다. 조회가 파일 하나를 통째로 읽으므로 작게 둔다.
 	maxFileBytes = 16 << 20
 	// MaxRawBytes는 원본 한 줄의 상한이다. 수신 상한(syslog 1 MiB 설정 최대, HTTP 줄 16 MiB 설정 최대)보다 작으면 넘는 부분을
@@ -62,7 +65,11 @@ type Config struct {
 	Dir       string
 	Retention time.Duration
 	MaxBytes  int64
-	Logger    *slog.Logger
+	// MaxCandidates는 격리 후보 수의 상한이다(후보 하나 = 디렉터리 하나). 바이트 상한만으로는 작은 줄을 후보마다 하나씩 남겨
+	// 디렉터리(inode)와 메모리 표를 끝없이 늘릴 수 있다. 넘는 새 후보의 줄은 쓰지 않고 dropped로 센다 — 이미 있는 후보는
+	// 계속 쓴다. 0 이하면 DefaultMaxCandidates. 후보 표 상한(data.ingest.candidates.max)과 같게 둔다.
+	MaxCandidates int
+	Logger        *slog.Logger
 	// Now는 시계다(시험용). nil이면 time.Now.
 	Now func() time.Time
 }
@@ -117,6 +124,8 @@ type Store struct {
 	busy  map[unmatched.ID]bool // 재처리 중인 후보
 
 	written, deletedLines, deletedBytes, dropped, reprocessed atomic.Uint64
+	// limitLogged는 후보 수 상한으로 버린 것을 마지막으로 로그에 남긴 시각이다(mu 아래). 줄마다 로그를 남기지 않는다.
+	limitLogged time.Time
 
 	queue chan *Batch
 	free  chan *Batch
@@ -133,6 +142,9 @@ func Open(cfg Config) (*Store, error) {
 	}
 	if cfg.MaxBytes <= 0 {
 		cfg.MaxBytes = DefaultMaxBytes
+	}
+	if cfg.MaxCandidates <= 0 {
+		cfg.MaxCandidates = DefaultMaxCandidates
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
@@ -464,6 +476,10 @@ func (s *Store) write(b *Batch) {
 		}
 		if err := s.appendChunk(k, chunk, lines, oldest, newest, -1); err != nil {
 			s.dropped.Add(uint64(lines))
+			if errors.Is(err, errTooManyCandidates) {
+				s.logCandidateLimit()
+				continue
+			}
 			s.log.Error("격리 쓰기 실패. 그 줄을 버렸다", "candidate", k.id.String(), "lines", lines, "err", err)
 			continue
 		}
@@ -480,12 +496,35 @@ func hourOf(us int64) int64 {
 	return h
 }
 
+// errTooManyCandidates는 후보 수 상한에 닿아 새 후보를 만들지 않았다는 뜻이다.
+var errTooManyCandidates = errors.New("격리 후보 수 상한")
+
+// logCandidateLimit은 후보 수 상한으로 버렸다는 경고를 정리 주기에 한 번만 남긴다.
+func (s *Store) logCandidateLimit() {
+	s.mu.Lock()
+	now := s.cfg.Now()
+	due := now.Sub(s.limitLogged) >= sweepInterval
+	if due {
+		s.limitLogged = now
+	}
+	n := len(s.cands)
+	s.mu.Unlock()
+	if due {
+		s.log.Warn("격리 후보 수가 상한에 닿아 새 후보의 줄을 격리하지 않고 버렸다(dropped로 센다)", "candidates", n,
+			"max", s.cfg.MaxCandidates)
+	}
+}
+
 // appendChunk는 (후보, 시) 파일에 덧붙인다. forcedGen >= 0이면 그 세대 파일에 쓴다(재처리의 되돌려 쓰기 — 쓰기 고루틴과
 // 다른 파일을 쓰게 한다). 아니면 후보의 지금 세대이고, 파일이 상한을 넘으면 세대를 올린다.
 func (s *Store) appendChunk(k groupKey, chunk []byte, lines, oldest, newest int64, forcedGen int64) error {
 	s.mu.Lock()
 	cs := s.cands[k.id]
 	if cs == nil {
+		if len(s.cands) >= s.cfg.MaxCandidates {
+			s.mu.Unlock()
+			return errTooManyCandidates
+		}
 		cs = &candState{}
 		s.cands[k.id] = cs
 	}

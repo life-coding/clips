@@ -91,16 +91,26 @@ func ListenHTTP(ep *Endpoint, log *slog.Logger) (*HTTP, error) {
 // Addr는 실제로 묶인 주소다.
 func (h *HTTP) Addr() net.Addr { return h.ln.Addr() }
 
-// Serve는 Close까지 요청을 받는다.
+// Serve는 Close까지 요청을 받는다. 연결 수는 리스너 전체·출발지별 상한 안에서만 받는다(넘으면 받자마자 닫고 센다) — 상한이
+// 없으면 연결만 열어 둔 채로 fd를 다 써 다른 리스너까지 Accept가 실패한다.
 func (h *HTTP) Serve() error {
-	if err := h.srv.Serve(h.ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	s := h.ep.Settings
+	ln := &limitListener{Listener: h.ln, ep: h.ep, lim: newConnLimiter(s.TCPMaxConnections, s.TCPMaxConnectionsPerSource), log: h.log}
+	if err := h.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("리스너 %s: %w", h.ep.Config.ID, err)
 	}
 	return nil
 }
 
-// Close는 새 요청을 막고 처리 중인 요청이 끝날 때까지(ctx까지) 기다린다.
-func (h *HTTP) Close(ctx context.Context) error { return h.srv.Shutdown(ctx) }
+// Close는 새 요청을 막고 처리 중인 요청이 끝날 때까지(ctx까지) 기다린다. ctx가 먼저 끝나면 남은 연결을 끊는다 — 역압으로
+// 막힌 요청은 연결이 끊기면 요청 ctx가 끝나 풀리고, 클라이언트는 응답을 받지 못했으니 다시 보낸다.
+func (h *HTTP) Close(ctx context.Context) error {
+	err := h.srv.Shutdown(ctx)
+	if err != nil {
+		err = errors.Join(err, h.srv.Close())
+	}
+	return err
+}
 
 type ingestRejection struct {
 	Reason string `json:"reason"`
@@ -217,7 +227,7 @@ func (h *HTTP) handle(w http.ResponseWriter, req *http.Request) {
 	}
 	first, aerr := b.Result()
 	pipe.Release(b)
-	if aerr != nil {
+	if aerr != nil && first >= 0 {
 		w.Header().Set("Retry-After", retryAfterSeconds)
 		if first == 0 {
 			h.problem(w, reqID, http.StatusServiceUnavailable, problemBackpressure, "수집 경로가 지금 받을 수 없다", journalDetail(aerr))
@@ -229,6 +239,8 @@ func (h *HTTP) handle(w http.ResponseWriter, req *http.Request) {
 		h.writeResult(w, &result)
 		return
 	}
+	// 오류가 있어도 first < 0이면 모든 줄이 지속되었다(Commit은 실패했지만 앞 요청의 Commit이 이 배치까지 내보냈다). 받은 것으로
+	// 답한다 — 다시 보내게 하면 같은 줄이 두 번 들어간다.
 	result.Accepted = len(sc.lineNos)
 	h.writeResult(w, &result)
 }
