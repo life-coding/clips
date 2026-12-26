@@ -324,6 +324,7 @@ export interface paths {
          * @description | 거절 | 응답 |
          *     |---|---|
          *     | Webhook URL이 링크 로컬·루프백·미지정 주소, `http`인데 `allow_http` 아님, 메일 주소 모양이 틀림 | `422 data.alerting.channel-rejected` |
+         *     | `smtp_host`가 링크 로컬·미지정 주소 | `422 data.alerting.channel-rejected` |
          *     | `channel_type`이 `console`이거나 모르는 값 | `422 data.alerting.channel-rejected` |
          *     | 같은 이름의 채널이 있다 | `409 common.conflict` |
          *
@@ -350,6 +351,10 @@ export interface paths {
          * 채널 고치기 (전체 바꾸기, 비밀 값은 생략하면 그대로)
          * @description 쓰기 전용 비밀 값(`email.password`, `webhook.signing_secret`, `webhook.headers`의 값)은 **생략하면 지금 값을 그대로 둔다** — 화면이 비밀 값을
          *     다시 받지 않아도 다른 칸을 고칠 수 있게. 지우려면 `email.password`에 빈 문자열을 보낸다. `channel_type`은 바꿀 수 없다(`422`).
+         *
+         *     **보내는 곳이 바뀌면 비밀 값을 이어 쓰지 않는다.** Webhook URL의 출처(scheme·host·port)가 바뀌었는데 저장된 추가 헤더가 있고 `headers`를 생략했거나,
+         *     `smtp_host`가 바뀌었는데 저장된 비밀번호가 있고 `password`를 생략했으면 `422 data.alerting.channel-rejected`(위치 `/webhook/headers`·
+         *     `/email/password`)다 — 비밀 값을 새 대상에 다시 넣거나(헤더는 `{}`로 지울 수 있다) 지운다. 서명 키는 대상에 보내지 않으므로(서명만 보낸다) 이어 쓴다.
          *
          */
         put: operations["updateNotificationChannel"];
@@ -381,7 +386,8 @@ export interface paths {
          * 시험 발송 (저장한 채널로 지금 한 번)
          * @description `event: channel.test`인 `AlertNotification`(Webhook) 또는 시험 메일을 **재시도 없이** 한 번 보내고 결과를 돌려준다. 시간 상한 3초(§4.6)라
          *     응답은 그 안에 온다. 받는 쪽 응답 본문은 돌려주지 않는다(내부 포트 탐색에 쓰이지 않게 — 분류·상태 코드·시간만).
-         *     채널당 5초에 한 번(`429 common.rate-limited`). 감사 이벤트를 남긴다(어디로 보냈나).
+         *     채널당 5초에 한 번(`429 common.rate-limited`). **보내기 전에** 감사 이벤트를 남긴다 — 대상(Webhook URL의 출처, 메일 릴레이 `host:port`와 받는 사람 수)을
+         *     담는다. 감사를 남기지 못하면 보내지 않고 `503`이다(시간 초과·연결 끊김으로 끝난 시험도 기록에 남게).
          *
          */
         post: operations["testNotificationChannel"];
@@ -575,6 +581,24 @@ export interface components {
             notifications: components["schemas"]["NotificationRecord"][];
         };
         /**
+         * 알람 엔진이 살아 있나 (R4-6 — 알람 경로 자체의 멈춤을 화면에)
+         * @description server의 장애 판정 평가기(1초 주기, §4.4.1 — realtime 지연·수신 적체·통지 실패도 여기서 판정한다)가 **마지막으로 끝까지 돈** 시각이다. 판정 결과를
+         *     PostgreSQL에 넘기지 못한 회차는 끝까지 돈 것으로 치지 않는다. 화면은 알람 목록 머리에 "마지막 판정 n초 전"을 보이고, `stale`이면 경고 색으로
+         *     "알람 판정이 멈췄다 — 새 알람이 나지 않을 수 있다"를 보인다("알람이 없어 평온하다"로 읽지 않게). server 자신이 멈추면 이 API도 답하지 않으므로
+         *     화면은 목록 요청 실패를 같은 경고로 보인다. 외부 감시 통지(server가 죽었을 때 밖으로 알리기)는 MVP 다음이다.
+         *     server 판이 이 칸을 모르면(옛 판) 칸이 없다 — 화면은 표시를 숨긴다.
+         *
+         */
+        AlertEngineStatus: {
+            /** @description 마지막으로 끝까지 돈 판정 회차의 시각. server가 뜬 뒤 아직 한 번도 끝나지 않았으면 `null`. */
+            evaluated_at: components["schemas"]["Timestamp"] | null;
+            /** @description 판정 주기(초). 지금 1. */
+            interval_seconds: number;
+            /** @description `evaluated_at`이 주기의 10배(지금 10초)보다 오래됐거나, server가 뜬 지 10초가 지났는데 아직 `null`이다.
+             *      */
+            stale: boolean;
+        };
+        /**
          * 근거 구간 (AL-R13)
          * @description 관련 로그 검색으로 가는 조건. server가 룰 `filter` + `applies_to`(장비 유형) + 대상(장비면 `device_id`, 사이트면 `site_id`) + 묶음 키 값(`eq`)을 `and`로 묶고,
          *     기간은 `first_at`부터 `last_at` + 1초까지 **수신 시각**(`recv_time`)으로 준다. `health` 알람은 로그 조건이 없어 `filter`가 `null`이다
@@ -638,6 +662,7 @@ export interface components {
         AlertId: string;
         AlertListResponse: {
             alerts: components["schemas"]["Alert"][];
+            engine?: components["schemas"]["AlertEngineStatus"];
             page: components["schemas"]["PageInfo"];
         };
         AlertMemoRequest: {
@@ -645,7 +670,7 @@ export interface components {
         };
         /** 통지 본문의 알람 */
         AlertNotice: {
-            /** @description 콘솔의 알람 상세 주소(server 설정 `platform.http.public_url` 기준). 설정이 없으면 `null`. */
+            /** @description 콘솔의 알람 상세 주소 `{platform.http.public_url}/#/monitor/alerts?alert={id}`(info.description "콘솔 링크"). 설정이 없으면 `null`. */
             console_url: string | null;
             /** Format: int64 */
             count: number;
@@ -2398,6 +2423,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     postRealtimeFirings: {
