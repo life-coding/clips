@@ -71,6 +71,9 @@ type openSegment struct {
 	payloadLimit int64
 	// footerMissWarned는 writer가 넘어갔는데 꼬리를 못 찾았다는 경고를 이미 남겼다는 뜻이다.
 	footerMissWarned bool
+	// corruptWarnedAt은 이 세그먼트에서 건너뛸 자리를 아직 못 정해 기다리는 손상 위치로, 이미 경고했다는 뜻이다(polling마다
+	// 경고를 쌓지 않는다). 0이면 없다(블록은 64 뒤에서 시작한다).
+	corruptWarnedAt int64
 }
 
 // findFooterAfterRoll은 footerBuf로 블록 헤더도 읽는다. 두 길이가 다르면 컴파일이 깨진다.
@@ -350,7 +353,14 @@ func (r *StreamReader) Next(ctx context.Context) (bool, error) {
 // 레코드 CRC가 틀리면 **그 레코드만 건너뛰고(경고) 블록의 나머지는 계속 읽는다**
 // (segment-format.md §6 마지막 단락). 한 건이 깨져도 블록 전체를 버리지 않는다.
 func (r *StreamReader) nextFromBlock() (bool, error) {
-	for r.blockRecordsRead < r.blockRecordCount && r.framePos < len(r.plainBuf) {
+	for r.pendingInBlock() {
+		offset := r.blockFirstOffset + uint64(r.blockRecordsRead)
+		// 한도(head, written 모드면 written)를 넘는 레코드는 전달하지 않는다 (segment-format.md §8·§8.2 읽기 한도). 프레임을
+		// **소비하기 전에** 멈춘다 — 소비한 뒤 멈추면 한도가 늘어난 다음 호출에서 이 레코드를 건너뛴다. writer가 seal한 뒤
+		// head를 쓰기 전에 세그먼트를 열면 꼬리까지 보이므로 실제로 일어난다.
+		if offset >= r.nextReadOffset && offset >= r.limit.NextOffset {
+			return false, nil
+		}
 		frame, err := format.ReadRecordFrame(r.plainBuf, r.framePos, r.cfg.MaxRecordBytes)
 		if err != nil {
 			// payload CRC는 통과했는데 프레이밍이 깨졌다. 블록의 남은 부분을
@@ -361,20 +371,19 @@ func (r *StreamReader) nextFromBlock() (bool, error) {
 				"error", err)
 			r.skippedRecords += uint64(r.blockRecordCount - r.blockRecordsRead)
 			r.blockRecordsRead = r.blockRecordCount
+			// 버린 레코드도 지나간 것으로 둔다. 그러지 않으면 이 블록이 닫힌 세그먼트의 마지막 블록일 때 nextReadOffset이
+			// 꼬리의 next_offset에 못 미쳐 다음 세그먼트로 넘어가지 못한다.
+			if end := r.blockFirstOffset + uint64(r.blockRecordCount); end > r.nextReadOffset {
+				r.nextReadOffset = end
+			}
 			return false, nil
 		}
-		offset := r.blockFirstOffset + uint64(r.blockRecordsRead)
 		r.blockRecordsRead++
 		r.framePos = frame.Next
 
 		// 탐색 중이면 목표 offset 전의 레코드를 버린다.
 		if offset < r.nextReadOffset {
 			continue
-		}
-		// 한도(head, written 모드면 written)를 넘어서는 레코드는 전달하지 않는다 (segment-format.md §8·§8.2 읽기 한도).
-		// 갱신 순서상 일어나지 않지만, 방어적으로 둔다.
-		if offset >= r.limit.NextOffset {
-			return false, nil
 		}
 		if !frame.CRCOK {
 			r.skippedRecords++
@@ -393,6 +402,11 @@ func (r *StreamReader) nextFromBlock() (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// pendingInBlock은 들고 있는 블록에 아직 꺼내지 않은 레코드가 있는지다.
+func (r *StreamReader) pendingInBlock() bool {
+	return r.blockRecordsRead < r.blockRecordCount && r.framePos < len(r.plainBuf)
 }
 
 // readLimit은 지금 세그먼트에서 읽어도 되는 블록 영역의 끝이다.
@@ -418,6 +432,13 @@ func (r *StreamReader) readLimit() int64 {
 func (r *StreamReader) loadNextBlock() (bool, error) {
 	if r.seg == nil {
 		return r.openSegmentFor(r.nextReadOffset)
+	}
+	if r.pendingInBlock() {
+		// 한도에서 멈춰 둔 레코드가 지금 블록에 남아 있다. 다음 블록으로 가면 그것을 잃으므로 한도가 늘기를 기다린다.
+		if err := r.refreshHead(); err != nil {
+			return false, err
+		}
+		return r.blockFirstOffset+uint64(r.blockRecordsRead) < r.limit.NextOffset, nil
 	}
 	if r.blockPos >= r.readLimit() {
 		// head가 그 사이에 움직였을 수 있다.
@@ -445,6 +466,11 @@ func (r *StreamReader) loadNextBlock() (bool, error) {
 		// 블록 헤더를 따라가 꼬리를 직접 찾는다.
 		r.findFooterAfterRoll()
 		if r.blockPos < r.readLimit() {
+			return r.readBlockAt(r.blockPos)
+		}
+		if !r.seg.sealed {
+			// 꼬리를 못 찾았다: 따라가던 블록 중에 손상이 있다. 닫힌 세그먼트라 더 기다릴 것이 없으므로 그 자리 블록을 읽어
+			// 손상 처리(블록 헤더 → .idx → 다음 세그먼트, onCorruptBlock)에 맡긴다. 온전한 블록이면 그대로 읽는다.
 			return r.readBlockAt(r.blockPos)
 		}
 	}
@@ -531,7 +557,7 @@ func (r *StreamReader) warnNoFooter(pos int64, cause error) {
 		return
 	}
 	r.seg.footerMissWarned = true
-	r.log.Warn("writer가 넘어간 세그먼트의 꼬리를 찾을 수 없다. 이 세그먼트 뒤를 읽지 못한다",
+	r.log.Warn("writer가 넘어간 세그먼트의 꼬리를 찾을 수 없다. 블록을 하나씩 읽으며 손상을 건너뛴다",
 		"segment", r.segmentPathForLog(), "pos", pos, "next_read_offset", r.nextReadOffset, "error", cause)
 }
 
@@ -564,21 +590,13 @@ func (r *StreamReader) decodeBlockAt(pos int64) (bool, error) {
 	marker := format.ClassifyMarker(r.headerBuf[:4])
 	if marker != format.MarkerBlock {
 		// 읽기 한도 안인데 블록이 아니다. head나 꼬리가 가리킨 범위와 실제
-		// 바이트가 어긋났다는 뜻이다. 손상으로 보고 여기서 멈춘다. 죽지 않는다.
-		if marker == format.MarkerCorrupt {
-			r.log.Warn("읽기 한도 안에서 손상된 블록 자리를 만났다. 이 세그먼트를 여기서 끊는다",
-				"segment", r.segmentPathForLog(), "pos", pos, "bytes", r.headerBuf[:4])
-		}
-		r.blockPos = r.readLimit()
-		return false, nil
+		// 바이트가 어긋났다는 뜻이다. 손상이다. 블록 길이를 모르므로 .idx로 건너뛴다.
+		return r.onCorruptBlock(pos, nil, fmt.Sprintf("블록 자리의 4바이트가 블록이 아니다(%x)", r.headerBuf[:4]))
 	}
 
 	var header format.BlockHeader
 	if err := header.Unmarshal(r.headerBuf[:]); err != nil {
-		r.log.Warn("블록 헤더가 깨졌다. 이 세그먼트를 여기서 끊는다",
-			"segment", r.segmentPathForLog(), "pos", pos, "error", err)
-		r.blockPos = r.readLimit()
-		return false, nil
+		return r.onCorruptBlock(pos, nil, "블록 헤더가 깨졌다: "+err.Error())
 	}
 
 	compressedLen := int64(header.CompressedLen)
@@ -586,12 +604,9 @@ func (r *StreamReader) decodeBlockAt(pos int64) (bool, error) {
 	if compressedLen <= 0 || uncompressedLen <= 0 ||
 		compressedLen > r.seg.payloadLimit || uncompressedLen > r.seg.payloadLimit ||
 		header.RecordCount == 0 {
-		r.log.Warn("블록 길이 필드가 상한을 벗어났다. 이 세그먼트를 여기서 끊는다",
-			"segment", r.segmentPathForLog(), "pos", pos,
-			"compressed_len", compressedLen, "uncompressed_len", uncompressedLen,
-			"record_count", header.RecordCount, "limit", r.seg.payloadLimit)
-		r.blockPos = r.readLimit()
-		return false, nil
+		// 헤더 CRC는 맞는데 길이가 말이 안 된다. 그 길이로 끝을 계산하지 않는다.
+		return r.onCorruptBlock(pos, nil, fmt.Sprintf("블록 길이 필드가 상한을 벗어났다: compressed_len %d, uncompressed_len %d, "+
+			"record_count %d, 상한 %d", compressedLen, uncompressedLen, header.RecordCount, r.seg.payloadLimit))
 	}
 	blockEnd := format.Align(pos+int64(format.BlockHeaderLen)+compressedLen, r.seg.header.WriteAlignBytes)
 
@@ -612,20 +627,13 @@ func (r *StreamReader) decodeBlockAt(pos int64) (bool, error) {
 			r.seg.info.path, pos, err)
 	}
 	if got := format.CRC32C(payload); got != header.PayloadCRC32C {
-		r.log.Warn("블록 payload CRC 불일치. 이 세그먼트를 여기서 끊는다",
-			"segment", r.segmentPathForLog(), "pos", pos,
-			"want", header.PayloadCRC32C, "got", got)
-		r.blockPos = r.readLimit()
-		return false, nil
+		return r.onCorruptBlock(pos, &header, fmt.Sprintf("블록 payload CRC 불일치: 기록 0x%08x, 계산 0x%08x", header.PayloadCRC32C, got))
 	}
 
 	// uncompressedLen은 위에서 상한 이내임을 확인했다. 그래서 이 할당은 안전하다.
 	r.plainBuf = growTo(r.plainBuf, int(uncompressedLen))
 	if err := decompressBlock(r.plainBuf[:uncompressedLen], payload, header.Compression); err != nil {
-		r.log.Warn("블록 압축 해제 실패. 이 세그먼트를 여기서 끊는다",
-			"segment", r.segmentPathForLog(), "pos", pos, "error", err)
-		r.blockPos = r.readLimit()
-		return false, nil
+		return r.onCorruptBlock(pos, &header, "블록 압축 해제 실패: "+err.Error())
 	}
 	r.plainBuf = r.plainBuf[:uncompressedLen]
 
@@ -635,6 +643,84 @@ func (r *StreamReader) decodeBlockAt(pos int64) (bool, error) {
 	r.framePos = 0
 	r.blockPos = blockEnd
 	return true, nil
+}
+
+// onCorruptBlock은 pos의 블록이 손상됐을 때 **그 블록만 건너뛸** 자리를 정한다(segment-format.md §6 5번 reader 규칙).
+// 세그먼트 끝까지 버리지 않고 멈추지도 않는다. 순서:
+//
+//  1. 블록 헤더가 온전하면(header != nil: 헤더 CRC 통과, 길이가 상한 안) 그 블록의 끝.
+//  2. 아니면 .idx를 다시 읽어 pos 뒤의 첫 항목(.idx는 commit마다 블록이 지속된 뒤 늘어난다).
+//  3. 닫힌 세그먼트면 꼬리의 next_offset, 쓰는 중이면 다음 세그먼트가 생겼을 때 그 base_offset.
+//  4. 아무것도 없으면 위치를 그대로 두고 (false, nil) — 다음 polling에서 같은 자리를 다시 본다. writer가 commit하면 2번이,
+//     writer가 다시 열어 복구했으면 그 자리의 새 블록이 읽힌다.
+//
+// 건너뛴 레코드는 SkippedRecords로 센다. reader가 넘긴 블록을 writer 복구가 나중에 버리고 offset을 다시 붙이는 경우는
+// writer가 새 세대를 열어 막는다(§6 9번). head가 덮지 않는 written 구간(tentativeAt)은 손상이 아니라 "아직 안 보임"이므로
+// (false, nil)로 돌아가 readBlockAt이 위치를 되돌린다.
+func (r *StreamReader) onCorruptBlock(pos int64, header *format.BlockHeader, why string) (bool, error) {
+	if r.tentativeAt(pos) {
+		return false, nil
+	}
+	if header != nil {
+		end := format.Align(pos+int64(format.BlockHeaderLen)+int64(header.CompressedLen), r.seg.header.WriteAlignBytes)
+		r.skipCorrupt(pos, end, header.NextOffset(), why)
+		return true, nil
+	}
+	if index, err := readIndex(r.seg.info.indexPath, r.seg.info.baseOffset); err == nil {
+		r.seg.index = index
+		for _, entry := range index.entries {
+			if int64(entry.FilePos) > pos {
+				r.skipCorrupt(pos, int64(entry.FilePos), entry.FirstOffset, why)
+				return true, nil
+			}
+		}
+	}
+	if r.seg.sealed {
+		r.skipCorrupt(pos, int64(r.seg.footer.DataEnd), r.seg.footer.NextOffset, why)
+		return true, nil
+	}
+	segments, err := r.lay.listSegments()
+	if err != nil {
+		return false, err
+	}
+	for _, info := range segments {
+		if info.baseOffset <= r.seg.info.baseOffset {
+			continue
+		}
+		r.skipCorrupt(pos, pos, info.baseOffset, why)
+		if err := r.closeSegment(); err != nil {
+			return false, err
+		}
+		return r.openSegmentFor(r.nextReadOffset)
+	}
+	if r.seg.corruptWarnedAt != pos {
+		r.seg.corruptWarnedAt = pos
+		r.log.Warn("손상된 블록을 만났다. 건너뛸 자리(.idx의 다음 블록·다음 세그먼트)가 생길 때까지 기다린다",
+			"segment", r.segmentPathForLog(), "pos", pos, "next_read_offset", r.nextReadOffset, "reason", why)
+	}
+	r.blockPos = pos
+	r.blockRecordCount, r.blockRecordsRead = 0, 0
+	return false, nil
+}
+
+// skipCorrupt는 손상 블록을 건너뛰어 위치를 to(파일 위치)·toOffset(그 자리의 첫 offset)으로 옮기고, 건너뛴 레코드 수를
+// SkippedRecords에 더하고 경고한다. 탐색 중이라 다음에 읽을 offset이 이미 더 뒤면 셀 것이 없다.
+func (r *StreamReader) skipCorrupt(pos, to int64, toOffset uint64, why string) {
+	var lost uint64
+	if toOffset > r.nextReadOffset {
+		lost = toOffset - r.nextReadOffset
+		r.skippedRecords += lost
+	}
+	r.log.Warn("손상된 블록을 건너뛴다",
+		"segment", r.segmentPathForLog(), "pos", pos, "resume_pos", to,
+		"from_offset", r.nextReadOffset, "to_offset", toOffset, "records", lost, "reason", why)
+	if toOffset > r.nextReadOffset {
+		r.nextReadOffset = toOffset
+	}
+	r.blockPos = to
+	r.blockRecordCount, r.blockRecordsRead = 0, 0
+	r.framePos = 0
+	r.seg.corruptWarnedAt = 0
 }
 
 // openSegmentFor는 offset을 담은 세그먼트를 연다.

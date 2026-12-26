@@ -1,13 +1,14 @@
 /**
  * 미등록 원본 SSE 구독(log-onboarding.yaml `streamUnmatched`). 네트워크 없이 가짜 EventSource로 본다.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { apiConfig, subscribeUnmatched, type EventSourceLike, type UnmatchedBatch } from '../index.js';
 
 class FakeSource implements EventSourceLike {
   readonly listeners = new Map<string, (event: MessageEvent) => void>();
   onerror: ((event: unknown) => void) | null = null;
   closed = false;
+  readyState = 1;
   constructor(readonly url: string) {}
   addEventListener(type: string, listener: (event: MessageEvent) => void): void {
     this.listeners.set(type, listener);
@@ -45,5 +46,28 @@ describe('subscribeUnmatched', () => {
     expect(states).toEqual(['connecting', 'live', 'disconnected']);
     subscription.close();
     expect(source?.closed).toBe(true);
+  });
+
+  it('브라우저가 연결을 아주 닫으면(CLOSED) 1초 뒤 새로 연다', () => {
+    vi.useFakeTimers();
+    try {
+      const sources: FakeSource[] = [];
+      const states: string[] = [];
+      const subscription = subscribeUnmatched(
+        { onBatch: () => undefined, onState: (state) => states.push(state) },
+        { config: { ...apiConfig, baseUrl: '' }, eventSourceFactory: (url) => (sources.push(new FakeSource(url)), sources.at(-1) as FakeSource) },
+      );
+      (sources[0] as FakeSource).readyState = 2;
+      sources[0]?.onerror?.({});
+      expect(states.at(-1)).toBe('disconnected');
+      vi.advanceTimersByTime(1000);
+      expect(sources).toHaveLength(2);
+      expect(sources[1]?.url).toBe(sources[0]?.url);
+      sources[1]?.listeners.get('open')?.({} as MessageEvent);
+      expect(states.at(-1)).toBe('live');
+      subscription.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

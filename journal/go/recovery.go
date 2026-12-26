@@ -86,7 +86,7 @@ type scanOptions struct {
 // 만나면 죽지 말고 잘라내고 계속해야 하기 때문이다 (C1 완료 기준).
 //
 // 호출자가 파일을 닫는다.
-func scanSegment(file *os.File, path string, opts scanOptions) (*segmentScan, error) {
+func scanSegment(file *os.File, path string, nameBase uint64, opts scanOptions) (*segmentScan, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s stat 실패: %w", path, err)
@@ -109,6 +109,11 @@ func scanSegment(file *os.File, path string, opts scanOptions) (*segmentScan, er
 		// 손상이 아니라 알 수 없는 writer가 쓴 파일이다.
 		return nil, fmt.Errorf("세그먼트 %s: write_align_bytes=%d가 유효하지 않다",
 			path, scan.header.WriteAlignBytes)
+	}
+	if scan.header.BaseOffset != nameBase {
+		// 이어 쓸 offset을 정할 수 없다(파일 이름과 헤더 중 무엇이 맞는지 모른다). 추측하지 않고 거부한다(§6 3번).
+		return nil, fmt.Errorf("세그먼트 %s: 헤더 base_offset %d가 파일 이름의 %d와 다르다",
+			path, scan.header.BaseOffset, nameBase)
 	}
 	scan.baseOffset = scan.header.BaseOffset
 	scan.nextOffset = scan.header.BaseOffset
@@ -139,6 +144,15 @@ func scanSegment(file *os.File, path string, opts scanOptions) (*segmentScan, er
 		}
 		scan.endMarker = step.marker
 
+		if step.marker == format.MarkerBlock && step.header.FirstOffset != scan.nextOffset {
+			// 블록 자체는 온전한데 offset이 이어지지 않는다. 꼬리를 잘라 이어 쓴 뒤 다시 죽으면 잘라낸 뒤의 옛 블록이 다시
+			// 보일 수 있다. 받아들이면 offset이 겹치거나 빈다 — 손상으로 보고 여기서 끊는다(segment-format.md §6 3번).
+			step = blockStep{
+				marker: format.MarkerCorrupt,
+				reason: fmt.Sprintf("위치 %d 블록의 first_offset %d가 기대한 %d와 이어지지 않는다",
+					pos, step.header.FirstOffset, scan.nextOffset),
+			}
+		}
 		if step.marker != format.MarkerBlock {
 			if step.marker == format.MarkerSealed {
 				scan.sealed = true
@@ -531,7 +545,7 @@ func scanSegmentFile(info segmentInfo, opts scanOptions, isLast bool) (*segmentS
 			return scan, nil
 		}
 	}
-	return scanSegment(file, info.path, opts)
+	return scanSegment(file, info.path, info.baseOffset, opts)
 }
 
 // quickFooterScan은 .idx가 가리키는 자리에서 꼬리를 찾아 전체 스캔을 건너뛴다.

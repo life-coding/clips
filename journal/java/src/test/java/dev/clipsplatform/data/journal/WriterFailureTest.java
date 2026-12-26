@@ -13,6 +13,7 @@ import java.io.InputStreamReader;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -210,6 +211,115 @@ class WriterFailureTest {
         // 공간이 없으면 마지막 commit도 실패하고 close가 그것을 알린다(쓰지 못한 블록을 성공으로 보고하지 않는다).
         assertThrows(IOException.class, w::close);
         assertAllSegmentsIntact(cfg);
+    }
+
+    /**
+     * 복구 스캔은 블록 {@code first_offset}이 앞 블록의 끝과 이어지지 않으면 거기를 손상으로 보고 끊는다(§6 3번). 꼬리를 잘라
+     * 이어 쓴 뒤 다시 죽으면 잘라낸 뒤의 옛 블록이 온전한 채로 다시 보일 수 있다(Go
+     * {@code TestRecoveryCutsAtDiscontinuousFirstOffset}와 같다).
+     */
+    @Test
+    void recoveryCutsAtDiscontinuousFirstOffset() throws Exception {
+        WriterConfig cfg = killConfig(base);
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 4);
+            write(w, 4, 4);
+        }
+        StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
+        List<IndexEntry> entries = SegmentIndex.readOrNull(first).entries();
+        assertEquals(2, entries.size());
+        long pos = entries.get(1).filePos();
+        ByteBuffer hdr = SegmentFormat.littleEndian(ByteBuffer.allocate(SegmentFormat.BLOCK_HEADER_LEN));
+        try (FileChannel ch = FileChannel.open(first.segmentPath(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            while (hdr.hasRemaining()) {
+                ch.read(hdr, pos + hdr.position());
+            }
+            hdr.putLong(24, 100); // first_offset. 헤더 CRC는 맞춘다 — 블록 자체는 온전해 보인다
+            hdr.putInt(52, SegmentFormat.crc32c(hdr.array(), 0, 52));
+            DurableFiles.writeFully(ch, ByteBuffer.wrap(hdr.array()), pos);
+        }
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(4, w.nextOffset(), "이어지지 않는 블록에서 끊어야 한다");
+        }
+    }
+
+    /**
+     * 복구가 손상 지점에서 잘라 {@code head}보다 앞으로 돌아가면 새 세대를 연다(§6 9번, Go
+     * {@code TestRecoveryCutBelowHeadStartsNewGeneration}와 같다). 손상이 없으면 세대는 그대로다.
+     */
+    @Test
+    void recoveryCutBelowHeadStartsNewGeneration() throws Exception {
+        WriterConfig cfg = killConfig(base);
+        Generation first;
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 4);
+            write(w, 4, 4);
+            first = w.generation();
+        }
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(first, w.generation(), "손상이 없는데 세대가 바뀌었다");
+        }
+        StreamLayout.SegmentRef seg = cfg.layout().listSegments().get(0);
+        long pos = SegmentIndex.readOrNull(seg).entries().get(1).filePos() + SegmentFormat.BLOCK_HEADER_LEN + 3;
+        try (FileChannel ch = FileChannel.open(seg.segmentPath(), StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            ByteBuffer one = ByteBuffer.allocate(1);
+            ch.read(one, pos);
+            one.put(0, (byte) (one.get(0) ^ 0xFF));
+            DurableFiles.writeFully(ch, one.clear(), pos);
+        }
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(4, w.nextOffset());
+            assertFalse(first.equals(w.generation()), "복구가 head(8)보다 앞(4)에서 잘랐는데 세대가 그대로다");
+        }
+    }
+
+    /** 세그먼트 헤더의 {@code base_offset}이 파일 이름과 다르면 열기를 거부한다(§6 3번). 이어 쓸 offset을 정할 수 없다. */
+    @Test
+    void recoveryRefusesBaseOffsetNotMatchingName() throws Exception {
+        WriterConfig cfg = killConfig(base);
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 4);
+        }
+        StreamLayout.SegmentRef first = cfg.layout().listSegments().get(0);
+        Files.move(first.segmentPath(), first.segmentPath().resolveSibling(JournalNames.segmentFileName(7)));
+        Files.deleteIfExists(first.indexPath());
+        assertThrows(IOException.class, () -> JournalWriter.open(cfg).close());
+    }
+
+    /**
+     * 레코드를 블록에 넣은 <b>뒤</b> 이어진 블록 내보내기가 실패해도 그 append는 성공(offset)이다. 레코드는 블록 버퍼에 남아
+     * 다음 내보내기에 들어가므로, 예외를 던지면 호출자가 다시 넣어 같은 레코드가 두 offset으로 저장된다. 실패는 다음 호출이
+     * 넣기 전에 다시 내보내다 알린다 — 그때는 offset을 주지 않는다(Go {@code TestAppendReturnsOffsetWhenTrailingFlushFails}와 같다).
+     *
+     * <p>프레임 8192바이트 레코드 8건이 목표 블록(64KiB)을 정확히 채우므로 모든 내보내기가 "넣은 뒤"에 일어난다.
+     */
+    @Test
+    void appendThatFilledTheBlockSucceedsEvenIfTrailingFlushFails() throws Exception {
+        WriterConfig cfg = perfConfig(new WriterTestSupport.TestClock(WriterTestSupport.CLOCK_US))
+                .compression(SegmentFormat.COMPRESSION_NONE)
+                .primaryMaxBytes(SEGMENT_BYTES + 4096)
+                .spillMaxBytes(4096)
+                .build();
+        JournalWriter w = JournalWriter.open(cfg);
+        byte[] rec = new byte[8192 - SegmentFormat.RECORD_FRAME_LEN];
+        JournalWriteException failure = null;
+        long failedCall = -1;
+        for (int i = 0; i < 10_000 && failure == null; i++) {
+            long before = w.nextOffset();
+            try {
+                assertEquals(before, w.appendRaw(rec, 0, rec.length, i));
+            } catch (JournalWriteException e) {
+                failure = e;
+                failedCall = before;
+            }
+        }
+        assertNotNull(failure, "공간이 없는데 append가 계속 성공했다");
+        assertEquals(JournalWriteException.Reason.NO_SPACE, failure.reason());
+        // 실패한 호출은 offset을 받지 않았다: 다음 offset이 그대로다. 고치기 전에는 실패한 호출의 레코드가 이미 들어가 있었다.
+        assertEquals(failedCall, w.nextOffset(), "예외를 던진 append가 레코드를 넣었다(다시 넣으면 중복)");
+        // 실패는 넣기 전의 내보내기에서 났다: 블록 버퍼가 꽉 찬 채로 남아 있다(레코드 8건 단위).
+        assertEquals(0, failedCall % 8, "넣은 뒤의 내보내기 실패가 예외로 올라왔다");
+        assertThrows(IOException.class, w::close);
     }
 
     @Test

@@ -9,7 +9,7 @@ import { ApiError, type AccountKind, type AuditEvent, type SecuritySettings, typ
 
 export interface AuthEnv {
   readonly DEV?: boolean;
-  /** `1`·`true`면 켠다, `0`·`false`면 끈다. 비우면 개발 빌드에서만 켠다. */
+  /** 개발 빌드에서만 읽는다: `1`·`true`면 켠다, `0`·`false`면 끈다, 비우면 켠다. 출시 빌드는 이 값과 상관없이 끈다. */
   readonly VITE_AUTH_BYPASS?: string;
 }
 
@@ -20,10 +20,12 @@ export interface AuthEnv {
  * 돌려주므로 그대로 들어간다. 제품 빌드의 기본은 꺼짐이다.
  */
 export function resolveAuthBypass(env: AuthEnv): boolean {
+  // 출시 빌드에서는 늘 끈다 — `.env.local`에 켠 값이 남은 채 빌드해도 server가 잠깐 답하지 않을 때 로그인 없이 들어가지 않게.
+  if (env.DEV !== true) return false;
   const raw = env.VITE_AUTH_BYPASS?.trim().toLowerCase() ?? '';
   if (raw === '1' || raw === 'true') return true;
   if (raw === '0' || raw === 'false') return false;
-  return env.DEV === true;
+  return true;
 }
 
 /** 이 번들의 설정(Vite가 빌드 때 채운다 — tools.ts와 같은 이유로 글자 그대로 읽는다). */

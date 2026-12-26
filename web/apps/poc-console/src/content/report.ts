@@ -87,6 +87,11 @@ export function learnSystemTimeZone(zone: string | null | undefined): boolean {
   return true;
 }
 
+/** 그 시각이 든 날의 0시(시스템 시간대). 알람 "오늘 해결"·기준선의 날 경계도 이것을 쓴다 — 보고서와 같은 날이어야 같은 숫자다. */
+export function startOfSystemDay(ms: number): number {
+  return startOfDay(ms).ms;
+}
+
 /** 테스트용: 기본 시간대로 되돌린다. */
 export function resetSystemTimeZone(): void {
   systemZone = DEFAULT_TIME_ZONE;

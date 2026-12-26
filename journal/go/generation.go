@@ -105,7 +105,7 @@ func ensureGeneration(l layout, hasSegments, forceNew bool, rnd io.Reader, warn 
 		}
 		switch {
 		case forceNew:
-			warn("지속 위치(head)를 잃은 스트림이라 새 세대로 연다(segment-format.md §9.2). 잃은 꼬리의 offset이 새 레코드에 다시 붙는다",
+			warn("지속된 레코드를 잃은 스트림이라 새 세대로 연다(head를 잃었거나 복구가 head보다 앞에서 잘랐다, segment-format.md §9.2·§6 9번). 잃은 구간의 offset이 새 레코드에 다시 붙는다",
 				"generation", chosen.String())
 		case hasSegments:
 			warn("세대 파일이 없거나 깨져 새 세대를 만들었다. 이미 소비한 구간이 저장소에 다시 들어갈 수 있다(빠지지는 않는다)",

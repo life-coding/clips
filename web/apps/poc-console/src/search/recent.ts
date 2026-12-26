@@ -4,9 +4,11 @@
  * 저장소 글은 외부 입력이다(다른 탭·확장이 고칠 수 있다). 읽을 때 모양·길이·개수를 모두 보고 맞지 않는 항목은 버린다(coding-rules §3.1).
  * 검색 상태는 URL 상태 글(`serializeState`) 그대로 둔다 — 같은 검증(`parseState`)으로 되살린다.
  */
+import { RECENT_BASE_KEY, onSearchOwnerChange, ownedKey } from './owner.ts';
 import { parseState, serializeState, type SearchState } from './state.ts';
 
-export const RECENT_STORAGE_KEY = 'console.search.recent.v1';
+/** 기본 열쇠. 로그인한 뒤에는 사용자마다 다른 열쇠를 쓴다(owner.ts). */
+export const RECENT_STORAGE_KEY = RECENT_BASE_KEY;
 /** 보여 줄 만큼만 남긴다. 늘리면 목록이 길어 오히려 찾기 어렵다. */
 export const MAX_RECENT = 15;
 /** 항목 하나의 상태 글 상한(URL 상태와 같은 64 KiB보다 작게 — 저장소 전체가 몇백 KiB를 넘지 않게). */
@@ -22,6 +24,10 @@ export interface RecentSearch {
 }
 
 let memory: string | null = null;
+// 사용자가 바뀌면 앞 사용자의 메모리 사본을 버린다.
+onSearchOwnerChange(() => {
+  memory = null;
+});
 
 function storage(): Storage | null {
   try {
@@ -44,7 +50,7 @@ export function recentLabel(state: SearchState): string {
 export function readRecent(): RecentSearch[] {
   let text = memory;
   try {
-    text = storage()?.getItem(RECENT_STORAGE_KEY) ?? memory;
+    text = storage()?.getItem(ownedKey(RECENT_STORAGE_KEY)) ?? memory;
   } catch {
     // 읽을 수 없으면 메모리 값을 쓴다.
   }
@@ -78,7 +84,7 @@ export function rememberSearch(state: SearchState, now: number = Date.now()): Re
   const text = JSON.stringify(next);
   memory = text;
   try {
-    storage()?.setItem(RECENT_STORAGE_KEY, text);
+    storage()?.setItem(ownedKey(RECENT_STORAGE_KEY), text);
   } catch {
     // 저장소가 가득 찼거나 막혔다. 이번 페이지 안에서는 메모리 값으로 이어 간다.
   }
@@ -88,7 +94,7 @@ export function rememberSearch(state: SearchState, now: number = Date.now()): Re
 export function clearRecent(): void {
   memory = null;
   try {
-    storage()?.removeItem(RECENT_STORAGE_KEY);
+    storage()?.removeItem(ownedKey(RECENT_STORAGE_KEY));
   } catch {
     // 지울 수 없으면 다음 저장 때 덮어쓴다.
   }

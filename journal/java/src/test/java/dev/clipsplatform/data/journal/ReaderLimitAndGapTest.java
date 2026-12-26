@@ -419,6 +419,34 @@ class ReaderLimitAndGapTest {
         assertFalse(Files.exists(copy.resolveSibling(STORE + ".offset.tmp")), "임시 파일이 남았다");
     }
 
+    /**
+     * writer가 열 때 소비자 위치를 복구된 {@code next_offset}으로 되돌리면 spill 사본도 같이 되돌린다(§9.1 "사본 ≤ 원본",
+     * Go {@code TestRewindAlsoRewindsConsumerCopy}와 같다). 사본을 그대로 두면 tmpfs를 한 번 더 잃었을 때 앞선 사본이
+     * 되살아나 되돌린 뒤 새로 쓰인 구간을 건너뛴다.
+     */
+    @Test
+    void rewindOnOpenAlsoRewindsSpillCopy() throws Exception {
+        WriterConfig cfg = perfConfig();
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            write(w, 0, 10);
+        }
+        OffsetStore offsets = new OffsetStore(cfg.layout());
+        ConsumerOffset ahead = new ConsumerOffset(50, 1, 7);
+        offsets.writeConsumer(STORE, ahead);
+        offsets.writeConsumerCopy(STORE, ahead);
+        offsets.writeConsumerCopy("forward-a", ahead); // 원본 없이 사본만 앞선 소비자
+
+        try (JournalWriter w = JournalWriter.open(cfg)) {
+            assertEquals(10, w.nextOffset());
+        }
+        assertEquals(10, offsets.readConsumer(STORE).orElseThrow().committedNextOffset());
+        for (String consumer : List.of(STORE, "forward-a")) {
+            ConsumerOffset copy = ConsumerOffset.read(Files.readAllBytes(cfg.layout().spillOffsetPath(consumer)));
+            assertEquals(10, copy.committedNextOffset(), consumer + " 사본을 되돌리지 않았다");
+            assertEquals(7, copy.lastEventTimeUs());
+        }
+    }
+
     @Test
     void realtimeWithWrittenLimitDoesNotWriteSpillCopy() throws Exception {
         WriterConfig cfg = perfConfig();

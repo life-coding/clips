@@ -26,6 +26,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ApiError,
   JOB_STATE_LABELS,
   JOB_STATE_TONES,
   cancelJob,
@@ -45,6 +46,16 @@ import {
   type TimeRange,
 } from '@web/api-client';
 import { Button, PopoverButton, ProblemView, StatusBadge } from '@web/design-system';
+import { useAuth } from '../access/AuthGate.tsx';
+import { has } from '../access/model.ts';
+
+/** 읽기 관리자처럼 `export` 권한이 없을 때 단추에 다는 이유. server도 403으로 막는다. */
+export const NO_EXPORT_REASON = '내보내기 권한이 없다(읽기 관리자 — 보기만). 내보내기는 export 권한이 있는 관리자만 한다';
+
+/** 작업이 server에 없다(만료·지워짐). */
+export function isGone(cause: unknown): boolean {
+  return cause instanceof ApiError && (cause.status === 404 || cause.status === 410);
+}
 
 /** 상태를 얼마나 자주 다시 볼까. 너무 잦으면 서버를 때리고, 너무 드물면 멈춘 것처럼 보인다. */
 const POLL_MS = 1000;
@@ -72,6 +83,9 @@ export interface ExportButtonProps {
 }
 
 export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportButtonProps) {
+  // 세션을 모르면(인증 없는 개발 server) 단추를 두고 server가 판정하게 한다 — 숨기기는 편의다(SearchRuleMenu와 같다).
+  const auth = useAuth();
+  const blocked = auth !== null && !has(auth.session, 'export') ? NO_EXPORT_REASON : disabledReason;
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -79,11 +93,11 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
   const [format, setFormat] = useState<LogExportFormat>('raw');
 
   // 단추를 두 번 눌러도 작업이 하나만 생기게 하는 열쇠(ADR-0007 §결정 4).
-  // 조건이 바뀌면 새 열쇠를 쓴다 — 같은 열쇠로 다른 조건을 보내면 먼저 만든 작업이 돌아온다.
+  // 조건이 바뀌면 새 열쇠를 쓴다 — 같은 열쇠로 다른 조건을 보내면 먼저 만든 작업이 돌아온다. 엔진도 요청의 일부다.
   const keyRef = useRef<string>(newRequestId());
   useEffect(() => {
     keyRef.current = newRequestId();
-  }, [dsl, timeRange.from, timeRange.to, target, format]);
+  }, [dsl, timeRange.from, timeRange.to, target, format, engine]);
 
   // 도는 동안만 상태를 다시 본다. 끝나면 멈춘다 — 끝난 작업을 계속 물으면 서버만 때린다.
   useEffect(() => {
@@ -95,7 +109,13 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
           if (alive) setJob(next);
         })
         .catch((cause: unknown) => {
-          if (alive) setError(cause);
+          if (!alive) return;
+          setError(cause);
+          // 작업이 없어졌으면(만료·지워짐 404·410) 더 묻지 않는다 — 끝없이 물으면 server만 때린다. 다른 실패(잠깐 끊김)는 계속 묻는다.
+          if (isGone(cause)) {
+            alive = false;
+            clearInterval(timer);
+          }
         });
     }, POLL_MS);
     return () => {
@@ -131,8 +151,8 @@ export function ExportButton({ dsl, timeRange, engine, disabledReason }: ExportB
       panelLabel="원본 내보내기"
       align="end"
       width={340}
-      disabled={disabledReason !== undefined}
-      title={disabledReason}
+      disabled={blocked !== undefined}
+      title={blocked}
     >
       {() => (
         <div className="exp">
@@ -272,7 +292,8 @@ function JobCard({
   readonly onCancel: () => void;
   readonly onRestart: () => void;
 }) {
-  const result = job.result as ExportJobResult | undefined;
+  // 끝나지 않은 작업의 result는 null이다(jobs.yaml) — 없음과 같이 다룬다.
+  const result = job.result == null ? undefined : (job.result as ExportJobResult);
   const done = job.progress?.done ?? 0;
   return (
     <div className="exp__job">
