@@ -125,6 +125,8 @@ export interface ScreenRoute {
   readonly header?: ReactNode;
   /** 인자 입력 줄을 숨긴다(조사 화면은 머리의 값 입력이 인자다). */
   readonly hideParamForm?: boolean;
+  /** 질의 줄을 화면 밖(탭 화면)과 함께 쓴다 — 탭 머리 숫자와 같은 질의를 한 번만 보낸다. 없으면 이 화면이 하나 만든다. */
+  readonly queue?: QueryQueue;
   /**
    * 탭 보드 화면(J39, README §4.34)의 탭 줄. 있으면 화면 단축키 1~9와 관제 순환(J23)이 보기 대신 이 탭을 돈다 —
    * 탭 줄은 보드 바깥(탭 화면)에 있지만 패널·메뉴가 열렸는지는 이 화면만 안다.
@@ -267,7 +269,8 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const peek = useMemo(() => decodePeek(query.get('peek'), entities), [query, entities]);
   const { conditions, invalid } = useMemo(() => dynamicConditions(board, state), [board, state]);
   const missing = missingRequiredParams(board, conditions);
-  const queue = useMemo(() => new QueryQueue(), []);
+  const sharedQueue = route.queue;
+  const queue = useMemo(() => sharedQueue ?? new QueryQueue(), [sharedQueue]);
   const [reloadToken, setReloadToken] = useState(0);
   // J46 0건 이유: 장비 수신 상태는 보드에서 한 번(0건 카드가 생길 때) 읽는다. 다시 읽기를 누르면 새로 읽는다.
   const probeKey = `${board.id}|${reloadToken}`;
@@ -288,7 +291,10 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   const pillBar = useRef<PillBarHandle | null>(null);
   const asOf = useAsOf();
 
-  useEffect(() => () => queue.clear(), [queue]);
+  // 함께 쓰는 줄은 주인(탭 화면)이 비운다. 이 화면이 떠나면 기다리던 쪽이 끊겨(신호) 아무도 기다리지 않는 질의는 버려진다.
+  useEffect(() => () => {
+    if (sharedQueue === undefined) queue.clear();
+  }, [queue, sharedQueue]);
 
   // 옆 패널 스택은 주소 `peek`(마지막 것)를 따른다 — 뒤로 가기·공유 링크로 바뀌면 스택을 그 하나로 맞춘다.
   useEffect(() => {
@@ -742,6 +748,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   }, [menu, help, undo, doUndo, stack, closePeek, pills, changePills, tabIds, selectTab, state, board, conditions, pillNodesAll]);
 
   // 보고서가 프리셋 기간을 적기 전에는 질의하지 않는다(굴러가는 기본 기간으로 한 번 더 읽지 않게).
+  const collapse = useCallback(() => setExpanded(null), []);
   const blocked = !board.enabled || missing.length > 0 || presetPending;
   const items = layoutOf(board, view);
   const refresh = Math.min(...items.map((item) => item.refresh_s).filter((s) => s > 0), Infinity);
@@ -864,7 +871,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             onFetched={asOf.report}
             makeInteractor={makeInteractor}
             expanded={expanded}
-            onCollapse={() => setExpanded(null)}
+            onCollapse={collapse}
           />
           </DeviceProbeContext.Provider>
         </div>

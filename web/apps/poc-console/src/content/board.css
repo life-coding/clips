@@ -102,6 +102,12 @@
   opacity: 0.7;
 }
 
+/* 조건(기간·장비·알약)이 바뀌어 새 결과를 기다리는 동안: 앞 조건의 값을 흐리게 — 지금 값으로 읽지 않게(FX7). */
+.cb-widget__body--stale {
+  opacity: 0.4;
+  transition: opacity 120ms ease-out;
+}
+
 /* 발(§5, 있을 때만): 잘림·원본 느림. */
 .cb-widget__foot {
   flex: none;

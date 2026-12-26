@@ -369,6 +369,40 @@ describe('후보 작업대', () => {
   });
 });
 
+describe('읽기 관리자 작업대', () => {
+  it('제안·미리보기·저장·적용·되돌리기 단추를 끄고 "보기만" 줄을 단다', async () => {
+    globalThis.location.hash = '#/system/ingestion/log-types?t=custom-edgewall';
+    const detail: LogTypeDetail = {
+      log_type: {
+        id: 'custom-edgewall', display_name: 'EdgeWall', origin: 'custom', module_id: null, source: MAPPING.source,
+        class_uid: 4001, class_name: 'Network Activity', format: 'cef', active_version: 1, draft_version: 2, updated_at: '2026-12-03T10:00:02Z',
+      },
+      active: null,
+      draft: draftOf(MAPPING, [sample('s1', 'CEF:0|x')]),
+    };
+    const calls = mockApi({
+      'GET /api/v1/session': {
+        body: { user: { id: 'u-103', login_id: 'view.soc', display_name: 'view.soc', kind: 'readonly' }, permissions: ['view'], must_change_password: false, kiosk: false, expires_at: '2026-12-21T22:00:00Z' },
+      },
+      'GET /api/v1/ingest/ocsf/classes': { body: CATALOG },
+      'GET /api/v1/ingest/log-types/custom-edgewall': { body: detail },
+      'GET /api/v1/ingest/log-types/custom-edgewall/versions': {
+        body: { log_type_id: 'custom-edgewall', versions: [{ version: 1, state: 'inactive', created_at: '2026-12-03T10:00:00Z', created_by: 'a', comment: null }] },
+      },
+      'GET /api/v1/ingest/log-types/custom-edgewall/activations': { body: { log_type_id: 'custom-edgewall', activations: [] } },
+    });
+    render(<OnboardingPage />);
+    await waitFor(() => expect(screen.getByRole('list', { name: '필드 매핑' })).toBeTruthy());
+    await screen.findByText(/읽기 관리자 — 보기만/);
+    for (const name of ['초안 저장', '적용', '미리보기 실행', 'v1로 되돌리기']) {
+      const button = screen.getByRole('button', { name }) as HTMLButtonElement;
+      expect(button.disabled, name).toBe(true);
+      expect(button.title, name).toMatch(/읽기 관리자/);
+    }
+    expect(calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+});
+
 describe('저장 충돌', () => {
   it('409면 다시 불러오기를 보인다', async () => {
     globalThis.location.hash = '#/system/ingestion/log-types?t=custom-edgewall';
