@@ -4,9 +4,9 @@
  * 규칙(모든 섹션에서 같다):
  * - **아이콘은 대메뉴에만 둔다.** 하위 화면은 글자만, 대메뉴 아이콘 아래로 내려오는 가는 세로줄에 매달아 그린다
  *   (사용자 피드백 2026-12-27: 아이콘이 줄마다 있어 메뉴가 잘 안 보였다).
- * - 2단계가 있는 대메뉴는 **펼치고 접을 수 있다.** 글자를 누르면 그 대메뉴의 첫 화면으로 가고(전과 같다), 오른쪽 ⌄ 단추는
- *   이동 없이 펼침만 바꾼다. **한 번에 하나만 펼친다**(사용자 결정 2026-12-27): 기본은 "지금 대메뉴만 펼침"이고,
- *   다른 대메뉴를 펼치면 나머지는 접힌다.
+ * - 2단계가 있는 대메뉴는 **줄 전체가 펼침 단추다.** 누르면 펼치고, 다시 누르면 접는다 — 화면은 옮기지 않는다
+ *   (사용자 결정 2026-12-27: 오른쪽 ⌄만 눌러야 접히는 것이 불편했다). 화면은 펼친 목록에서 고른다.
+ *   **한 번에 하나만 펼친다**: 기본은 "지금 대메뉴만 펼침"이고, 다른 대메뉴를 펼치면 나머지는 접힌다.
  * - 2단계가 없는 대메뉴는 항목이 곧 화면 링크다.
  * - 대메뉴 안의 묶음(System › 수신·전송 등)은 누를 수 없는 **소제목**이고, 묶음의 화면은 소제목 아래 한 칸 들여 묶음마다
  *   따로 세로줄에 매단다 — 묶음이 덩어리로 갈려 보이게(사용자 피드백 2026-12-27: System 하위 메뉴가 구분이 안 됐다).
@@ -215,34 +215,38 @@ export function SideNav({ id, sections, currentSection, current, onNavigate, col
                 }
               >
                 <div className="shell__lnbrow">
-                  <a
-                    href={`#${path}`}
-                    className={[
-                      'shell__lnbitem',
-                      active ? 'shell__lnbitem--active' : '',
-                      submenu ? 'shell__lnbitem--parent' : '',
-                    ]
-                      .filter((name) => name !== '')
-                      .join(' ')}
-                    data-label={section.label}
-                    // 2단계가 없는 섹션은 이 링크가 곧 화면이다. 2단계가 있으면 화면은 아래 하위 항목이 알린다.
-                    aria-current={!submenu && path === current ? 'page' : undefined}
-                    onClick={(event) => routeClick(event, path, onNavigate)}
-                  >
-                    <Icon name={section.icon} />
-                    <span className="shell__lnbtext">{section.label}</span>
-                  </a>
-                  {submenu && !rail && (
+                  {submenu && !rail ? (
+                    // 펼친 메뉴: 줄 전체가 펼침 단추다(이동 없음). ⌄는 지금 상태를 보이는 표시일 뿐이다.
                     <button
                       type="button"
-                      className="shell__lnbtoggle"
+                      className={active ? 'shell__lnbitem shell__lnbitem--parent shell__lnbitem--active' : 'shell__lnbitem shell__lnbitem--parent'}
+                      data-label={section.label}
                       aria-expanded={open}
                       aria-controls={listId}
-                      aria-label={`${section.label} 하위 메뉴 ${open ? '접기' : '펼치기'}`}
                       onClick={() => expansion.toggle(section.id)}
                     >
-                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" />
+                      <Icon name={section.icon} />
+                      <span className="shell__lnbtext">{section.label}</span>
+                      <Icon name={open ? 'chevron-up' : 'chevron-down'} size="sm" className="shell__lnbchevron" />
                     </button>
+                  ) : (
+                    // 2단계가 없는 대메뉴는 이 링크가 곧 화면이다. 레일에서는 2단계가 있어도 첫 화면으로 가는 링크다(목록은 옆에 뜬다).
+                    <a
+                      href={`#${path}`}
+                      className={[
+                        'shell__lnbitem',
+                        active ? 'shell__lnbitem--active' : '',
+                        submenu ? 'shell__lnbitem--parent' : '',
+                      ]
+                        .filter((name) => name !== '')
+                        .join(' ')}
+                      data-label={section.label}
+                      aria-current={!submenu && path === current ? 'page' : undefined}
+                      onClick={(event) => routeClick(event, path, onNavigate)}
+                    >
+                      <Icon name={section.icon} />
+                      <span className="shell__lnbtext">{section.label}</span>
+                    </a>
                   )}
                 </div>
                 {(open || floating) && (

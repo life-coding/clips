@@ -254,12 +254,18 @@ export function DevicesPage() {
     <ListPanelHost open={panel !== null}>
       <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
         <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
+          {/* 요약 타일의 색은 아래 표의 상태 점과 같다(수신 중 초록·끊김 주황·받은 적 없음 회색). 미등록 출발지는 상태가 아니라 할 일이라 다른 색이다.
+              숫자를 크게(kpi) 두고 설명은 ⓘ 뒤에 둔다 — 설정 화면이어도 "지금 몇 대가 어떤가"가 먼저 읽혀야 다음 할 일이 보인다. */}
           <StatTile
+            kpi
+            accent="good"
             label="수신 중"
             value={status.data === null ? null : formatNumber(receiving)}
-            hint={devices.data === null ? undefined : `등록 장비 ${formatNumber(active.length)}대 중`}
+            delta={devices.data === null ? undefined : `등록 장비 ${formatNumber(active.length)}대 중`}
           />
           <StatTile
+            kpi
+            accent="warning"
             label="끊김"
             value={status.data === null ? null : formatNumber(stale)}
             tone={stale > 0 ? 'warning' : 'neutral'}
@@ -267,15 +273,19 @@ export function DevicesPage() {
             hint="받은 적이 있는데 그 장비의 끊김 기준 동안 안 들어온 장비"
           />
           <StatTile
+            kpi
+            accent="muted"
             label="받은 적 없음"
             value={status.data === null ? null : formatNumber(never)}
             hint="등록 뒤 아직 한 줄도 안 온 장비 — 끊김과 따로 센다"
           />
           <StatTile
+            kpi
+            accent="info"
             label="미등록 출발지"
             value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
-            tone={unregisteredTotal !== null && unregisteredTotal > 0 ? 'warning' : 'neutral'}
-            toneLabel={unregisteredTotal !== null && unregisteredTotal > 0 ? '등록 필요' : undefined}
+            delta={unregisteredTotal !== null && unregisteredTotal > 0 ? '등록 필요 — 아래 표에서 등록' : undefined}
+            hint="등록한 장비와 맞지 않는 출발지에서 로그가 들어오고 있다. 아래 '미등록 출발지' 표에서 장비로 등록한다."
           />
         </section>
         <div className="ds-g12">{unregisteredFirst ? [unregisteredCard, deviceCard] : [deviceCard, unregisteredCard]}</div>

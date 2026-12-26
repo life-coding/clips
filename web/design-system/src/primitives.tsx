@@ -77,6 +77,9 @@ export function StatusBadge({ tone, label, title }: StatusBadgeProps) {
   );
 }
 
+/** 상태 요약 타일의 색. `info`는 상태가 아니라 "할 일"(예: 미등록 출발지), `muted`는 아직 판단할 것이 없는 상태(받은 적 없음)다. */
+export type TileAccent = 'good' | 'warning' | 'serious' | 'critical' | 'info' | 'muted';
+
 export interface StatTileProps {
   readonly label: string;
   /**
@@ -93,6 +96,12 @@ export interface StatTileProps {
   readonly tone?: StatusTone;
   /** tone이 있을 때 함께 적는 글자(예: "적체"). 비우면 기호만 그리지 않도록 tone을 무시한다. */
   readonly toneLabel?: string;
+  /**
+   * 이 타일이 세는 **상태의 색**(예: "수신 중" = good, "끊김" = warning). `tone`(지금 문제가 있나)과 다르다 — 값이 0이어도 늘 칠한다.
+   * 아래 표의 상태 점과 같은 색을 주면 요약과 표가 한눈에 이어진다(사용자 피드백 2026-12-27). 라벨 앞 점과 왼쪽 막대로 그린다.
+   * 색만으로 알리지 않는다: 라벨 글자가 상태 이름이다.
+   */
+  readonly accent?: TileAccent;
   /** 평소 대비 편차 같은 보조 수치(예: "5분 평균의 3.2배"). 값 아래에 작게 적는다. */
   readonly delta?: string;
   /** KPI 타일(숫자 단계 중 가장 큼). 화면 맨 위 KPI 줄에만 쓴다. */
@@ -112,6 +121,7 @@ export function StatTile({
   hint,
   tone = 'neutral',
   toneLabel,
+  accent,
   delta,
   kpi = false,
   href,
@@ -125,9 +135,12 @@ export function StatTile({
   // KPI 줄(J35): 보조 글씨(단위·근거·내역)는 늘 펼치지 않고 라벨 옆 ⓘ로 — 숫자가 먼저 읽히게.
   const helpHint = kpi && hint !== undefined;
   return (
-    <div className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}`}>
+    <div
+      className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}${accent === undefined ? '' : ` ds-tile--accent ds-tile--accent-${accent}`}`}
+    >
       <span className="ds-tile__head">
         <span className="ds-tile__labelgroup">
+          {accent !== undefined && <span className="ds-tile__dot" aria-hidden="true" />}
           <span className="ds-tile__label">{label}</span>
           {labelExtra}
           {helpHint && <HelpTip label={`${label} 자세히`}>{hint}</HelpTip>}

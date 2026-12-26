@@ -429,36 +429,27 @@
   min-width: 0;
 }
 
-/* 펼침 단추 자리만큼 글자가 물러난다. */
-.shell__lnbitem--parent {
-  padding-right: calc(var(--space-2) + 24px);
-}
-
-.shell__lnbtoggle {
-  position: absolute;
-  right: var(--space-1);
-  top: 50%;
-  transform: translateY(-50%);
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
+/* 2단계가 있는 대메뉴는 줄 전체가 펼침 단추다(button). 링크와 같은 모양이 되게 단추 기본 모양을 지운다. */
+button.shell__lnbitem {
+  width: 100%;
   border: 0;
-  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-muted);
+  font-family: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.shell__lnbtoggle:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
+/* ⌄·⌃: 지금 펼쳤는지 보이는 표시. 줄 오른쪽 끝. */
+.shell__lnbchevron {
+  margin-left: auto;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  color: var(--text-muted);
 }
 
-.shell__lnbtoggle:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
+.shell__lnbitem .shell__lnbchevron.ds-icon {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
 }
 
 /* 하위 화면 목록: 대메뉴 아이콘 가운데에서 내려오는 가는 세로줄에 매단다(아이콘 없이 글자만).

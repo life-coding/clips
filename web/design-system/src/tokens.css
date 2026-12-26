@@ -629,9 +629,16 @@ a {
   gap: var(--panel-gap);
 }
 
-@media (max-width: 1600px) {
+/* 넷은 되도록 한 줄에 둔다. 좁아지면 2줄(2 + 2), 더 좁으면 4줄 — 외톨이(3 + 1)는 만들지 않는다(사용자 피드백 2026-12-27: 너무 일찍 2줄이 됐다). */
+@media (max-width: 1100px) {
   .ds-grid--tiles-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ds-grid--tiles-4 {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -980,6 +987,45 @@ a {
 .ds-tile__tone {
   font-size: var(--font-size-xs);
   padding: 0 6px;
+}
+
+/* 상태 요약 타일(accent): 그 상태의 색을 라벨 앞 점과 왼쪽 막대로 늘 칠한다 — 아래 표의 상태 점과 같은 색.
+   라벨은 조금 진하게(상태 이름이 곧 구분이다). tone의 막대보다 뒤에 둬서 accent가 이긴다. */
+.ds-tile--accent {
+  --tile-accent: var(--text-muted);
+  box-shadow: inset 3px 0 0 var(--tile-accent);
+}
+.ds-tile--accent-good {
+  --tile-accent: var(--status-good);
+}
+.ds-tile--accent-warning {
+  --tile-accent: var(--status-warning);
+}
+.ds-tile--accent-serious {
+  --tile-accent: var(--status-serious);
+}
+.ds-tile--accent-critical {
+  --tile-accent: var(--status-critical);
+}
+.ds-tile--accent-info {
+  --tile-accent: var(--accent);
+}
+.ds-tile--accent-muted {
+  --tile-accent: var(--text-muted);
+}
+
+.ds-tile__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tile-accent);
+}
+
+.ds-tile--accent .ds-tile__label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
 }
 
 .ds-tile__delta {
