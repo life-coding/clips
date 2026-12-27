@@ -85,7 +85,7 @@ import { DetailList, FieldError, ListPanelHost, PanelCrumbs, confirmDiscard, use
 import { applyState, diagnoseDevice, type Diagnosis, type DiagnosisInputs } from '../devices/diagnosis.ts';
 import { DiagnosisLine, LogCheck } from '../devices/Onboarding.tsx';
 import { deviceLogsHref } from '../devices/links.ts';
-import { ReceiveSpark } from '../devices/ReceiveSpark.tsx';
+import { useVolumeTrend } from '../devices/useVolumeTrend.ts';
 import './listeners.css';
 
 /** 시간대 칸의 제안 목록(입력은 자유 — IANA 이름이면 받는다). */
@@ -120,6 +120,9 @@ export function DevicesPage() {
   const canChange = useCanChange();
   // 화면을 열 때 한 번 읽는다. 해시가 바뀌면(같은 화면 안 링크) 화면이 다시 마운트되지 않으므로 처음 값으로 충분하다.
   const [unregisteredFirst] = useState(() => wantsUnregistered(globalThis.location?.hash ?? ''));
+  // 요약 타일 바탕의 추이(최근 1시간 수신량). 값이 실제로 움직이는 두 타일에만 둔다.
+  const receiveTrend = useVolumeTrend('registered');
+  const unregisteredTrend = useVolumeTrend('unregistered');
   // 요약 타일로 고른 수신 상태. 표를 그 상태의 장비로 거른다.
   const [stateFilter, setStateFilter] = useState<StateFilter | null>(null);
 
@@ -273,14 +276,15 @@ export function DevicesPage() {
       <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
         <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
           {/* 요약 타일의 색은 아래 표의 상태 점과 같다(수신 중 초록·끊김 주황·받은 적 없음 회색). 미등록 출발지는 장비 상태가 아니라서 색을 두지 않는다.
-              상태 타일을 누르면 아래 표를 그 상태로 거른다(다시 누르면 푼다). 추이선은 뜻이 있는 수신량에만 둔다(ReceiveSpark). */}
+              상태 타일을 누르면 아래 표를 그 상태로 거른다(다시 누르면 푼다). 바탕 추이는 뜻이 있는 수신량에만 둔다(useVolumeTrend) —
+              타일에 마우스를 올리면 그 시각의 값이 머리 오른쪽에 보인다. */}
           <StatTile
             kpi
             accent="good"
             label="수신 중"
             value={status.data === null ? null : devices.data === null ? formatNumber(receiving) : `${formatNumber(receiving)} / ${formatNumber(active.length)}대`}
             delta={totalEps === null ? undefined : `지금 ${formatNumber(Math.round(totalEps))} eps`}
-            aside={<ReceiveSpark />}
+            trend={receiveTrend}
             hint="로그가 들어오고 있는 장비 / 등록 장비. 누르면 아래 표를 수신 중인 장비로 거른다."
             pressed={stateFilter === 'receiving'}
             onActivate={() => setStateFilter(stateFilter === 'receiving' ? null : 'receiving')}
@@ -291,7 +295,7 @@ export function DevicesPage() {
             label="끊김"
             value={status.data === null ? null : formatNumber(stale)}
             delta={staleLine ?? undefined}
-            hint="받은 적이 있는데 그 장비의 끊김 기준 동안 안 들어온 장비. 누르면 아래 표를 끊긴 장비로 거른다."
+            hint={`받은 적이 있는데 그 장비의 끊김 기준 동안 안 들어온 장비. 누르면 아래 표를 끊긴 장비로 거른다.${nameList(statusRows.filter((row) => row.state === 'stale').map((row) => row.name))}`}
             pressed={stateFilter === 'stale'}
             onActivate={() => setStateFilter(stateFilter === 'stale' ? null : 'stale')}
           />
@@ -301,7 +305,7 @@ export function DevicesPage() {
             label="받은 적 없음"
             value={status.data === null ? null : formatNumber(never)}
             delta={neverLine ?? undefined}
-            hint="등록 뒤 아직 한 줄도 안 온 장비 — 끊김과 따로 센다. 누르면 아래 표를 그 장비로 거른다."
+            hint={`등록 뒤 아직 한 줄도 안 온 장비 — 끊김과 따로 센다. 누르면 아래 표를 그 장비로 거른다.${nameList(statusRows.filter((row) => row.state === 'never').map((row) => row.name))}`}
             pressed={stateFilter === 'never'}
             onActivate={() => setStateFilter(stateFilter === 'never' ? null : 'never')}
           />
@@ -311,6 +315,7 @@ export function DevicesPage() {
             label="미등록 출발지"
             value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
             delta={busiestSource === null ? undefined : `가장 많이 ${busiestSource.source_ip} · ${formatNumber(busiestSource.event_count)}건`}
+            trend={unregisteredTrend}
             hint="등록한 장비와 맞지 않는 출발지에서 로그가 들어오고 있다. 아래 '미등록 출발지' 표에서 장비로 등록한다."
           />
         </section>
@@ -401,6 +406,13 @@ const DEVICE_COLUMNS: readonly TableColumn[] = [
 
 /** 요약 타일로 거를 수 있는 수신 상태. */
 type StateFilter = 'receiving' | 'stale' | 'never';
+
+/** 타일 툴팁에 덧붙이는 장비 이름 목록(줄마다 하나, 많으면 앞의 열만). 없으면 빈 글. */
+function nameList(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  const shown = names.slice(0, 10).map((name) => `\n· ${name}`).join('');
+  return `${shown}${names.length > 10 ? `\n… 외 ${names.length - 10}대` : ''}`;
+}
 
 /** 지난 시간을 가장 큰 단위 하나로: 45초 · 12분 · 2시간 · 3일. */
 function elapsedLabel(ms: number): string {

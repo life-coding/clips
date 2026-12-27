@@ -72,12 +72,28 @@ describe('StatTile — 상태 요약 타일 (2026-12-27)', () => {
     expect(onActivate).toHaveBeenCalledTimes(1);
   });
 
-  it('aside(추이선 등)는 값이 있을 때만 숫자 옆에 그린다', () => {
-    const { container } = render(<StatTile kpi label="수신 중" value="2 / 4대" aside={<svg data-testid="spark" />} />);
-    expect(container.querySelector('.ds-tile__aside [data-testid="spark"]')).not.toBeNull();
+  it('trend는 타일 바탕에 면 그래프를 깔고, 마우스를 올리면 그 자리의 시각·값을 머리 오른쪽에 보인다', () => {
+    const trend = { values: [10, 20, 40, 30], startMs: Date.UTC(2026, 11, 27, 0, 0), stepMs: 60_000, unit: '건/분', period: '최근 1시간' };
+    const { container } = render(<StatTile kpi accent="good" label="수신 중" value="2 / 4대" trend={trend} />);
+    const tile = container.querySelector('.ds-tile--trend') as HTMLElement;
+    expect(tile.querySelector('svg.ds-tile__trend')).not.toBeNull();
+    expect(tile.querySelector('.ds-tile__period')?.textContent).toBe('최근 1시간');
+    // 타일 너비 200에서 가로 150 자리 = 넷 중 마지막 구간.
+    tile.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 90, right: 200, bottom: 90, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.mouseMove(tile, { clientX: 150 });
+    expect(tile.querySelector('.ds-tile__period')?.textContent).toMatch(/^\d{2}:\d{2} · 30건\/분$/);
+    expect(tile.querySelector('.ds-tile__trendmark')).not.toBeNull();
+    fireEvent.mouseLeave(tile);
+    expect(tile.querySelector('.ds-tile__period')?.textContent).toBe('최근 1시간');
+  });
+
+  it('값을 모르거나 점이 하나뿐이면 추이를 그리지 않는다', () => {
+    const trend = { values: [10, 20], startMs: 0, stepMs: 60_000, unit: '건/분', period: '최근 1시간' };
+    const missing = render(<StatTile kpi label="수신 중" value={null} trend={trend} />);
+    expect(missing.container.querySelector('.ds-tile__trend')).toBeNull();
     cleanup();
-    const missing = render(<StatTile kpi label="수신 중" value={null} aside={<svg data-testid="spark" />} />);
-    expect(missing.container.querySelector('[data-testid="spark"]')).toBeNull();
+    const single = render(<StatTile kpi label="수신 중" value="2" trend={{ ...trend, values: [10] }} />);
+    expect(single.container.querySelector('.ds-tile__trend')).toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@
  * - 상태는 색만으로 알리지 않는다. 기호와 라벨을 함께 쓴다.
  * - "데이터 없음"과 "값이 0"을 다른 모양으로 보여준다 (ops-metrics.yaml §지표 수집 상태).
  */
-import type { ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { NO_DATA } from '@web/api-client';
 import { HelpTip } from './HelpTip.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -89,6 +89,17 @@ export function StatusBadge({ tone, label, title }: StatusBadgeProps) {
  */
 export type TileAccent = 'good' | 'warning' | 'serious' | 'critical' | 'info' | 'muted' | 'none';
 
+/** 타일 바탕 추이. `values[i]`는 `startMs + i × stepMs`에서 시작하는 구간의 값이다. */
+export interface TileTrend {
+  readonly values: readonly number[];
+  readonly startMs: number;
+  readonly stepMs: number;
+  /** 값 뒤에 붙일 단위(예: "건/분"). */
+  readonly unit: string;
+  /** 평소에 머리 오른쪽에 적는 구간 이름(예: "최근 1시간"). */
+  readonly period: string;
+}
+
 export interface StatTileProps {
   readonly label: string;
   /**
@@ -111,8 +122,11 @@ export interface StatTileProps {
    * 색만으로 알리지 않는다: 라벨 글자가 상태 이름이다.
    */
   readonly accent?: TileAccent;
-  /** 숫자 오른쪽에 둘 작은 그림(추이선 등). 추이가 뜻을 가질 때만 준다 — 늘 같은 값의 추이선은 그리지 않는다. */
-  readonly aside?: ReactNode;
+  /**
+   * 타일 바탕에 깔 추이(면 그래프). **값이 실제로 움직여 뜻이 있을 때만** 준다 — 늘 같은 값(등록 대수 등)에는 주지 않는다.
+   * 타일 위에 마우스를 올리면 그 자리의 시각과 값을 머리 오른쪽에 보인다(평소에는 `period`).
+   */
+  readonly trend?: TileTrend;
   /**
    * 타일을 단추로 만든다(예: 누르면 아래 표를 그 상태로 거른다). `pressed`가 지금 고른 상태다.
    * 단추 안에는 다른 단추를 둘 수 없어서, 이때 `hint`는 ⓘ가 아니라 타일의 툴팁(title)이 된다.
@@ -139,7 +153,7 @@ export function StatTile({
   tone = 'neutral',
   toneLabel,
   accent,
-  aside,
+  trend,
   onActivate,
   pressed = false,
   delta,
@@ -154,6 +168,22 @@ export function StatTile({
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   // KPI 줄(J35): 보조 글씨(단위·근거·내역)는 늘 펼치지 않고 라벨 옆 ⓘ로 — 숫자가 먼저 읽히게.
   const button = onActivate !== undefined;
+  // 추이 위에서 마우스가 가리키는 구간. 타일 어디에 올려도 가로 자리로 고른다(글자가 추이를 덮고 있어서 추이만 따로 듣지 않는다).
+  const [hoverAt, setHoverAt] = useState<number | null>(null);
+  const shownTrend = trend !== undefined && !missing && trend.values.length > 1 ? trend : null;
+  const trendHandlers =
+    shownTrend === null
+      ? {}
+      : {
+          onMouseMove: (event: MouseEvent<HTMLElement>) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            if (box.width <= 0) return;
+            const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+            setHoverAt(Math.min(shownTrend.values.length - 1, Math.floor(ratio * shownTrend.values.length)));
+          },
+          onMouseLeave: () => setHoverAt(null),
+        };
+  const hoverValue = shownTrend !== null && hoverAt !== null ? shownTrend.values[hoverAt] : undefined;
   const helpHint = kpi && hint !== undefined && !button;
   const className = [
     'ds-tile',
@@ -161,6 +191,7 @@ export function StatTile({
     kpi ? 'ds-tile--kpi' : '',
     accent === undefined ? '' : `ds-tile--accent ds-tile--accent-${accent}`,
     button ? 'ds-tile--button' : '',
+    shownTrend !== null ? 'ds-tile--trend' : '',
     button && pressed ? 'ds-tile--pressed' : '',
   ]
     .filter((name) => name !== '')
@@ -180,7 +211,15 @@ export function StatTile({
             {toneLabel}
           </span>
         )}
+        {shownTrend !== null && (
+          <span className={hoverValue === undefined ? 'ds-tile__period' : 'ds-tile__period ds-tile__period--live'}>
+            {hoverValue === undefined || hoverAt === null
+              ? shownTrend.period
+              : `${trendClock(shownTrend.startMs + hoverAt * shownTrend.stepMs)} · ${hoverValue.toLocaleString('ko-KR')}${shownTrend.unit}`}
+          </span>
+        )}
       </span>
+      {shownTrend !== null && <TrendBackdrop trend={shownTrend} hoverAt={hoverAt} label={`${label} 추이(${shownTrend.period})`} />}
       <span className="ds-tile__main">
         <span className="ds-tile__figures">
           <span className={missing ? 'ds-tile__value ds-tile__value--nodata' : 'ds-tile__value'}>
@@ -188,7 +227,6 @@ export function StatTile({
           </span>
           {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
         </span>
-        {aside !== undefined && !missing && <span className="ds-tile__aside">{aside}</span>}
       </span>
       {hint !== undefined && !helpHint && !button && <span className="ds-tile__hint">{hint}</span>}
       {link !== undefined && (
@@ -201,12 +239,42 @@ export function StatTile({
   );
   if (button) {
     return (
-      <button type="button" className={className} aria-pressed={pressed} title={hint} onClick={onActivate}>
+      <button type="button" className={className} aria-pressed={pressed} title={hint} onClick={onActivate} {...trendHandlers}>
         {body}
       </button>
     );
   }
-  return <div className={className}>{body}</div>;
+  return (
+    <div className={className} {...trendHandlers}>
+      {body}
+    </div>
+  );
+}
+
+/** 시:분(브라우저 시간대). 타일 추이의 가리킨 자리를 읽는 데만 쓴다. */
+function trendClock(ms: number): string {
+  const at = new Date(ms);
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * 타일 바탕의 면 그래프: 타일 아래쪽 가로 전체. 축·눈금이 없다 — 모양(평소처럼 흐르나, 꺼졌나)만 읽는다. 값은 마우스를 올려 읽는다.
+ * 색은 타일의 상태 색(`--tile-accent`)을 따른다.
+ */
+function TrendBackdrop({ trend, hoverAt, label }: { readonly trend: TileTrend; readonly hoverAt: number | null; readonly label: string }) {
+  const width = 200;
+  const height = 40;
+  const max = Math.max(...trend.values, 1e-9);
+  const step = width / (trend.values.length - 1);
+  const points = trend.values.map((value, at) => `${(at * step).toFixed(1)},${(height - 1 - (Math.max(0, value) / max) * (height - 4)).toFixed(1)}`);
+  const markX = hoverAt === null ? null : hoverAt * step;
+  return (
+    <svg className="ds-tile__trend" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
+      <path className="ds-tile__trendarea" d={`M0,${height}L${points.join('L')}L${width},${height}Z`} />
+      <path className="ds-tile__trendline" vectorEffect="non-scaling-stroke" d={`M${points.join('L')}`} />
+      {markX !== null && <line className="ds-tile__trendmark" vectorEffect="non-scaling-stroke" x1={markX} x2={markX} y1={0} y2={height} />}
+    </svg>
+  );
 }
 
 export interface EmptyStateProps {
