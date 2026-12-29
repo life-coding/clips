@@ -27,7 +27,9 @@ import (
 // Source는 줄 하나를 받은 맥락이다. 장비·테넌트는 로그 내용이 아니라 리스너 설정과
 // 송신 주소로 정한다 (spec/openapi/ingest.yaml "장비 식별과 테넌트").
 type Source struct {
-	Parser     *catalog.Parser
+	// Selector는 장비의 고르기 표다(유효 로그 유형 목록, ingest-config.md §4.12). nil이면 로그 유형이 없다 — 줄은 unknown_module로
+	// 거절되어 원문만 남는다. 장비 식별 표가 만들어 둔 표를 가리킬 뿐 줄마다 만들지 않는다.
+	Selector   *catalog.Selector
 	RecvTimeUS int64
 	TenantID   uint32
 	SiteID     uint32
@@ -49,6 +51,9 @@ type Outcome struct {
 	Failed bool
 	Reason schemagen.RejectReason // Failed·Skipped일 때 이유
 	Module *catalog.Module        // 성공했을 때만
+	// Format은 줄 모양으로 고른 형식 칸이다(§4.12 R1). 형식 칸을 고르기 전에 끝났으면 nil(로그 유형 없음, 처음 보는 형식, 빈 줄).
+	// unknown_module 후보 키의 로그 유형은 Format.OwnerLogTypeID다(R2).
+	Format *catalog.Format
 	// Selected는 모듈을 고른 뒤 실패했을 때 그 모듈이다(모듈별 실패 지표, ops-metrics.yaml ModuleCounter). 성공이면
 	// Module과 같고, 모듈을 고르기 전에 실패했으면 nil이다.
 	Selected *catalog.Module
@@ -107,6 +112,8 @@ type Parser struct {
 	tz *time.Location
 	// selected는 지금 줄에서 고른 모듈이다(실패해도 남긴다).
 	selected *catalog.Module
+	// format은 지금 줄에서 고른 형식 칸이다(실패해도 남긴다).
+	format *catalog.Format
 }
 
 // New는 Parser를 만든다. maxRawBytes는 JournalRecord.raw 상한이다 — 넘는 줄은 잘라서
@@ -150,7 +157,7 @@ func (p *Parser) eventTimeOutOfRange(us, recv int64) bool {
 func (p *Parser) RecordEnds() []int { return p.ends }
 
 // SetCatalog는 이후 줄을 처리할 표를 바꾼다. 실행 중 매핑 교체(작업 D3)에서 파싱 일꾼이 **배치 경계에서만** 부른다.
-// 작업 버퍼는 표와 무관하므로 그대로 쓴다. src.Parser는 같은 표의 파서여야 한다(pipeline이 배치마다 옮긴다).
+// 작업 버퍼는 표와 무관하므로 그대로 쓴다. src.Selector는 같은 표로 만든 것이어야 한다(pipeline은 장비 표와 로그 유형 표를 한 판으로 바꾼다).
 func (p *Parser) SetCatalog(cat *catalog.Catalog) { p.cat = cat }
 
 // UnknownModuleToken은 마지막 AppendRecord가 unknown_module로 거절됐을 때 모듈을 고르려고 읽은 값이다(모듈 칸, 헤더 칸,
@@ -188,10 +195,11 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	p.unknownTok = absent
 	p.tz = src.TZ
 	p.selected = nil
+	p.format = nil
 	p.ends = p.ends[:0]
 
-	mod, reason, ok := p.parseLine(line, src.Parser)
-	out := Outcome{Sanitized: p.sanitized, Selected: p.selected}
+	mod, reason, ok := p.parseLine(line, src.Selector)
+	out := Outcome{Sanitized: p.sanitized, Selected: p.selected, Format: p.format}
 	if !ok {
 		if reason == schemagen.RejectEmptyLine {
 			out.Skipped, out.Reason = true, reason
@@ -233,33 +241,34 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	return dst, out
 }
 
-// parseLine은 줄을 가르고(scan) 모듈을 고른 뒤 모듈 칸에 값을 넣는다. 검사 순서는 기준 구현
-// ReferenceParser.parse와 같다: 줄 상한 → 빈 줄 → 봉투 → 본문 → 칸 수 → 모듈.
+// parseLine은 형식 칸을 고르고(§4.12 R1) 줄을 한 번 가른 뒤(scan) 종류 표로 모듈을 고르고(R2) 모듈 칸에 값을 넣는다.
+// 검사 순서는 기준 구현 ReferenceParser.parse와 같다: 줄 상한 → 빈 줄 → 봉투 → 본문 → 칸 수 → 모듈.
 //
-// pd가 nil이면 unknown_module이다 — 수신기가 고른 파서가 실행 중 표 교체로 사라진 경우다(사용자 등록 로그 유형을 내렸다).
-// 줄은 raw만 담아 남긴다(파싱 실패는 버리지 않는다).
-func (p *Parser) parseLine(line []byte, pd *catalog.Parser) (*catalog.Module, schemagen.RejectReason, bool) {
-	if pd == nil {
+// sel이 nil이면 unknown_module이다 — 로그 유형이 없는 장비다. 줄은 raw만 담아 남긴다(파싱 실패는 버리지 않는다).
+// 어느 형식 칸에도 맞지 않으면 shape_unmatched(처음 보는 형식)다.
+func (p *Parser) parseLine(line []byte, sel *catalog.Selector) (*catalog.Module, schemagen.RejectReason, bool) {
+	if sel == nil {
 		if len(line) == 0 {
 			return nil, schemagen.RejectEmptyLine, false
 		}
 		return nil, schemagen.RejectUnknownModule, false
 	}
-	if pd.Shape != nil {
-		// 형식 묶음(S16): 줄 머리 바이트 비교로 묶음 안의 정의를 고른다. 할당 없음, 비교 길이 상한(catalog.ShapeGroup.Select).
-		if pd = pd.Shape.Select(line); pd == nil {
-			if len(line) == 0 {
-				return nil, schemagen.RejectEmptyLine, false
-			}
-			return nil, schemagen.RejectShapeUnmatched, false
+	// 형식 칸이 하나뿐이면 비교 없이 그 칸이다. 여럿이면 줄 머리 바이트 비교만 한다(할당 없음, 상한 8 × 4 × 1024바이트).
+	f := sel.Select(line)
+	if f == nil {
+		if len(line) == 0 {
+			return nil, schemagen.RejectEmptyLine, false
 		}
+		return nil, schemagen.RejectShapeUnmatched, false
 	}
+	p.format = f
+	pd := f.Owner
 	sc := p.sc
 	if reason, ok := sc.Scan(line, &pd.Spec); !ok {
 		return nil, reason, false
 	}
 	p.sanitized = sc.Sanitized
-	mod, reason, ok := p.selectModule(pd)
+	mod, reason, ok := p.selectModule(f)
 	if !ok {
 		return nil, reason, false
 	}
@@ -277,9 +286,11 @@ func (p *Parser) parseLine(line []byte, pd *catalog.Parser) (*catalog.Module, sc
 	return mod, 0, true
 }
 
-// selectModule은 파서 정의의 module_id_source 자리에서 모듈 토막을 읽어 모듈을 고른다.
-func (p *Parser) selectModule(pd *catalog.Parser) (*catalog.Module, schemagen.RejectReason, bool) {
+// selectModule은 형식 주인의 module_id_source 자리(종류 칸)에서 값을 읽어 형식 칸의 종류 표로 모듈을 고른다. 표에 없으면
+// 받는 쪽, 그것도 없으면 unknown_module이다(§4.12 R2).
+func (p *Parser) selectModule(f *catalog.Format) (*catalog.Module, schemagen.RejectReason, bool) {
 	sc := p.sc
+	pd := f.Owner
 	var mod *catalog.Module
 	switch pd.ModuleSource {
 	case schemagen.ModuleSourceColumn:
@@ -287,13 +298,13 @@ func (p *Parser) selectModule(pd *catalog.Parser) (*catalog.Module, schemagen.Re
 			return nil, schemagen.RejectTooFewFields, false
 		}
 		p.unknownTok = sc.Pos[pd.ModuleColumn]
-		mod = pd.ModuleByToken(sc.Bytes(sc.Pos[pd.ModuleColumn]))
+		mod = f.ModuleByToken(sc.Bytes(sc.Pos[pd.ModuleColumn]))
 	case schemagen.ModuleSourceHeader:
 		found := false
 		for i := range sc.Named {
 			if n := &sc.Named[i]; int(n.Static) == pd.ModuleStatic {
 				p.unknownTok = n.Val
-				mod, found = pd.ModuleByToken(sc.Bytes(n.Val)), true
+				mod, found = f.ModuleByToken(sc.Bytes(n.Val)), true
 				break
 			}
 		}
@@ -302,15 +313,20 @@ func (p *Parser) selectModule(pd *catalog.Parser) (*catalog.Module, schemagen.Re
 		}
 	case schemagen.ModuleSourceKey:
 		// 모듈 키가 둘이면 앞의 것이다 — 모듈을 고른 뒤에야 duplicate_key 정책을 적용할 칸 표가 생긴다.
+		found := false
 		for i := range sc.Named {
 			if n := &sc.Named[i]; n.Static < 0 && bytes.Equal(sc.Key(n), pd.ModuleKey) {
 				p.unknownTok = n.Val
-				mod = pd.ModuleByToken(sc.Bytes(n.Val))
+				mod, found = f.ModuleByToken(sc.Bytes(n.Val)), true
 				break
 			}
 		}
+		if !found {
+			// 종류 키가 없는 줄도 받는 쪽이 있으면 받는다(받는 쪽 = "그 칸에서 표에 없는 줄을 모두", §4.12).
+			mod = f.Receiver
+		}
 	case schemagen.ModuleSourceConst:
-		mod = pd.ConstModule
+		mod = f.Receiver
 	}
 	if mod == nil {
 		return nil, schemagen.RejectUnknownModule, false

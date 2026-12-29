@@ -19,7 +19,7 @@ func TestDeviceTimezone(t *testing.T) {
 	line := []byte("LEEF:2.0|Clips|AIPS|1|event||stime=20190528T111400.671\tsrc_ip=192.0.2.1")
 	p := New(cat, 1<<20)
 	eventTime := func(tz *time.Location) int64 {
-		_, oc := p.AppendRecord(nil, line, &Source{Parser: pd, DeviceType: 5, RecvTimeUS: 1, TZ: tz})
+		_, oc := p.AppendRecord(nil, line, &Source{Selector: selectorOf(t, pd), DeviceType: 5, RecvTimeUS: 1, TZ: tz})
 		if oc.Failed {
 			t.Fatalf("파싱 실패 %+v", oc)
 		}
@@ -35,7 +35,7 @@ func TestDeviceTimezone(t *testing.T) {
 		t.Fatalf("America/New_York 차이 %dµs, 기대 4시간", got)
 	}
 	dst := make([]byte, 0, 4096)
-	src := &Source{Parser: pd, DeviceType: 5, RecvTimeUS: 1, TZ: seoul}
+	src := &Source{Selector: selectorOf(t, pd), DeviceType: 5, RecvTimeUS: 1, TZ: seoul}
 	if n := testing.AllocsPerRun(100, func() { dst, _ = p.AppendRecord(dst[:0], line, src) }); n != 0 {
 		t.Fatalf("시간대 적용 할당 %.1f", n)
 	}

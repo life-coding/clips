@@ -158,7 +158,7 @@ func TestRawTruncated(t *testing.T) {
 func TestDeviceFlagsCarried(t *testing.T) {
 	cat := testCatalog(t)
 	dpx := moduleByKey(t, cat, "dpxIps")
-	src := &Source{Parser: dpx.Parser, RecvTimeUS: 42, TenantID: 7, SiteID: 3, DeviceID: 99, DeviceType: 4, Flags: FlagDeviceUnknown}
+	src := &Source{Selector: selectorOf(t, dpx.Parser), RecvTimeUS: 42, TenantID: 7, SiteID: 3, DeviceID: 99, DeviceType: 4, Flags: FlagDeviceUnknown}
 	buf, _ := New(cat, 1<<20).AppendRecord(nil, goldenLine(t, "dpxIps"), src)
 	rec := decode(t, buf)
 	if rec.GetTenantId() != 7 || rec.GetSiteId() != 3 || rec.GetDeviceId() != 99 || rec.GetRecvTimeUs() != 42 ||
@@ -176,7 +176,7 @@ func FuzzAppendRecord(f *testing.F) {
 	p := New(cat, 1<<20)
 	f.Fuzz(func(t *testing.T, line []byte, parser uint8) {
 		pd := cat.Parsers[int(parser)%len(cat.Parsers)]
-		src := &Source{Parser: pd, DeviceType: pd.DeviceTypeCodes[0]}
+		src := &Source{Selector: selectorOf(t, pd), DeviceType: pd.DeviceTypeCodes[0]}
 		buf, out := p.AppendRecord(nil, line, src)
 		if out.Skipped {
 			return

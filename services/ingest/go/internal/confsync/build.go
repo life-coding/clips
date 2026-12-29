@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
@@ -69,11 +70,49 @@ func unitDefault(p *catalog.Parser) *catalog.Parser {
 	return p.Shape.First()
 }
 
-// resolver는 한 판의 로그 유형 ID → 파서다(devtable.Resolver).
+// resolver는 한 판의 로그 유형 ID → 파서·고르기 표다(devtable.Resolver). 한 판을 만드는 동안만 쓰고 고루틴끼리 나누지 않는다.
 type resolver struct {
 	cat      *catalog.Catalog
 	logTypes map[string]*catalog.Parser
+	// userIDs는 사용자 로그 유형의 파서 id → log_type_id다(형식 칸 주인의 로그 유형 ID — 후보 키, §4.12 R2).
+	userIDs  map[string]string
 	defaults map[uint32]string
+	// selectors는 유효 목록(ID 순서열) → 고르기 표다. 같은 목록의 장비는 표 하나를 함께 쓴다(§4.13). 실패한 목록도 이유를
+	// 남겨 두어 같은 목록의 장비 1만 대가 표를 1만 번 만들지 않게 한다.
+	selectors map[string]selectorResult
+}
+
+type selectorResult struct {
+	sel *catalog.Selector
+	err error
+}
+
+// Selector는 devtable.Resolver다. 목록 ID는 LogType으로 풀리는 것이어야 한다(devtable이 먼저 본다).
+func (r *resolver) Selector(ids []string) (*catalog.Selector, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	key := strings.Join(ids, "\x00")
+	if got, ok := r.selectors[key]; ok {
+		return got.sel, got.err
+	}
+	list := make([]catalog.ListEntry, 0, len(ids))
+	for _, id := range ids {
+		p := r.logTypes[id]
+		lt := id
+		if p != nil {
+			if u, ok := r.userIDs[p.ID]; ok {
+				lt = u
+			} else {
+				// 기본 제공은 파서 id가 로그 유형 ID다 — 옛 규칙의 콘텐츠 모듈 키(예전 log_type_id)도 파서 id로 모은다(§4.11).
+				lt = p.ID
+			}
+		}
+		list = append(list, catalog.ListEntry{LogTypeID: lt, Parser: p})
+	}
+	sel, err := catalog.NewSelector(list)
+	r.selectors[key] = selectorResult{sel: sel, err: err}
+	return sel, err
 }
 
 func (r *resolver) LogType(id string) (*catalog.Parser, bool) {
@@ -92,7 +131,8 @@ func (r *resolver) DefaultLogType(code uint32) (string, *catalog.Parser) {
 // newResolver는 표 cat의 로그 유형을 모은다: 콘텐츠 파서 id, 콘텐츠 모듈 키(log-onboarding.yaml LogTypeId "기본 콘텐츠는
 // 모듈 이름"), 사용자 묶음의 log_type_id(그 묶음의 파서).
 func (b *Base) newResolver(cat *catalog.Catalog, user map[string]string, userDefaults map[uint32]string) *resolver {
-	r := &resolver{cat: cat, logTypes: map[string]*catalog.Parser{}, defaults: map[uint32]string{}}
+	r := &resolver{cat: cat, logTypes: map[string]*catalog.Parser{}, userIDs: map[string]string{}, defaults: map[uint32]string{},
+		selectors: map[string]selectorResult{}}
 	for _, p := range b.Catalog.Parsers {
 		if np := cat.ParserByID(p.ID); np != nil {
 			r.logTypes[p.ID] = np
@@ -108,6 +148,7 @@ func (b *Base) newResolver(cat *catalog.Catalog, user map[string]string, userDef
 	for lt, parserID := range user {
 		if np := cat.ParserByID(parserID); np != nil {
 			r.logTypes[lt] = np
+			r.userIDs[parserID] = lt
 		}
 	}
 	for code, id := range b.defaultParser {
@@ -155,7 +196,7 @@ func (b *Base) Build(s *Snapshot, instance string) (*Built, *Failure) {
 			continue
 		}
 		userLogTypes[lt.LogTypeID] = head.ID
-		bundles = append(bundles, &mapcompile.Bundle{Name: name, Parser: lt.Parser, LogSchema: lt.LogSchema,
+		bundles = append(bundles, &mapcompile.Bundle{Name: name, LogTypeID: lt.LogTypeID, Parser: lt.Parser, LogSchema: lt.LogSchema,
 			Mappings: lt.Mappings, Dictionaries: lt.Dictionaries, FieldIDs: lt.FieldIDs, ModuleIDs: lt.ModuleIDs})
 	}
 	if len(ps) > 0 {
@@ -178,6 +219,9 @@ func (b *Base) Build(s *Snapshot, instance string) (*Built, *Failure) {
 			AllowedSources: d.Match.AllowedSources, Enabled: d.Enabled}
 		if d.LogTypeID != nil {
 			sp.LogTypeID = *d.LogTypeID
+		}
+		if d.LogTypeIDs != nil {
+			sp.LogTypeIDs, sp.ListGiven = *d.LogTypeIDs, true
 		}
 		if d.Timezone != nil {
 			sp.Timezone = *d.Timezone

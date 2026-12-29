@@ -16,7 +16,7 @@ func sec(s int64) int64 {
 func note(d *Devices, recvUS int64, ids ...uint64) {
 	l := NewLocal()
 	for _, id := range ids {
-		l.NoteDevice(id, recvUS)
+		l.NoteDevice(id, recvUS, false, false)
 	}
 	l.Flush(NewUnregistered(1), d)
 }
@@ -137,7 +137,7 @@ func TestSinceConcurrent(t *testing.T) {
 			u := NewUnregistered(1)
 			for i := range rounds {
 				for id := uint64(w); id < devices; id += workers {
-					l.NoteDevice(id+1, sec(int64(i)))
+					l.NoteDevice(id+1, sec(int64(i)), false, false)
 				}
 				l.Flush(u, d)
 			}
@@ -177,5 +177,22 @@ loop:
 		if got := view[r.DeviceID]; got.Unix() != r.LastSeen.Unix() {
 			t.Fatalf("장비 %d: 조회로 유지한 %v, 실제 %v", r.DeviceID, got, r.LastSeen)
 		}
+	}
+}
+
+// TestDeviceParseFailures: 장비별 파싱 실패·일부 매핑 수를 누적한다(ops-metrics.yaml DeviceCounter.parse_failed_total, S33).
+func TestDeviceParseFailures(t *testing.T) {
+	d := NewDevices(10)
+	for round := 0; round < 2; round++ {
+		l := NewLocal()
+		l.NoteDevice(5, sec(int64(round)), true, false)
+		l.NoteDevice(5, sec(int64(round)), false, true)
+		l.NoteDevice(5, sec(int64(round)), false, false)
+		l.NoteDevice(6, sec(int64(round)), false, false)
+		l.Flush(NewUnregistered(1), d)
+	}
+	rows, _, _ := d.Since("")
+	if len(rows) != 2 || rows[0].Count != 6 || rows[0].Failed != 2 || rows[0].Partial != 2 || rows[1].Failed != 0 {
+		t.Fatalf("%+v", rows)
 	}
 }

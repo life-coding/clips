@@ -51,7 +51,7 @@ func TestUserBundleExpand(t *testing.T) {
 	}
 	pd := cat.ParserByID(acmeParserID)
 	p := parse.New(cat, 1<<20)
-	buf, out := p.AppendRecord(nil, []byte(acmeLine), &parse.Source{Parser: pd, RecvTimeUS: 7, DeviceType: pd.DeviceTypeCodes[0]})
+	buf, out := p.AppendRecord(nil, []byte(acmeLine), &parse.Source{Selector: selectorOf(t, pd), RecvTimeUS: 7, DeviceType: pd.DeviceTypeCodes[0]})
 	if out.Failed || out.Records != 2 {
 		t.Fatalf("결과 %+v, 레코드 2개를 기대", out)
 	}

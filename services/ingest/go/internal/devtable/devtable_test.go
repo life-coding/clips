@@ -13,7 +13,7 @@ import (
 type res struct{}
 
 func (res) LogType(id string) (*catalog.Parser, bool) {
-	if id == "known" {
+	if id == "known" || id == "default-ngfw" {
 		return &catalog.Parser{}, true
 	}
 	return nil, false
@@ -23,6 +23,16 @@ func (res) DefaultLogType(code uint32) (string, *catalog.Parser) {
 		return "default-ngfw", &catalog.Parser{}
 	}
 	return "", nil
+}
+
+// Selector는 목록 ID를 그대로 로그 유형 ID로 쓴 고르기 표다(캐시 없음 — 시험용).
+func (r res) Selector(ids []string) (*catalog.Selector, error) {
+	list := make([]catalog.ListEntry, 0, len(ids))
+	for _, id := range ids {
+		p, _ := r.LogType(id)
+		list = append(list, catalog.ListEntry{LogTypeID: id, Parser: p})
+	}
+	return catalog.NewSelector(list)
 }
 
 func hash(tok string) string {
@@ -77,7 +87,7 @@ func TestIdentifyOrder(t *testing.T) {
 			t.Errorf("%s: 장비 %d, 기대 %d", c.name, got, c.want)
 		}
 	}
-	if d := tab.ByID(1); d.LogTypeID != "default-ngfw" || d.Parser == nil {
+	if d := tab.ByID(1); len(d.LogTypeIDs) != 1 || d.LogTypeIDs[0] != "default-ngfw" || d.Selector == nil {
 		t.Errorf("장비 유형 기본 로그 유형: %+v", d)
 	}
 }

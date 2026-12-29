@@ -192,4 +192,32 @@ class ParserDefTest {
         ParserDef.checkShapeGroups(java.util.List.of(a, sameOrder.shape() == null ? a
                 : shaped("f", "ATP", "{\"group\": \"g\", \"order\": 7, \"when\": [{\"starts_with\": \"C\"}]}")));
     }
+    private static ParserDef plain(String id, String deviceType) {
+        String text = """
+                {"id": "%s", "select": {"device_types": ["%s"], "format_version": "1"},
+                 "framing": {"kind": "none"}, "body": %s,
+                 "limits": {"max_line_bytes": 65536, "max_fields": 512, "max_field_bytes": 8192}}
+                """.formatted(id, deviceType, KV_BODY);
+        try {
+            return ParserDef.read(JSON.readTree(text), id + ".json");
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** 한 장비 유형의 콘텐츠 정의가 둘 이상이면 같은 형식 묶음이어야 한다(ingest-config.md §4.11, D9). */
+    @Test
+    void deviceTypeDefinitionsMustShareOneShapeGroup() {
+        ParserDef leef = shaped("a", "ATP", "{\"group\": \"mds\", \"order\": 10, \"when\": [{\"contains\": \"LEEF:\", \"within\": 512}]}");
+        ParserDef csv = shaped("b", "ATP", "{\"group\": \"mds\", \"order\": 20}");
+        ParserDef ngfw = plain("c", "NGFW");
+        // 같은 묶음 둘 + 다른 장비 유형의 정의 하나 — 된다
+        ParserDef.checkDeviceTypeUnits(java.util.List.of(leef, csv, ngfw));
+        // 같은 장비 유형에 묶음 밖 정의 둘
+        assertThrows(IllegalStateException.class,
+                () -> ParserDef.checkDeviceTypeUnits(java.util.List.of(ngfw, plain("d", "NGFW"))));
+        // 묶음 + 묶음 밖 정의
+        assertThrows(IllegalStateException.class,
+                () -> ParserDef.checkDeviceTypeUnits(java.util.List.of(leef, csv, plain("e", "ATP"))));
+    }
 }

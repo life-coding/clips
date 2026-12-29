@@ -107,7 +107,7 @@ func TestParseFailedUsesRecvTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	mod := moduleByKey(t, cat, "dpxIps")
-	src := &Source{Parser: mod.Parser, RecvTimeUS: 1_800_000_000_000_000, DeviceType: 4}
+	src := &Source{Selector: selectorOf(t, mod.Parser), RecvTimeUS: 1_800_000_000_000_000, DeviceType: 4}
 	buf, out := New(cat, 1<<20).AppendRecord(nil, []byte("not a dpx line"), src)
 	rec := decode(t, buf)
 	if !out.Failed || rec.GetEventTimeUs() != src.RecvTimeUS || out.EventTimeUS != src.RecvTimeUS {

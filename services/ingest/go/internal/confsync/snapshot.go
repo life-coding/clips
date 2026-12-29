@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
 	"github.com/life-coding/clips/services/ingest/go/internal/devtable"
 	"github.com/life-coding/clips/services/ingest/go/internal/mapcompile"
@@ -64,17 +65,19 @@ type Listener struct {
 
 // Device는 SnapshotDevice다.
 type Device struct {
-	ID             uint64      `json:"id"`
-	TenantID       uint32      `json:"tenant_id"`
-	SiteID         uint32      `json:"site_id"`
-	Name           string      `json:"name"`
-	DeviceTypeCode uint32      `json:"device_type_code"`
-	IdentMode      string      `json:"ident_mode"`
-	Match          MatchKeys   `json:"match"`
-	LogTypeID      *string     `json:"log_type_id"`
-	Timezone       *string     `json:"timezone"`
-	Enabled        bool        `json:"enabled"`
-	TokenHashes    []TokenHash `json:"token_hashes"`
+	ID             uint64    `json:"id"`
+	TenantID       uint32    `json:"tenant_id"`
+	SiteID         uint32    `json:"site_id"`
+	Name           string    `json:"name"`
+	DeviceTypeCode uint32    `json:"device_type_code"`
+	IdentMode      string    `json:"ident_mode"`
+	Match          MatchKeys `json:"match"`
+	LogTypeID      *string   `json:"log_type_id"`
+	// LogTypeIDs는 유효 로그 유형 목록이다(S33). nil이면 칸이 없는 옛 스냅샷 — 옛 규칙(log_type_id → 장비 유형 기본)이다.
+	LogTypeIDs  *[]string   `json:"log_type_ids"`
+	Timezone    *string     `json:"timezone"`
+	Enabled     bool        `json:"enabled"`
+	TokenHashes []TokenHash `json:"token_hashes"`
 }
 
 // MatchKeys는 device-registry.yaml MatchKeys다.
@@ -259,8 +262,12 @@ func (s *Snapshot) validate() *Failure {
 		}
 	}
 	for i, d := range s.Devices {
+		w := fmt.Sprintf("devices[%d]", i)
 		if len(d.TokenHashes) > devtable.MaxTokens {
-			add(fmt.Sprintf("devices[%d]", i), "토큰 %d개가 상한 %d를 넘는다", len(d.TokenHashes), devtable.MaxTokens)
+			add(w, "토큰 %d개가 상한 %d를 넘는다", len(d.TokenHashes), devtable.MaxTokens)
+		}
+		if d.LogTypeIDs != nil {
+			checkList(*d.LogTypeIDs, w, add)
 		}
 	}
 	codes := map[uint32]bool{}
@@ -294,6 +301,25 @@ func (s *Snapshot) validate() *Failure {
 		return fail(ReasonInvalid, ps...)
 	}
 	return nil
+}
+
+// checkList는 유효 목록의 모양을 본다(S33): ID 모양(LogTypeRef), 유일, 상한 32(IC-N17). 모르는 ID·겹침(§4.12 R5)은
+// 컴파일한 표로 고르기 표를 만들 때 본다.
+func checkList(ids []string, where string, add func(where, format string, args ...any)) {
+	if len(ids) > catalog.MaxListLogTypes {
+		add(where+".log_type_ids", "%d개가 상한 %d를 넘는다", len(ids), catalog.MaxListLogTypes)
+		return
+	}
+	seen := make(map[string]bool, len(ids))
+	for j, id := range ids {
+		switch {
+		case !validLogTypeID(id):
+			add(fmt.Sprintf("%s.log_type_ids[%d]", where, j), "로그 유형 ID 모양이 맞지 않다")
+		case seen[id]:
+			add(fmt.Sprintf("%s.log_type_ids[%d]", where, j), "로그 유형 %s가 두 번 나온다", id)
+		}
+		seen[id] = true
+	}
 }
 
 // validLogTypeID는 ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ 이다(device-registry.yaml LogTypeRef).

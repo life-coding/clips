@@ -22,6 +22,9 @@ import (
 type Bundle struct {
 	// Name은 진단용 이름이다(로그 유형 id·버전 등). 이유 목록의 위치 앞에 붙는다.
 	Name string
+	// LogTypeID는 이 묶음의 로그 유형 ID다(스냅샷 LogTypeBundle.log_type_id). 다른 묶음의 parser.format_of가 이 값으로 주인을
+	// 가리킨다(S33). 비면 주인이 될 수 없다.
+	LogTypeID string
 	// Parser는 파서 정의 하나다(schema/parsers/<id>.json 형식). 등록 묶음의 모든 모듈이 이 파서를 쓴다.
 	Parser json.RawMessage
 	// LogSchema는 원천 칸 목록이다(schema/log-schema.json 형식: {모듈 키: {logId, fields[...]}}). 모듈 순서가 출력 순서다.
@@ -35,6 +38,9 @@ type Bundle struct {
 	FieldIDs json.RawMessage
 	// ModuleIDs는 module_id 대장이다(schema/dictionaries/module-id.json 형식: modules[]).
 	ModuleIDs json.RawMessage
+
+	// owner는 parser.format_of의 주인 정의다. Build가 풀어 둔다(CompileBundle만 부르면 nil — format_of 묶음은 실패한다).
+	owner *schemagen.Parser
 }
 
 func (b *Bundle) size() int {
@@ -63,9 +69,12 @@ func (r *Reference) CompileBundle(b *Bundle) (*Compiled, error) {
 	}
 	u := &unit{name: name, origin: originUser, parsers: map[string]*schemagen.Parser{}, source: map[string]*sourceModule{},
 		mappings: map[string]*mappingDoc{}, dicts: map[string]*dictTable{}}
-	if p := readParser(b.Parser, name+" / parser", MaxDocumentBytes, true, &ps); p != nil {
+	if p := readParser(b.Parser, name+" / parser", MaxDocumentBytes, true, b.owner, &ps); p != nil {
 		u.parsers[p.ID] = p
 		u.parserIDs = []string{p.ID}
+		if b.owner != nil {
+			u.formatOf = map[string]string{p.ID: b.owner.ID}
+		}
 	}
 	r.readBundleSource(b, u, &ps)
 	r.readBundleMappings(b, u, &ps)
@@ -213,7 +222,7 @@ func (r *Reference) readContentParsers(u *unit, ps *problems) {
 			ps.add(name, "%v", err)
 			continue
 		}
-		if p := readParser(raw, name, contentFileLimit, false, ps); p != nil {
+		if p := readParser(raw, name, contentFileLimit, false, nil, ps); p != nil {
 			u.parsers[p.ID] = p
 			u.parserIDs = append(u.parserIDs, p.ID)
 		}

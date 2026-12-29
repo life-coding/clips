@@ -100,8 +100,8 @@ func TestCompiledReproducesGolden(t *testing.T) {
 	var bufG, bufC []byte
 	compared := 0
 	for key, line := range lines {
-		srcG := &parse.Source{Parser: moduleIn(t, gen, key).Parser, RecvTimeUS: 1, DeviceType: moduleIn(t, gen, key).Parser.DeviceTypeCodes[0]}
-		srcC := &parse.Source{Parser: moduleIn(t, comp, key).Parser, RecvTimeUS: 1, DeviceType: moduleIn(t, comp, key).Parser.DeviceTypeCodes[0]}
+		srcG := &parse.Source{Selector: selectorOf(t, moduleIn(t, gen, key).Parser), RecvTimeUS: 1, DeviceType: moduleIn(t, gen, key).Parser.DeviceTypeCodes[0]}
+		srcC := &parse.Source{Selector: selectorOf(t, moduleIn(t, comp, key).Parser), RecvTimeUS: 1, DeviceType: moduleIn(t, comp, key).Parser.DeviceTypeCodes[0]}
 		for _, v := range variants(line) {
 			var og, oc parse.Outcome
 			bufG, og = pg.AppendRecord(bufG[:0], v, srcG)
@@ -150,7 +150,7 @@ func TestCompiledParseDoesNotAllocate(t *testing.T) {
 	comp := contentCatalog(t)
 	for key, line := range goldenLines(t) {
 		mod := moduleIn(t, comp, key)
-		src := &parse.Source{Parser: mod.Parser, RecvTimeUS: 1, DeviceType: mod.Parser.DeviceTypeCodes[0]}
+		src := &parse.Source{Selector: selectorOf(t, mod.Parser), RecvTimeUS: 1, DeviceType: mod.Parser.DeviceTypeCodes[0]}
 		p := parse.New(comp, 1<<20)
 		dst, _ := p.AppendRecord(nil, line, src)
 		allocs := testing.AllocsPerRun(200, func() {
@@ -174,7 +174,7 @@ func BenchmarkGeneratedVsCompiled(b *testing.B) {
 		}{{"generated", gen}, {"compiled", comp}} {
 			b.Run(key+"/"+side.name, func(b *testing.B) {
 				mod := moduleIn(b, side.cat, key)
-				src := &parse.Source{Parser: mod.Parser, RecvTimeUS: 1, DeviceType: mod.Parser.DeviceTypeCodes[0]}
+				src := &parse.Source{Selector: selectorOf(b, mod.Parser), RecvTimeUS: 1, DeviceType: mod.Parser.DeviceTypeCodes[0]}
 				p := parse.New(side.cat, 1<<20)
 				dst := make([]byte, 0, 64<<10)
 				line := lines[key]
