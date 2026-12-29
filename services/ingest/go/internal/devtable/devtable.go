@@ -6,7 +6,7 @@
 // 데이터 경로 규칙(IC-N1, AGENTS.md §5.6): 줄마다 할당하지 않는다. IP는 netip.Addr(비교 가능한 값) 키, 호스트 이름은
 // 대소문자를 접은 FNV-1a 해시 키이고 문자열 비교는 해시가 같을 때만 한다. 토큰은 SHA-256 값 키다.
 //
-// 장비 중립(ADR-0009): 장비 유형별 분기가 없다. 장비가 고른 로그 유형(파서)과 시간대는 표의 값이다.
+// 장비 중립(ADR-0009): 장비 유형별 분기가 없다. 장비의 로그 유형 목록(고르기 표)과 시간대는 표의 값이다.
 package devtable
 
 import (
@@ -53,7 +53,12 @@ type Spec struct {
 	Hostnames      []string
 	HeaderIDs      []string
 	AllowedSources []string
-	// LogTypeID는 장비에 직접 정한 로그 유형이다. 비면 장비 유형의 기본(Resolver.DefaultLogType).
+	// LogTypeIDs는 장비의 유효 로그 유형 목록이다(S33, ingest-config.yaml SnapshotDevice.log_type_ids — server가 푼 것, 순서 그대로).
+	// ListGiven이 true일 때만 쓴다 — 그때는 LogTypeID와 장비 유형 기본을 보지 않는다(§4.15).
+	LogTypeIDs []string
+	ListGiven  bool
+	// LogTypeID는 장비에 직접 정한 로그 유형이다(이관 중 옛 칸). 비면 장비 유형의 기본(Resolver.DefaultLogType).
+	// ListGiven이 false일 때만 쓴다(옛 규칙, §4.16).
 	LogTypeID string
 	// Timezone은 IANA 이름이다. 비면 UTC(파서 정의 default_timezone).
 	Timezone string
@@ -62,12 +67,15 @@ type Spec struct {
 	TokenSHA256 []string
 }
 
-// Resolver는 로그 유형 ID를 그 판의 파서로 푼다. 스냅샷 적용이 컴파일한 표로 만든다.
+// Resolver는 로그 유형 ID를 그 판의 파서·고르기 표로 푼다. 스냅샷 적용이 컴파일한 표로 만든다.
 type Resolver interface {
 	// LogType은 로그 유형 ID의 파서다. 모르면 ok=false.
 	LogType(id string) (p *catalog.Parser, ok bool)
-	// DefaultLogType은 장비 유형의 기본 로그 유형이다. 없으면 id가 비고 p가 nil이다.
+	// DefaultLogType은 장비 유형의 기본 로그 유형이다(옛 규칙). 없으면 id가 비고 p가 nil이다.
 	DefaultLogType(deviceType uint32) (id string, p *catalog.Parser)
+	// Selector는 유효 목록의 고르기 표다. 같은 목록이면 같은 표를 돌려준다(§4.13 "함께 쓰기"). 빈 목록이면 (nil, nil).
+	// 모르는 ID·겹침(§4.12 R5)·상한이면 오류다.
+	Selector(ids []string) (*catalog.Selector, error)
 }
 
 // Device는 표의 장비 하나다. 읽기 전용이다.
@@ -77,10 +85,10 @@ type Device struct {
 	SiteID     uint32
 	DeviceType uint32
 	Name       string
-	// LogTypeID는 고른 로그 유형 ID다(장비 → 장비 유형 기본). 비면 로그 유형이 없다 — 봉투와 원문만 저장한다.
-	LogTypeID string
-	// Parser는 그 로그 유형의 파서다. nil이면 로그 유형이 없다(위와 같다).
-	Parser *catalog.Parser
+	// LogTypeIDs는 장비의 유효 목록이다(옛 스냅샷이면 옛 규칙으로 푼 것 — 장비 → 장비 유형 기본, 0~1개). 비면 로그 유형이 없다.
+	LogTypeIDs []string
+	// Selector는 그 목록의 고르기 표다. nil이면 로그 유형이 없다 — 봉투와 원문만 저장한다. 같은 목록의 장비는 같은 표를 가리킨다.
+	Selector *catalog.Selector
 	// TZ는 장비 시간대다. nil이면 UTC.
 	TZ      *time.Location
 	Enabled bool
@@ -253,15 +261,7 @@ func buildDevice(s *Spec, res Resolver, tzCache map[string]*time.Location, add f
 	default:
 		fail("모르는 ident_mode %q", clip(s.IdentMode))
 	}
-	if s.LogTypeID != "" {
-		p, ok := res.LogType(s.LogTypeID)
-		if !ok {
-			fail("로그 유형 %q가 이 판에 없다", clip(s.LogTypeID))
-		}
-		d.LogTypeID, d.Parser = s.LogTypeID, p
-	} else {
-		d.LogTypeID, d.Parser = res.DefaultLogType(s.DeviceTypeCode)
-	}
+	resolveList(s, d, res, fail)
 	if s.Timezone != "" {
 		loc, err := LoadTZ(s.Timezone, tzCache)
 		if err != nil {
@@ -270,6 +270,54 @@ func buildDevice(s *Spec, res Resolver, tzCache map[string]*time.Location, add f
 		d.TZ = loc
 	}
 	return d, !bad
+}
+
+// resolveList는 장비의 유효 목록을 정하고 고르기 표를 붙인다.
+//
+// 새 스냅샷(ListGiven)은 server가 푼 목록 그대로다. 옛 스냅샷은 옛 규칙(§4.3 표, 이관 기간 §4.16): 장비에 직접 정한 로그 유형,
+// 없으면 장비 유형 기본 — 둘 다 목록 하나짜리로 바꿔 같은 고르기 표 경로를 지난다. 그래서 옛 스냅샷도 결과가 예전과 같다
+// (정의 하나는 형식 칸 하나, 형식 묶음은 멤버마다 칸 — 예전 ShapeGroup.Select와 같은 순서).
+func resolveList(s *Spec, d *Device, res Resolver, fail func(string, ...any)) {
+	var ids []string
+	switch {
+	case s.ListGiven:
+		ids = s.LogTypeIDs
+	case s.LogTypeID != "":
+		ids = []string{s.LogTypeID}
+	default:
+		if id, _ := res.DefaultLogType(s.DeviceTypeCode); id != "" {
+			ids = []string{id}
+		}
+	}
+	ok := true
+	for _, id := range ids {
+		if _, known := res.LogType(id); !known {
+			fail("로그 유형 %q가 이 판에 없다", clip(id))
+			ok = false
+		}
+	}
+	if !ok {
+		return
+	}
+	sel, err := res.Selector(ids)
+	if err != nil {
+		fail("유효 로그 유형 목록 %v: %v", clipList(ids), err)
+		return
+	}
+	d.LogTypeIDs, d.Selector = ids, sel
+}
+
+// clipList는 오류 문구에 넣는 목록을 자른다.
+func clipList(ids []string) []string {
+	out := make([]string, 0, min(len(ids), 8))
+	for i, id := range ids {
+		if i == 8 {
+			out = append(out, "…")
+			break
+		}
+		out = append(out, clip(id))
+	}
+	return out
 }
 
 // LoadTZ는 IANA 시간대 이름을 읽는다. 이름은 device-registry.yaml DeviceSpec.timezone 패턴만 받는다 — 경로 조작

@@ -3,6 +3,7 @@
 package mapcompile
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -51,7 +52,14 @@ func Merge(base catalog.Tables, revision uint32, compiled []*Compiled) (catalog.
 	fieldOwners := map[schemagen.FieldID]string{}
 	for _, c := range compiled {
 		for _, p := range c.Parsers {
-			mergeParser(&t, p, c.Name, &ps)
+			_, borrowed := c.FormatOf[p.ID]
+			mergeParser(&t, p, c.Name, borrowed, &ps)
+		}
+		for id, owner := range c.FormatOf {
+			if t.FormatOf == nil {
+				t.FormatOf = map[string]string{}
+			}
+			t.FormatOf[id] = owner
 		}
 		for _, m := range c.Modules {
 			if owner, dup := moduleIDs[m.ID]; dup {
@@ -96,14 +104,16 @@ func Merge(base catalog.Tables, revision uint32, compiled []*Compiled) (catalog.
 	return t, nil
 }
 
-func mergeParser(t *catalog.Tables, p schemagen.Parser, name string, ps *problems) {
+// mergeParser는 파서 하나를 표에 더한다. borrowed(format_of 정의)면 선택 키 겹침을 보지 않는다 — 장비 유형·포맷 버전으로
+// 고르는 정의가 아니라 장비 목록이 붙이는 정의이고, 주인과 같은 포맷 버전을 그대로 갖는 것이 정상이다(S33 §4.12).
+func mergeParser(t *catalog.Tables, p schemagen.Parser, name string, borrowed bool, ps *problems) {
 	for i := range t.Parsers {
 		q := &t.Parsers[i]
 		if q.ID == p.ID {
 			ps.add(name, "파서 id %s가 이미 있다", quote(p.ID))
 			return
 		}
-		if q.FormatVersion != p.FormatVersion {
+		if borrowed || q.FormatVersion != p.FormatVersion {
 			continue
 		}
 		if p.ShapeGroup != "" && q.ShapeGroup == p.ShapeGroup {
@@ -207,7 +217,7 @@ func Build(ref *Reference, base catalog.Tables, revision uint32, bundles []*Bund
 	}
 	compiled := make([]*Compiled, 0, len(bundles))
 	var all problems
-	for _, b := range bundles {
+	compileOne := func(b *Bundle) (*Compiled, error) {
 		c, err := ref.CompileBundle(b)
 		if err != nil {
 			var ce *Error
@@ -215,11 +225,43 @@ func Build(ref *Reference, base catalog.Tables, revision uint32, bundles []*Bund
 				for _, p := range ce.Problems {
 					all.add(p.Where, "%s", p.Reason)
 				}
-				continue
+				return nil, nil
 			}
 			return nil, err
 		}
 		compiled = append(compiled, c)
+		return c, nil
+	}
+	// format_of(S33)는 주인의 형식을 옮겨 적으므로 주인을 먼저 컴파일한다: 1단계는 자기 형식을 가진 묶음, 2단계는 format_of 묶음.
+	// 주인이 format_of면(사슬) 주인을 찾지 못한 것으로 본다 — 형식의 원본은 하나다.
+	formatOf := make([]string, len(bundles))
+	owners := map[string]*schemagen.Parser{} // 로그 유형 ID → 컴파일한 주인 정의
+	for i, b := range bundles {
+		formatOf[i] = peekFormatOf(b.Parser)
+		if formatOf[i] != "" {
+			continue
+		}
+		c, err := compileOne(b)
+		if err != nil {
+			return nil, err
+		}
+		if c != nil && b.LogTypeID != "" && len(c.Parsers) == 1 {
+			owners[b.LogTypeID] = &c.Parsers[0]
+		}
+	}
+	for i, b := range bundles {
+		if formatOf[i] == "" {
+			continue
+		}
+		owner := owners[formatOf[i]]
+		if owner == nil {
+			owner = baseParser(base, formatOf[i])
+		}
+		nb := *b
+		nb.owner = owner
+		if _, err := compileOne(&nb); err != nil {
+			return nil, err
+		}
 	}
 	if err := all.err(); err != nil {
 		return nil, err
@@ -234,4 +276,32 @@ func Build(ref *Reference, base catalog.Tables, revision uint32, bundles []*Bund
 		return nil, &Error{Problems: []Problem{{Where: "표 조립", Reason: err.Error()}}}
 	}
 	return cat, nil
+}
+
+// peekFormatOf는 파서 정의의 format_of 값만 미리 읽는다. 읽을 수 없거나 크면 빈 값 — 그 묶음은 CompileBundle이 이유와 함께 거절한다.
+func peekFormatOf(raw []byte) string {
+	if len(raw) == 0 || len(raw) > MaxDocumentBytes {
+		return ""
+	}
+	var head struct {
+		FormatOf *string `json:"format_of"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil || head.FormatOf == nil {
+		return ""
+	}
+	if *head.FormatOf == "" {
+		// 빈 주인은 "주인이 이 판에 없다"로 거절되게 표시만 남긴다.
+		return "\x00"
+	}
+	return *head.FormatOf
+}
+
+// baseParser는 콘텐츠 팩 파서를 id로 찾는다(기본 제공 주인은 파서 id다). 없으면 nil.
+func baseParser(base catalog.Tables, id string) *schemagen.Parser {
+	for i := range base.Parsers {
+		if base.Parsers[i].ID == id {
+			return &base.Parsers[i]
+		}
+	}
+	return nil
 }

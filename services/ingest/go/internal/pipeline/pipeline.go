@@ -308,7 +308,7 @@ func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, ac
 		if dev == nil {
 			src = parse.Source{Flags: parse.FlagDeviceUnknown}
 		} else {
-			src = parse.Source{Parser: dev.Parser, TenantID: dev.TenantID, SiteID: dev.SiteID, DeviceID: dev.ID,
+			src = parse.Source{Selector: dev.Selector, TenantID: dev.TenantID, SiteID: dev.SiteID, DeviceID: dev.ID,
 				DeviceType: dev.DeviceType, TZ: dev.TZ}
 		}
 		src.RecvTimeUS = ln.recvTimeUS
@@ -338,11 +338,14 @@ func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, ac
 			continue
 		}
 		if candidate {
+			// 후보 키 = (테넌트, 장비, 형식 칸 주인의 로그 유형 ID, 종류 칸 값)(§4.12 R2). 기본 제공 묶음 하나뿐인 장비는 주인이 예전에
+			// 고른 파서와 같아 후보 ID가 바뀌지 않는다. 로그 유형이 없는 장비는 둘 다 빈 값이다.
 			var tok []byte
-			if dev.Parser != nil {
-				tok = parser.UnknownModuleToken()
+			lt := ""
+			if oc.Format != nil {
+				lt, tok = oc.Format.OwnerLogTypeID, parser.UnknownModuleToken()
 			}
-			key := unmatched.MakeKey(dev.TenantID, dev.ID, dev.LogTypeID, tok)
+			key := unmatched.MakeKey(dev.TenantID, dev.ID, lt, tok)
 			id := acc.unmatched.Observe(&key, listener, ln.recvTimeUS, ln.addr, raw)
 			if !qWanted {
 				qWanted = true
@@ -353,7 +356,7 @@ func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, ac
 			if qb == nil || !qb.Add(id, ln.recvTimeUS, dev.ID, listener, ln.addr, raw) {
 				qDropped++
 			}
-			if dev.Parser != nil {
+			if dev.Selector != nil {
 				b.out = b.out[:start] // Journal 대신 격리
 				continue
 			}

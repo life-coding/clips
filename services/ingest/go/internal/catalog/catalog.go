@@ -85,9 +85,14 @@ type Parser struct {
 	ModuleKey []byte
 	// ConstModule은 ModuleSourceConst일 때 그 하나뿐인 모듈이다.
 	ConstModule *Module
-	// Shape는 이 정의가 든 형식 묶음이다(S16). 묶음에 들지 않으면 nil. 장비의 로그 유형이 이 정의를 가리키면 줄마다
-	// Shape.Select로 묶음 안의 정의를 고른다(ingest-config.md §4.3.1).
-	Shape   *ShapeGroup
+	// Shape는 이 정의가 든 형식 묶음이다(S16). 묶음에 들지 않으면 nil. 장비의 유효 목록이 이 정의를 가리키면 묶음 멤버
+	// 모두가 형식 칸이 된다(NewSelector, ingest-config.md §4.12).
+	Shape *ShapeGroup
+	// FormatOwner는 format_of로 형식을 빌려 온 주인 정의다(S33, §4.12 "같은 형식의 유형"). 자기 형식을 가지면 nil.
+	// 이 정의의 framing·body·limits·module_id_source는 주인 것을 그대로 옮겨 둔 값이다(mapcompile).
+	FormatOwner *Parser
+	// when은 줄 모양 조건이다(select.shape.when을 미리 []byte로). 없으면 조건 없는 형식이다.
+	when    []shapeCheck
 	byToken map[string]*Module
 }
 
@@ -198,6 +203,8 @@ type Tables struct {
 	StringDicts map[string]schemagen.StringDict
 	// Expands는 펼치기가 있는 모듈의 표다(schemagen.ModuleExpands 모양). 없는 모듈은 줄 하나가 레코드 하나다.
 	Expands map[schemagen.ModuleID]schemagen.Expand
+	// FormatOf는 format_of 정의 → 주인 정의의 파서 id다(S33, 사용자 묶음만). 콘텐츠 팩에는 없다.
+	FormatOf map[string]string
 }
 
 // Generated는 스키마 생성물의 표다.
@@ -242,6 +249,9 @@ func BuildFrom(t Tables) (*Catalog, error) {
 	}
 	c.parsersByID = parsersByID
 	if err := linkShapes(c.Parsers); err != nil {
+		return nil, err
+	}
+	if err := linkFormatOf(parsersByID, t.FormatOf); err != nil {
 		return nil, err
 	}
 
@@ -298,6 +308,9 @@ func buildParser(g schemagen.Parser, index int, deviceTypes map[string]uint32) (
 	}
 	if err := checkShapeOne(&p.Parser); err != nil {
 		return nil, fmt.Errorf("파서 %s: %w", p.ID, err)
+	}
+	for _, c := range p.ShapeWhen {
+		p.when = append(p.when, shapeCheck{bytes: []byte(c.Bytes), within: c.Within})
 	}
 	switch p.ModuleSource {
 	case schemagen.ModuleSourceHeader:
