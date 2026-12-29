@@ -4,6 +4,7 @@
  *
  * 짧게 그린다(사용자 피드백 2026-12-29: 줄마다 한 가지씩 늘어놓으니 복잡해 보였다):
  * - **한 줄 도구**: 정렬 ▲▼ · 옮기기 ←→ · 왼쪽 고정 · 묶기를 아이콘 단추로 한 줄에. 켜진 것은 눌린 모양이고, 다시 누르면 풀린다.
+ *   무엇을 눌러도 메뉴는 열린 채다 — 결과를 보면서 이어서 고친다.
  * - **거르기**: 값이 많아도 목록이 길어지지 않는다 — 많이 나온 값부터 몇 개만 보이고, 찾는 칸에 글자를 넣어 좁힌다.
  *   넣은 글자가 들어 있는 행 전부로 거를 수도 있다.
  * - **열 보이기**: 전체 열 목록. 지금 메뉴를 연 열은 색으로 표시한다 — "이 열 숨기기"를 따로 두지 않는다(같은 일이 두 군데 있었다).
@@ -53,7 +54,10 @@ export function ColumnMenu({ column, control, values, sort, onSortChange, anchor
 
   useEffect(() => {
     const onDown = (event: MouseEvent): void => {
-      if (event.target instanceof Node && panel.current?.contains(event.target) !== true) onClose();
+      if (!(event.target instanceof Element) || panel.current?.contains(event.target) === true) return;
+      // 머리의 ⋮는 스스로 여닫는다. 여기서 먼저 닫으면 그 누름이 다시 열어 버린다.
+      if (event.target.closest('.ds-table__menubutton') !== null) return;
+      onClose();
     };
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
@@ -80,10 +84,11 @@ export function ColumnMenu({ column, control, values, sort, onSortChange, anchor
   const grouped = control.groupBy === key;
   const shownCount = control.all.filter((entry) => !control.hidden.has(entry.key)).length;
   const at = control.all.findIndex((entry) => entry.key === key);
+  // 메뉴는 무엇을 눌러도 열린 채로 둔다(사용자 결정 2026-12-29: 어떤 것은 닫히고 어떤 것은 남아 헷갈렸다).
+  // 닫는 길은 셋뿐이다: 바깥을 누른다, Esc, 머리의 ⋮를 다시 누른다.
   const setSort = (dir: 'asc' | 'desc'): void => {
     // 켜진 방향을 다시 누르면 정렬을 푼다.
     onSortChange?.(active === dir ? null : { key, dir });
-    onClose();
   };
 
   return (
@@ -113,10 +118,7 @@ export function ColumnMenu({ column, control, values, sort, onSortChange, anchor
           aria-label="왼쪽에 고정"
           title={pinned ? '고정 풀기' : '왼쪽에 고정 — 가로로 스크롤해도 남는다'}
           aria-pressed={pinned}
-          onClick={() => {
-            control.togglePinned(key);
-            onClose();
-          }}
+          onClick={() => control.togglePinned(key)}
         >
           고정
         </button>
@@ -127,10 +129,7 @@ export function ColumnMenu({ column, control, values, sort, onSortChange, anchor
             aria-label="이 열로 묶기"
             title={grouped ? '묶기 풀기' : '이 열의 값으로 행을 묶는다'}
             aria-pressed={grouped}
-            onClick={() => {
-              control.setGroupBy(grouped ? null : key);
-              onClose();
-            }}
+            onClick={() => control.setGroupBy(grouped ? null : key)}
           >
             묶기
           </button>
@@ -146,10 +145,7 @@ export function ColumnMenu({ column, control, values, sort, onSortChange, anchor
             type="button"
             className="ds-colmenu__link"
             title="순서·숨김·너비·고정·묶기·거르기·정렬을 처음으로"
-            onClick={() => {
-              control.reset();
-              onClose();
-            }}
+            onClick={control.reset}
           >
             기본값
           </button>

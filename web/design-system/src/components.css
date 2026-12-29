@@ -1500,40 +1500,68 @@ span.ds-pill__label {
   text-align: center;
 }
 
-/* 묶음 머리 줄. */
+/* --- 묶기 ---
+   묶음 머리와 그 묶음의 행이 한눈에 갈려야 한다(사용자 피드백 2026-12-29: 둘이 구분이 안 됐다):
+   · 머리 줄은 메인 색을 옅게 깐 띠 + 굵은 글자 + 위아래 선
+   · 행은 한 칸 들여 쓴다(머리의 ▾ 아래로 들어간다)
+   · 묶은 표에서는 줄무늬를 끈다 — 줄무늬 바탕이 머리 띠와 섞여 보인다
+   · 묶은 열의 값은 머리가 이미 말하므로 행에서는 흐리게 */
+.ds-table--grouped tbody tr:nth-child(even) {
+  background: transparent;
+}
+
+.ds-table--grouped tbody tr:nth-child(even):hover {
+  background: var(--grid-hover);
+}
+
 .ds-table tbody tr.ds-table__group,
 .ds-table tbody tr.ds-table__group:hover {
-  background: var(--grid-head-bg);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
 }
 
 .ds-table__group td {
-  padding-top: 4px;
-  padding-bottom: 4px;
+  padding-top: 5px;
+  padding-bottom: 5px;
   max-width: none;
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.ds-table__group:first-child td {
+  border-top: 0;
+}
+
+.ds-table--grouped tbody tr[data-row-key] > td:first-child {
+  padding-left: calc(var(--table-cell-padding-x) + 20px);
+}
+
+.ds-table td.ds-table__groupedcell {
+  color: var(--text-muted);
 }
 
 .ds-table__grouptoggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   padding: 0;
   border: 0;
   background: none;
   color: var(--text-primary);
   font: inherit;
   font-size: var(--font-size-sm);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
 
 .ds-table__groupcount {
-  margin-left: var(--space-1);
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: var(--radius-pill);
-  background: var(--surface-hover);
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
-  font-weight: 500;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 열 메뉴(화면 기준 자리). 짧게: 한 줄 도구 + 거르기 + 열 보이기. 안쪽에 따로 스크롤을 두지 않는다(스크롤이 두 겹이면 어지럽다). */

@@ -317,7 +317,8 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
     if (width === undefined && left === undefined) return undefined;
     return { ...(width === undefined ? {} : { width, minWidth: width, maxWidth: width }), ...(left === undefined ? {} : { left }) };
   };
-  const pinClass = (key: string): string => (pinnedKeys.includes(key) ? ' ds-table__pinned' : '');
+  // 묶은 열의 값은 묶음 머리가 이미 말한다 — 행에서는 흐리게 둔다.
+  const pinClass = (key: string): string => `${pinnedKeys.includes(key) ? ' ds-table__pinned' : ''}${key === groupKey ? ' ds-table__groupedcell' : ''}`;
   const startResize = (event: PointerEvent<HTMLSpanElement>, key: string): void => {
     if (control === undefined) return;
     event.preventDefault();
@@ -407,7 +408,7 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
           </span>
         </div>
       )}
-      <table className="ds-table" aria-label={label}>
+      <table className={groupKey === null ? 'ds-table' : 'ds-table ds-table--grouped'} aria-label={label}>
         <thead>
           <tr>
             {selection !== undefined && (

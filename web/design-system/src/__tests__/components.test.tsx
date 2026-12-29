@@ -148,6 +148,16 @@ describe('DataTable — 열 너비·고정 (2026-12-29)', () => {
     const heads = screen.getAllByRole('columnheader');
     expect(heads[0]?.textContent).toContain('건수');
     expect(heads[0]?.className).toContain('ds-table__pinned');
+    // 무엇을 눌러도 메뉴는 열린 채다(고정·정렬·기본값). 켜진 것은 눌린 모양이 된다.
+    expect(menu.getByRole('button', { name: '왼쪽에 고정' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(menu.getByRole('button', { name: '내림차순 정렬' }));
+    expect(menu.getByRole('button', { name: '내림차순 정렬' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(menu.getByRole('button', { name: '기본값' }));
+    expect(screen.queryByRole('dialog', { name: '건수 열 메뉴' })).not.toBeNull();
+    // 닫는 길: 머리의 ⋮를 다시 누른다(바깥 누름·Esc도 닫는다).
+    fireEvent.mouseDown(screen.getByRole('button', { name: '건수 열 메뉴' }));
+    fireEvent.click(screen.getByRole('button', { name: '건수 열 메뉴' }));
+    expect(screen.queryByRole('dialog', { name: '건수 열 메뉴' })).toBeNull();
   });
 });
 
