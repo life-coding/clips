@@ -4,7 +4,8 @@ package dev.clipsplatform.data.ingestconfig;
 //
 // 왜 server가 저장할 때 보나: 어느 유형이 이기는지 사람이 예측할 수 있어야 하고, 화면이 막힌 이유를 그 자리에서 보여야 한다(IC-D30).
 // ingest(D9)는 스냅샷 검증에서 같은 규칙을 다시 본다(IC-N9) — 두 곳의 규칙이 같아야 server가 받은 저장이 ingest에서 거절되지 않는다.
-// 시험 표(SelectionRulesTest)는 D9의 TestSelectorRejects와 같은 사례로 맞춘다.
+// 시험 표(SelectionRulesTest)는 D9의 TestSelectorRejects(services/ingest/go/internal/mapcompile/selector_test.go)와 같은 사례로
+// 맞춘다. 규칙 이름도 같다: R5 a~f, 그리고 종류 칸 없는 주인에 종류를 더하는 R4.
 //
 // 형식 칸(§4.12 표): 기본 제공 정의 각각(형식 묶음이면 멤버 각각)과 format_of가 없는 사용자 유형이 칸을 하나씩 가진다. format_of가 있는
 // 사용자 유형은 주인의 칸에 종류 값(또는 받는 쪽)으로 들어간다.
@@ -184,8 +185,10 @@ final class SelectionRules {
             return;
         }
         if (!entry.kindField) {
-            issues.add(overlap('c', "형식 칸 " + clean(entry.ownerList) + "에는 종류 칸이 없어(줄이 모두 한 종류) 유형 "
-                    + clean(id) + "의 종류 칸 값 " + clean(value.get()) + "로 나눌 수 없다"));
+            // ingest(D9 catalog.RuleNoKindColumn)와 같은 이름 R4로 알린다 — 겹침이 아니라 "나눌 칸이 없다"다(§4.12 R4).
+            issues.add(new SelectionIssue(SelectionIssue.Kind.OVERLAP, '4', "R4 형식 칸 " + clean(entry.ownerList)
+                    + "에는 종류 칸이 없어(줄이 모두 한 종류) 유형 "
+                    + clean(id) + "의 종류 칸 값 " + clean(value.get()) + "로 나눌 수 없다 — 주인의 새 판에서 종류 칸을 정한다"));
             return;
         }
         String holder = entry.kinds.putIfAbsent(value.get(), id);

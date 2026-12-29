@@ -135,7 +135,7 @@ public final class BundleConverter {
                 .build();
         return JsonObject.builder()
                 .put("parser", parser(parserId, version, logId, mapping))
-                .put("log_schema", logSchema(moduleKey, logId, columns))
+                .put("log_schema", logSchema(moduleKey, logId, columns, moduleColumn(mapping)))
                 .put("mappings", new JsonArray(List.of(mappingDoc)))
                 .put("dictionaries", new JsonArray(dictionaries))
                 .put("field_ids", fieldIds(moduleKey, ids, columns))
@@ -284,12 +284,35 @@ public final class BundleConverter {
                 .build();
     }
 
-    /** 원천 칸(log-schema.json 모양). 값 변환은 매핑이 대상 타입으로 하므로 칸은 모두 글자다. */
-    private static JsonObject logSchema(String moduleKey, String logTypeId, List<String> columns) {
+    /**
+     * 종류 칸이 칸 번호(column:N)면 그 번호. 형식을 빌리면 기본 제공 주인의 번호, 자기 형식이면 {@code kind_field}. 아니면 -1.
+     * 사용자 주인의 번호는 여기서 모른다 — 그 주인의 묶음이 표시를 가진다.
+     */
+    private static int moduleColumn(MappingDocument mapping) {
+        Optional<MappingDocument.Selection> selection = mapping.selection();
+        Optional<String> owner = selection.flatMap(MappingDocument.Selection::formatOf);
+        if (owner.isPresent()) {
+            return dev.clipsplatform.data.schema.Parsers.PARSERS.stream().filter(p -> p.id().equals(owner.get()))
+                    .filter(p -> p.moduleSource() == dev.clipsplatform.data.schema.Parsers.ModuleSource.COLUMN)
+                    .mapToInt(dev.clipsplatform.data.schema.Parsers.Parser::moduleColumn).findFirst().orElse(-1);
+        }
+        return selection.flatMap(MappingDocument.Selection::kindField).filter(f -> f.startsWith("column:"))
+                .map(f -> Integer.parseInt(f.substring("column:".length()))).orElse(-1);
+    }
+
+    /**
+     * 원천 칸(log-schema.json 모양). 값 변환은 매핑이 대상 타입으로 하므로 칸은 모두 글자다. 종류 칸 자리에는 원천과 같은 표시
+     * {@code searchIndex: module}을 단다 — ingest가 module_id_source column:N 칸이 로그 종류 칸인지 이것으로 본다(D9 mapcompile).
+     */
+    private static JsonObject logSchema(String moduleKey, String logTypeId, List<String> columns, int moduleColumn) {
         List<Json> fields = new ArrayList<>();
-        for (String column : columns) {
-            fields.add(JsonObject.builder().put("section", "body").put("fieldName", column).put("type", "string")
-                    .build());
+        for (int i = 0; i < columns.size(); i++) {
+            JsonObject.Builder field = JsonObject.builder().put("section", "body").put("fieldName", columns.get(i))
+                    .put("type", "string");
+            if (i == moduleColumn) {
+                field.put("searchIndex", "module");
+            }
+            fields.add(field.build());
         }
         return JsonObject.builder().put(moduleKey, JsonObject.builder().put("logId", logTypeId)
                 .put("fields", new JsonArray(fields)).build()).build();

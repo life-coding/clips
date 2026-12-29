@@ -61,9 +61,18 @@ class MappingSelectionTest {
         MappingValidator validator = new MappingValidator(MappingContent.load());
         List<MappingValidator.Issue> issues = validator.validate(MappingFixtures.read(withSelection("{\"kind_value\":\"x\"}")));
         assertTrue(issues.stream().anyMatch(i -> i.error() && i.pointer().equals("/selection/kind_value")), issues.toString());
-        List<MappingValidator.Issue> ok = validator.validate(MappingFixtures.read(withSelection(
-                "{\"format_of\":\"xtg-syslog-csv-v1\",\"kind_value\":\"9999\"}")));
-        assertTrue(ok.stream().noneMatch(i -> i.pointer().startsWith("/selection")), ok.toString());
+        String csv7 = MappingFixtures.csv().replace("\"from\":[\"col_4\"]", "\"from\":[\"col_7\"]");
+        String borrow = "{\"format_of\":\"xtg-syslog-csv-v1\",\"kind_value\":\"9999\"}";
+        List<MappingValidator.Issue> ok = validator.validate(MappingFixtures.read(csv7.replaceFirst("\"source\":",
+                "\"selection\":" + borrow + ", \"source\":")));
+        assertTrue(ok.stream().noneMatch(i -> i.error() && (i.pointer().startsWith("/selection") || i.pointer().equals("/format"))),
+                ok.toString());
+        // 기본 제공 CSV 형식을 빌리면 칸 위치가 뜻이다: kv로 적거나 칸이 주인 규칙(6개)보다 적으면 적용 전에 막는다.
+        assertTrue(validator.validate(MappingFixtures.read(withSelection(borrow))).stream()
+                .anyMatch(i -> i.error() && i.pointer().equals("/format")));
+        assertTrue(validator.validate(MappingFixtures.read(MappingFixtures.csv().replaceFirst("\"source\":",
+                "\"selection\":" + borrow + ", \"source\":"))).stream()
+                .anyMatch(i -> i.error() && i.pointer().equals("/selection/format_of")));
     }
 
     @Test

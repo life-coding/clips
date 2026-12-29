@@ -209,6 +209,11 @@ class BundleConverterTest {
         });
     }
 
+    /** 칸 7개 csv(col_1…col_7) — 기본 제공 xtg 형식(min_fields 6, 종류 칸 5)을 빌릴 수 있는 모양. */
+    static String csv7() {
+        return MappingFixtures.csv().replace("\"from\":[\"col_4\"]", "\"from\":[\"col_7\"]");
+    }
+
     private static String withSelection(String json, String selection) {
         return json.replaceFirst("\"source\":", "\"selection\":" + selection + ", \"source\":");
     }
@@ -216,7 +221,7 @@ class BundleConverterTest {
     /** S33 §4.12 R3: 기본 제공 형식에 종류 하나 더하기 — 형식 칸을 적지 않고 주인을 가리키고, 모듈 logId가 종류 칸 값이다. */
     @Test
     void formatOfPointsToTheOwnerAndKindValueIsTheLogId() throws Exception {
-        JsonObject bundle = convert("format-of", withSelection(MappingFixtures.kv(),
+        JsonObject bundle = convert("format-of", withSelection(csv7(),
                 "{\"format_of\":\"xtg-syslog-csv-v1\",\"kind_value\":\"9999\"}"));
         JsonObject parser = object(bundle, "parser");
         assertEquals("\"xtg-syslog-csv-v1\"", parser.find("format_of").orElseThrow().toJson());
@@ -225,12 +230,16 @@ class BundleConverterTest {
         }
         assertEquals("\"9999\"", object(bundle, "log_schema", "user_" + MODULE_ID).find("logId").orElseThrow().toJson());
         assertEquals("\"9999\"", object(bundle, "module_ids", "modules", "0").find("source_log_id").orElseThrow().toJson());
+        // xtg 종류 칸(column:5) 자리 = 여섯째 원천 칸에 원천과 같은 표시를 단다(D9 mapcompile이 본다).
+        JsonArray fields = (JsonArray) object(bundle, "log_schema", "user_" + MODULE_ID).find("fields").orElseThrow();
+        assertEquals("\"module\"", ((JsonObject) fields.get(5)).find("searchIndex").orElseThrow().toJson());
+        assertEquals(1, fields.items().stream().filter(f -> ((JsonObject) f).find("searchIndex").isPresent()).count());
     }
 
     /** format_of 받는 쪽: body에 module_id_source const 하나만(D9 규칙). */
     @Test
     void formatOfReceiverWritesOnlyConstSource() throws Exception {
-        JsonObject parser = object(convert("format-of-receiver", withSelection(MappingFixtures.kv(),
+        JsonObject parser = object(convert("format-of-receiver", withSelection(csv7(),
                 "{\"format_of\":\"xtg-syslog-csv-v1\"}")), "parser");
         assertEquals("{\"module_id_source\":\"const:example-format-of-receiver\"}", object(parser, "body").toJson());
         assertFalse(parser.find("framing").isPresent());

@@ -2,7 +2,8 @@ package dev.clipsplatform.data.ingestconfig;
 
 // 겹침 검사 표 (docs/spec/ingest-config.md v3 §4.12 R5 (a)~(f), IC-R31·IC-D35).
 //
-// 사례는 D9 완료 기준(혼재 목록 TestSelectorMixedList, 새 장비 종류 셋, ATP 묶음 하나, TestSelectorRejects (a)~(f))과 같게 잡았다 —
+// 사례는 D9 완료 기준(혼재 목록 TestSelectorMixedList, 새 장비 종류 셋, ATP 묶음 하나)과 D9 TestSelectorRejects(mapcompile/selector_test.go:
+// (a) 둘·(b)·(c) 둘·(d)·(e)·(f) 목록 33·형식 칸 9·R4·사슬)를 모두 담았다 —
 // server가 받은 저장을 ingest가 스냅샷 검증에서 거절하지 않게, 두 쪽 표를 하나를 바꾸면 다른 하나도 바꾼다.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,8 +65,8 @@ class SelectionRulesTest {
                                 "A2", key("xtg-syslog-csv-v1", List.of(), null, "9999")), "c"),
                 Arguments.of("(c) 기본 제공 종류와 같은 값(IC-D35 — 덮어쓰지 않는다)", List.of("xtg-syslog-csv-v1", "A"),
                         Map.of("A", key("xtg-syslog-csv-v1", List.of(), null, "2101")), "c"),
-                Arguments.of("(c) 종류 칸이 없는(const) 주인에 종류 값", List.of("mds-csv-v3", "A"),
-                        Map.of("A", key("mds-csv-v3", List.of(), null, "7777")), "c"),
+                Arguments.of("R4 종류 칸이 없는(const) 주인에 종류 값 — D9 RuleNoKindColumn", List.of("mds-csv-v3", "A"),
+                        Map.of("A", key("mds-csv-v3", List.of(), null, "7777")), "4"),
                 Arguments.of("(d) 한 형식 칸에 받는 쪽 둘", List.of("xtg-syslog-csv-v1", "R1", "R2"),
                         Map.of("R1", key("xtg-syslog-csv-v1", List.of(), null, null),
                                 "R2", key("xtg-syslog-csv-v1", List.of(), null, null)), "d"),
@@ -73,6 +74,9 @@ class SelectionRulesTest {
                         Map.of("R1", key("mds-csv-v3", List.of(), null, null)), "d"),
                 Arguments.of("(e) format_of 주인이 목록에 없다", List.of("A"),
                         Map.of("A", key("xtg-syslog-csv-v1", List.of(), null, "9999")), "e"),
+                Arguments.of("(e) 다른 형식 칸은 있고 그 주인만 없다 — D9 [leef-a, k9999]", List.of("B", "A"),
+                        Map.of("B", key(null, List.of(LEEF), null, null), "A", key("xtg-syslog-csv-v1", List.of(), null, "9999")),
+                        "e"),
                 Arguments.of("(e) format_of가 주인이 아닌 유형을 가리킨다", List.of("P", "Q", "S"),
                         Map.of("P", key(null, List.of(), "column:3", "login"), "Q", key("P", List.of(), null, "logout"),
                                 "S", key("Q", List.of(), null, "x")), "e"),
