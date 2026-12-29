@@ -1454,6 +1454,14 @@ components:
           oneOf:
             - $ref: 'common.yaml#/components/schemas/Timestamp'
             - type: 'null'
+        parse_failed_total:
+          description: |
+            (S33) 이 장비의 줄 중 파싱 실패(`FLAG_PARSE_FAILED`) 누적 수 — 장비 패널 "로그 확인"의 "읽지 못한 줄"(ingest-config.md IC-R28).
+            **선택 항목** — S33 전의 ingest는 내놓지 않는다. 읽는 쪽은 없으면 "모름"으로 본다(0이 아니다).
+          $ref: '#/components/schemas/Count'
+        parse_partial_total:
+          description: (S33) 이 장비의 줄 중 일부만 매핑한(`FLAG_PARSE_PARTIAL`) 누적 수. **선택 항목**.
+          $ref: '#/components/schemas/Count'
 
     UnregisteredTable:
       title: 미등록 출발지 표 (S5)
@@ -1562,7 +1570,9 @@ components:
           format: int64
           minimum: 1
         log_type_id:
-          description: 그 줄을 거절한 로그 유형(장비 → 장비 유형 기본 순으로 고른 것).
+          description: |
+            그 줄을 거절한 로그 유형(장비 → 장비 유형 기본 순으로 고른 것). (S33) 장비가 로그 유형 목록을 가지면 그 줄이 들어간 **형식 칸의 주인**
+            로그 유형이다(ingest-config.md §4.12 R2) — 기본 제공 묶음 하나뿐인 장비는 지금과 같은 값이라 후보 ID가 바뀌지 않는다.
           type: string
           maxLength: 64
         module_value:

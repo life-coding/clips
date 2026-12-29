@@ -427,7 +427,9 @@ export interface components {
             last_seen: components["schemas"]["Timestamp"];
             /** @description 마지막으로 받은 리스너. */
             listener_id?: string | null;
-            /** @description 그 줄을 거절한 로그 유형(장비 → 장비 유형 기본 순으로 고른 것). */
+            /** @description 그 줄을 거절한 로그 유형(장비 → 장비 유형 기본 순으로 고른 것). (S33) 장비가 로그 유형 목록을 가지면 그 줄이 들어간 **형식 칸의 주인**
+             *     로그 유형이다(ingest-config.md §4.12 R2) — 기본 제공 묶음 하나뿐인 장비는 지금과 같은 값이라 후보 ID가 바뀌지 않는다.
+             *      */
             log_type_id: string;
             /** @description 모듈을 가르는 칸(파서 정의 `select`)에서 읽은 값. 원본에서 온 값이라 **적대적 입력**이다 — 256바이트에서 자르고
              *     화면은 글자로만 보인다. 칸을 읽지 못했으면 `null`.
@@ -611,6 +613,12 @@ export interface components {
             events_total?: components["schemas"]["Count"];
             /** @description 이 장비로 식별한 마지막 줄을 받은 시각(수신 시각). 기동 뒤 받은 적 없으면 `null`. */
             last_received_at?: components["schemas"]["Timestamp"] | null;
+            /** @description (S33) 이 장비의 줄 중 파싱 실패(`FLAG_PARSE_FAILED`) 누적 수 — 장비 패널 "로그 확인"의 "읽지 못한 줄"(ingest-config.md IC-R28).
+             *     **선택 항목** — S33 전의 ingest는 내놓지 않는다. 읽는 쪽은 없으면 "모름"으로 본다(0이 아니다).
+             *      */
+            parse_failed_total?: components["schemas"]["Count"];
+            /** @description (S33) 이 장비의 줄 중 일부만 매핑한(`FLAG_PARSE_PARTIAL`) 누적 수. **선택 항목**. */
+            parse_partial_total?: components["schemas"]["Count"];
         };
         /** 장비 종류별 수신 */
         DeviceTypeCounter: {

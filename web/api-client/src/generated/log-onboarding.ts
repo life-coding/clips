@@ -212,6 +212,11 @@ export interface paths {
          *     | 거절 | 경우 |
          *     |---|---|
          *     | `409 common.conflict` | 같은 로그 유형에 `pending` 적용이 이미 있다, 또는 그 버전이 이미 활성이다 |
+         *     | `409 data.ingest.selection-conflict` | (S33) 붙일 곳(`attach`)의 유효 목록, 또는 이미 붙은 곳의 유효 목록이 이 판의 고르기 키(`selection`)로 겹친다(ingest-config.md §4.12 R5). `errors[]`에 어긋난 곳. **적용도 하지 않는다** |
+         *
+         *     **붙이기(S33, IC-R25):** `attach`를 주면 적용·붙이기·설정 리비전 +1이 **한 트랜잭션**이다 — 새 판과 붙인 목록이 같은 스냅샷으로
+         *     ingest에 간다(그래야 격리분 재처리가 새 유형으로 읽는다). 생략하면 붙이지 않는다(옛 동작, IC-Q41). 화면은 기본으로 `device_type`을 보낸다.
+         *     되돌리기(`inactive` 판)에서는 `attach`를 받지 않는다(`400`) — 붙인 곳은 그대로다.
          *     | `422 data.ingest.mapping-invalid` | 매핑에 `error` 수준 문제가 있다. `errors[]`에 위치를 담는다 |
          *
          */
@@ -455,6 +460,8 @@ export interface components {
     schemas: {
         Activation: {
             applied_at: components["schemas"]["Timestamp"] | null;
+            /** @description (S33) 이 적용에서 함께 붙인 곳. 붙이지 않았으면 생략. */
+            attach?: components["schemas"]["LogTypeAttach"];
             comment: string | null;
             /** @description `failed`의 이유. 내부 구조·스택을 담지 않는다. */
             detail: string | null;
@@ -477,6 +484,8 @@ export interface components {
             log_type_id: components["schemas"]["LogTypeId"];
         };
         ActivationRequest: {
+            /** @description (S33) 적용하면서 붙일 곳. 생략하면 붙이지 않는다. */
+            attach?: components["schemas"]["LogTypeAttach"];
             comment?: string | null;
             version: number;
         };
@@ -515,7 +524,10 @@ export interface components {
             module_value?: string | null;
             /** @description 이 후보의 격리 보관 요약(S5). 격리분을 가진 ingest에 닿지 못하면 생략한다. */
             quarantine?: components["schemas"]["QuarantineSummary"];
-            /** @description 이 줄을 거절한(맞는 모듈이 없던) 로그 유형(S5, 후보 키의 하나). 새로 만드는 로그 유형(`log_type_id`)과 다르다. */
+            /** @description 이 줄을 거절한(맞는 모듈이 없던) 로그 유형(S5, 후보 키의 하나). 새로 만드는 로그 유형(`log_type_id`)과 다르다.
+             *     (S33) 장비가 목록을 가지면 그 줄이 들어간 형식 칸의 주인이다. 작업대는 이 값과 `module_value`로 `MappingDocument.selection`을
+             *     미리 채운다(`format_of` = 이 값, `kind_value` = `module_value`, ingest-config.md §4.12 R6).
+             *      */
             rejected_by_log_type_id?: components["schemas"]["LogTypeId"] | null;
             /** @description 이 후보의 격리분 재처리 상태(S5, IC-R18). */
             reprocess?: components["schemas"]["ReprocessState"];
@@ -596,6 +608,8 @@ export interface components {
          *
          */
         DeviceId: number;
+        /** @description 장비 유형 코드(레코드 `device_type` uint32). 내장 1~999, 사용자 정의 1000 이상. 0은 미지정이라 쓰지 않는다. */
+        DeviceTypeCode: number;
         DraftSave: {
             /** @description 고치기 시작한 초안의 `revision`. 초안이 없을 때 새로 만들면 `null`. */
             base_revision: number | null;
@@ -704,7 +718,10 @@ export interface components {
         };
         IdentificationRule: {
             conditions: components["schemas"]["IdentifyCondition"][];
-            /** @description 여러 로그 유형이 맞을 때 큰 값이 이긴다. 같으면 조건이 많은 쪽, 그래도 같으면 적용 시 `409`로 막는다(결정 필요 D9). */
+            /** @description 여러 로그 유형이 맞을 때 큰 값이 이긴다. 같으면 조건이 많은 쪽, 그래도 같으면 적용 시 `409`로 막는다(결정 필요 D9).
+             *     **S33: 엔진은 `identification`을 쓰지 않는다**(server 변환기가 버린다 — ingest-config.md §5.2 #4). 줄마다 고르는 키는 `MappingDocument.selection`이고,
+             *     겹침은 우선순위 없이 저장할 때 거절한다(IC-D30 — "결정 필요 D9"를 닫는다). 이 칸은 이관 기간 뒤 정리한다(IC-D33).
+             *      */
             priority: number;
         };
         /** @description 식별 조건 하나. 모든 조건이 맞아야(AND) 이 로그 유형으로 본다. 정규식은 받지 않는다.
@@ -774,17 +791,48 @@ export interface components {
         };
         LogType: {
             active_version: number | null;
+            /** @description (S33) 이 유형이 붙은 곳. 구현(H40) 전의 server는 내지 않는다. */
+            attachments?: components["schemas"]["LogTypeAttachments"];
             class_name: string;
             class_uid: number;
             display_name: string;
             draft_version: number | null;
             format: components["schemas"]["LogFormat"];
             id: components["schemas"]["LogTypeId"];
+            /** @description (S33) 이 유형의 로그 종류(모듈) 수. 사용자 유형은 1, 기본 제공 묶음은 그 안의 종류 수. */
+            kinds?: number;
             /** @description 내부 키(ADR-0011 §8). 아직 발급하지 않았으면 `null`. 사용자 범위는 ADR-0011 §9-5(미결정 7). */
             module_id: number | null;
             origin: components["schemas"]["LogTypeOrigin"];
             source: components["schemas"]["SourceIdentity"];
             updated_at: components["schemas"]["Timestamp"];
+        };
+        /**
+         * 적용할 때 붙일 곳 (S33, ingest-config.md §4.14)
+         * @description | `scope` | 붙는 곳 | 필요한 칸 |
+         *     |---|---|---|
+         *     | `device_type` | 그 장비 유형 전체(같은 기종은 같은 로그를 보낸다 — IC-D25). 화면 기본 | `device_type_code` |
+         *     | `device` | 그 장비에만(예외) | `device_id` |
+         *     | `none` | 붙이지 않는다 | – |
+         *
+         *     필요한 칸이 없거나 남는 칸이 있으면 `400`. 없는 장비 유형·장비면 `422`. 이미 붙어 있으면 그대로(멱등).
+         *
+         */
+        LogTypeAttach: {
+            /** Format: int64 */
+            device_id?: number;
+            device_type_code?: components["schemas"]["DeviceTypeCode"];
+            /** @enum {string} */
+            scope: "device_type" | "device" | "none";
+        };
+        /** 로그 유형이 붙은 곳 (S33, Log types 화면의 "어디에 붙었나") */
+        LogTypeAttachments: {
+            /** @description 유효 목록에 이 유형이 든 장비 수(삭제되지 않은 것) — 장비 유형으로 붙은 것과 장비에만 붙은 것을 합친다. */
+            device_count: number;
+            /** @description 이 유형을 그 장비에만 붙인 장비. */
+            device_ids: number[];
+            /** @description 이 유형을 붙인 장비 유형(내장·사용자). 기본 제공 묶음은 콘텐츠가 정한 장비 유형이다. */
+            device_type_codes: components["schemas"]["DeviceTypeCode"][];
         };
         LogTypeCreate: {
             candidate_id: components["schemas"]["CandidateId"] | null;
@@ -819,6 +867,8 @@ export interface components {
             identification: components["schemas"]["IdentificationRule"];
             /** @description 플랫폼 고정 OCSF 버전(ADR-0011 §2, 1.10.0)과 같아야 한다. 다르면 `error` 문제다. */
             ocsf_version: string;
+            /** @description (S33) 줄마다 이 유형을 고르는 키(ingest-config.md §4.12). 생략하면 자기 형식 + 받는 쪽(지금 server가 만드는 모양)이다. */
+            selection?: components["schemas"]["SelectionKey"];
             source: components["schemas"]["SourceIdentity"];
             /**
              * @description `fields`에 없는 원본 필드를 어떻게 할지. 기본은 `unmapped`.
@@ -1171,6 +1221,40 @@ export interface components {
         };
         /** @description 변환 결과 값 하나. `null`은 값이 없다는 뜻이다. */
         ScalarValue: string | number | boolean | null;
+        /**
+         * 고르기 키 (S33, ingest-config.md §4.12)
+         * @description 장비의 로그 유형 목록 안에서 줄마다 이 유형을 고르는 키. 엔진은 **바이트 비교와 칸 값 한 번 조회**만 한다(정규식 없음, AGENTS.md §5.6).
+         *
+         *     | 칸 | 뜻 | 작업대가 미리 채우는 값(R6) |
+         *     |---|---|---|
+         *     | `format_of` | 이 유형이 **다른 유형의 형식 그대로**(칸 나누기·종류 칸) 읽힌다 — 그 유형(형식 주인)의 로그 유형 ID. 기본 제공 묶음이면 파서 id. 주면 `format`·`format_options`·`when`은 주인 것을 쓴다(이 문서의 값은 무시하고 경고) | 후보의 `rejected_by_log_type_id`가 있으면 그것(의 형식 주인) |
+         *     | `when` | 이 유형이 **형식 주인**일 때 줄 모양 조건(1~4개, 모두 맞아야). ingest-config.md §4.3.1과 같은 규칙. 없으면 조건 없는 형식 칸(장비 목록에 하나뿐이어야 한다) | 처음 보는 형식이고 장비 목록에 조건 없는 칸이 이미 있으면 제안(`CEF:`·`LEEF:` 등) |
+         *     | `kind_field` | 이 유형이 형식 주인일 때 **종류 칸**(같은 형식의 다음 유형들이 값으로 갈린다). `format_of`를 주면 무시 | 샘플에서 값이 몇 갈래로 나뉘는 칸 |
+         *     | `kind_value` | 종류 칸 값. 없으면 **받는 쪽**(그 형식 칸에서 다른 유형이 맞지 않은 줄을 모두 받는다 — 칸에 하나) | 후보의 `module_value` |
+         *
+         *     겹침(같은 종류 칸 값을 두 유형이, 받는 쪽 둘, 조건 없는 칸 둘 …)은 적용·붙이기 때 `409 data.ingest.selection-conflict`(§4.12 R5).
+         *
+         */
+        SelectionKey: {
+            format_of?: components["schemas"]["LogTypeId"] | null;
+            /** @description 종류 칸 — 구분자 형식이면 칸 번호(`column:<n>`, 0부터), 이름 칸 형식이면 `header:<이름>`·`key:<이름>`(파서 정의 `module_id_source`와 같은 꼴). `const`는 쓰지 않는다(그것은 `kind_value` 생략이다). */
+            kind_field?: string | null;
+            /** @description 종류 칸 값(묶음의 `log_schema` `logId`가 된다). **적대적 입력에서 온 값**일 수 있다(후보의 `module_value`) — 글자로만 다룬다. */
+            kind_value?: string | null;
+            when?: components["schemas"]["ShapeCondition"][];
+        };
+        /**
+         * 줄 모양 조건 하나 (ingest-config.md §4.3.1)
+         * @description `starts_with`(줄의 0번째 바이트부터 같다) 또는 `contains` + `within`(앞 `within` 바이트 안에서 시작해 끝난다) 중 하나. 대소문자 구분,
+         *     봉투를 벗기기 전 원문 바이트. 글자는 출력 가능한 ASCII(0x20~0x7E) 1~32바이트. `within`은 `contains`의 길이 이상이어야 한다.
+         *     둘 다 주거나 둘 다 없거나 `within`만 주면 server가 `400`으로 거절한다(스키마 조합 대신 검사 — 생성 타입을 단순하게 둔다).
+         *
+         */
+        ShapeCondition: {
+            contains?: string;
+            starts_with?: string;
+            within?: number;
+        };
         /** @description 샘플에서 나눈 원본 필드 하나. */
         SourceField: {
             /** @description 원본 필드 이름. CSV처럼 이름이 없으면 `col_1`부터 붙인다. JSON 중첩은 점으로 잇고 배열 원소는 번호(`a.0.b`)다.
@@ -1368,6 +1452,8 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: components["parameters"]["Cursor"];
+                /** @description (S33) 이 장비가 보낸 후보만(장비 패널 "로그 확인"의 처음 보는 종류, ingest-config.md IC-R28). */
+                device_id?: number;
                 format?: components["schemas"]["LogFormat"];
                 limit?: components["parameters"]["Limit"];
                 status?: components["schemas"]["CandidateStatus"];

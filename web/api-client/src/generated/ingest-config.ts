@@ -326,6 +326,14 @@ export interface components {
          *     번호(`module_id`·`field_id`)는 server 대장이 발급해 담는다(ADR-0011 §9-5). ingest는 번호를 만들지 않고 범위·겹침만 본다.
          *     크기 상한은 D3 그대로: 문서 하나 1 MiB, 묶음 합계 4 MiB, 모듈 64개.
          *
+         *     **고르기 키(S33, ingest-config.md §4.12)** — 사용자 묶음의 `parser`에만 있는 것:
+         *
+         *     | 칸 | 뜻 |
+         *     |---|---|
+         *     | `parser.format_of` | 같은 형식의 **주인** 로그 유형 ID(기본 제공이면 파서 id). 주면 이 정의는 `framing`·`body`·`limits`·`module_id_source`를 **적지 않고** 주인 것을 쓴다(적으면 컴파일 실패). 주인이 그 장비의 유효 목록에 없으면 그 장비가 든 스냅샷이 실패한다 |
+         *     | `parser.select.shape.when` | 이 정의가 형식 주인일 때 줄 모양 조건(§4.3.1 규칙). `group`·`order`는 사용자 묶음에서 쓰지 않는다 — 순서는 장비 목록이 정한다 |
+         *     | 종류 칸 값 | `log_schema`의 모듈 `logId`(콘텐츠와 같은 뜻). `module_id_source: const:<logId>`면 **받는 쪽**이다(지금 server가 만드는 모양) |
+         *
          */
         LogTypeBundle: {
             /** @description 묶음이 더하는 코드값 사전(`schema/dictionaries/<이름>.json` 형식). 없으면 빈 배열. */
@@ -562,8 +570,18 @@ export interface components {
             enabled: boolean;
             id: components["schemas"]["DeviceId"];
             ident_mode: components["schemas"]["IdentMode"];
-            /** @description 장비에 직접 정한 로그 유형. `null`이면 장비 유형의 기본(ingest가 푼다). */
+            /** @description **이관 중(S33) — 옛 칸.** 장비에 직접 정한 로그 유형. `null`이면 장비 유형의 기본(ingest가 푼다).
+             *     `log_type_ids`가 있으면 ingest는 이 칸과 장비 유형 기본을 **보지 않는다.**
+             *      */
             log_type_id: components["schemas"]["LogTypeRef"] | null;
+            /** @description (S33) 이 장비의 **유효 로그 유형 목록**(device-registry.yaml `Device.effective_log_types`의 ID, 같은 순서) — server가 푼다(IC-D31).
+             *     ingest는 줄마다 이 안에서 고른다(ingest-config.md §4.12: 줄 모양 → 종류 칸). 기본 제공 묶음은 파서 id, 사용자 유형은 `log_types[]`의 `log_type_id`.
+             *     모르는 ID, 겹침(§4.12 R5), 상한(32·형식 칸 8)이면 스냅샷 전체를 적용하지 않는다(IC-N9).
+             *
+             *     **배포 순서:** ingest는 스냅샷의 모르는 칸을 거절하므로, 이 칸을 읽는 ingest(D9)가 먼저 나간 뒤 server(H40)가 싣는다. 이 칸이 없으면
+             *     옛 규칙(`log_type_id` → 장비 유형 기본)이다.
+             *      */
+            log_type_ids?: components["schemas"]["LogTypeRef"][];
             match: components["schemas"]["MatchKeys"];
             name: string;
             site_id: components["schemas"]["SiteId"];
@@ -578,6 +596,7 @@ export interface components {
         /** 스냅샷의 사용자 장비 유형 */
         SnapshotDeviceType: {
             code: components["schemas"]["DeviceTypeCode"];
+            /** @description **이관 중(S33) — 옛 칸.** 장비의 `log_type_ids`가 있으면 ingest는 쓰지 않는다(server가 장비마다 유효 목록을 풀어 싣는다). */
             default_log_type_id: components["schemas"]["LogTypeRef"] | null;
             name: string;
             ocsf_device_type_id?: number | null;
