@@ -1,23 +1,35 @@
 /**
- * 표의 **열 상태**(순서 · 보임/숨김 · 정렬)를 들고, 도구 줄에 둘 `⚙ 열 설정` 단추를 돌려준다.
+ * 표의 **열 상태**(순서 · 보임/숨김 · 정렬 · 너비 · 고정 · 묶기 · 거르기)를 들고, 표(`DataTable`)에 줄 `control`을 돌려준다.
  *
  * **모든 표가 이것을 쓴다**(사용자 결정 2026-12-17: "모든 Grid 테이블은 컬럼 이동·소트·표시/숨김이 기본").
  * 화면마다 따로 만들면 같은 기능이 화면마다 다르게 동작한다.
  *
- * 상태는 `localStorage`에 화면별 열쇠로 남긴다 — 사람마다 보고 싶은 열이 다르고, 매번 다시 고르게 하면 안 된다.
- * (단계 2에서 사용자 설정이 생기면 거기로 옮긴다. `SS-Q5`와 같은 자리다.)
+ * 2026-12-29(사용자 결정): 열 보이기·숨기기는 도구 줄의 톱니가 아니라 **열 머리의 `⋮` 메뉴**에 둔다. 같은 메뉴에 정렬 · 이 열로 거르기 ·
+ * 왼쪽에 고정 · 이 열로 묶기 · 옮기기가 있다(`ColumnMenu`). 그래서 `settings`는 이제 아무것도 그리지 않는다(`null`) —
+ * 화면이 도구 줄에 두던 자리를 한 번에 비우려고 값만 남겼다.
  *
- * 왜 훅과 단추를 함께 돌려주나: 열 설정 단추는 **도구 줄**(`ListToolbar`)에 있어야 하고 상태는 **표**가 써야 한다.
- * 둘을 한 곳에서 만들어 내려 주면 화면이 둘을 잇는 코드를 쓰지 않는다.
+ * 순서·숨김·정렬·너비·고정·묶기는 `localStorage`에 화면별 열쇠로 남긴다 — 사람마다 보고 싶은 열이 다르고, 매번 다시 고르게 하면 안 된다.
+ * **거르기는 남기지 않는다** — 다시 열었을 때 행이 조용히 빠져 있으면 "없다"고 오해한다.
+ * (단계 2에서 사용자 설정이 생기면 거기로 옮긴다. `SS-Q5`와 같은 자리다.)
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Icon } from './icons.tsx';
-import type { TableColumn, TableSort } from './DataTable.tsx';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ColumnFilter, TableColumn, TableControl, TableSort } from './DataTable.tsx';
 
 interface Stored {
   readonly order?: readonly string[];
   readonly hidden?: readonly string[];
   readonly sort?: TableSort | null;
+  readonly widths?: Readonly<Record<string, number>>;
+  readonly pinned?: readonly string[];
+  readonly groupBy?: string | null;
+}
+
+/** 화면이 표마다 정하는 것. */
+export interface TableColumnsOptions {
+  /** "이 열로 묶기"를 열 메뉴에 둔다. 묶어 볼 뜻이 있는 목록에만 켠다(기본 끔). */
+  readonly groupable?: boolean;
+  /** 열 거르기를 끈다. 서버가 쪽을 나눠 주는 표는 받은 쪽만 걸러 틀린 결과를 보이므로 끈다(기본 켬). */
+  readonly filterable?: boolean;
 }
 
 function read(key: string): Stored {
@@ -37,11 +49,13 @@ export interface TableColumnsResult {
   readonly onSortChange: (next: TableSort | null) => void;
   /** 열을 `before` 열 **앞**으로 옮긴다. `before`가 `null`이면 맨 뒤로. */
   readonly onReorder: (key: string, before: string | null) => void;
-  /** 도구 줄에 둘 `⚙` 단추(열 보임/숨김·순서). */
+  /** 예전의 `⚙ 열 설정` 단추 자리. 이제 열 머리 메뉴가 그 일을 하므로 늘 `null`이다. */
   readonly settings: ReactNode;
+  /** 표에 줄 열 상태와 바꾸개. `DataTable`의 `control`에 그대로 준다. */
+  readonly control: TableControl;
 }
 
-export function useTableColumns(storageKey: string, all: readonly TableColumn[]): TableColumnsResult {
+export function useTableColumns(storageKey: string, all: readonly TableColumn[], options: TableColumnsOptions = {}): TableColumnsResult {
   const saved = useRef<Stored | null>(null);
   saved.current ??= read(storageKey);
 
@@ -56,14 +70,29 @@ export function useTableColumns(storageKey: string, all: readonly TableColumn[])
     () => new Set(saved.current?.hidden ?? all.filter((column) => column.defaultHidden === true).map((column) => column.key)),
   );
   const [sort, setSort] = useState<TableSort | null>(saved.current?.sort ?? null);
+  // 저장값은 사람이 고칠 수 있는 바깥 입력이다. 모르는 열·이상한 값은 버린다.
+  const known = (key: string): boolean => all.some((column) => column.key === key);
+  const [widths, setWidths] = useState<Readonly<Record<string, number>>>(() => {
+    const kept: Record<string, number> = {};
+    for (const [key, width] of Object.entries(saved.current?.widths ?? {})) {
+      if (known(key) && typeof width === 'number' && Number.isFinite(width) && width >= 40 && width <= 2000) kept[key] = width;
+    }
+    return kept;
+  });
+  const [pinned, setPinned] = useState<readonly string[]>(() => (Array.isArray(saved.current?.pinned) ? saved.current.pinned.filter((key) => typeof key === 'string' && known(key)) : []));
+  const [groupBy, setGroupBy] = useState<string | null>(() => {
+    const stored = saved.current?.groupBy;
+    return options.groupable === true && typeof stored === 'string' && known(stored) ? stored : null;
+  });
+  const [filters, setFilters] = useState<Readonly<Record<string, ColumnFilter>>>({});
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(`clips.table.${storageKey}`, JSON.stringify({ order, hidden: [...hidden], sort }));
+      window.localStorage.setItem(`clips.table.${storageKey}`, JSON.stringify({ order, hidden: [...hidden], sort, widths, pinned, groupBy }));
     } catch {
       // 사생활 모드 등으로 저장이 막혀도 화면은 그대로 돈다.
     }
-  }, [storageKey, order, hidden, sort]);
+  }, [storageKey, order, hidden, sort, widths, pinned, groupBy]);
 
   const byKey = useMemo(() => new Map(all.map((column) => [column.key, column])), [all]);
   const columns = useMemo(
@@ -92,127 +121,52 @@ export function useTableColumns(storageKey: string, all: readonly TableColumn[])
     });
   }, []);
 
-  const settings = (
-    <ColumnSettings
-      all={order.map((key) => byKey.get(key)).filter((column): column is TableColumn => column !== undefined)}
-      hidden={hidden}
-      onToggle={(key) =>
-        setHidden((current) => {
-          const next = new Set(current);
-          if (next.has(key)) next.delete(key);
-          else next.add(key);
-          return next;
-        })
+  const without = <T,>(record: Readonly<Record<string, T>>, key: string): Readonly<Record<string, T>> => {
+    if (!(key in record)) return record;
+    const { [key]: _dropped, ...rest } = record;
+    return rest;
+  };
+  const defaults = useMemo(() => new Set(all.filter((column) => column.defaultHidden === true).map((column) => column.key)), [all]);
+  const control: TableControl = {
+    all: order.map((key) => byKey.get(key)).filter((column): column is TableColumn => column !== undefined),
+    hidden,
+    toggleHidden: (key) => {
+      const hiding = !hidden.has(key);
+      setHidden((current) => {
+        const next = new Set(current);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+      // 숨긴 열이 보이지 않는 채로 행을 거르거나 묶고 있으면 왜 행이 빠졌는지 알 수 없다. 숨길 때 함께 푼다.
+      if (hiding) {
+        setFilters((current) => without(current, key));
+        setGroupBy((current) => (current === key ? null : current));
+        setPinned((current) => current.filter((entry) => entry !== key));
       }
-      onMove={move}
-      onReset={() => {
-        setOrder(all.map((column) => column.key));
-        setHidden(new Set());
-      }}
-    />
-  );
+    },
+    move,
+    widths,
+    setWidth: (key, width) => setWidths((current) => (width === null ? without(current, key) : { ...current, [key]: width })),
+    pinned,
+    togglePinned: (key) => setPinned((current) => (current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key])),
+    filters,
+    setFilter: (key, filter) => setFilters((current) => (filter === null ? without(current, key) : { ...current, [key]: filter })),
+    clearFilters: () => setFilters({}),
+    groupBy,
+    setGroupBy,
+    groupable: options.groupable === true,
+    filterable: options.filterable !== false,
+    reset: () => {
+      setOrder(all.map((column) => column.key));
+      setHidden(new Set(defaults));
+      setWidths({});
+      setPinned([]);
+      setGroupBy(null);
+      setFilters({});
+      setSort(null);
+    },
+  };
 
-  return { columns, sort, onSortChange: setSort, onReorder, settings };
-}
-
-function ColumnSettings({
-  all,
-  hidden,
-  onToggle,
-  onMove,
-  onReset,
-}: {
-  readonly all: readonly TableColumn[];
-  readonly hidden: ReadonlySet<string>;
-  readonly onToggle: (key: string) => void;
-  readonly onMove: (key: string, delta: -1 | 1) => void;
-  readonly onReset: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const holder = useRef<HTMLSpanElement | null>(null);
-  const button = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (event: MouseEvent): void => {
-      if (event.target instanceof Node && holder.current?.contains(event.target) !== true) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-      button.current?.focus();
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  const shown = all.filter((column) => !hidden.has(column.key)).length;
-  return (
-    <span className="ds-colsettings" ref={holder}>
-      <button
-        ref={button}
-        type="button"
-        className={hidden.size > 0 ? 'ds-iconbutton ds-iconbutton--on' : 'ds-iconbutton'}
-        aria-label="열 설정"
-        title={hidden.size > 0 ? `열 설정 (${all.length}개 중 ${shown}개 보임)` : '열 설정 (보임·순서)'}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <Icon name="settings" size="sm" />
-      </button>
-      {open && (
-        <span className="ds-colsettings__panel" id={id} role="dialog" aria-label="열 설정">
-          <span className="ds-colsettings__head">
-            열 보임과 순서
-            <button type="button" className="ds-button ds-button--empty" onClick={onReset}>
-              되돌리기
-            </button>
-          </span>
-          <ul className="ds-colsettings__list">
-            {all.map((column, index) => (
-              <li key={column.key} className="ds-colsettings__item">
-                <label className="ds-colsettings__label">
-                  <input
-                    type="checkbox"
-                    checked={!hidden.has(column.key)}
-                    // 마지막 한 열까지 끄면 표가 빈다. 하나는 남긴다.
-                    disabled={!hidden.has(column.key) && shown <= 1}
-                    onChange={() => onToggle(column.key)}
-                  />
-                  {column.label}
-                </label>
-                {/* 끌어 옮기기를 못 쓰는 사람(키보드·보조기술)을 위한 같은 기능 */}
-                <button
-                  type="button"
-                  className="ds-iconbutton ds-iconbutton--sm"
-                  aria-label={`${column.label} 앞으로`}
-                  disabled={index === 0}
-                  onClick={() => onMove(column.key, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="ds-iconbutton ds-iconbutton--sm"
-                  aria-label={`${column.label} 뒤로`}
-                  disabled={index === all.length - 1}
-                  onClick={() => onMove(column.key, 1)}
-                >
-                  ↓
-                </button>
-              </li>
-            ))}
-          </ul>
-        </span>
-      )}
-    </span>
-  );
+  return { columns, sort, onSortChange: setSort, onReorder, settings: null, control };
 }

@@ -200,6 +200,7 @@ export function AuditPage() {
               sort={cols.sort}
               onSortChange={cols.onSortChange}
               onReorder={cols.onReorder}
+        control={cols.control}
               selectedKey={selected}
               onRowSelect={(row) => setSelected(row.key)}
               pageSize={50}

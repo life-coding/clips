@@ -205,6 +205,7 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
               sort={logTypeCols.sort}
               onSortChange={logTypeCols.onSortChange}
               onReorder={logTypeCols.onReorder}
+        control={logTypeCols.control}
               pageSize={LIST_PAGE_SIZE}
               rows={shownLogTypes}
               // 매핑 편집은 넓은 작업대로 간다(이 화면을 떠난다). 상세는 행을 눌러 옆 패널에서 본다.

@@ -167,6 +167,7 @@ export function UsersPage() {
               sort={cols.sort}
               onSortChange={cols.onSortChange}
               onReorder={cols.onReorder}
+        control={cols.control}
               selectedKey={panelUserId}
               onRowSelect={(row) => {
                 if (panelUserId === row.key && panel?.kind === 'view') return;

@@ -300,6 +300,7 @@ export function ForwardingPage() {
                   sort={cols.sort}
                   onSortChange={cols.onSortChange}
                   onReorder={cols.onReorder}
+        control={cols.control}
                   selectedKey={panel !== null && panel.kind !== 'new' ? String(panel.ruleId) : null}
                   onRowSelect={(row) => {
                     if (panel?.kind === 'view' && String(panel.ruleId) === row.key) return;

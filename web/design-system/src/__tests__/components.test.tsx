@@ -4,10 +4,11 @@
  * 특히 두 가지: "데이터 없음"과 0을 섞지 않는다, 로그 값을 HTML로 해석하지 않는다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '@web/api-client';
 import type { PipelineSnapshot, SearchMeta, StatsMeta } from '@web/api-client';
 import { DataTable } from '../DataTable.tsx';
+import { useTableColumns } from '../useTableColumns.tsx';
 import { PipelineFlow } from '../PipelineFlow.tsx';
 import { ProblemView } from '../ProblemView.tsx';
 import { QueryMetaBar } from '../QueryMetaBar.tsx';
@@ -94,6 +95,103 @@ describe('StatTile — 상태 요약 타일 (2026-12-27)', () => {
     cleanup();
     const single = render(<StatTile kpi label="수신 중" value="2" trend={{ ...trend, values: [10] }} />);
     expect(single.container.querySelector('.ds-tile__trend')).toBeNull();
+  });
+});
+
+describe('DataTable — 열 너비·고정 (2026-12-29)', () => {
+  function Harness() {
+    const cols = useTableColumns('test.grid', [
+      { key: 'name', label: '이름' },
+      { key: 'count', label: '건수', numeric: true },
+    ]);
+    return (
+      <DataTable
+        columns={cols.columns}
+        rows={[{ key: 'a', values: { name: 'a', count: 1 } }]}
+        empty={<span>없음</span>}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        control={cols.control}
+      />
+    );
+  }
+
+  it('너비 손잡이를 끌면 그 열의 너비가 정해지고(가장 좁은 너비 아래로는 안 간다), 두 번 누르면 내용에 맞춘 너비로 돌아간다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.grid');
+    render(<Harness />);
+    const handle = screen.getByRole('separator', { name: '이름 열 너비 조절' });
+    const head = screen.getByRole('columnheader', { name: /이름/ });
+    Object.defineProperty(head, 'offsetWidth', { configurable: true, value: 120 });
+    // jsdom에는 PointerEvent가 없어 좌표가 실리지 않는다. 같은 이름의 MouseEvent로 좌표를 싣는다.
+    const pointer = (type: string, clientX: number): void => {
+      act(() => {
+        handle.dispatchEvent(new MouseEvent(type, { clientX, bubbles: true, cancelable: true }));
+      });
+    };
+    pointer('pointerdown', 100);
+    pointer('pointermove', 160);
+    expect(head.style.width).toBe('180px');
+    pointer('pointermove', -400);
+    expect(head.style.width).toBe('64px');
+    pointer('pointerup', -400);
+    fireEvent.doubleClick(handle);
+    expect(head.style.width).toBe('');
+  });
+
+  it('왼쪽에 고정하면 그 열이 맨 앞으로 오고 고정 표시가 붙는다. 열 메뉴에는 "열 설정" 톱니가 하던 일(열 보이기)이 있다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.grid');
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '건수 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: '건수 열 메뉴' }));
+    expect(menu.getByLabelText('이름')).toBeTruthy();
+    fireEvent.click(menu.getByRole('button', { name: '왼쪽에 고정' }));
+    const heads = screen.getAllByRole('columnheader');
+    expect(heads[0]?.textContent).toContain('건수');
+    expect(heads[0]?.className).toContain('ds-table__pinned');
+    // 무엇을 눌러도 메뉴는 열린 채다(고정·정렬·기본값). 켜진 것은 눌린 모양이 된다.
+    expect(menu.getByRole('button', { name: '왼쪽에 고정' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(menu.getByRole('button', { name: '내림차순 정렬' }));
+    expect(menu.getByRole('button', { name: '내림차순 정렬' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(menu.getByRole('button', { name: '기본값' }));
+    expect(screen.queryByRole('dialog', { name: '건수 열 메뉴' })).not.toBeNull();
+    // 닫는 길: 머리의 ⋮를 다시 누른다(바깥 누름·Esc도 닫는다).
+    fireEvent.mouseDown(screen.getByRole('button', { name: '건수 열 메뉴' }));
+    fireEvent.click(screen.getByRole('button', { name: '건수 열 메뉴' }));
+    expect(screen.queryByRole('dialog', { name: '건수 열 메뉴' })).toBeNull();
+  });
+});
+
+describe('열 메뉴 — 값이 많은 열의 거르기 (2026-12-29)', () => {
+  function Many() {
+    const cols = useTableColumns('test.many', [{ key: 'ip', label: '출발지' }]);
+    // 40가지 값: 10.0.0.1은 5건, 나머지는 1건씩.
+    const rows = [
+      ...Array.from({ length: 5 }, (_, at) => ({ key: `top${at}`, values: { ip: '10.0.0.1' } })),
+      ...Array.from({ length: 39 }, (_, at) => ({ key: `r${at}`, values: { ip: `172.16.0.${at + 1}` } })),
+    ];
+    return <DataTable columns={cols.columns} rows={rows} empty={<span>없음</span>} control={cols.control} label="많은 값" />;
+  }
+
+  it('목록은 길어지지 않는다: 많이 나온 값부터 몇 개만 보이고, 찾는 칸으로 좁히거나 넣은 글자로 한 번에 거른다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.many');
+    render(<Many />);
+    fireEvent.click(screen.getByRole('button', { name: '출발지 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: '출발지 열 메뉴' }));
+    // 40가지 가운데 여섯 줄만, 많이 나온 값이 먼저. 나머지는 몇 가지인지 알린다.
+    const boxes = (): HTMLElement[] => menu.getAllByRole('checkbox').filter((box) => box.closest('.ds-colmenu__check--current') === null && box.closest('label')?.querySelector('.ds-colmenu__count') !== null);
+    expect(boxes()).toHaveLength(6);
+    expect(boxes()[0]?.closest('label')?.textContent).toContain('10.0.0.1');
+    expect(menu.getByText(/외 34가지/)).toBeTruthy();
+    // 찾는 칸으로 좁힌다.
+    fireEvent.change(menu.getByLabelText('출발지 값 찾기'), { target: { value: '172.16.0.39' } });
+    expect(boxes()).toHaveLength(1);
+    fireEvent.click(boxes()[0] as HTMLElement);
+    expect(screen.getByRole('table', { name: '많은 값' }).querySelectorAll('tbody tr').length).toBe(1);
+    // 넣은 글자가 들어 있는 행 전부로 거른다(값을 하나하나 고르지 않아도 된다).
+    fireEvent.change(menu.getByLabelText('출발지 값 찾기'), { target: { value: '172.16.0.1' } });
+    fireEvent.click(menu.getByRole('button', { name: /가 들어 있는 행 모두/ }));
+    // 172.16.0.1, .10~.19 = 11행
+    expect(screen.getByRole('table', { name: '많은 값' }).querySelectorAll('tbody tr').length).toBe(11);
   });
 });
 

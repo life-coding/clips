@@ -459,6 +459,7 @@ function ListenerPanel({
         sort={cols.sort}
         onSortChange={cols.onSortChange}
         onReorder={cols.onReorder}
+        control={cols.control}
         onRowActivate={(row) => {
           // 두 번 누르면 바로 수정(list-screen.md §5.4). 읽기 관리자는 한 번 누르기의 상세만.
           const listener = byKey.get(row.key);

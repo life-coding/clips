@@ -200,6 +200,7 @@ export function MaintenancePage() {
                 sort={cols.sort}
                 onSortChange={cols.onSortChange}
                 onReorder={cols.onReorder}
+        control={cols.control}
                 selectedKey={panel !== null && panel.kind !== 'new' ? String(panel.windowId) : null}
                 onRowSelect={(row) => {
                   if (panel?.kind === 'view' && String(panel.windowId) === row.key) return;

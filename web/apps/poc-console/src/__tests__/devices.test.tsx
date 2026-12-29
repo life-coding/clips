@@ -285,16 +285,59 @@ describe('System › 장비 화면 (J11)', () => {
     expect(screen.queryByText('등록한 장비가 없다')).toBeNull();
   });
 
-  it('표는 기본으로 여섯 열만 보인다(가로 스크롤 없이). 나머지는 열 설정에서 켠다', async () => {
+  it('표는 기본으로 여섯 열만 보인다(가로 스크롤 없이). 나머지는 열 머리 메뉴의 열 보이기에서 켠다', async () => {
     globalThis.localStorage?.removeItem?.('clips.table.devices.v2');
     installFakeApi();
     render(<DevicesPage />);
     await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
     const heads = within(screen.getByRole('table', { name: '등록 장비' }))
       .getAllByRole('columnheader')
-      .map((head) => head.textContent?.replace(/[▲▼]/g, '').trim())
+      .map((head) => head.textContent?.replace(/[▲▼⋮]/g, '').trim())
       .filter((text) => text !== '' && text !== undefined);
     expect(heads).toEqual(['상태', '이름', '장비 유형', '식별 키', '마지막 수신', '진단']);
+  });
+
+  it('열 머리 메뉴: 이 열로 거르기(값 고르기) → 표 위 알약으로 풀기, 이 열로 묶기 → 묶음 머리를 접고 편다', async () => {
+    globalThis.localStorage?.removeItem?.('clips.table.devices.v2');
+    installFakeApi();
+    render(<DevicesPage />);
+    await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
+    const tableText = (): string => screen.getByRole('table', { name: '등록 장비' }).textContent ?? '';
+    // 상태 열로 거른다: 값 종류가 적어 체크박스로 고른다.
+    await act(async () => screen.getByRole('button', { name: '상태 열 메뉴' }).click());
+    const menu = within(screen.getByRole('dialog', { name: '상태 열 메뉴' }));
+    await act(async () => menu.getByLabelText('받은 적 없음').click());
+    expect(tableText()).toContain('branch-fw-07');
+    expect(tableText()).not.toContain('hq-fw-01');
+    // 거르는 열의 머리 단추는 "거르는 중"을 알리고, 표 위 알약이 무엇으로 거르는지 적는다.
+    expect(screen.getByRole('button', { name: '상태 열 메뉴' }).getAttribute('title')).toBe('열 메뉴 (거르는 중)');
+    const chips = within(screen.getByRole('group', { name: '적용한 거르기와 묶기' }));
+    await act(async () => chips.getByRole('button', { name: /상태: 받은 적 없음/ }).click());
+    expect(tableText()).toContain('hq-fw-01');
+
+    // 장비 유형으로 묶는다: 묶음 머리(값 · 건수)가 생기고 접으면 그 묶음의 행이 사라진다.
+    await act(async () => screen.getByRole('button', { name: '장비 유형 열 메뉴' }).click());
+    await act(async () => within(screen.getByRole('dialog', { name: '장비 유형 열 메뉴' })).getByRole('button', { name: '이 열로 묶기' }).click());
+    // 맨 앞에 묶음 칸이 생긴다: 머리의 단추로 모두 접고 편다. 행의 다른 열은 머리와 같은 자리에 남는다.
+    const table = screen.getByRole('table', { name: '등록 장비' });
+    const rowCount = (): number => table.querySelectorAll('tbody tr[data-row-key]').length;
+    const all = rowCount();
+    await act(async () => screen.getByRole('button', { name: '묶음 모두 접기' }).click());
+    expect(rowCount()).toBe(0);
+    await act(async () => screen.getByRole('button', { name: '묶음 모두 펴기' }).click());
+    expect(rowCount()).toBe(all);
+    const firstRow = table.querySelector('tbody tr[data-row-key]');
+    expect(firstRow?.children[0]?.className).toContain('ds-table__groupcol');
+    expect(firstRow?.children.length).toBe(table.querySelectorAll('thead th').length);
+    const groups = screen.getAllByRole('button', { expanded: true }).filter((button) => button.className.includes('ds-table__grouptoggle'));
+    expect(groups.length).toBeGreaterThan(0);
+    const first = groups[0] as HTMLElement;
+    const before = screen.getByRole('table', { name: '등록 장비' }).querySelectorAll('tbody tr[data-row-key]').length;
+    await act(async () => first.click());
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('table', { name: '등록 장비' }).querySelectorAll('tbody tr[data-row-key]').length).toBeLessThan(before);
+    await act(async () => within(screen.getByRole('group', { name: '적용한 거르기와 묶기' })).getByRole('button', { name: /묶음: 장비 유형/ }).click());
+    expect(screen.getByRole('table', { name: '등록 장비' }).querySelector('.ds-table__group')).toBeNull();
   });
 
   it('server의 키 중복 409를 가진 장비 이름으로 보인다', async () => {

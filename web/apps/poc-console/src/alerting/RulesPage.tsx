@@ -227,6 +227,7 @@ export function RulesPage() {
                 sort={cols.sort}
                 onSortChange={cols.onSortChange}
                 onReorder={cols.onReorder}
+        control={cols.control}
                 selectedKey={panel !== null && panel.kind !== 'new' ? panel.ruleId : null}
                 onRowSelect={(row) => {
                   if (panel?.kind === 'view' && panel.ruleId === row.key) return;

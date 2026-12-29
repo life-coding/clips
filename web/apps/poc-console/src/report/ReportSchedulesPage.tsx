@@ -185,6 +185,7 @@ export function ReportSchedulesPage() {
                 sort={cols.sort}
                 onSortChange={cols.onSortChange}
                 onReorder={cols.onReorder}
+        control={cols.control}
                 selectedKey={current?.id ?? null}
                 onRowSelect={(row) => {
                   if (panel?.kind === 'view' && panel.id === row.key) return;
