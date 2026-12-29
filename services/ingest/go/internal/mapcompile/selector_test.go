@@ -157,9 +157,9 @@ func TestSelectorMixedList(t *testing.T) {
 		line   []byte
 		module string
 	}{
-		"기본 제공 종류": {goldenLines(t)["traffic_allow"], "traffic_allow"},
-		"더한 종류 9999": {xtgLine(t, "9999"), "ngfw_fw5_session"},
-		"LEEF 줄":     {leef, "ngfw_vpn_leef"},
+		"기본 제공 종류":    {goldenLines(t)["traffic_allow"], "traffic_allow"},
+		"더한 종류 9999":  {xtgLine(t, "9999"), "ngfw_fw5_session"},
+		"LEEF 줄":      {leef, "ngfw_vpn_leef"},
 		"다른 기본 제공 종류": {goldenLines(t)["traffic_deny"], "traffic_deny"},
 	} {
 		out := parseWith(cat, sel, tc.line)
@@ -279,7 +279,7 @@ func TestFormatOfCompileRejects(t *testing.T) {
 		return userBundle(t, "bad", parser, 1, userMod{key: "bad_mod", logID: "9999", fields: fields})
 	}
 	cases := map[string]*Bundle{
-		"주인이 없다":           mk(map[string]any{"id": "bad-p", "format_of": "no-such"}),
+		"주인이 없다":          mk(map[string]any{"id": "bad-p", "format_of": "no-such"}),
 		"framing을 다시 적었다": mk(map[string]any{"id": "bad-p", "format_of": "xtg-syslog-csv-v1", "framing": map[string]any{"kind": "none"}}),
 		"body 칸을 다시 적었다":  mk(map[string]any{"id": "bad-p", "format_of": "xtg-syslog-csv-v1", "body": map[string]any{"kind": "delimited"}}),
 		"종류 칸을 바꿨다":       mk(map[string]any{"id": "bad-p", "format_of": "xtg-syslog-csv-v1", "body": map[string]any{"module_id_source": "column:3"}}),

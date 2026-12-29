@@ -65,19 +65,19 @@ type Listener struct {
 
 // Device는 SnapshotDevice다.
 type Device struct {
-	ID             uint64      `json:"id"`
-	TenantID       uint32      `json:"tenant_id"`
-	SiteID         uint32      `json:"site_id"`
-	Name           string      `json:"name"`
-	DeviceTypeCode uint32      `json:"device_type_code"`
-	IdentMode      string      `json:"ident_mode"`
-	Match          MatchKeys   `json:"match"`
-	LogTypeID      *string     `json:"log_type_id"`
+	ID             uint64    `json:"id"`
+	TenantID       uint32    `json:"tenant_id"`
+	SiteID         uint32    `json:"site_id"`
+	Name           string    `json:"name"`
+	DeviceTypeCode uint32    `json:"device_type_code"`
+	IdentMode      string    `json:"ident_mode"`
+	Match          MatchKeys `json:"match"`
+	LogTypeID      *string   `json:"log_type_id"`
 	// LogTypeIDs는 유효 로그 유형 목록이다(S33). nil이면 칸이 없는 옛 스냅샷 — 옛 규칙(log_type_id → 장비 유형 기본)이다.
-	LogTypeIDs *[]string `json:"log_type_ids"`
-	Timezone   *string   `json:"timezone"`
-	Enabled        bool        `json:"enabled"`
-	TokenHashes    []TokenHash `json:"token_hashes"`
+	LogTypeIDs  *[]string   `json:"log_type_ids"`
+	Timezone    *string     `json:"timezone"`
+	Enabled     bool        `json:"enabled"`
+	TokenHashes []TokenHash `json:"token_hashes"`
 }
 
 // MatchKeys는 device-registry.yaml MatchKeys다.

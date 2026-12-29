@@ -25,7 +25,6 @@ func (res) DefaultLogType(code uint32) (string, *catalog.Parser) {
 	return "", nil
 }
 
-
 // Selector는 목록 ID를 그대로 로그 유형 ID로 쓴 고르기 표다(캐시 없음 — 시험용).
 func (r res) Selector(ids []string) (*catalog.Selector, error) {
 	list := make([]catalog.ListEntry, 0, len(ids))
