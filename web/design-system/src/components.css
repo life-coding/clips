@@ -1503,7 +1503,7 @@ span.ds-pill__label {
 /* --- 묶기 ---
    묶음 머리와 그 묶음의 행이 한눈에 갈려야 한다(사용자 피드백 2026-12-29: 둘이 구분이 안 됐다):
    · 머리 줄은 메인 색을 옅게 깐 띠 + 굵은 글자 + 위아래 선
-   · 행은 한 칸 들여 쓴다(머리의 ▾ 아래로 들어간다)
+   · 맨 앞에 좁은 묶음 칸을 따로 둔다 — 행은 그 칸만큼 들어가 보이고, 나머지 열은 머리와 맞는다
    · 묶은 표에서는 줄무늬를 끈다 — 줄무늬 바탕이 머리 띠와 섞여 보인다
    · 묶은 열의 값은 머리가 이미 말하므로 행에서는 흐리게 */
 .ds-table--grouped tbody tr:nth-child(even) {
@@ -1531,8 +1531,39 @@ span.ds-pill__label {
   border-top: 0;
 }
 
-.ds-table--grouped tbody tr[data-row-key] > td:first-child {
-  padding-left: calc(var(--table-cell-padding-x) + 20px);
+/* 묶음 칸: 맨 앞의 좁은 칸. 머리에는 "모두 접기·펴기", 묶음 머리의 ▾가 같은 자리에 서고, 행에서는 비어 있다(들여쓰기 구실). */
+.ds-table th.ds-table__groupcol,
+.ds-table td.ds-table__groupcol {
+  width: 28px;
+  min-width: 28px;
+  max-width: 28px;
+  padding-right: 0;
+}
+
+.ds-table__groupall {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ds-table__groupall:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ds-table__grouptoggle > span:first-child {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
 }
 
 .ds-table td.ds-table__groupedcell {

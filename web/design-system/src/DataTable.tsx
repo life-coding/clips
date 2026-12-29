@@ -356,7 +356,11 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
       }
     }
   }
-  const columnCount = columns.length + (selection !== undefined ? 1 : 0) + (expandable ? 1 : 0) + (rowActions !== undefined ? 1 : 0) + (rowLink !== undefined ? 1 : 0);
+  // 묶었을 때는 맨 앞에 좁은 칸 하나를 둔다: 머리에는 "모두 접기·펴기", 묶음 머리의 ▾가 그 아래에 서고, 행에서는 빈 칸이다.
+  // 행의 첫 칸을 들여 쓰면 머리의 첫 열과 어긋난다(사용자 피드백 2026-12-29) — 칸을 따로 두면 모든 열이 머리와 맞는다.
+  const groupValues = [...groupCounts.keys()];
+  const anyOpen = groupValues.some((value) => !collapsed.has(value));
+  const columnCount = columns.length + (groupKey !== null ? 1 : 0) + (selection !== undefined ? 1 : 0) + (expandable ? 1 : 0) + (rowActions !== undefined ? 1 : 0) + (rowLink !== undefined ? 1 : 0);
   const batchActive = selection !== undefined && selection.selected.size > 0;
   // 머리 체크박스는 **거른 뒤 전체**를 켜고 끈다(지금 쪽만이 아니다). 분모를 일괄 동작 바가 적는다.
   const allKeys = rows.map((row) => row.key);
@@ -411,6 +415,20 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
       <table className={groupKey === null ? 'ds-table' : 'ds-table ds-table--grouped'} aria-label={label}>
         <thead>
           <tr>
+            {groupKey !== null && (
+              <th scope="col" className="ds-table__groupcol">
+                <button
+                  type="button"
+                  className="ds-table__groupall"
+                  aria-label={anyOpen ? '묶음 모두 접기' : '묶음 모두 펴기'}
+                  title={anyOpen ? '묶음 모두 접기' : '묶음 모두 펴기'}
+                  aria-expanded={anyOpen}
+                  onClick={() => setCollapsed(anyOpen ? new Set(groupValues) : new Set())}
+                >
+                  <span aria-hidden="true">{anyOpen ? '▾' : '▸'}</span>
+                </button>
+              </th>
+            )}
             {selection !== undefined && (
               <th scope="col" className="ds-table__control">
                 <input
@@ -564,6 +582,7 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
               onKeyDown={onRowSelect === undefined ? undefined : (event) => onRowKey(event, index, row)}
               onDoubleClick={onRowActivate === undefined ? undefined : () => onRowActivate(row)}
             >
+              {groupKey !== null && <td className="ds-table__groupcol" aria-hidden="true" />}
               {selection !== undefined && (
                 <td className="ds-table__control">
                   <input

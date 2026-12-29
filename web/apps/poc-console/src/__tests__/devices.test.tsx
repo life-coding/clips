@@ -318,6 +318,17 @@ describe('System › 장비 화면 (J11)', () => {
     // 장비 유형으로 묶는다: 묶음 머리(값 · 건수)가 생기고 접으면 그 묶음의 행이 사라진다.
     await act(async () => screen.getByRole('button', { name: '장비 유형 열 메뉴' }).click());
     await act(async () => within(screen.getByRole('dialog', { name: '장비 유형 열 메뉴' })).getByRole('button', { name: '이 열로 묶기' }).click());
+    // 맨 앞에 묶음 칸이 생긴다: 머리의 단추로 모두 접고 편다. 행의 다른 열은 머리와 같은 자리에 남는다.
+    const table = screen.getByRole('table', { name: '등록 장비' });
+    const rowCount = (): number => table.querySelectorAll('tbody tr[data-row-key]').length;
+    const all = rowCount();
+    await act(async () => screen.getByRole('button', { name: '묶음 모두 접기' }).click());
+    expect(rowCount()).toBe(0);
+    await act(async () => screen.getByRole('button', { name: '묶음 모두 펴기' }).click());
+    expect(rowCount()).toBe(all);
+    const firstRow = table.querySelector('tbody tr[data-row-key]');
+    expect(firstRow?.children[0]?.className).toContain('ds-table__groupcol');
+    expect(firstRow?.children.length).toBe(table.querySelectorAll('thead th').length);
     const groups = screen.getAllByRole('button', { expanded: true }).filter((button) => button.className.includes('ds-table__grouptoggle'));
     expect(groups.length).toBeGreaterThan(0);
     const first = groups[0] as HTMLElement;
