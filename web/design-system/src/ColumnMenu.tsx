@@ -165,6 +165,7 @@ export function ColumnMenu({ column, control, values, sort, onSortChange, anchor
             );
           })}
         </ul>
+        {control.columnsNote !== undefined && <span className="ds-colmenu__note">{control.columnsNote}</span>}
       </div>
     </div>
   );

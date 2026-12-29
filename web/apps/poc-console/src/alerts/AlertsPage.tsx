@@ -24,11 +24,15 @@ import {
   type ManualResolutionReason,
 } from '@web/api-client';
 import { PATHS } from '@web/shell';
-import { DataTable, HelpTip, ProblemView, sanitizeCell, type TableColumn, type TableRow } from '@web/design-system';
+import { DataTable, HelpTip, ProblemView, sanitizeCell, useTableColumns, type TableColumn, type TableRow } from '@web/design-system';
 import { useContentEnv } from '../content/environment.tsx';
 import { useAlertFeed, useDeviceDirectory, useSessionState, type DeviceDirectory } from './data.ts';
 import {
+  CONDITION_LABEL,
+  HANDLING_LABEL,
   REASON_LABEL,
+  SEVERITY_LABEL,
+  SEVERITY_RANK,
   TAB_LABEL,
   clock,
   compareAlerts,
@@ -467,6 +471,60 @@ function StripItem({ label, value, pill, pills, onPill, crit = false }: { readon
   );
 }
 
+/**
+ * 알람 목록의 열. 기본 일곱(가로 스크롤 없이) — 처음 · 조건 · 담당은 숨겨 두고 열 머리 `⋮`의 열 보이기에서 켠다(옆 패널에도 있다).
+ * 칸은 `values.alert`로 그리고(심각도·IP·장비는 누르면 알약으로 거른다), 정렬·묶기는 같은 행의 글 값을 쓴다.
+ */
+const ALERT_COLUMNS: readonly TableColumn[] = [
+  { key: 'severity', label: '심각도', sortBy: 'severity_rank', render: (_value, row) => <SeverityCell alert={row.values.alert as Alert} /> },
+  {
+    key: 'title',
+    label: '알람',
+    render: (_value, row) => {
+      const alert = row.values.alert as Alert;
+      return (
+        <span className="al-title" title={alert.rule_title}>
+          <span className="al-muted al-small al-mono">{alert.id}</span> {sanitizeCell(alert.rule_title)}
+          {row.values.fresh === true && (
+            <>
+              {' '}
+              <span className="al-tag al-tag--info">새</span>
+            </>
+          )}
+        </span>
+      );
+    },
+  },
+  { key: 'target', label: '대상', render: (_value, row) => <Target alert={row.values.alert as Alert} /> },
+  {
+    key: 'fire_count',
+    label: '묶인 건수',
+    numeric: true,
+    title: '같은 룰·같은 대상으로 다시 발동한 횟수(AL-K2)',
+    render: (_value, row) => <span className="al-count">{formatCount((row.values.alert as Alert).fire_count)}</span>,
+  },
+  { key: 'first', label: '처음', defaultHidden: true, render: (_value, row) => <span className="al-mono al-small">{clock((row.values.alert as Alert).first_at)}</span> },
+  { key: 'last', label: '마지막', render: (_value, row) => <span className="al-mono al-small">{clock((row.values.alert as Alert).last_at)}</span> },
+  { key: 'device', label: '장비', render: (_value, row) => <DeviceCell alert={row.values.alert as Alert} /> },
+  { key: 'condition', label: '조건', defaultHidden: true, render: (_value, row) => <Condition value={(row.values.alert as Alert).condition_state} /> },
+  { key: 'handling', label: '처리', render: (_value, row) => <Handling alert={row.values.alert as Alert} /> },
+  {
+    key: 'assignee',
+    label: '담당',
+    defaultHidden: true,
+    render: (_value, row) => {
+      const assignee = (row.values.alert as Alert).assignee;
+      return <span className="al-small">{assignee === null || assignee === undefined ? <span className="al-muted">–</span> : sanitizeCell(assignee.display_name ?? assignee.id)}</span>;
+    },
+  },
+];
+
+/** 심각도 칸: 누르면 그 심각도로 거르는 알약을 더한다(범주 값). */
+function SeverityCell({ alert }: { readonly alert: Alert }) {
+  const screen = useAlertScreen();
+  return <Severity value={alert.severity} onFilter={() => screen.addPill({ kind: 'severity', value: alert.severity })} />;
+}
+
 interface ListBodyProps {
   readonly feed: ReturnType<typeof useAlertFeed>;
   readonly rows: readonly Alert[];
@@ -485,6 +543,8 @@ interface ListBodyProps {
 
 function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, onCheck, onOpenAlways, hasFilters, tab }: ListBodyProps) {
   const screen = useAlertScreen();
+  // 받은 알람만 있다(열린 것 500 · 어제부터 해결 200) — 열 거르기는 끈다. 거르기는 위의 알약·찾기 칸이 한다.
+  const cols = useTableColumns('alerts', ALERT_COLUMNS, { groupable: true, filterable: false });
 
   if (feed.status === 'loading' && feed.alerts.length === 0) {
     return (
@@ -557,57 +617,30 @@ function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, on
     );
   }
 
-  const columns: TableColumn[] = [
-    {
-      key: 'severity',
-      label: '심각도',
-      render: (_value, row) => {
-        const alert = row.values.alert as Alert;
-        return <Severity value={alert.severity} onFilter={() => screen.addPill({ kind: 'severity', value: alert.severity })} />;
+  const tableRows: TableRow[] = rows.map((alert) => {
+    const info = alert.scope_type === 'device' ? screen.devices.devices.get(Number(alert.scope_id)) : undefined;
+    return {
+      key: alert.id,
+      // 칸은 `alert`로 그린다. 나머지 값은 정렬·묶기·묶음 머리가 읽는 글이다(그려진 모양이 아니라 값으로 정렬한다).
+      values: {
+        alert,
+        fresh: feed.fresh.has(alert.id),
+        severity: SEVERITY_LABEL[alert.severity],
+        severity_rank: SEVERITY_RANK[alert.severity],
+        title: alert.rule_title,
+        target: alert.group_values.length === 0 ? (alert.scope_name ?? alert.scope_id) : alert.group_values.map((group) => String(group.value)).join(' → '),
+        fire_count: alert.fire_count,
+        first: alert.first_at,
+        last: alert.last_at,
+        device: alert.scope_type !== 'device' ? '시스템' : (info?.name ?? `장비 ${alert.scope_id}`),
+        condition: CONDITION_LABEL[alert.condition_state],
+        handling: HANDLING_LABEL[alert.handling_state],
+        assignee: alert.assignee === null || alert.assignee === undefined ? null : (alert.assignee.display_name ?? alert.assignee.id),
       },
-    },
-    {
-      key: 'title',
-      label: '알람',
-      render: (_value, row) => {
-        const alert = row.values.alert as Alert;
-        return (
-          <span className="al-title" title={alert.rule_title}>
-            <span className="al-muted al-small al-mono">{alert.id}</span> {sanitizeCell(alert.rule_title)}
-            {feed.fresh.has(alert.id) && (
-              <>
-                {' '}
-                <span className="al-tag al-tag--info">새</span>
-              </>
-            )}
-          </span>
-        );
-      },
-    },
-    { key: 'target', label: '대상', render: (_value, row) => <Target alert={row.values.alert as Alert} /> },
-    {
-      key: 'fire_count',
-      label: '묶인 건수',
-      numeric: true,
-      title: '같은 룰·같은 대상으로 다시 발동한 횟수(AL-K2)',
-      render: (_value, row) => <span className="al-count">{formatCount((row.values.alert as Alert).fire_count)}</span>,
-    },
-    // 옆 패널이 열려 좁을 때는 "처음"을 뺀다(마지막만으로 지금 상태를 읽는다).
-    ...(compact ? [] : [{ key: 'first', label: '처음', render: (_value: unknown, row: TableRow) => <span className="al-mono al-small">{clock((row.values.alert as Alert).first_at)}</span> }]),
-    { key: 'last', label: '마지막', render: (_value, row) => <span className="al-mono al-small">{clock((row.values.alert as Alert).last_at)}</span> },
-    { key: 'device', label: '장비', render: (_value, row) => <DeviceCell alert={row.values.alert as Alert} /> },
-    { key: 'condition', label: '조건', render: (_value, row) => <Condition value={(row.values.alert as Alert).condition_state} /> },
-    { key: 'handling', label: '처리', render: (_value, row) => <Handling alert={row.values.alert as Alert} /> },
-    {
-      key: 'assignee',
-      label: '담당',
-      render: (_value, row) => {
-        const assignee = (row.values.alert as Alert).assignee;
-        return <span className="al-small">{assignee === null || assignee === undefined ? <span className="al-muted">–</span> : sanitizeCell(assignee.display_name ?? assignee.id)}</span>;
-      },
-    },
-  ];
-  const tableRows: TableRow[] = rows.map((alert) => ({ key: alert.id, values: { alert } }));
+    };
+  });
+  // 옆 패널이 열려 좁을 때는 "처음"을 뺀다(마지막만으로 지금 상태를 읽는다).
+  const columns = compact ? cols.columns.filter((column) => column.key !== 'first') : cols.columns;
 
   return (
     <div className="al-card">
@@ -616,6 +649,10 @@ function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, on
         label="알람 목록"
         columns={columns}
         rows={tableRows}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         empty={null}
         selectedKey={selectedAlertId}
         onRowSelect={(row) => onOpenAlways(row.key)}
@@ -623,7 +660,7 @@ function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, on
           const alert = row.values.alert as Alert;
           const classes: string[] = [];
           if (alert.handling_state === 'resolved') classes.push('al-row--resolved');
-          if (feed.fresh.has(alert.id)) classes.push('al-row--fresh');
+          if (row.values.fresh === true) classes.push('al-row--fresh');
           return classes.length === 0 ? undefined : classes.join(' ');
         }}
         {...(canManage ? { selection: { selected: checked, onChange: onCheck } } : {})}

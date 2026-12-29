@@ -623,6 +623,18 @@ function DeviceTable({
   );
 }
 
+/** 미등록 출발지 표의 열. 기본 여섯 — 헤더 장비 ID·처음 수신은 숨겨 두고 열 머리 `⋮`에서 켠다. */
+const UNREGISTERED_COLUMNS: readonly TableColumn[] = [
+  { key: 'ip', label: '출발지 IP' },
+  { key: 'hostname', label: '호스트 이름' },
+  { key: 'header', label: '헤더 장비 ID', defaultHidden: true },
+  { key: 'listener', label: '받은 리스너' },
+  { key: 'guess', label: '짐작한 유형' },
+  { key: 'events', label: '건수', numeric: true, sortBy: 'events_n' },
+  { key: 'first', label: '처음 수신', defaultHidden: true },
+  { key: 'last', label: '마지막 수신' },
+];
+
 function UnregisteredTable({
   sources,
   counters,
@@ -638,6 +650,8 @@ function UnregisteredTable({
   readonly canChange: boolean;
   readonly onRegister: (source: UnregisteredSource) => void;
 }) {
+  // ingest마다 모은 목록이라 일부만 올 수 있다(응답 안 한 ingest · 상한으로 잊은 출발지) — 받은 것만 거르면 틀린 답이라 열 거르기는 끈다.
+  const cols = useTableColumns('unregistered-sources', UNREGISTERED_COLUMNS, { filterable: false });
   const byKey = new Map(sources.map((source) => [source.source_ip, source]));
   const partial = counters !== null && counters.ingests_reporting < counters.ingests_expected;
   return (
@@ -655,16 +669,12 @@ function UnregisteredTable({
       hint="등록된 장비와 맞지 않는 로그를 보낸 곳이다. 그 로그는 장비 없이(device_id = 0) 이미 저장됐다 — 등록하면 이후 로그부터 그 장비로 들어오고 지난 로그를 다시 붙이지는 않는다. 건수는 ingest가 기동한 뒤부터 센 값이다."
     >
       <DataTable
-        columns={[
-          { key: 'ip', label: '출발지 IP' },
-          { key: 'hostname', label: '호스트 이름' },
-          { key: 'header', label: '헤더 장비 ID' },
-          { key: 'listener', label: '받은 리스너' },
-          { key: 'guess', label: '짐작한 유형' },
-          { key: 'events', label: '건수', numeric: true },
-          { key: 'first', label: '처음 수신' },
-          { key: 'last', label: '마지막 수신' },
-        ]}
+        label="미등록 출발지"
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         rows={sources.map((source) => ({
           key: source.source_ip,
           // 호스트 이름·헤더 ID는 장비가 보낸 적대적 입력이다. DataTable이 글자로만 그린다.
@@ -675,6 +685,7 @@ function UnregisteredTable({
             listener: listenerName(source.listener_id, listeners),
             guess: source.guessed_device_type_code == null ? null : deviceTypeLabel(types, source.guessed_device_type_code),
             events: formatNumber(source.event_count),
+            events_n: source.event_count,
             first: formatTimestamp(source.first_seen),
             last: formatTimestamp(source.last_seen),
           },

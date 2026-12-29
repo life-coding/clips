@@ -57,14 +57,15 @@ const COLUMNS: readonly TableColumn[] = [
   { key: 'template', label: '보고서' },
   { key: 'period', label: '기간' },
   { key: 'formats', label: '형식' },
-  { key: 'trigger', label: '만든 주체' },
+  // 만든 주체·걸린 시간·크기는 옆 패널에서 본다 — 기본으로 숨긴다(여섯).
+  { key: 'trigger', label: '만든 주체', defaultHidden: true },
   {
     key: 'state',
     label: '상태',
     render: (value, row) => <StatusBadge tone={REPORT_RUN_STATE_TONES[row.values.state_code as ReportRun['state']]} label={String(value)} />,
   },
-  { key: 'elapsed', label: '걸린 시간', numeric: true },
-  { key: 'size', label: '크기' },
+  { key: 'elapsed', label: '걸린 시간', numeric: true, defaultHidden: true },
+  { key: 'size', label: '크기', defaultHidden: true },
   { key: 'delivery', label: '발송' },
 ];
 
@@ -76,7 +77,8 @@ function writeHash(runId: string | null): void {
 export function ReportHistoryPage() {
   const rights = useReportRights();
   const [selected, setSelectedState] = useState<string | null>(() => idParam(globalThis.location?.hash ?? '', 'run'));
-  const cols = useTableColumns('report-history', COLUMNS);
+  // 이력은 최근 200부만 받는다 — 받은 것만 거르면 틀린 답이라 열 거르기는 끈다. 저장 열쇠 v2: 기본 열을 줄였다(2026-12-29).
+  const cols = useTableColumns('report-history.v2', COLUMNS, { filterable: false });
   const runs = useRequest(useCallback((signal: AbortSignal, background: boolean) => listReportRuns({ limit: 200 }, { signal, ...(background ? { headers: BACKGROUND_HEADERS } : {}) }), []));
   const schedules = useRequest(useCallback((signal: AbortSignal) => listReportSchedules({ signal }), []));
   const { run: loadRuns } = runs;
@@ -135,6 +137,7 @@ export function ReportHistoryPage() {
       <Page status={runs.error === null ? undefined : <ProblemView error={runs.error} />}>
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="보고서 이력"
             meta={`${list.length}부`}

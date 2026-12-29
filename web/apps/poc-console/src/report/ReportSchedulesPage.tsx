@@ -72,7 +72,7 @@ const COLUMNS: readonly TableColumn[] = [
   { key: 'name', label: '이름' },
   { key: 'template', label: '보고서' },
   { key: 'cadence', label: '주기' },
-  { key: 'formats', label: '형식' },
+  { key: 'formats', label: '형식', defaultHidden: true },
   { key: 'recipients', label: '받는 사람', numeric: true },
   { key: 'next', label: '다음 실행' },
   {
@@ -95,7 +95,8 @@ export function ReportSchedulesPage() {
   });
   const [saved, setSaved] = useState<string | null>(null);
   const dirty = useRef(false);
-  const cols = useTableColumns('report-schedules', COLUMNS);
+  // 저장 열쇠 v2: 기본 열을 일곱으로 줄였다(형식은 옆 패널, 2026-12-29). 옛 저장값이 새 기본을 덮지 않게.
+  const cols = useTableColumns('report-schedules.v2', COLUMNS);
   const schedules = useRequest(useCallback((signal: AbortSignal) => listReportSchedules({ signal }), []));
   const boards = useRequest(useCallback((signal: AbortSignal) => listContentBoards('report', { signal }), []));
   const channels = useRequest(useCallback((signal: AbortSignal) => listNotificationChannels({ signal }), []));
@@ -161,6 +162,7 @@ export function ReportSchedulesPage() {
         )}
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="보고서 예약"
             meta={`${list.length}개 · 시간대 ${systemTimeZone()}`}

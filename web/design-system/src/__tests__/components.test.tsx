@@ -3,6 +3,7 @@
  *
  * 특히 두 가지: "데이터 없음"과 0을 섞지 않는다, 로그 값을 HTML로 해석하지 않는다.
  */
+import { useEffect, useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '@web/api-client';
@@ -210,6 +211,70 @@ describe('DataTable — 정렬 표시 (2026-12-27)', () => {
     expect(sorted?.textContent).toContain('건수');
     expect(sorted?.querySelector('.ds-table__sortmark')?.textContent).toBe('▼');
     expect(container.querySelectorAll('th[aria-sort]').length).toBe(1);
+  });
+});
+
+describe('DataTable — 정렬용 값·서버 정렬·바뀌는 열 (2026-12-29 모든 화면 적용)', () => {
+  const names = (container: HTMLElement): string[] => [...container.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')?.textContent ?? '');
+
+  it('`sortBy`가 있으면 칸의 글(1,234 · 심각)이 아니라 그 값으로 정렬한다', () => {
+    const columns = [
+      { key: 'name', label: '이름' },
+      { key: 'events', label: '건수', numeric: true, sortBy: 'events_raw' },
+    ];
+    const rows = [
+      { key: 'a', values: { name: 'a', events: '1,234', events_raw: 1234 } },
+      { key: 'b', values: { name: 'b', events: '987', events_raw: 987 } },
+      { key: 'c', values: { name: 'c', events: '10,000', events_raw: 10_000 } },
+    ];
+    const { container } = render(<DataTable columns={columns} rows={rows} empty={<span>없음</span>} sort={{ key: 'events', dir: 'asc' }} onSortChange={() => undefined} />);
+    expect(names(container)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('묶은 열로 정렬하면 묶음도 그 차례다(`sortBy` 순위 — 심각 묶음이 먼저)', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.groupsort');
+    function Grouped() {
+      const cols = useTableColumns('test.groupsort', [{ key: 'sev', label: '심각도', sortBy: 'rank' }], { groupable: true });
+      useEffect(() => cols.control.setGroupBy('sev'), []); // eslint-disable-line react-hooks/exhaustive-deps
+      const rows = [
+        { key: 'a', values: { sev: '낮음', rank: 2 } },
+        { key: 'b', values: { sev: '심각', rank: 5 } },
+        { key: 'c', values: { sev: '중간', rank: 3 } },
+      ];
+      return <DataTable columns={cols.columns} rows={rows} empty={<span>없음</span>} sort={{ key: 'sev', dir: 'desc' }} onSortChange={() => undefined} control={cols.control} />;
+    }
+    const { container } = render(<Grouped />);
+    expect([...container.querySelectorAll('.ds-table__group')].map((row) => row.textContent?.replace(/\d+$/, ''))).toEqual(['심각', '중간', '낮음']);
+  });
+
+  it('`manualSort`면 받은 차례 그대로 그리고 정렬 표시만 한다(서버가 정렬한 한 쪽을 다시 섞지 않는다)', () => {
+    const columns = [{ key: 'name', label: '이름' }];
+    const rows = [
+      { key: 'b', values: { name: 'b' } },
+      { key: 'a', values: { name: 'a' } },
+    ];
+    const { container } = render(<DataTable columns={columns} rows={rows} empty={<span>없음</span>} sort={{ key: 'name', dir: 'asc' }} onSortChange={() => undefined} manualSort className="extra" />);
+    expect(names(container)).toEqual(['b', 'a']);
+    expect(container.querySelector('th[aria-sort="ascending"]')).not.toBeNull();
+    expect(container.querySelector('table')?.className).toContain('extra');
+  });
+
+  it('열이 바뀌는 표(통계 결과): 나중에 생긴 열도 보이고, 옮길 수 있고, 메뉴의 안내 한 줄이 열 보이기 아래 보인다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.dynamic');
+    function Dynamic({ keys }: { readonly keys: readonly string[] }) {
+      const all = useMemo(() => keys.map((key) => ({ key, label: key })), [keys]);
+      const cols = useTableColumns('test.dynamic', all);
+      const control = { ...cols.control, columnsNote: '더하기는 왼쪽에서' };
+      return <DataTable columns={cols.columns} rows={[{ key: 'r', values: Object.fromEntries(keys.map((key) => [key, key])) }]} empty={<span>없음</span>} control={control} />;
+    }
+    const { rerender } = render(<Dynamic keys={['a', 'b']} />);
+    rerender(<Dynamic keys={['a', 'b', 'c']} />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent?.replace('⋮', ''))).toEqual(['a', 'b', 'c']);
+    fireEvent.click(screen.getByRole('button', { name: 'c 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: 'c 열 메뉴' }));
+    fireEvent.click(menu.getByRole('button', { name: '앞으로 옮기기' }));
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent?.replace('⋮', ''))).toEqual(['a', 'c', 'b']);
+    expect(menu.getByText('더하기는 왼쪽에서')).toBeTruthy();
   });
 });
 

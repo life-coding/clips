@@ -48,7 +48,8 @@ export const HEALTH_TONES: Readonly<Record<DeviceHealth, StatusTone>> = {
 };
 
 /** 표 순서(문제 있는 것이 위로). */
-const RANK: Readonly<Record<DeviceHealth, number>> = { down: 0, stale: 1, warning: 2, unknown: 3, never: 4, ok: 5 };
+/** 나쁜 순위(0이 가장 나쁘다). 표의 상태 열이 이 값으로 정렬한다 — 오름차순이 "문제 있는 것이 위로"다. */
+export const HEALTH_RANK: Readonly<Record<DeviceHealth, number>> = { down: 0, stale: 1, warning: 2, unknown: 3, never: 4, ok: 5 };
 
 /** 자원 경보선(%) — 콘텐츠 `entity.device_health` `ref_lines`와 같다. */
 export const WARN_PERCENT = 80;
@@ -108,7 +109,7 @@ export function resourcesByDevice(rows: readonly Readonly<Record<string, unknown
 }
 
 function worseOf(a: DeviceHealth, b: DeviceHealth): DeviceHealth {
-  return RANK[a] <= RANK[b] ? a : b;
+  return HEALTH_RANK[a] <= HEALTH_RANK[b] ? a : b;
 }
 
 const RECEIVE_BASE: Readonly<Record<DeviceReceiveState, DeviceHealth>> = { receiving: 'ok', stale: 'stale', never: 'never', unknown: 'unknown' };
@@ -153,7 +154,7 @@ export function deviceHealth(
     }
   }
   // 안정 정렬: 같은 수준이면 위에서 넣은 순서(수신 → 알람 → 자원).
-  const reasons = found.map((entry, at) => ({ ...entry, at })).sort((a, b) => RANK[a.level] - RANK[b.level] || a.at - b.at).map((entry) => entry.text);
+  const reasons = found.map((entry, at) => ({ ...entry, at })).sort((a, b) => HEALTH_RANK[a.level] - HEALTH_RANK[b.level] || a.at - b.at).map((entry) => entry.text);
   return { health, reasons, resources: resources === undefined ? null : resources, alerts: summary };
 }
 
@@ -176,7 +177,7 @@ export function healthRows(
     .map((device) => ({ device, ...deviceHealth(device, alerts.get(device.device_id), resources === null ? null : (resources.get(device.device_id) ?? null), staleAfterSeconds) }))
     .sort(
       (a, b) =>
-        RANK[a.health] - RANK[b.health] ||
+        HEALTH_RANK[a.health] - HEALTH_RANK[b.health] ||
         b.alerts.open - a.alerts.open ||
         (b.device.eps ?? -1) - (a.device.eps ?? -1) ||
         a.device.name.localeCompare(b.device.name),

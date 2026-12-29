@@ -88,15 +88,16 @@ const COLUMNS: readonly TableColumn[] = [
   },
   { key: 'title', label: '이름' },
   { key: 'kind', label: '종류', title: '실시간 = 5초 안에 판정, 주기 = 정해진 간격마다 질의, 장애 = 시스템 상태 판정' },
+  // 장비 유형·채널은 옆 패널에서 본다 — 기본으로 숨긴다(일곱 열). 출처(기본 · 덮어씀)는 표에만 있어 남긴다.
   { key: 'origin', label: '출처', title: '기본 = 제품 콘텐츠(지울 수 없다, 덮어쓰기만), 사용자 = 여기서 만든 룰' },
-  { key: 'applies', label: '장비 유형' },
+  { key: 'applies', label: '장비 유형', defaultHidden: true },
   { key: 'threshold', label: '임계' },
   {
     key: 'severity',
     label: '심각도',
     render: (_value, row) => <Severity value={row.values.severity_code as AlertRule['severity']} />,
   },
-  { key: 'channels', label: '채널', title: '화면 알림에 더해 보내는 채널' },
+  { key: 'channels', label: '채널', defaultHidden: true, title: '화면 알림에 더해 보내는 채널' },
   { key: 'last_fired', label: '마지막 발동' },
 ];
 
@@ -110,7 +111,8 @@ export function RulesPage() {
   const [origin, setOrigin] = useState<'all' | AlertRuleOrigin>('all');
   const [saved, setSaved] = useState<string | null>(null);
   const dirty = useRef(false);
-  const cols = useTableColumns('alert-rules', COLUMNS);
+  // 저장 열쇠 v2: 기본 열을 일곱으로 줄였다(2026-12-29). 옛 저장값이 새 기본을 덮지 않게.
+  const cols = useTableColumns('alert-rules.v2', COLUMNS);
 
   const rules = useRequest(useCallback((signal: AbortSignal) => listAlertRules({ limit: 1000 }, { signal }), []));
   const channels = useRequest(useCallback((signal: AbortSignal) => listNotificationChannels({ signal }), []));
@@ -190,6 +192,7 @@ export function RulesPage() {
         )}
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="알람 룰"
             meta={rules.data === null ? undefined : `켜짐 ${enabledCount} / ${all.length} · 사용자 ${userCount}`}

@@ -179,6 +179,7 @@ export function ChannelsPage() {
         )}
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="알림 채널"
             meta={channels.data === null ? undefined : `${list.length}개`}

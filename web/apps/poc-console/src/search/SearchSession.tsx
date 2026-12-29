@@ -943,6 +943,8 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
                     onSort={example === null ? (sort) => update({ sort }) : undefined}
                     onMoveColumn={moveColumn}
                     onRemoveColumn={toggleColumn}
+                    onReorderColumns={(next) => update({ columns: next })}
+                    onResetColumns={state.columns === null ? undefined : () => update({ columns: null })}
                   />
                 )}
               </div>

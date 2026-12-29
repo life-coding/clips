@@ -90,11 +90,12 @@ const COLUMNS: readonly TableColumn[] = [
   { key: 'name', label: '이름' },
   { key: 'dest', label: '대상' },
   { key: 'scope', label: '범위' },
-  { key: 'format', label: '형식' },
-  { key: 'eps', label: 'EPS', numeric: true },
-  { key: 'latency', label: '지연 p95', numeric: true, title: '수신 → 송신 지연(목표 5초)' },
+  // 형식·지연은 옆 패널에서 본다 — 기본으로 숨긴다(가로 스크롤 없이 여덟).
+  { key: 'format', label: '형식', defaultHidden: true },
+  { key: 'eps', label: 'EPS', numeric: true, sortBy: 'eps_n' },
+  { key: 'latency', label: '지연 p95', numeric: true, title: '수신 → 송신 지연(목표 5초)', sortBy: 'latency_n', defaultHidden: true },
   { key: 'lag', label: '적체' },
-  { key: 'hold', label: '보류 %', numeric: true, title: '보류 한도(4시간 또는 spill 50% 중 먼저 닿는 쪽)를 쓴 비율' },
+  { key: 'hold', label: '보류 %', numeric: true, sortBy: 'hold_n', title: '보류 한도(4시간 또는 spill 50% 중 먼저 닿는 쪽)를 쓴 비율' },
   {
     key: 'gaps',
     label: '잃은 구간',
@@ -116,7 +117,8 @@ export function ForwardingPage() {
   const dirty = useRef(false);
   // 만들기 흐름 재기: "＋ 새 전송"을 누른 때부터 저장까지(⑦ §1.3 셈). 패널 안 누르기를 센다(입력 칸 누르기도 1).
   const flow = useRef<{ startMs: number; clicks: number } | null>(null);
-  const cols = useTableColumns('forwarding-rules', COLUMNS);
+  // 저장 열쇠 v2: 기본 열을 줄였다(2026-12-29). 옛 저장값이 새 기본을 덮지 않게.
+  const cols = useTableColumns('forwarding-rules.v2', COLUMNS);
 
   const rules = useRequest(useCallback((signal: AbortSignal) => listForwardRules({ signal }), []));
   const status = useRequest(useCallback((signal: AbortSignal) => getForwardingStatus({ signal, headers: BACKGROUND_HEADERS }), []));
@@ -185,9 +187,12 @@ export function ForwardingPage() {
         scope: scopeText(rule.scope, typeNames, deviceNames),
         format: FORMAT_LABELS[rule.format?.kind ?? 'raw'],
         eps: m === null ? null : formatNumber(m.eps ?? null),
+        eps_n: m?.eps ?? null,
         latency: m?.e2e_latency_p95_ms == null ? null : `${(m.e2e_latency_p95_ms / 1000).toFixed(1)} s`,
+        latency_n: m?.e2e_latency_p95_ms ?? null,
         lag: m === null ? null : (m.lag_seconds ?? 0) === 0 ? '0' : `${durationText(m.lag_seconds ?? 0) ?? ''} · ${countText(m.lag_records ?? null) ?? ''}`,
         hold: m?.hold_ratio == null ? null : `${Math.round(m.hold_ratio * 100)}%`,
+        hold_n: m?.hold_ratio ?? null,
         gaps: m === null ? null : (m.gaps_total ?? 0) === 0 ? '0' : `${m.gaps_total ?? 0}개 · 약 ${countText((m.gaps ?? []).reduce((sum, gap) => sum + gap.records, 0)) ?? ''}`,
         gaps_count: m?.gaps_total ?? 0,
       },
@@ -262,6 +267,7 @@ export function ForwardingPage() {
           </section>
           <div className="ds-g12">
             <Card
+              list
               span={12}
               title="전송 규칙"
               meta={`${formatNumber(ruleList.length)}개`}

@@ -100,11 +100,11 @@ const LISTENER_COLUMNS: readonly TableColumn[] = [
   { key: 'name', label: '이름' },
   { key: 'protocol', label: '프로토콜' },
   { key: 'port', label: '포트', numeric: true },
-  { key: 'bind', label: '바인드' },
-  { key: 'instance', label: 'ingest' },
-  { key: 'eps', label: 'EPS', numeric: true },
-  { key: 'received', label: '수신 건수', numeric: true },
-  { key: 'since', label: '시작' },
+  { key: 'bind', label: '바인드', defaultHidden: true },
+  { key: 'instance', label: 'ingest', defaultHidden: true },
+  { key: 'eps', label: 'EPS', numeric: true, sortBy: 'eps_n' },
+  { key: 'received', label: '수신 건수', numeric: true, sortBy: 'received_n', defaultHidden: true },
+  { key: 'since', label: '시작', defaultHidden: true },
   { key: 'error', label: '오류' },
 ];
 
@@ -362,7 +362,9 @@ function ListenerPanel({
       bind: listener.bind ?? null,
       instance: listener.instances === undefined ? null : listener.instances.map((entry) => `${entry.instance ?? entry.process}:${entry.status}`).join(', '),
       eps: formatNumber(listener.counters?.eps),
+      eps_n: listener.counters?.eps ?? null,
       received: formatNumber(listener.counters?.received_events_total),
+      received_n: listener.counters?.received_events_total ?? null,
       // server는 연 시각을 ingest별(`instances[].since`)로만 줄 수 있다. 맨 위 값이 없으면 가장 이른 ingest의 값을 보인다.
       since: firstSince(listener),
       error: listener.error ?? null,
@@ -371,7 +373,8 @@ function ListenerPanel({
 
   // 거르기: 이름·ID·프로토콜·포트·바인드를 본다. 행이 10개 이하면 ListFilter가 스스로 숨는다.
   const [filter, setFilter] = useState('');
-  const cols = useTableColumns('listeners', LISTENER_COLUMNS);
+  // 저장 열쇠 v2: 기본 열을 일곱으로 줄였다(2026-12-29). 옛 저장값(열 전부 보임)이 새 기본을 덮지 않게 열쇠를 바꾼다.
+  const cols = useTableColumns('listeners.v2', LISTENER_COLUMNS);
   // 고른 행. 거르기를 바꾸면 안 보이는 것이 고른 채 남지 않게 비운다(일괄 삭제 사고 방지).
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const shownRows = useMemo(

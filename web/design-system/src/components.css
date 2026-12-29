@@ -1363,8 +1363,24 @@ span.ds-pill__label {
   min-width: 0;
 }
 
+/* 숫자 열: 머리 글자의 오른쪽 끝을 값의 오른쪽 끝에 맞춘다(열은 머리와 늘 맞게). 그래서 정렬 표시와 `⋮`를 글자 왼쪽에 둔다 —
+   오른쪽에 두면 그 자리만큼 머리 글자가 값보다 왼쪽으로 밀린다(감사 기록 seq·건수 열). */
 .ds-table th.th--numeric .ds-table__thbox {
-  justify-content: flex-end;
+  flex-direction: row-reverse;
+}
+
+.ds-table th.th--numeric .ds-table__sort {
+  flex-direction: row-reverse;
+}
+
+.ds-table th.th--numeric .ds-table__menubutton {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+/* 손잡이 자리(2px)만큼 더 둔 오른쪽 여백을 숫자 열에서는 빼서 값과 끝을 맞춘다. 손잡이는 위에 겹쳐 있다. */
+.ds-table th.th--numeric.ds-table__th--menu {
+  padding-right: var(--table-cell-padding-x);
 }
 
 .ds-table__thbox > .ds-table__sort {

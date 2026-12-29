@@ -54,6 +54,7 @@ import {
   TimeSeriesChart,
   resolveQuickRange,
   sanitizeCell,
+  useTableColumns,
   type TableColumn,
   type TableRow,
 } from '@web/design-system';
@@ -487,13 +488,35 @@ function ExampleResult({ response, pending }: { readonly response: StatsResponse
         <QueryMetaBar meta={response.meta} showRollup />
       </div>
       <div className="stats-table">
-        <DataTable
-          columns={columns.map((column) => ({ key: column.name, label: column.approximate === true ? `${column.name} (근사)` : column.name, numeric: column.role === 'metric' }))}
-          rows={rows.map((row, at) => ({ key: `row-${at}`, values: Object.fromEntries(columns.map((column, index) => [column.name, row[index] ?? null])) }))}
-          empty={<EmptyState title="집계 결과가 비었다" detail="조건에 맞는 로그가 없다." />}
-        />
+        <ExampleTable columns={columns} rows={rows} />
       </div>
     </Card>
+  );
+}
+
+/**
+ * 통계 결과 표의 열 동작(정렬·옮기기·너비·고정·열 보이기). 결과는 server가 준 상위 N행이다 — 받은 것만 거르면 틀린 답이라
+ * 열 거르기는 끈다. 묶기도 두지 않는다(차원이 이미 묶음이다). 열은 질의마다 바뀐다(`useTableColumns`가 새 열을 뒤에 붙인다).
+ */
+const STATS_TABLE = { filterable: false } as const;
+
+function ExampleTable({ columns, rows }: { readonly columns: StatsResponse['result']['columns']; readonly rows: StatsResponse['result']['rows'] }) {
+  const all = useMemo<readonly TableColumn[]>(
+    () => columns.map((column) => ({ key: column.name, label: column.approximate === true ? `${column.name} (근사)` : column.name, numeric: column.role === 'metric' })),
+    [columns],
+  );
+  const cols = useTableColumns('stats-example', all, STATS_TABLE);
+  return (
+    <DataTable
+      label="결과 표"
+      columns={cols.columns}
+      sort={cols.sort}
+      onSortChange={cols.onSortChange}
+      onReorder={cols.onReorder}
+      control={cols.control}
+      rows={rows.map((row, at) => ({ key: `row-${at}`, values: Object.fromEntries(columns.map((column, index) => [column.name, row[index] ?? null])) }))}
+      empty={<EmptyState title="집계 결과가 비었다" detail="조건에 맞는 로그가 없다." />}
+    />
   );
 }
 
@@ -724,11 +747,17 @@ function CrossMatrix({ shaped, result, labeler, metricName }: { readonly shaped:
 
 function ResultTable({ shaped, changes, comparing, result, labeler, metricName }: { readonly shaped: Shaped; readonly changes: ReadonlyMap<string, RowChange>; readonly comparing: boolean; readonly result: RunResult; readonly labeler: ValueLabeler; readonly metricName: string }) {
   const format = (value: number) => formatNumber(value);
-  const columns: TableColumn[] = [
-    ...shaped.dimensionNames.map((name) => ({ key: `d:${name}`, label: fieldLabel(name) === name ? name : `${fieldLabel(name)} (${name})` })),
-    { key: 'value', label: metricName, numeric: true },
-    ...(comparing ? [{ key: 'previous', label: '지난 기간', numeric: true }, { key: 'change', label: '증감', numeric: true }] : []),
-  ];
+  const dimensionKey = shaped.dimensionNames.join('|');
+  const all = useMemo<readonly TableColumn[]>(
+    () => [
+      ...shaped.dimensionNames.map((name) => ({ key: `d:${name}`, label: fieldLabel(name) === name ? name : `${fieldLabel(name)} (${name})` })),
+      { key: 'value', label: metricName, numeric: true, sortBy: 'value_n' },
+      ...(comparing ? [{ key: 'previous', label: '지난 기간', numeric: true, sortBy: 'previous_n' }, { key: 'change', label: '증감', numeric: true, sortBy: 'change_n' }] : []),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 차원 이름 목록이 같으면 같은 열이다.
+    [dimensionKey, metricName, comparing],
+  );
+  const cols = useTableColumns('stats-result', all, STATS_TABLE);
   const byKey = new Map(shaped.rows.map((row) => [row.key, row] as const));
   const rows: TableRow[] = shaped.rows.map((row) => {
     const change = changes.get(row.key);
@@ -737,14 +766,20 @@ function ResultTable({ shaped, changes, comparing, result, labeler, metricName }
       values: {
         ...Object.fromEntries(row.dims.map((dim) => [`d:${dim.field}`, labeler(dim.field, dim.value)])),
         value: row.value === null ? null : format(row.value),
-        ...(comparing ? { previous: change?.previous == null ? null : format(change.previous), change: changeText(change, format) } : {}),
+        value_n: row.value,
+        ...(comparing ? { previous: change?.previous == null ? null : format(change.previous), previous_n: change?.previous ?? null, change: changeText(change, format), change_n: change?.delta ?? null } : {}),
       },
     };
   });
   return (
     <div className="stats-table">
       <DataTable
-        columns={columns}
+        label="결과 표"
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         rows={rows}
         rowLink={(row) => {
           const found = byKey.get(row.key === 'total' ? '' : row.key);
