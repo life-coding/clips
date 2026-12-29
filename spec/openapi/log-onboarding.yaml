@@ -130,6 +130,14 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/LogFormat'
+        - name: device_id
+          in: query
+          required: false
+          description: (S33) 이 장비가 보낸 후보만(장비 패널 "로그 확인"의 처음 보는 종류, ingest-config.md IC-R28).
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
       responses:
         '200':
           description: 후보 목록
@@ -832,6 +840,11 @@ paths:
         | 거절 | 경우 |
         |---|---|
         | `409 common.conflict` | 같은 로그 유형에 `pending` 적용이 이미 있다, 또는 그 버전이 이미 활성이다 |
+        | `409 data.ingest.selection-conflict` | (S33) 붙일 곳(`attach`)의 유효 목록, 또는 이미 붙은 곳의 유효 목록이 이 판의 고르기 키(`selection`)로 겹친다(ingest-config.md §4.12 R5). `errors[]`에 어긋난 곳. **적용도 하지 않는다** |
+
+        **붙이기(S33, IC-R25):** `attach`를 주면 적용·붙이기·설정 리비전 +1이 **한 트랜잭션**이다 — 새 판과 붙인 목록이 같은 스냅샷으로
+        ingest에 간다(그래야 격리분 재처리가 새 유형으로 읽는다). 생략하면 붙이지 않는다(옛 동작, IC-Q41). 화면은 기본으로 `device_type`을 보낸다.
+        되돌리기(`inactive` 판)에서는 `attach`를 받지 않는다(`400`) — 붙인 곳은 그대로다.
         | `422 data.ingest.mapping-invalid` | 매핑에 `error` 수준 문제가 있다. `errors[]`에 위치를 담는다 |
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -1053,7 +1066,10 @@ components:
           format: int64
           minimum: 1
         rejected_by_log_type_id:
-          description: 이 줄을 거절한(맞는 모듈이 없던) 로그 유형(S5, 후보 키의 하나). 새로 만드는 로그 유형(`log_type_id`)과 다르다.
+          description: |
+            이 줄을 거절한(맞는 모듈이 없던) 로그 유형(S5, 후보 키의 하나). 새로 만드는 로그 유형(`log_type_id`)과 다르다.
+            (S33) 장비가 목록을 가지면 그 줄이 들어간 형식 칸의 주인이다. 작업대는 이 값과 `module_value`로 `MappingDocument.selection`을
+            미리 채운다(`format_of` = 이 값, `kind_value` = `module_value`, ingest-config.md §4.12 R6).
           oneOf:
             - $ref: '#/components/schemas/LogTypeId'
             - type: 'null'
@@ -1526,10 +1542,73 @@ components:
           items:
             $ref: '#/components/schemas/IdentifyCondition'
         priority:
-          description: 여러 로그 유형이 맞을 때 큰 값이 이긴다. 같으면 조건이 많은 쪽, 그래도 같으면 적용 시 `409`로 막는다(결정 필요 D9).
+          description: |
+            여러 로그 유형이 맞을 때 큰 값이 이긴다. 같으면 조건이 많은 쪽, 그래도 같으면 적용 시 `409`로 막는다(결정 필요 D9).
+            **S33: 엔진은 `identification`을 쓰지 않는다**(server 변환기가 버린다 — ingest-config.md §5.2 #4). 줄마다 고르는 키는 `MappingDocument.selection`이고,
+            겹침은 우선순위 없이 저장할 때 거절한다(IC-D30 — "결정 필요 D9"를 닫는다). 이 칸은 이관 기간 뒤 정리한다(IC-D33).
           type: integer
           minimum: 0
           maximum: 1000
+
+    SelectionKey:
+      title: 고르기 키 (S33, ingest-config.md §4.12)
+      description: |
+        장비의 로그 유형 목록 안에서 줄마다 이 유형을 고르는 키. 엔진은 **바이트 비교와 칸 값 한 번 조회**만 한다(정규식 없음, AGENTS.md §5.6).
+
+        | 칸 | 뜻 | 작업대가 미리 채우는 값(R6) |
+        |---|---|---|
+        | `format_of` | 이 유형이 **다른 유형의 형식 그대로**(칸 나누기·종류 칸) 읽힌다 — 그 유형(형식 주인)의 로그 유형 ID. 기본 제공 묶음이면 파서 id. 주면 `format`·`format_options`·`when`은 주인 것을 쓴다(이 문서의 값은 무시하고 경고) | 후보의 `rejected_by_log_type_id`가 있으면 그것(의 형식 주인) |
+        | `when` | 이 유형이 **형식 주인**일 때 줄 모양 조건(1~4개, 모두 맞아야). ingest-config.md §4.3.1과 같은 규칙. 없으면 조건 없는 형식 칸(장비 목록에 하나뿐이어야 한다) | 처음 보는 형식이고 장비 목록에 조건 없는 칸이 이미 있으면 제안(`CEF:`·`LEEF:` 등) |
+        | `kind_field` | 이 유형이 형식 주인일 때 **종류 칸**(같은 형식의 다음 유형들이 값으로 갈린다). `format_of`를 주면 무시 | 샘플에서 값이 몇 갈래로 나뉘는 칸 |
+        | `kind_value` | 종류 칸 값. 없으면 **받는 쪽**(그 형식 칸에서 다른 유형이 맞지 않은 줄을 모두 받는다 — 칸에 하나) | 후보의 `module_value` |
+
+        겹침(같은 종류 칸 값을 두 유형이, 받는 쪽 둘, 조건 없는 칸 둘 …)은 적용·붙이기 때 `409 data.ingest.selection-conflict`(§4.12 R5).
+      type: object
+      additionalProperties: false
+      properties:
+        format_of:
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeId'
+            - type: 'null'
+        when:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ShapeCondition'
+        kind_field:
+          description: 종류 칸 — 구분자 형식이면 칸 번호(`column:<n>`, 0부터), 이름 칸 형식이면 `header:<이름>`·`key:<이름>`(파서 정의 `module_id_source`와 같은 꼴). `const`는 쓰지 않는다(그것은 `kind_value` 생략이다).
+          type: [string, 'null']
+          maxLength: 128
+          pattern: '^(column:[0-9]{1,4}|header:[!-~]{1,64}|key:[!-~]{1,64})$'
+        kind_value:
+          description: 종류 칸 값(묶음의 `log_schema` `logId`가 된다). **적대적 입력에서 온 값**일 수 있다(후보의 `module_value`) — 글자로만 다룬다.
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 64
+
+    ShapeCondition:
+      title: 줄 모양 조건 하나 (ingest-config.md §4.3.1)
+      description: |
+        `starts_with`(줄의 0번째 바이트부터 같다) 또는 `contains` + `within`(앞 `within` 바이트 안에서 시작해 끝난다) 중 하나. 대소문자 구분,
+        봉투를 벗기기 전 원문 바이트. 글자는 출력 가능한 ASCII(0x20~0x7E) 1~32바이트. `within`은 `contains`의 길이 이상이어야 한다.
+        둘 다 주거나 둘 다 없거나 `within`만 주면 server가 `400`으로 거절한다(스키마 조합 대신 검사 — 생성 타입을 단순하게 둔다).
+      type: object
+      additionalProperties: false
+      properties:
+        starts_with:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: '^[ -~]+$'
+        contains:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: '^[ -~]+$'
+        within:
+          type: integer
+          minimum: 1
+          maximum: 1024
 
     SourceIdentity:
       description: |
@@ -1651,6 +1730,9 @@ components:
           $ref: '#/components/schemas/FormatOptions'
         identification:
           $ref: '#/components/schemas/IdentificationRule'
+        selection:
+          description: (S33) 줄마다 이 유형을 고르는 키(ingest-config.md §4.12). 생략하면 자기 형식 + 받는 쪽(지금 server가 만드는 모양)이다.
+          $ref: '#/components/schemas/SelectionKey'
         source:
           $ref: '#/components/schemas/SourceIdentity'
         event_class:
@@ -1718,6 +1800,13 @@ components:
           type: [integer, 'null']
         updated_at:
           $ref: 'common.yaml#/components/schemas/Timestamp'
+        attachments:
+          description: (S33) 이 유형이 붙은 곳. 구현(H40) 전의 server는 내지 않는다.
+          $ref: '#/components/schemas/LogTypeAttachments'
+        kinds:
+          description: (S33) 이 유형의 로그 종류(모듈) 수. 사용자 유형은 1, 기본 제공 묶음은 그 안의 종류 수.
+          type: integer
+          minimum: 0
 
     LogTypeListResponse:
       type: object
@@ -2032,6 +2121,58 @@ components:
         comment:
           type: [string, 'null']
           maxLength: 512
+        attach:
+          description: (S33) 적용하면서 붙일 곳. 생략하면 붙이지 않는다.
+          $ref: '#/components/schemas/LogTypeAttach'
+
+    LogTypeAttach:
+      title: 적용할 때 붙일 곳 (S33, ingest-config.md §4.14)
+      description: |
+        | `scope` | 붙는 곳 | 필요한 칸 |
+        |---|---|---|
+        | `device_type` | 그 장비 유형 전체(같은 기종은 같은 로그를 보낸다 — IC-D25). 화면 기본 | `device_type_code` |
+        | `device` | 그 장비에만(예외) | `device_id` |
+        | `none` | 붙이지 않는다 | – |
+
+        필요한 칸이 없거나 남는 칸이 있으면 `400`. 없는 장비 유형·장비면 `422`. 이미 붙어 있으면 그대로(멱등).
+      type: object
+      additionalProperties: false
+      required: [scope]
+      properties:
+        scope:
+          type: string
+          enum: [device_type, device, none]
+        device_type_code:
+          $ref: 'device-registry.yaml#/components/schemas/DeviceTypeCode'
+        device_id:
+          type: integer
+          format: int64
+          minimum: 1
+
+    LogTypeAttachments:
+      title: 로그 유형이 붙은 곳 (S33, Log types 화면의 "어디에 붙었나")
+      type: object
+      additionalProperties: false
+      required: [device_type_codes, device_ids, device_count]
+      properties:
+        device_type_codes:
+          description: 이 유형을 붙인 장비 유형(내장·사용자). 기본 제공 묶음은 콘텐츠가 정한 장비 유형이다.
+          type: array
+          maxItems: 2000
+          items:
+            $ref: 'device-registry.yaml#/components/schemas/DeviceTypeCode'
+        device_ids:
+          description: 이 유형을 그 장비에만 붙인 장비.
+          type: array
+          maxItems: 10000
+          items:
+            type: integer
+            format: int64
+            minimum: 1
+        device_count:
+          description: 유효 목록에 이 유형이 든 장비 수(삭제되지 않은 것) — 장비 유형으로 붙은 것과 장비에만 붙은 것을 합친다.
+          type: integer
+          minimum: 0
 
     Activation:
       type: object
@@ -2072,6 +2213,9 @@ components:
           description: '`failed`의 이유. 내부 구조·스택을 담지 않는다.'
           type: [string, 'null']
           maxLength: 512
+        attach:
+          description: (S33) 이 적용에서 함께 붙인 곳. 붙이지 않았으면 생략.
+          $ref: '#/components/schemas/LogTypeAttach'
 
     ActivationListResponse:
       type: object

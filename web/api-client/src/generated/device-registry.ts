@@ -76,6 +76,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/device-types/{code}/log-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["schemas"]["DeviceTypeCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 장비 유형에 붙인 사용자 로그 유형 목록을 바꾼다 (S33)
+         * @description **내장·사용자 장비 유형 모두** 된다(내장 유형의 다른 칸은 고칠 수 없지만, 붙인 사용자 유형은 관리자 몫이다). 본문 목록으로 통째로 바꾼다 —
+         *     빼면 **떼기**다(ingest-config.md §4.14: 뗀 종류의 줄은 다시 처음 보는 종류로 격리된다. 화면은 영향을 먼저 보인다).
+         *     기본 제공 묶음은 목록에 넣지 않는다(콘텐츠가 정한다).
+         *
+         *     | 경우 | 응답 |
+         *     |---|---|
+         *     | 바꿨다 | `200`, 바뀐 `DeviceType`(`log_types`). 설정 리비전 +1 |
+         *     | 폐기된 유형 | `409 data.ingest.device-type-retired` |
+         *     | 없는 로그 유형, 기본 제공 묶음을 넣음 | `422 device.registry.unknown-reference` |
+         *     | 상한 32(IC-N17) | `422 device.registry.limit-exceeded` |
+         *     | 이 유형을 쓰는 장비의 유효 목록 중 하나라도 겹침(§4.12 R5) | `409 data.ingest.selection-conflict` |
+         *
+         *     감사 이벤트에 **변경 전후 목록**을 남긴다(IC-N18, AC-R15).
+         *
+         */
+        put: operations["putDeviceTypeLogTypes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices": {
         parameters: {
             query?: never;
@@ -314,15 +349,23 @@ export interface components {
             device_type_code: components["schemas"]["DeviceTypeCode"];
             /** @description 장비 유형 ID(예 `NGFW`). 폐기된 유형이면 그 ID 그대로. */
             device_type_name?: string | null;
-            /** @description 실제로 쓰는 로그 유형(장비 → 장비 유형 기본 순으로 푼 값). 둘 다 없으면 `null` — 이 장비의 줄은 봉투만 읽고
-             *     본문은 원문으로 저장한다(§4.3 3단계).
+            /** @description **이관 중(S33) — 옛 칸.** 실제로 쓰는 로그 유형(장비 → 장비 유형 기본 순으로 푼 값). 둘 다 없으면 `null` — 이 장비의 줄은 봉투만 읽고
+             *     본문은 원문으로 저장한다(§4.3 3단계). 목록이 생긴 뒤에는 `effective_log_types`의 첫 유형이다.
              *      */
             effective_log_type_id: components["schemas"]["LogTypeRef"] | null;
+            /** @description (S33) **유효 목록**(info "로그 유형 목록") — ingest가 줄마다 이 안에서 고르는 순서 그대로. 비면 이 장비의 줄은 모두 처음 보는 형식·종류다.
+             *     구현(H40) 전의 server는 이 칸을 내지 않는다.
+             *      */
+            effective_log_types?: components["schemas"]["LogTypeListEntry"][];
             enabled: boolean;
             id: components["schemas"]["DeviceId"];
             ident_mode: components["schemas"]["IdentMode"];
+            /** @description (S33) "로그 유형 N종(기본 a · 추가 b)"의 수. 구현(H40) 전의 server는 이 칸을 내지 않는다. */
+            log_kinds?: components["schemas"]["LogKindSummary"];
             /** @description 장비에 직접 정한 로그 유형. 없으면 `null`. */
             log_type_id: components["schemas"]["LogTypeRef"] | null;
+            /** @description (S33) 이 장비에만 붙인 로그 유형. 없으면 빈 목록. */
+            log_type_ids?: components["schemas"]["LogTypeRef"][];
             /** @description 정규화한 값(IP 축약, CIDR 네트워크 주소). 호스트 이름·헤더 ID는 등록한 글자 그대로. */
             match: components["schemas"]["MatchKeys"];
             name: string;
@@ -338,6 +381,8 @@ export interface components {
             /** @description 활성 토큰 목록(원문 없음). 폐기한 토큰은 담지 않는다. */
             tokens: components["schemas"]["DeviceToken"][];
             updated_at: components["schemas"]["Timestamp"];
+            /** @description (S33) 장비 유형의 로그 유형 목록을 쓰나. `false`면 화면은 "기본 제공 종류를 읽지 않는다"를 경고로 보인다(이관, §4.16). */
+            use_device_type_log_types?: boolean;
         };
         /**
          * Format: int64
@@ -402,6 +447,18 @@ export interface components {
              */
             last_received_date: string | null;
             name: string;
+            /**
+             * Format: int64
+             * @description (S33) 이 장비의 줄 중 **읽지 못한**(파싱 실패, `FLAG_PARSE_FAILED`) 누적 수 — ingest 기동 뒤 누적(ops-metrics `DeviceCounter.parse_failed_total`의 합).
+             *     장비 패널 "로그 확인"의 "읽지 못한 줄"(IC-R28). 모르면(옛 ingest) 생략한다.
+             *
+             */
+            parse_failed_total?: number;
+            /**
+             * Format: int64
+             * @description (S33) 이 장비의 줄 중 일부만 매핑한 누적 수. 모르면 생략한다.
+             */
+            parse_partial_total?: number;
             /** @description 이 장비의 끊김 기준(초) — `state` 판단에 쓴 값(위 "끊김 기준"). 평소 간격을 배운 장비는 기본 기준보다 길 수 있다.
              *     없으면(옛 server) 응답의 `stale_after_seconds`를 쓴다.
              *      */
@@ -419,8 +476,14 @@ export interface components {
              */
             enabled?: boolean;
             ident_mode?: components["schemas"]["IdentMode"];
-            /** @description 이 장비의 로그 유형. `null`이거나 생략하면 장비 유형의 기본 로그 유형(IC-R6). */
+            /** @description **이관 중(S33) — 옛 칸.** 이 장비의 로그 유형. `null`이거나 생략하면 장비 유형의 기본 로그 유형(IC-R6).
+             *     server는 info "로그 유형 목록"의 이관 규칙으로 `use_device_type_log_types`·`log_type_ids`로 바꿔 저장한다. `log_type_ids`와 함께 보내면 `400`.
+             *      */
             log_type_id?: components["schemas"]["LogTypeRef"] | null;
+            /** @description (S33) 이 장비에**만** 붙인 로그 유형(사용자 유형). 장비 유형 목록 뒤에 이 순서로 붙는다. 생략하면 바꾸지 않는다(수정) / 빈 목록(등록).
+             *     `null`은 빈 목록과 같다. 상한 8(IC-N17) — 넘으면 `422 device.registry.limit-exceeded`. 겹치면 `409 data.ingest.selection-conflict`.
+             *      */
+            log_type_ids?: components["schemas"]["LogTypeRef"][] | null;
             match?: components["schemas"]["MatchKeys"];
             /** @description 화면 이름. 앞뒤 공백을 지운 뒤 1~64자. 테넌트 안에서 유일(삭제되지 않은 장비끼리). */
             name: string;
@@ -430,6 +493,13 @@ export interface components {
              *     `null`이거나 생략하면 어플라이언스 시간대. 시각 안에 시간대가 있으면 그 값이 앞선다(§4.3).
              *      */
             timezone?: string | null;
+            /**
+             * @description (S33) 장비 유형의 로그 유형 목록을 쓰나. 기본 `true`. `false`면 이 장비는 `log_type_ids`만 읽는다 — 기본 제공 종류를 읽지 않는다
+             *     (이관으로만 생기는 경우, IC-Q37).
+             *
+             * @default true
+             */
+            use_device_type_log_types?: boolean;
         };
         DeviceStatusListResponse: {
             collected_at: components["schemas"]["Timestamp"];
@@ -465,6 +535,12 @@ export interface components {
             code: components["schemas"]["code"];
             default_log_type_id: components["schemas"]["LogTypeRef"] | null;
             display_name: components["schemas"]["display_name"];
+            /** @description (S33) 이 장비 유형 목록의 종류 수. */
+            log_kinds?: components["schemas"]["LogKindSummary"];
+            /** @description (S33) **장비 유형 목록** — 기본 제공 묶음(`via: content`) + 붙인 사용자 유형(`via: device_type`), 줄마다 고르는 순서 그대로.
+             *     구현(H40) 전의 server는 이 칸을 내지 않는다.
+             *      */
+            log_types?: components["schemas"]["LogTypeListEntry"][];
             name: components["schemas"]["name"];
             ocsf_device_type_id?: components["schemas"]["ocsf_device_type_id"];
             origin: components["schemas"]["origin"];
@@ -480,6 +556,11 @@ export interface components {
         DeviceTypeListResponse: {
             device_types: components["schemas"]["DeviceType"][];
         };
+        /** 장비 유형에 붙인 사용자 유형 목록 (S33, `PUT /api/v1/device-types/{code}/log-types`) */
+        DeviceTypeLogTypes: {
+            /** @description 붙일 사용자 유형(이 순서). 기본 제공 묶음은 넣지 않는다(콘텐츠가 정한다 — 넣으면 `422`). 상한 32(IC-N17). */
+            log_type_ids: components["schemas"]["LogTypeRef"][];
+        };
         /**
          * 사용자 정의 장비 유형 등록·수정 본문
          * @description `DeviceTypeDefinition`(data-query.yaml)에서 사용자가 적는 칸만 받는다(`code`·`origin`·`retired`는 server가 정한다).
@@ -487,9 +568,15 @@ export interface components {
          *
          */
         DeviceTypeSpec: {
-            /** @description 이 장비 유형의 기본 로그 유형(IC-R6 2단계). `null`이면 기본이 없다 — 장비에 로그 유형을 직접 정해야 본문을 읽는다. */
+            /** @description **이관 중(S33) — 옛 칸.** 이 장비 유형의 기본 로그 유형(IC-R6 2단계). `null`이면 기본이 없다 — 장비에 로그 유형을 직접 정해야 본문을 읽는다.
+             *     server는 `log_type_ids: [이 값]`으로 바꿔 저장한다. `log_type_ids`와 함께 보내면 `400`.
+             *      */
             default_log_type_id?: components["schemas"]["LogTypeRef"] | null;
             display_name: string;
+            /** @description (S33) 이 장비 유형에 붙일 사용자 유형(장비 등록 패널의 "＋ 새 장비 유형"은 보통 비워 만든다 — 사용자 장비 유형의 기본 제공 묶음은 없다).
+             *     `PUT …/{code}/log-types`와 같은 규칙. 생략하면 바꾸지 않는다(수정) / 빈 목록(등록).
+             *      */
+            log_type_ids?: components["schemas"]["LogTypeRef"][] | null;
             name: string;
             ocsf_device_type_id?: number | null;
         };
@@ -527,6 +614,33 @@ export interface components {
              *     화면은 복사 단추와 "다시 볼 수 없다" 안내를 보이고, 화면 상태·로그·URL에 남기지 않는다.
              *      */
             token: string;
+        };
+        /** 로그 종류 수 (S33, "로그 유형 N종(기본 a · 추가 b)") */
+        LogKindSummary: {
+            /** @description 기본 제공 묶음에 든 종류 수. */
+            builtin: number;
+            /** @description 사용자 유형 수(유형 하나 = 종류 하나). */
+            custom: number;
+            total: number;
+        };
+        /** 로그 유형 목록의 한 항목 (S33) */
+        LogTypeListEntry: {
+            /** @description 화면 이름. 모르면(지워진 유형 등) `null`. */
+            display_name?: string | null;
+            /** @description 이 유형이 가진 로그 종류(모듈) 수. 사용자 유형은 1. */
+            kinds: number;
+            /** @description 로그 유형 ID. 기본 제공은 파서 id(묶음), 사용자 유형은 log-onboarding.yaml `LogTypeId`. */
+            log_type_id: components["schemas"]["LogTypeRef"];
+            /**
+             * @description `builtin` 기본 제공 묶음 / `custom` 화면에서 만든 유형(log-onboarding.yaml `LogTypeOrigin`과 같은 값)
+             * @enum {string}
+             */
+            origin: "builtin" | "custom";
+            /**
+             * @description `content` 장비 유형의 기본 제공 묶음 / `device_type` 장비 유형에 붙인 것 / `device` 이 장비에만 붙인 것
+             * @enum {string}
+             */
+            via: "content" | "device_type" | "device";
         };
         /** @description 로그 유형 ID(log-onboarding.yaml `LogTypeId`와 같은 규칙). */
         LogTypeRef: string;
@@ -956,6 +1070,45 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    putDeviceTypeLogTypes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                code: components["schemas"]["DeviceTypeCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTypeLogTypes"];
+            };
+        };
+        responses: {
+            /** @description 바꿨다 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceType"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
