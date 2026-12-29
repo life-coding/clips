@@ -325,7 +325,7 @@ func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, ac
 				acc.tally.NoteUnregistered(ln.addr, host, listener, ln.recvTimeUS)
 			}
 		} else if !b.reprocess {
-			acc.tally.NoteDevice(dev.ID, ln.recvTimeUS)
+			acc.tally.NoteDevice(dev.ID, ln.recvTimeUS, oc.Failed, oc.Flags&parse.FlagParsePartial != 0)
 		}
 		if oc.Skipped {
 			continue

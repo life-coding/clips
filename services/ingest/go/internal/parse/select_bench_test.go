@@ -8,7 +8,12 @@ import (
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 )
 
-// worstTables: n개 형식(조건 있는 n-1개는 4조건·within 1024, 맞지 않음) + 조건 없는 기본 1개(KV).
+// 줄 고르기 벤치(D9 완료 기준, ingest-config.md §4.13): 형식 칸 1개(기본 제공 정의 하나 — 대부분의 장비), 2개(ATP mds 묶음),
+// 3·8개(최악 — 앞 칸들의 조건이 모두 실패하고 마지막 조건 없는 칸으로 간다). 같은 PC에서 D9 전 코드(Source.Parser + 형식 묶음)와
+// 견준 값은 docs/plan/tasks/D9.md 결과 절에 있다.
+
+// worstTables는 형식 칸 n개의 최악 표다: 조건 있는 n-1개는 4조건(앞 셋은 맞고 넷째가 줄 앞 1024바이트 전체를 훑고 실패)이고,
+// 마지막 하나가 조건 없는 칸(KV)이다. 예전 형식 묶음 최악(D6)과 같은 모양이라 전후 비교가 된다.
 func worstTables(n int) catalog.Tables {
 	var ps []schemagen.Parser
 	for i := 0; i < n; i++ {
@@ -16,11 +21,8 @@ func worstTables(n int) catalog.Tables {
 		p.FormatVersion = "1"
 		p.ShapeGroup, p.ShapeOrder = "g", i
 		if i < n-1 {
-			p.ShapeWhen = []schemagen.ShapeCheck{{Bytes: "ZQ1", Within: 1024}, {Bytes: "ZQ2", Within: 1024}, {Bytes: "ZQ3", Within: 1024}, {Bytes: "ZQ" + string(rune('a'+i)), Within: 1024}}
-			// 첫 조건만 맞게 해 4조건 모두 비교하지는 않지만 최악에 가깝게: 첫 조건은 맞고 둘째가 틀린다
-			p.ShapeWhen[0] = schemagen.ShapeCheck{Bytes: "k0=", Within: 1024}
-			p.ShapeWhen[1] = schemagen.ShapeCheck{Bytes: "k1=", Within: 1024}
-			p.ShapeWhen[2] = schemagen.ShapeCheck{Bytes: "k2=", Within: 1024}
+			p.ShapeWhen = []schemagen.ShapeCheck{{Bytes: "k0=", Within: 1024}, {Bytes: "k1=", Within: 1024}, {Bytes: "k2=", Within: 1024},
+				{Bytes: "ZQ" + string(rune('a'+i)), Within: 1024}}
 		}
 		ps = append(ps, p)
 	}
@@ -47,7 +49,8 @@ func worstLine() []byte {
 	return []byte(b.String())
 }
 
-func BenchmarkD9Before(b *testing.B) {
+// BenchmarkSelect는 형식 칸 수별 줄당 시간이다(할당 0).
+func BenchmarkSelect(b *testing.B) {
 	cat := testCatalog(b)
 	run := func(b *testing.B, c *catalog.Catalog, line []byte, src *Source) {
 		p := New(c, 1<<20)
@@ -66,10 +69,10 @@ func BenchmarkD9Before(b *testing.B) {
 		})
 	}
 	for _, key := range []string{"1001", "vmCallback"} {
-		b.Run("mds2/"+key, func(b *testing.B) { run(b, cat, goldenLine(b, key), mdsSource(b, cat)) })
+		b.Run("two/"+key, func(b *testing.B) { run(b, cat, goldenLine(b, key), mdsSource(b, cat)) })
 	}
 	for _, n := range []int{3, 8} {
-		b.Run("worst"+string(rune('0'+n)), func(b *testing.B) {
+		b.Run("worst/"+string(rune('0'+n)), func(b *testing.B) {
 			c, err := catalog.BuildFrom(worstTables(n))
 			if err != nil {
 				b.Fatal(err)

@@ -172,7 +172,7 @@ func (c *Catalog) ParserFor(deviceType uint32, formatVersion string) (*Parser, e
 				continue
 			}
 			if found != nil {
-				// 같은 형식 묶음의 정의들은 하나로 본다 — 줄마다 Shape.Select가 고른다(S16).
+				// 같은 형식 묶음의 정의들은 하나로 본다 — 줄마다 고르기 표(Selector)가 묶음 멤버 중에서 고른다(S16·S33).
 				if found.Shape != nil && found.Shape == p.Shape {
 					continue
 				}

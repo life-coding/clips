@@ -274,7 +274,8 @@ func (a *App) wireMetrics() {
 			out := make([]metrics.DeviceCounter, 0, len(rows))
 			for _, r := range rows {
 				out = append(out, metrics.DeviceCounter{DeviceID: r.DeviceID, EventsTotal: metrics.U64(r.Count),
-					EPS: metrics.F64(r.EPS), LastReceivedAt: metrics.Str(r.LastSeen.Format(time.RFC3339Nano))})
+					EPS: metrics.F64(r.EPS), LastReceivedAt: metrics.Str(r.LastSeen.Format(time.RFC3339Nano)),
+					ParseFailedTotal: metrics.U64(r.Failed), ParsePartialTotal: metrics.U64(r.Partial)})
 			}
 			return metrics.DeviceTable{Rows: out, Changed: changed, Cursor: cursor}
 		},

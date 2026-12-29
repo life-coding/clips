@@ -7,11 +7,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
+	"github.com/life-coding/clips/services/ingest/go/internal/devtable"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
 )
 
@@ -330,4 +335,98 @@ func TestSelectDoesNotAllocate(t *testing.T) {
 			t.Errorf("%s: 파싱 할당 %.1f", name, n)
 		}
 	}
+}
+
+// cachingResolver는 confsync resolver와 같은 규칙(목록 ID 순서열 → 고르기 표 하나)의 시험용 resolver다 — confsync는 이 패키지를
+// 가져오므로 여기서 confsync를 부를 수 없다.
+type cachingResolver struct {
+	cat   *catalog.Catalog
+	cache map[string]*catalog.Selector
+	built int
+}
+
+func (r *cachingResolver) parser(id string) *catalog.Parser {
+	if p := r.cat.ParserByID(id); p != nil {
+		return p
+	}
+	return r.cat.ParserByID(id + "-p")
+}
+
+func (r *cachingResolver) LogType(id string) (*catalog.Parser, bool) {
+	p := r.parser(id)
+	return p, p != nil
+}
+
+func (r *cachingResolver) DefaultLogType(uint32) (string, *catalog.Parser) { return "", nil }
+
+func (r *cachingResolver) Selector(ids []string) (*catalog.Selector, error) {
+	key := strings.Join(ids, "\x00")
+	if s, ok := r.cache[key]; ok {
+		return s, nil
+	}
+	list := make([]catalog.ListEntry, 0, len(ids))
+	for _, id := range ids {
+		list = append(list, catalog.ListEntry{LogTypeID: id, Parser: r.parser(id)})
+	}
+	s, err := catalog.NewSelector(list)
+	if err == nil {
+		r.cache[key] = s
+		r.built++
+	}
+	return s, err
+}
+
+// TestBuildTenThousandDevicesHundredLists: 장비 1만 대, 서로 다른 유효 목록 100개(목록마다 xtg + 종류 하나 더한 사용자 유형 —
+// xtg 종류 표를 목록마다 복사하는 무거운 쪽)의 장비 표 + 고르기 표 만들기 시간과 메모리(§4.13 목표 100 ms 안). 수치는 -v로 본다.
+func TestBuildTenThousandDevicesHundredLists(t *testing.T) {
+	if testing.Short() {
+		t.Skip("묶음 100개 컴파일")
+	}
+	const lists, devices = 100, devtable.MaxDevices
+	var bundles []*Bundle
+	for i := 0; i < lists; i++ {
+		bundles = append(bundles, xtgKind(t, "k"+strconv.Itoa(i), strconv.Itoa(90000+i), 10+i))
+	}
+	cat := buildWith(t, bundles...)
+	specs := make([]devtable.Spec, 0, devices)
+	for i := 0; i < devices; i++ {
+		ip := netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
+		specs = append(specs, devtable.Spec{ID: uint64(i + 1), DeviceTypeCode: 1, SourceIPs: []string{ip.String()}, Enabled: true,
+			ListGiven: true, LogTypeIDs: []string{"xtg-syslog-csv-v1", "k" + strconv.Itoa(i%lists)}})
+	}
+	var best time.Duration
+	var res *cachingResolver
+	for round := 0; round < 3; round++ {
+		res = &cachingResolver{cat: cat, cache: map[string]*catalog.Selector{}}
+		runtime.GC()
+		start := time.Now()
+		tab, probs := devtable.Build(specs, res)
+		el := time.Since(start)
+		if probs != nil || tab.Len() != devices {
+			t.Fatalf("Build: %v", probs)
+		}
+		if round == 0 || el < best {
+			best = el
+		}
+	}
+	if res.built != lists {
+		t.Fatalf("고르기 표 %d개, 기대 %d(같은 목록은 표 하나)", res.built, lists)
+	}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	res = &cachingResolver{cat: cat, cache: map[string]*catalog.Selector{}}
+	for i := 0; i < lists; i++ {
+		if _, err := res.Selector([]string{"xtg-syslog-csv-v1", "k" + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	t.Logf("장비 %d대·목록 %d개: 장비 표 + 고르기 표 %v(3회 중 최소), 고르기 표 %d개가 쥔 힙 %.1f KiB",
+		devices, lists, best, res.built, float64(after.HeapAlloc-before.HeapAlloc)/1024)
+	if best > 100*time.Millisecond {
+		t.Errorf("만들기 %v가 목표 100 ms를 넘는다", best)
+	}
+	runtime.KeepAlive(res)
 }
