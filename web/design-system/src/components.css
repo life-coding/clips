@@ -1560,10 +1560,16 @@ span.ds-pill__label {
   color: var(--text-primary);
 }
 
-.ds-table__grouptoggle > span:first-child {
-  display: inline-grid;
-  place-items: center;
-  width: 18px;
+/* 머리의 "모두 접기·펴기"와 묶음 머리의 화살표는 같은 크기·같은 자리다. */
+.ds-table__groupall .ds-icon,
+.ds-table__grouptoggle > .ds-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.ds-table__grouptoggle > .ds-icon {
+  margin: 0 2px;
 }
 
 .ds-table td.ds-table__groupedcell {

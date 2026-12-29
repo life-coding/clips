@@ -219,7 +219,8 @@ function GroupRow({ value, count, span, open, onToggle }: { readonly value: stri
     <tr className="ds-table__group">
       <td colSpan={span}>
         <button type="button" className="ds-table__grouptoggle" aria-expanded={open} onClick={onToggle}>
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span> {value === '' ? EMPTY_VALUE_LABEL : value}
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} size="sm" />
+          {value === '' ? EMPTY_VALUE_LABEL : value}
           <span className="ds-table__groupcount">{count.toLocaleString('ko-KR')}</span>
         </button>
       </td>
@@ -425,7 +426,8 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
                   aria-expanded={anyOpen}
                   onClick={() => setCollapsed(anyOpen ? new Set(groupValues) : new Set())}
                 >
-                  <span aria-hidden="true">{anyOpen ? '▾' : '▸'}</span>
+                  {/* 묶음 머리의 화살표와 같은 그림·같은 크기다. */}
+                  <Icon name={anyOpen ? 'chevron-down' : 'chevron-right'} size="sm" />
                 </button>
               </th>
             )}
