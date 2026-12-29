@@ -208,4 +208,52 @@ class BundleConverterTest {
             assertEquals("user_" + MODULE_ID, f.moduleKey());
         });
     }
+
+    private static String withSelection(String json, String selection) {
+        return json.replaceFirst("\"source\":", "\"selection\":" + selection + ", \"source\":");
+    }
+
+    /** S33 §4.12 R3: 기본 제공 형식에 종류 하나 더하기 — 형식 칸을 적지 않고 주인을 가리키고, 모듈 logId가 종류 칸 값이다. */
+    @Test
+    void formatOfPointsToTheOwnerAndKindValueIsTheLogId() throws Exception {
+        JsonObject bundle = convert("format-of", withSelection(MappingFixtures.kv(),
+                "{\"format_of\":\"xtg-syslog-csv-v1\",\"kind_value\":\"9999\"}"));
+        JsonObject parser = object(bundle, "parser");
+        assertEquals("\"xtg-syslog-csv-v1\"", parser.find("format_of").orElseThrow().toJson());
+        for (String own : List.of("framing", "body", "limits")) {
+            assertFalse(parser.find(own).isPresent(), own + "는 주인 것을 쓴다");
+        }
+        assertEquals("\"9999\"", object(bundle, "log_schema", "user_" + MODULE_ID).find("logId").orElseThrow().toJson());
+        assertEquals("\"9999\"", object(bundle, "module_ids", "modules", "0").find("source_log_id").orElseThrow().toJson());
+    }
+
+    /** format_of 받는 쪽: body에 module_id_source const 하나만(D9 규칙). */
+    @Test
+    void formatOfReceiverWritesOnlyConstSource() throws Exception {
+        JsonObject parser = object(convert("format-of-receiver", withSelection(MappingFixtures.kv(),
+                "{\"format_of\":\"xtg-syslog-csv-v1\"}")), "parser");
+        assertEquals("{\"module_id_source\":\"const:example-format-of-receiver\"}", object(parser, "body").toJson());
+        assertFalse(parser.find("framing").isPresent());
+    }
+
+    /** 자기 형식의 주인: 종류 칸 → module_id_source, 줄 모양 → select.shape.when(group·order 없이). */
+    @Test
+    void ownerKindFieldAndShapeGoToTheParser() throws Exception {
+        JsonObject bundle = convert("owner", withSelection(MappingFixtures.kv(),
+                "{\"when\":[{\"starts_with\":\"<1\"},{\"contains\":\"act=\",\"within\":256}],\"kind_field\":\"key:act\",\"kind_value\":\"ACCEPT\"}"));
+        JsonObject parser = object(bundle, "parser");
+        assertEquals("\"key:act\"", object(parser, "body").find("module_id_source").orElseThrow().toJson());
+        assertEquals("{\"when\":[{\"starts_with\":\"<1\"},{\"contains\":\"act=\",\"within\":256}]}",
+                object(parser, "select", "shape").toJson());
+        assertEquals("\"ACCEPT\"", object(bundle, "log_schema", "user_" + MODULE_ID).find("logId").orElseThrow().toJson());
+    }
+
+    /** 고르기 키가 없으면 지금 모양 그대로(자기 형식 + 받는 쪽 const). */
+    @Test
+    void noSelectionKeepsTheReceiverShape() throws Exception {
+        JsonObject parser = object(convert("receiver", MappingFixtures.kv()), "parser");
+        assertEquals("\"const:example-receiver\"", object(parser, "body").find("module_id_source").orElseThrow().toJson());
+        assertFalse(object(parser, "select").find("shape").isPresent());
+        assertFalse(parser.find("format_of").isPresent());
+    }
 }

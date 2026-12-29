@@ -123,9 +123,18 @@ public final class ConfigSnapshots {
                 listenerItems.add(listener(listener));
             }
         }
+        List<Json> logTypeItems = new ArrayList<>();
+        java.util.Set<String> emitted = new java.util.HashSet<>();
+        for (LogTypeStore.ActiveBundle bundle : LogTypeStore.activeBundles(tx)) {
+            bundle(bundle).ifPresent(item -> {
+                logTypeItems.add(item);
+                emitted.add(bundle.logTypeId());
+            });
+        }
+        java.util.Set<String> userIds = LogTypeStore.ids(tx);
         List<Json> deviceItems = new ArrayList<>();
         for (RegisteredDevice device : registry.snapshot(tx)) {
-            deviceItems.add(device(device));
+            deviceItems.add(device(device, userIds, emitted));
         }
         List<Json> typeItems = new ArrayList<>();
         Map<Long, List<String>> attached = LogTypeLists.attached(tx);
@@ -134,10 +143,6 @@ public final class ConfigSnapshots {
             // D9 전의 ingest가 읽는 값이 바뀌지 않는다.
             typeItems.add(deviceType(type, type.defaultLogTypeId()
                     .or(() -> attached.getOrDefault(type.code(), List.of()).stream().findFirst())));
-        }
-        List<Json> logTypeItems = new ArrayList<>();
-        for (LogTypeStore.ActiveBundle bundle : LogTypeStore.activeBundles(tx)) {
-            bundle(bundle).ifPresent(logTypeItems::add);
         }
         JsonObject withoutDigest = JsonObject.builder()
                 .put("revision", revision)
@@ -170,8 +175,16 @@ public final class ConfigSnapshots {
                 .build();
     }
 
-    /** SnapshotDevice: 식별·파서 선택·시간대에 쓰는 칸과 토큰 해시. */
-    private static Json device(RegisteredDevice registered) {
+    /**
+     * SnapshotDevice: 식별·파서 선택·시간대에 쓰는 칸과 토큰 해시. {@code log_type_ids}(S33)는 server가 푼 유효 목록이다(IC-D31) —
+     * ingest(D9)가 이 칸을 읽으면 옛 칸({@code log_type_id}·장비 유형 기본)을 보지 않는다. 이 스냅샷에 묶음이 실리지 않은 사용자 유형(깨진
+     * 묶음이라 뺀 것)은 목록에서도 뺀다 — 모르는 ID가 하나라도 있으면 ingest가 스냅샷 전체를 거절한다(IC-N9).
+     *
+     * @param userIds 사용자 유형 ID 전부(나머지는 기본 제공 묶음 — ingest가 콘텐츠로 안다)
+     * @param emitted 이 스냅샷 {@code log_types[]}에 실은 사용자 유형
+     */
+    private static Json device(RegisteredDevice registered, java.util.Set<String> userIds,
+            java.util.Set<String> emitted) {
         Device device = registered.device();
         List<Json> tokens = new ArrayList<>();
         for (TokenDigest token : registered.tokenHashes()) {
@@ -186,6 +199,8 @@ public final class ConfigSnapshots {
                 .put("ident_mode", device.identMode().wire())
                 .put("match", match(device.match()))
                 .put("log_type_id", text(device.logTypeId()))
+                .put("log_type_ids", strings(device.effectiveLogTypeIds().stream()
+                        .filter(id -> !userIds.contains(id) || emitted.contains(id)).toList()))
                 .put("timezone", text(device.timezone()))
                 .put("enabled", device.enabled())
                 .put("token_hashes", new JsonArray(tokens))

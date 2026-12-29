@@ -264,6 +264,11 @@ class LogTypeListsIT {
         return custom.orElseGet(() -> content.deviceTypes().get(type).defaultLogTypeId().orElseThrow());
     }
 
+    private static JsonObject snapshotDevice(JsonObject snapshot, long deviceId) {
+        return objects(snapshot, "devices").stream()
+                .filter(d -> ((JsonNumber) d.find("id").orElseThrow()).longValue() == deviceId).findFirst().orElseThrow();
+    }
+
     private static List<JsonObject> objects(JsonObject object, String name) {
         return ((JsonArray) object.find(name).orElseThrow()).items().stream().map(JsonObject.class::cast).toList();
     }
@@ -287,6 +292,8 @@ class LogTypeListsIT {
             Device device = config.registry().create(TENANT, device("ATP-1", atp, LogTypeRequest.keep()), ACTOR);
             assertEquals(List.of("mds-csv-v3"), device.effectiveLogTypeIds(), "스냅샷 log_type_ids가 될 목록");
             assertEquals(list.get(0).kinds(), device.logKinds().builtin());
+            assertEquals("[\"mds-csv-v3\"]", snapshotDevice(snapshot(config), device.id()).find("log_type_ids").orElseThrow()
+                    .toJson(), "스냅샷 log_type_ids = mds 묶음 하나(PR 2)");
         }
     }
 
@@ -312,6 +319,14 @@ class LogTypeListsIT {
             assertEquals(after, ((JsonNumber) snapshot.find("revision").orElseThrow()).longValue());
             assertTrue(objects(snapshot, "log_types").stream().anyMatch(t -> text(t, "log_type_id").orElse("").equals(kind)),
                     "그 리비전의 스냅샷에 새 판이 있다");
+            for (long id : List.of(first, second)) {
+                assertEquals("[\"" + XTG + "\",\"" + kind + "\"]", snapshotDevice(snapshot, id).find("log_type_ids")
+                        .orElseThrow().toJson(), "같은 스냅샷에 그 유형의 모든 장비의 새 목록(PR 2)");
+            }
+            JsonObject parser = (JsonObject) objects(snapshot, "log_types").stream()
+                    .filter(t -> text(t, "log_type_id").orElse("").equals(kind)).findFirst().orElseThrow()
+                    .find("parser").orElseThrow();
+            assertEquals("\"" + XTG + "\"", parser.find("format_of").orElseThrow().toJson(), "묶음은 주인 형식을 가리킨다");
             // LogType.attachments: 장비 유형 NGFW, 쓰는 장비 둘.
             JsonObject logType = (JsonObject) config.logTypes().detail(kind).orElseThrow().find("log_type").orElseThrow();
             JsonObject attachments = (JsonObject) logType.find("attachments").orElseThrow();
