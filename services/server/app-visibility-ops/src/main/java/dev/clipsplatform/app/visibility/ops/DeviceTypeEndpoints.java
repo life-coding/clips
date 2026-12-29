@@ -24,7 +24,10 @@ final class DeviceTypeEndpoints {
     static final String PREFIX = "/api/v1/device-types";
 
     private static final Set<String> FIELDS = Set.of("name", "display_name", "ocsf_device_type_id",
-            "default_log_type_id");
+            "default_log_type_id", "log_type_ids");
+
+    /** spec DeviceTypeLogTypes.log_type_ids. 상한(32)은 도메인이 422로 낸다 — 여기서는 터무니없는 크기만 400으로 막는다. */
+    private static final int MAX_LOG_TYPE_IDS = 256;
 
     private final IngestConfig config;
     private final ChangeAudit audit;
@@ -48,7 +51,15 @@ final class DeviceTypeEndpoints {
                 default -> Optional.empty();
             };
         }
-        Optional<Long> code = code(path.substring(PREFIX.length() + 1));
+        String rest = path.substring(PREFIX.length() + 1);
+        if (rest.endsWith("/log-types")) {
+            Optional<Long> owner = code(rest.substring(0, rest.length() - "/log-types".length()));
+            if (owner.isEmpty()) {
+                return Optional.of(OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 장비 유형이 없다", caller.requestId()));
+            }
+            return "PUT".equals(method) ? Optional.of(putLogTypes(owner.get(), request, caller)) : Optional.empty();
+        }
+        Optional<Long> code = code(rest);
         if (code.isEmpty()) {
             return Optional.of(OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 장비 유형이 없다", caller.requestId()));
         }
@@ -117,6 +128,37 @@ final class DeviceTypeEndpoints {
         }
     }
 
+    /** spec putDeviceTypeLogTypes(S33): 붙인 사용자 유형 목록을 통째로 바꾼다. 감사에 전후 목록(장비 유형 응답의 log_types)을 남긴다. */
+    private ApiResponse putLogTypes(long code, ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId());
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("log_type_ids"));
+        if (!body.has("log_type_ids")) {
+            body.text("log_type_ids", 1, 1, Optional.empty(), true);
+        }
+        List<String> ids = body.strings("log_type_ids", MAX_LOG_TYPE_IDS, 64);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        if (ids.stream().distinct().count() != ids.size()) {
+            return Parameters.badRequest(List.of("log_type_ids"), caller.requestId());
+        }
+        try {
+            DeviceTypes.Change change = audit.change(who(caller), DeviceTypes.Change.class,
+                    result -> result.before().equals(result.after()) ? Optional.empty()
+                            : Optional.of(entry("ingest.device-type.log-types", code,
+                                    Optional.of(ConfigJson.deviceType(result.before())),
+                                    Optional.of(ConfigJson.deviceType(result.after())))),
+                    () -> config.deviceTypes().putLogTypes(code, ids, caller.actor()));
+            return OpsProblems.json(200, ConfigJson.deviceType(change.after()).toJson(), caller.requestId());
+        } catch (ConfigRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
     private ApiResponse retire(long code, Caller caller) {
         try {
             audit.changeOptional(who(caller), DeviceType.class, before -> entry("ingest.device-type.retire", code,
@@ -147,12 +189,22 @@ final class DeviceTypeEndpoints {
         Optional<String> displayName = body.text("display_name", 1, 32, Optional.empty(), true);
         Optional<Long> ocsf = body.integer("ocsf_device_type_id", 0, Integer.MAX_VALUE, false);
         Optional<String> logType = body.text("default_log_type_id", 1, 64, Optional.empty(), false);
+        // S33: log_type_ids null = 빈 목록, 생략 = 그대로(수정)·빈 목록(등록). 옛 칸과 함께 오면 400(spec DeviceTypeSpec).
+        Optional<List<String>> ids = body.present("log_type_ids")
+                ? Optional.of(body.strings("log_type_ids", MAX_LOG_TYPE_IDS, 64)) : Optional.empty();
         Optional<ApiResponse> rejected = body.rejection(requestId);
         if (rejected.isPresent()) {
             return new Parsed(Optional.empty(), rejected);
         }
+        if (logType.isPresent() && ids.isPresent()) {
+            return new Parsed(Optional.empty(), Optional.of(Parameters.badRequest(List.of("default_log_type_id"),
+                    requestId)));
+        }
+        if (ids.filter(list -> list.stream().distinct().count() != list.size()).isPresent()) {
+            return new Parsed(Optional.empty(), Optional.of(Parameters.badRequest(List.of("log_type_ids"), requestId)));
+        }
         return new Parsed(Optional.of(new DeviceTypeSpec(name.orElseThrow(), displayName.orElseThrow(), ocsf,
-                logType)), Optional.empty());
+                logType, ids)), Optional.empty());
     }
 
     private record Parsed(Optional<DeviceTypeSpec> spec, Optional<ApiResponse> rejected) {

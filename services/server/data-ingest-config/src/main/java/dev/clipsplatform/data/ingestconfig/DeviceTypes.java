@@ -6,6 +6,9 @@ package dev.clipsplatform.data.ingestconfig;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import dev.clipsplatform.device.registry.ConfigChangeLog;
 import dev.clipsplatform.device.registry.DeviceRegistry;
+import dev.clipsplatform.device.registry.LogTypeEntry;
+import dev.clipsplatform.device.registry.SelectionIssue;
+import java.util.Map;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -66,23 +69,189 @@ public final class DeviceTypes {
      * @param includeRetired 폐기된 유형도 담는가
      */
     public List<DeviceType> list(Optional<Boolean> builtin, boolean includeRetired) {
-        List<DeviceType> all = new ArrayList<>();
-        if (builtin.isEmpty() || builtin.get()) {
-            all.addAll(content.deviceTypes().values());
-        }
-        if (builtin.isEmpty() || !builtin.get()) {
-            all.addAll(Tx.read(dataSource, "장비 유형 목록", DeviceTypes::custom));
-        }
-        return all.stream().filter(type -> includeRetired || !type.retired())
-                .sorted(Comparator.comparingLong(DeviceType::code)).toList();
+        return Tx.read(dataSource, "장비 유형 목록", tx -> {
+            LogTypeLists lists = LogTypeLists.load(tx, content);
+            List<DeviceType> all = new ArrayList<>();
+            if (builtin.isEmpty() || builtin.get()) {
+                all.addAll(content.deviceTypes().values());
+            }
+            if (builtin.isEmpty() || !builtin.get()) {
+                all.addAll(custom(tx));
+            }
+            return all.stream().filter(type -> includeRetired || !type.retired())
+                    .sorted(Comparator.comparingLong(DeviceType::code)).map(type -> type.withLists(lists)).toList();
+        });
     }
 
-    /** 장비 유형 하나(폐기된 것 포함). */
+    /** 장비 유형 하나(폐기된 것 포함). 목록(v3 {@code log_types})을 푼 값이다. */
     public Optional<DeviceType> get(long code) {
-        if (code <= ContentPack.MAX_BUILTIN_CODE) {
-            return Optional.ofNullable(content.deviceTypes().get(code));
+        return Tx.read(dataSource, "장비 유형 조회", tx -> find(tx, code).map(type -> {
+            try {
+                return type.withLists(LogTypeLists.load(tx, content));
+            } catch (SQLException e) {
+                throw new ConfigStorageException("장비 유형 목록 조회", e);
+            }
+        }));
+    }
+
+    /** 내장은 콘텐츠, 사용자 정의는 표에서(폐기된 것 포함). 목록은 풀지 않은 값이다. */
+    private Optional<DeviceType> find(Connection tx, long code) throws SQLException {
+        return code <= ContentPack.MAX_BUILTIN_CODE ? Optional.ofNullable(content.deviceTypes().get(code))
+                : find(tx, code, false);
+    }
+
+    /**
+     * 장비 유형에 붙인 사용자 유형 목록을 통째로 바꾼다(spec putDeviceTypeLogTypes, ingest-config.md §4.14 붙이기·떼기). 내장·사용자 유형
+     * 모두 된다. 이 유형을 쓰는 장비마다의 새 유효 목록(그리고 장비 유형 목록 자체)을 §4.12 R5로 본 뒤 저장하고 리비전을 하나 올린다.
+     *
+     * @param logTypeIds 붙일 사용자 유형(이 순서). 겹치면 앞의 것만
+     * @return 앞뒤(감사가 전후 목록을 남긴다 — IC-N18·AC-R15)
+     * @throws ConfigRejection 404 없는 장비 유형, 409 폐기됨({@code DEVICE_TYPE_RETIRED})·겹침({@code SELECTION_CONFLICT}),
+     *     422 모르는 로그 유형·기본 제공 묶음({@code UNKNOWN_REFERENCE})·상한({@code LIMIT_EXCEEDED})
+     */
+    public Change putLogTypes(long code, List<String> logTypeIds, String actor) throws ConfigRejection {
+        return Tx.write(dataSource, changeLog, "장비 유형 로그 유형 목록", tx -> {
+            DeviceType stored = (code <= ContentPack.MAX_BUILTIN_CODE ? find(tx, code) : find(tx, code, true))
+                    .orElseThrow(() -> new ConfigRejection(ConfigRejection.Kind.NOT_FOUND, "그런 장비 유형이 없다"));
+            if (stored.retired()) {
+                throw new ConfigRejection(ConfigRejection.Kind.DEVICE_TYPE_RETIRED, "폐기된 장비 유형의 목록은 바꿀 수 없다");
+            }
+            LogTypeLists lists = LogTypeLists.load(tx, content);
+            List<String> next = attachable(lists, logTypeIds, "/log_type_ids");
+            DeviceType before = stored.withLists(lists);
+            if (next.equals(lists.attachedTo(code))) {
+                return new Tx.Committed<>(new Change(before, before), 0);
+            }
+            LogTypeLists changed = lists.withAttached(code, next);
+            checkDeviceTypeLists(tx, changed, code, Map.of());
+            long revision = changeLog.record(tx, actor, "장비 유형 " + code + " 로그 유형 목록");
+            writeAttached(tx, code, next, actor, clock);
+            if (!stored.builtin()) {
+                touch(tx, code, revision);
+            }
+            DeviceType after = new DeviceType(stored.code(), stored.name(), stored.displayName(), stored.builtin(),
+                    stored.ocsfDeviceTypeId(), stored.retired(), stored.defaultLogTypeId(),
+                    stored.builtin() ? stored.revision() : OptionalLong.of(revision)).withLists(changed);
+            return new Tx.Committed<>(new Change(before, after), revision);
+        });
+    }
+
+    /**
+     * 붙일 수 있는 목록인가: 사용자 유형만(기본 제공 묶음은 콘텐츠가 정한다), 있는 유형, 상한 32(IC-N17). 겹친 ID는 앞의 것만 둔다.
+     *
+     * @throws ConfigRejection {@code UNKNOWN_REFERENCE}, {@code LIMIT_EXCEEDED}
+     */
+    static List<String> attachable(LogTypeLists lists, List<String> logTypeIds, String pointer) throws ConfigRejection {
+        List<ConfigRejection.Item> unknown = new ArrayList<>();
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < logTypeIds.size(); i++) {
+            String id = logTypeIds.get(i);
+            if (lists.user(id).isEmpty()) {
+                unknown.add(ConfigRejection.Item.at(pointer + "/" + i, lists.canonical(id).isPresent()
+                        ? "기본 제공 묶음은 붙이지 않는다(콘텐츠가 정한다)" : "없는 로그 유형이다"));
+            } else if (!out.contains(id)) {
+                out.add(id);
+            }
         }
-        return Tx.read(dataSource, "장비 유형 조회", tx -> find(tx, code, false));
+        if (!unknown.isEmpty()) {
+            throw new ConfigRejection(ConfigRejection.Kind.UNKNOWN_REFERENCE, "붙일 수 없는 로그 유형이 있다", unknown);
+        }
+        if (out.size() > SelectionRules.MAX_DEVICE_TYPE_ATTACHED) {
+            throw new ConfigRejection(ConfigRejection.Kind.LIMIT_EXCEEDED,
+                    "장비 유형에 붙인 로그 유형은 " + SelectionRules.MAX_DEVICE_TYPE_ATTACHED + "개까지다(IC-N17)");
+        }
+        return out;
+    }
+
+    /**
+     * 장비 유형 목록이 바뀔 때 영향받는 유효 목록마다 §4.12 R5(IC-R31): 장비 유형 목록 자체(앞으로 등록할 장비)와, 그 유형을 쓰는
+     * 장비의 서로 다른 목록. 같은 목록은 한 번만 본다(장비 1만 대라도 서로 다른 목록은 몇 개뿐이다 — §4.13).
+     *
+     * @param overrides 적용할 판처럼 아직 활성이 아닌 고르기 키
+     * @throws ConfigRejection {@code SELECTION_CONFLICT} 또는 {@code LIMIT_EXCEEDED}(항목마다 어느 장비·목록인지)
+     */
+    void checkDeviceTypeLists(Connection tx, LogTypeLists lists, long code,
+            Map<String, Optional<dev.clipsplatform.data.ingestconfig.mapping.MappingDocument.Selection>> overrides)
+            throws SQLException, ConfigRejection {
+        Map<List<String>, String> distinct = new java.util.LinkedHashMap<>();
+        distinct.put(ids(lists.device(code, true, List.of())), "장비 유형 " + code + " 목록");
+        for (dev.clipsplatform.device.registry.DeviceLogTypes device : registry.logTypeLists(tx, Optional.of(code))) {
+            distinct.putIfAbsent(ids(lists.device(code, device.useDeviceTypeLogTypes(), device.logTypeIds())),
+                    "장비 " + device.deviceId());
+        }
+        List<SelectionIssue> issues = new ArrayList<>();
+        distinct.forEach((ids, where) -> lists.issues(ids, overrides).forEach(issue -> issues.add(issue.in(where))));
+        reject(issues, "/log_type_ids");
+    }
+
+    /**
+     * 겹침·상한 문제 → 거절. 상한이 하나라도 있으면 422, 아니면 409.
+     *
+     * @throws ConfigRejection 문제가 있으면
+     */
+    static void reject(List<SelectionIssue> issues, String pointer) throws ConfigRejection {
+        if (issues.isEmpty()) {
+            return;
+        }
+        List<ConfigRejection.Item> items = new ArrayList<>();
+        issues.stream().limit(MAX_ISSUE_ITEMS).forEach(issue -> items.add(ConfigRejection.Item.at(pointer, issue.reason())));
+        boolean limit = issues.stream().anyMatch(issue -> issue.kind() == SelectionIssue.Kind.LIMIT);
+        throw limit
+                ? new ConfigRejection(ConfigRejection.Kind.LIMIT_EXCEEDED,
+                        "로그 유형 목록이 상한(유효 목록 32·형식 칸 8, IC-N17)을 넘는다", items)
+                : new ConfigRejection(ConfigRejection.Kind.SELECTION_CONFLICT,
+                        "로그 유형 목록이 줄마다 고르는 규칙(ingest-config.md §4.12 R5)과 겹친다", items);
+    }
+
+    /** spec common.yaml Problem.errors 상한. */
+    private static final int MAX_ISSUE_ITEMS = 100;
+
+    private static List<String> ids(List<LogTypeEntry> entries) {
+        return entries.stream().map(LogTypeEntry::logTypeId).toList();
+    }
+
+    /** 붙인 목록을 통째로 바꾼다. 이미 붙어 있던 유형은 처음 붙인 시각·사람을 그대로 둔다. */
+    static void writeAttached(Connection tx, long code, List<String> ids, String actor, Clock clock)
+            throws SQLException {
+        Map<String, Object[]> kept = new java.util.HashMap<>();
+        try (PreparedStatement statement = tx.prepareStatement("SELECT log_type_id, attached_at, attached_by"
+                + " FROM data.device_type_log_type WHERE tenant_id = 0 AND device_type_code = ?")) {
+            statement.setLong(1, code);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    kept.put(rows.getString(1), new Object[] {rows.getObject(2, OffsetDateTime.class), rows.getString(3)});
+                }
+            }
+        }
+        try (PreparedStatement statement = tx.prepareStatement(
+                "DELETE FROM data.device_type_log_type WHERE tenant_id = 0 AND device_type_code = ?")) {
+            statement.setLong(1, code);
+            statement.executeUpdate();
+        }
+        OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant().truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);
+        try (PreparedStatement statement = tx.prepareStatement("INSERT INTO data.device_type_log_type (tenant_id,"
+                + " device_type_code, log_type_id, position, attached_at, attached_by) VALUES (0, ?, ?, ?, ?, ?)")) {
+            int position = 0;
+            for (String id : ids) {
+                Object[] old = kept.get(id);
+                statement.setLong(1, code);
+                statement.setString(2, id);
+                statement.setInt(3, position++);
+                statement.setObject(4, old == null ? now : old[0]);
+                statement.setString(5, old == null ? actor : (String) old[1]);
+                statement.addBatch();
+            }
+            statement.executeBatch();
+        }
+    }
+
+    private static void touch(Connection tx, long code, long revision) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement(
+                "UPDATE data.device_type SET revision = ? WHERE code = ?")) {
+            statement.setLong(1, revision);
+            statement.setLong(2, code);
+            statement.executeUpdate();
+        }
     }
 
     /**
@@ -101,12 +270,18 @@ public final class DeviceTypes {
             }
             checkName(normalized.name(), custom, OptionalLong.empty());
             checkLogType(tx, spec.defaultLogTypeId());
+            LogTypeLists lists = LogTypeLists.load(tx, content);
+            List<String> attached = attachable(lists, requestedList(spec).orElse(List.of()), "/log_type_ids");
             long code = custom.stream().mapToLong(DeviceType::code).max().orElse(FIRST_CUSTOM_CODE - 1) + 1;
+            // 새 유형에는 장비가 없다 — 장비 유형 목록 자체만 본다.
+            reject(lists.withAttached(code, attached).issues(ids(lists.withAttached(code, attached).device(code, true,
+                    List.of()))), "/log_type_ids");
             long revision = changeLog.record(tx, actor, "장비 유형 등록 " + code);
             DeviceType created = new DeviceType(code, normalized.name(), normalized.displayName(), false,
-                    spec.ocsfDeviceTypeId(), false, spec.defaultLogTypeId(), OptionalLong.of(revision));
+                    spec.ocsfDeviceTypeId(), false, borrowedBuiltin(spec, Optional.empty()), OptionalLong.of(revision));
             insert(tx, created);
-            return new Tx.Committed<>(created, revision);
+            writeAttached(tx, code, attached, actor, clock);
+            return new Tx.Committed<>(created.withLists(LogTypeLists.load(tx, content)), revision);
         });
     }
 
@@ -130,12 +305,47 @@ public final class DeviceTypes {
             }
             checkName(normalized.name(), custom(tx), OptionalLong.of(code));
             checkLogType(tx, spec.defaultLogTypeId());
+            LogTypeLists lists = LogTypeLists.load(tx, content);
+            Optional<List<String>> requested = requestedList(spec);
+            List<String> attached = requested.isPresent() ? attachable(lists, requested.get(), "/log_type_ids")
+                    : lists.attachedTo(code);
+            LogTypeLists changed = lists.withAttached(code, attached);
+            if (!attached.equals(lists.attachedTo(code))) {
+                checkDeviceTypeLists(tx, changed, code, Map.of());
+            }
             long revision = changeLog.record(tx, actor, "장비 유형 수정 " + code);
             DeviceType after = new DeviceType(code, normalized.name(), normalized.displayName(), false,
-                    spec.ocsfDeviceTypeId(), false, spec.defaultLogTypeId(), OptionalLong.of(revision));
+                    spec.ocsfDeviceTypeId(), false, borrowedBuiltin(spec, before.defaultLogTypeId()),
+                    OptionalLong.of(revision));
             update(tx, after, false);
-            return new Tx.Committed<>(new Change(before, after), revision);
+            if (requested.isPresent()) {
+                writeAttached(tx, code, attached, actor, clock);
+            }
+            return new Tx.Committed<>(new Change(before.withLists(lists), after.withLists(LogTypeLists.load(tx, content))),
+                    revision);
         });
+    }
+
+    /**
+     * 요청의 목록 칸(v3 {@code log_type_ids}, 이관 중이면 옛 칸 {@code default_log_type_id} → {@code [그 값]}, §4.16). 비면 보내지 않았다.
+     * 둘을 함께 보내는 요청은 HTTP 쪽이 400으로 막는다(spec DeviceTypeSpec).
+     */
+    private Optional<List<String>> requestedList(DeviceTypeSpec spec) {
+        return spec.logTypeIds().or(() -> spec.defaultLogTypeId().filter(id -> !content.logTypeIds().contains(id))
+                .map(List::of));
+    }
+
+    /**
+     * 옛 칸이 기본 제공 파서를 가리키면 그 칸에 남긴다 — 사용자 장비 유형이 빌려 쓰는 기본 제공 묶음이다(붙인 목록 표는 사용자
+     * 유형만 담는다, §4.15). 사용자 유형을 가리키면 목록으로 옮기므로 칸은 비운다. 새 칸만 보낸 수정은 지금 값을 그대로 둔다.
+     */
+    private Optional<String> borrowedBuiltin(DeviceTypeSpec spec, Optional<String> current) {
+        if (spec.defaultLogTypeId().isEmpty()) {
+            return spec.logTypeIds().isPresent() ? current : Optional.empty();
+        }
+        String id = spec.defaultLogTypeId().get();
+        // 받은 값 그대로 둔다(묶음 ID로 바꾸지 않는다) — 스냅샷의 옛 칸이 옛 API와 같은 값이어야 D9 전의 ingest가 같게 읽는다.
+        return content.logTypeIds().contains(id) ? Optional.of(id) : Optional.empty();
     }
 
     /**

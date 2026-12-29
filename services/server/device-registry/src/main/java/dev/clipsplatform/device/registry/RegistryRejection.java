@@ -32,7 +32,9 @@ public final class RegistryRejection extends Exception {
         /** 422 {@code device.registry.unknown-reference}: 항목마다 칸 이름. */
         UNKNOWN_REFERENCE,
         /** 422 {@code device.registry.limit-exceeded}. */
-        LIMIT_EXCEEDED
+        LIMIT_EXCEEDED,
+        /** 409 {@code data.ingest.selection-conflict}(S33): 유효 목록의 겹침(ingest-config.md §4.12 R5). 항목마다 어긋난 곳. */
+        SELECTION_CONFLICT
     }
 
     /**

@@ -360,4 +360,64 @@ class OpsConfigApiIT {
         reader.join(Duration.ofSeconds(5));
         assertFalse(reader.isAlive(), "닫으면 스트림이 끝난다");
     }
+
+    /**
+     * H40(S33 계약): 장비·장비 유형의 로그 유형 목록 칸, 장비 유형 목록 PUT, 장비별 파싱 실패 합치기, 후보의 device_id 거르기, attach 모양.
+     * 응답은 spec 스키마로 대조한다(닫힌 객체 — 모르는 칸이 있으면 어긋난다).
+     */
+    @Test
+    void logTypeListsOverHttp() throws Exception {
+        RecordingSink created = call("POST", "/api/v1/devices",
+                "{\"name\":\"FW-L\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.40.0.1\"]}}");
+        assertEquals(201, created.status, created.body::toString);
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "Device", created.json());
+        assertEquals("\"xtg-syslog-csv-v1\"", json(created.json(), "/effective_log_types/0/log_type_id"));
+        assertEquals("true", json(created.json(), "/use_device_type_log_types"));
+        String id = json(created.json(), "/id");
+        assertProblem(call("POST", "/api/v1/devices", "{\"name\":\"FW-X\",\"device_type_code\":1,\"log_type_id\":null,"
+                + "\"log_type_ids\":[],\"match\":{\"source_ips\":[\"10.40.0.2\"]}}"), 400, OpsProblems.BAD_REQUEST);
+        assertProblem(call("PUT", "/api/v1/devices/" + id, "{\"name\":\"FW-L\",\"device_type_code\":1,"
+                + "\"log_type_ids\":[\"no-such\"],\"match\":{\"source_ips\":[\"10.40.0.1\"]}}"), 422,
+                OpsProblems.DEVICE_UNKNOWN_REFERENCE);
+
+        RecordingSink type = call("GET", "/api/v1/device-types/1", "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceType", type.json());
+        assertEquals("\"content\"", json(type.json(), "/log_types/0/via"));
+        RecordingSink put = call("PUT", "/api/v1/device-types/1/log-types", "{\"log_type_ids\":[]}");
+        assertEquals(200, put.status, put.body::toString);
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceType", put.json());
+        assertProblem(call("PUT", "/api/v1/device-types/1/log-types", "{\"log_type_ids\":[\"xtg-syslog-csv-v1\"]}"),
+                422, OpsProblems.DEVICE_UNKNOWN_REFERENCE);
+        assertProblem(call("PUT", "/api/v1/device-types/1/log-types", "{}"), 400, OpsProblems.BAD_REQUEST);
+        assertProblem(call("PUT", "/api/v1/device-types/4000000/log-types", "{\"log_type_ids\":[]}"), 404,
+                OpsProblems.NOT_FOUND);
+
+        // 붙일 곳의 모양: scope에 맞는 칸이 없으면 400(로그 유형을 찾기 전에 본다).
+        assertProblem(call("POST", "/api/v1/ingest/log-types/x/activations",
+                "{\"version\":1,\"attach\":{\"scope\":\"device_type\"}}"), 400, OpsProblems.BAD_REQUEST);
+        assertProblem(call("POST", "/api/v1/ingest/log-types/x/activations",
+                "{\"version\":1,\"attach\":{\"scope\":\"none\",\"device_id\":1}}"), 400, OpsProblems.BAD_REQUEST);
+
+        // 장비별 파싱 실패(S33): ingest 둘이면 더한다 — 여기서는 하나. 옛 ingest처럼 칸이 없으면 생략한다.
+        assertEquals(201, call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"udp\",\"port\":5514}").status);
+        ingest.reply(FakeProcess.Reply.json(metrics(List.of(listening("udp-5514", 5514)),
+                List.of("{\"device_id\":" + id + ",\"events_total\":10,\"eps\":1.0,\"last_received_at\":\""
+                        + Instant.now() + "\",\"parse_failed_total\":4,\"parse_partial_total\":1}"), List.of(),
+                config.serverRevision())));
+        api.collectNow();
+        api.collectTablesNow();
+        RecordingSink status = call("GET", "/api/v1/devices/status", "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceStatusListResponse", status.json());
+        assertEquals("4", json(status.json(), "/devices/0/parse_failed_total"));
+        assertEquals("1", json(status.json(), "/devices/0/parse_partial_total"));
+
+        // 후보의 device_id 거르기(장비 패널 로그 확인). 가짜 후보는 장비 1의 것이다.
+        RecordingSink mine = call("GET", "/api/v1/ingest/candidates", Map.of("device_id", List.of("1")), "");
+        assertConforms(spec, OpenApiSchema.LOG_ONBOARDING, "CandidateListResponse", mine.json());
+        assertEquals(1, ((JsonArray) OpsFixture.at(mine.json(), "/candidates")).size());
+        RecordingSink others = call("GET", "/api/v1/ingest/candidates", Map.of("device_id", List.of("2")), "");
+        assertEquals(0, ((JsonArray) OpsFixture.at(others.json(), "/candidates")).size());
+        assertProblem(call("GET", "/api/v1/ingest/candidates", Map.of("device_id", List.of("0")), ""), 400,
+                OpsProblems.BAD_REQUEST);
+    }
 }

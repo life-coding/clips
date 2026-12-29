@@ -11,8 +11,19 @@ import org.postgresql.ds.PGSimpleDataSource;
 /** 테스트용 데이터 소스. */
 final class PostgresFixture {
 
-    /** 이 흐름의 DB. 다른 이름이면 테스트가 스키마를 지우지 않고 멈춘다(다른 흐름의 DB를 지우지 않는다). */
-    static final String DATABASE = "clips_h9";
+    /**
+     * 이 흐름의 DB. 다른 이름이면 테스트가 스키마를 지우지 않고 멈춘다(다른 흐름의 DB를 지우지 않는다). 작업마다 DB를 나눌 때(AGENTS.md §6)
+     * {@code INGEST_CONFIG_TEST_DB}로 바꾼다 — 흐름 H의 DB({@code clips_h…})만 받는다.
+     */
+    static final String DATABASE = database();
+
+    private static String database() {
+        String name = System.getenv().getOrDefault("INGEST_CONFIG_TEST_DB", "clips_h9");
+        if (!name.matches("^clips_h[0-9a-z_]{0,30}$")) {
+            throw new IllegalStateException("INGEST_CONFIG_TEST_DB는 흐름 H의 DB(clips_h…)만 받는다: " + name);
+        }
+        return name;
+    }
 
     private PostgresFixture() {
     }

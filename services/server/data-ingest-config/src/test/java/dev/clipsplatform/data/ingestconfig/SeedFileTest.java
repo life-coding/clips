@@ -62,7 +62,7 @@ class SeedFileTest {
         assertEquals(List.of("FW-01", "FW-02"), hostname.match().hostnames());
         assertEquals(List.of("127.0.0.1", "10.0.0.0/24"), hostname.match().allowedSources());
         assertTrue(hostname.match().sourceIps().isEmpty(), "빈 source_ips로도 장비가 된다");
-        assertEquals(Optional.of("custom.fw"), hostname.logTypeId());
+        assertEquals(Optional.of("custom.fw"), hostname.logTypes().legacyLogTypeId());
         assertEquals(false, hostname.enabled());
 
         DeviceSpec header = read("""

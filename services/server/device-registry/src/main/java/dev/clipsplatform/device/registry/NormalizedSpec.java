@@ -76,6 +76,9 @@ record NormalizedSpec(DeviceSpec spec, String name, List<Key> keys) {
     /** spec LogTypeRef. */
     private static final Pattern LOG_TYPE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$");
 
+    /** spec DeviceSpec.log_type_ids.maxItems·ingest-config.md IC-N17: 장비에만 붙인 유형 8개. */
+    public static final int MAX_DEVICE_LOG_TYPES = 8;
+
     /** spec SiteId·DeviceTypeCode: uint32. */
     static final long MAX_UINT32 = 4_294_967_295L;
 
@@ -96,8 +99,7 @@ record NormalizedSpec(DeviceSpec spec, String name, List<Key> keys) {
         if (spec.siteId() < 0 || spec.siteId() > MAX_UINT32) {
             problems.add(RegistryRejection.Item.at("/site_id", "0~4294967295"));
         }
-        spec.logTypeId().filter(id -> !LOG_TYPE.matcher(id).matches())
-                .ifPresent(id -> problems.add(RegistryRejection.Item.at("/log_type_id", "로그 유형 ID 형식이 아니다")));
+        checkLogTypeShape(spec.logTypes(), problems);
         spec.timezone().filter(tz -> tz.length() > 64 || !TIMEZONE.matcher(tz).matches())
                 .ifPresent(tz -> problems.add(RegistryRejection.Item.at("/timezone", "IANA 시간대 이름 형식이 아니다")));
         List<Key> keys = new ArrayList<>();
@@ -109,6 +111,10 @@ record NormalizedSpec(DeviceSpec spec, String name, List<Key> keys) {
         addAll(match.allowedSources(), KeyKind.ALLOWED_SOURCE, seen, problems);
         if (!problems.isEmpty()) {
             throw new RegistryRejection(RegistryRejection.Kind.INVALID, "요청 본문의 값이 규칙에 맞지 않는다", problems);
+        }
+        if (spec.logTypes().logTypeIds().filter(ids -> ids.size() > MAX_DEVICE_LOG_TYPES).isPresent()) {
+            throw new RegistryRejection(RegistryRejection.Kind.LIMIT_EXCEEDED,
+                    "장비에만 붙인 로그 유형은 " + MAX_DEVICE_LOG_TYPES + "개까지다(IC-N17)");
         }
         keys.addAll(seen.values());
         if (keys.size() > MatchKeys.MAX_KEYS) {
@@ -151,8 +157,14 @@ record NormalizedSpec(DeviceSpec spec, String name, List<Key> keys) {
         if (type.isEmpty() || type.get().retired()) {
             unknown.add(RegistryRejection.Item.field("device_type_code", "없거나 폐기된 장비 유형이다"));
         }
-        if (spec.logTypeId().isPresent() && !references.logTypeExists(spec.logTypeId().get())) {
+        LogTypeRequest logTypes = spec.logTypes();
+        if (logTypes.legacyLogTypeId().isPresent()
+                && references.canonicalLogTypeId(logTypes.legacyLogTypeId().get()).isEmpty()) {
             unknown.add(RegistryRejection.Item.field("log_type_id", "없는 로그 유형이다"));
+        }
+        if (logTypes.logTypeIds().orElse(List.of()).stream()
+                .anyMatch(id -> references.canonicalLogTypeId(id).isEmpty())) {
+            unknown.add(RegistryRejection.Item.field("log_type_ids", "없는 로그 유형이 있다"));
         }
         if (spec.timezone().isPresent() && !ZoneIds.AVAILABLE.contains(spec.timezone().get())) {
             unknown.add(RegistryRejection.Item.field("timezone", "server의 IANA 시간대 데이터에 없는 이름이다"));
@@ -162,6 +174,29 @@ record NormalizedSpec(DeviceSpec spec, String name, List<Key> keys) {
         }
         if (!unknown.isEmpty()) {
             throw new RegistryRejection(RegistryRejection.Kind.UNKNOWN_REFERENCE, "모르는 참조가 있다", unknown);
+        }
+    }
+
+    /**
+     * 로그 유형 칸의 모양(spec DeviceSpec): 옛 칸과 새 칸을 함께 보내면 안 되고(이관 규칙 "함께 오면 400"), ID는 LogTypeRef 글자,
+     * 목록은 겹치지 않는다(uniqueItems).
+     */
+    private static void checkLogTypeShape(LogTypeRequest logTypes, List<RegistryRejection.Item> problems) {
+        if (logTypes.legacySent() && logTypes.listSent()) {
+            problems.add(RegistryRejection.Item.at("/log_type_id",
+                    "이관 중 옛 칸 log_type_id는 log_type_ids·use_device_type_log_types와 함께 보낼 수 없다"));
+        }
+        logTypes.legacyLogTypeId().filter(id -> !LOG_TYPE.matcher(id).matches())
+                .ifPresent(id -> problems.add(RegistryRejection.Item.at("/log_type_id", "로그 유형 ID 형식이 아니다")));
+        List<String> ids = logTypes.logTypeIds().orElse(List.of());
+        Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i);
+            if (!LOG_TYPE.matcher(id).matches()) {
+                problems.add(RegistryRejection.Item.at("/log_type_ids/" + i, "로그 유형 ID 형식이 아니다"));
+            } else if (!seen.add(id)) {
+                problems.add(RegistryRejection.Item.at("/log_type_ids/" + i, "같은 로그 유형이 두 번 있다"));
+            }
         }
     }
 

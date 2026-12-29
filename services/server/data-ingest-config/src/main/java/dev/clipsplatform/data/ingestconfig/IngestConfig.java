@@ -53,7 +53,7 @@ public final class IngestConfig implements AutoCloseable {
         this.deviceTypeCodes = DeviceTypeCodeIndex.of(dataSource, content, signal);
         this.snapshots = new ConfigSnapshots(dataSource, revisions, listeners, registry, clock);
         this.reports = new ApplyReports();
-        this.logTypes = new LogTypes(dataSource, revisions, MappingContent.load(), clock);
+        this.logTypes = new LogTypes(dataSource, revisions, MappingContent.load(), clock, content, registry);
         this.internalApi = new InternalConfigApi(snapshots, signal, reports, clock);
         this.watcher = new RevisionWatcher(dataSource, signal);
     }
@@ -106,6 +106,8 @@ public final class IngestConfig implements AutoCloseable {
                 seed.step(config.listeners, config.registry, settings.defaultListeners()));
         LOG.log(System.Logger.Level.INFO, "수신 설정 리비전 {0} (콘텐츠 schema_version {1})", revision,
                 content.schemaVersion());
+        // v3 이관(§4.16): 옛 칸(장비 log_type_id·장비 유형 default_log_type_id)을 목록으로. 옮길 것이 없으면 아무것도 하지 않는다.
+        LogTypeListMigration.start(dataSource, config.revisions, content, clock);
         config.watcher.start();
         return config;
     }

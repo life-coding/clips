@@ -101,5 +101,31 @@ class NormalizedSpecTest {
         public boolean siteExists(long tenantId, long siteId) {
             return true;
         }
+
+        @Override
+        public Optional<String> canonicalLogTypeId(String logTypeId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean inDeviceTypeList(long deviceTypeCode, String canonicalLogTypeId) {
+            return false;
+        }
+
+        @Override
+        public java.util.List<LogTypeEntry> deviceTypeLogTypes(long deviceTypeCode) {
+            return java.util.List.of();
+        }
+
+        @Override
+        public java.util.List<LogTypeEntry> effectiveLogTypes(long deviceTypeCode, boolean useDeviceTypeLogTypes,
+                java.util.List<String> deviceLogTypeIds) {
+            return java.util.List.of();
+        }
+
+        @Override
+        public java.util.List<SelectionIssue> selectionIssues(java.util.List<String> effectiveLogTypeIds) {
+            return java.util.List.of();
+        }
     }
 }

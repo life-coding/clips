@@ -5,10 +5,13 @@ package dev.clipsplatform.data.ingestconfig;
 
 import dev.clipsplatform.device.registry.DeviceReferences;
 import dev.clipsplatform.device.registry.DeviceTypeRef;
+import dev.clipsplatform.device.registry.LogTypeEntry;
+import dev.clipsplatform.device.registry.SelectionIssue;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -29,7 +32,7 @@ public final class ReferenceCatalog implements DeviceReferences {
         DeviceTypes.custom(tx).forEach(type -> types.put(type.code(), ref(type)));
         Set<String> logTypes = new HashSet<>(content.logTypeIds());
         logTypes.addAll(LogTypeStore.ids(tx));
-        return new Snapshot(Map.copyOf(types), Set.copyOf(logTypes));
+        return new Snapshot(Map.copyOf(types), Set.copyOf(logTypes), LogTypeLists.load(tx, content));
     }
 
     private static DeviceTypeRef ref(DeviceType type) {
@@ -50,7 +53,7 @@ public final class ReferenceCatalog implements DeviceReferences {
      * 실제로 존재할 수 있는 사이트는 0 하나뿐이다. 즉 이 제한은 ADR과 어긋나는 것이 아니라 지금 현실과 맞춘 것이다.
      * 조직 대장이 생기면 {@code siteExists}만 그 대장 조회로 바꾸고, 부르는 쪽과 오류 코드는 그대로 둔다.
      */
-    private record Snapshot(Map<Long, DeviceTypeRef> types, Set<String> logTypes) implements View {
+    private record Snapshot(Map<Long, DeviceTypeRef> types, Set<String> logTypes, LogTypeLists lists) implements View {
 
         @Override
         public Optional<DeviceTypeRef> deviceType(long code) {
@@ -75,6 +78,32 @@ public final class ReferenceCatalog implements DeviceReferences {
             // 조직 트리가 서면 여기만 테이블 조회로 바꾼다. 부르는 쪽(NormalizedSpec.checkReferences)과
             // 오류 코드(device.registry.unknown-reference)는 그대로다.
             return siteId == ON_PREMISE_SITE_ID;
+        }
+
+        @Override
+        public Optional<String> canonicalLogTypeId(String logTypeId) {
+            return lists.canonical(logTypeId);
+        }
+
+        @Override
+        public boolean inDeviceTypeList(long deviceTypeCode, String canonicalLogTypeId) {
+            return lists.inDeviceTypeList(deviceTypeCode, canonicalLogTypeId);
+        }
+
+        @Override
+        public List<LogTypeEntry> deviceTypeLogTypes(long deviceTypeCode) {
+            return lists.deviceType(deviceTypeCode);
+        }
+
+        @Override
+        public List<LogTypeEntry> effectiveLogTypes(long deviceTypeCode, boolean useDeviceTypeLogTypes,
+                List<String> deviceLogTypeIds) {
+            return lists.device(deviceTypeCode, useDeviceTypeLogTypes, deviceLogTypeIds);
+        }
+
+        @Override
+        public List<SelectionIssue> selectionIssues(List<String> effectiveLogTypeIds) {
+            return lists.issues(effectiveLogTypeIds);
         }
     }
 }

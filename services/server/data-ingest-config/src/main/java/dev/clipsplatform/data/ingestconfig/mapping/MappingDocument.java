@@ -34,10 +34,11 @@ import java.util.regex.Pattern;
  * @param activity activity 정하는 법
  * @param fields 필드 매핑(문서 순서)
  * @param unlistedFields {@code unmapped}·{@code drop}
+ * @param selection 고르기 키(S33, ingest-config.md v3 §4.12). 비면 "자기 형식 + 받는 쪽"(지금 server가 만드는 모양)
  */
 public record MappingDocument(JsonObject json, String ocsfVersion, String format, FormatOptions options,
         List<Condition> conditions, int priority, Source source, long classUid, Activity activity,
-        List<FieldMapping> fields, String unlistedFields) {
+        List<FieldMapping> fields, String unlistedFields, Optional<Selection> selection) {
 
     /** spec MappingDocument.fields.maxItems. */
     public static final int MAX_FIELDS = 512;
@@ -62,6 +63,37 @@ public record MappingDocument(JsonObject json, String ocsfVersion, String format
     public record FormatOptions(String envelope, Optional<String> csvDelimiter, boolean csvHasHeader,
             String csvQuote, Optional<String> kvPairSeparator, Optional<String> kvValueSeparator, boolean kvQuote,
             String duplicateKey, String jsonArrays, int jsonMaxDepth) {
+    }
+
+    /** spec SelectionKey.when.maxItems·ShapeCondition(ingest-config.md §4.3.1과 같은 상한). */
+    public static final int MAX_SHAPE_CONDITIONS = 4;
+    static final int MAX_SHAPE_BYTES = 32;
+    static final int MAX_SHAPE_WITHIN = 1024;
+    private static final Pattern LOG_TYPE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$");
+    private static final Pattern KIND_FIELD = Pattern.compile("^(column:[0-9]{1,4}|header:[!-~]{1,64}|key:[!-~]{1,64})$");
+    private static final Pattern PRINTABLE = Pattern.compile("^[ -~]+$");
+
+    /**
+     * spec SelectionKey(S33): 장비 목록 안에서 줄마다 이 유형을 고르는 키.
+     *
+     * @param formatOf 형식 주인 로그 유형 ID. 있으면 형식·줄 모양·종류 칸은 주인 것이다
+     * @param when 이 유형이 형식 주인일 때 줄 모양 조건(0~4개, 모두 맞아야)
+     * @param kindField 이 유형이 형식 주인일 때 종류 칸({@code column:<n>}·{@code header:<이름>}·{@code key:<이름>})
+     * @param kindValue 종류 칸 값. 비면 받는 쪽(그 형식 칸에서 다른 유형이 맞지 않은 줄을 받는다). <b>적대적 입력에서 온 값</b>일 수 있다
+     */
+    public record Selection(Optional<String> formatOf, List<ShapeCondition> when, Optional<String> kindField,
+            Optional<String> kindValue) {
+
+        public Selection {
+            when = List.copyOf(when);
+        }
+    }
+
+    /**
+     * spec ShapeCondition. {@code within}이 0이면 {@code starts_with}, 양수면 {@code contains}(앞 {@code within} 바이트 안).
+     * parse 엔진의 {@code select.shape.when}과 같은 모양이다(schema Parsers.ShapeCheck).
+     */
+    public record ShapeCondition(String bytes, int within) {
     }
 
     /** spec IdentifyCondition. */
@@ -134,7 +166,7 @@ public record MappingDocument(JsonObject json, String ocsfVersion, String format
         if (doc == null) {
             throw new ShapeException(r.problems);
         }
-        r.closed(doc, "", Set.of("ocsf_version", "format", "format_options", "identification", "source",
+        r.closed(doc, "", Set.of("ocsf_version", "format", "format_options", "identification", "selection", "source",
                 "event_class", "fields", "unlisted_fields"));
         String ocsfVersion = r.text(doc, "", "ocsf_version", 1, 32, true).orElse("");
         String format = r.oneOf(doc, "", "format", FORMATS, true).orElse("unknown");
@@ -186,11 +218,81 @@ public record MappingDocument(JsonObject json, String ocsfVersion, String format
             }
         }
         String unlisted = r.oneOf(doc, "", "unlisted_fields", Set.of("unmapped", "drop"), true).orElse("unmapped");
+        Optional<Selection> selection = doc.find("selection").filter(v -> !(v instanceof JsonNull))
+                .flatMap(v -> selection(r, v));
         if (!r.problems.isEmpty()) {
             throw new ShapeException(r.problems);
         }
         return new MappingDocument(doc, ocsfVersion, format, options, conditions, priority, source, classUid,
-                activity, fields, unlisted);
+                activity, fields, unlisted, selection);
+    }
+
+    /**
+     * 저장된 매핑 문서의 {@code selection} 칸만 읽는다(목록 검사가 판마다 문서 전체를 읽지 않게). 저장된 문서는 저장할 때 모양을 봤다 —
+     * 그래도 모양이 다르면 빈 값("자기 형식 + 받는 쪽")으로 본다.
+     *
+     * @param value {@code mapping.selection}의 값. JSON null이면 빈 값
+     */
+    public static Optional<Selection> readSelection(Json value) {
+        if (value instanceof JsonNull) {
+            return Optional.empty();
+        }
+        Reader r = new Reader("/mapping");
+        Optional<Selection> selection = selection(r, value);
+        return r.problems.isEmpty() ? selection : Optional.empty();
+    }
+
+    /** spec SelectionKey. 조건 하나는 {@code starts_with} 또는 {@code contains + within} 중 하나다(spec: 스키마 조합 대신 server가 400). */
+    private static Optional<Selection> selection(Reader r, Json value) {
+        String at = "/selection";
+        JsonObject o = r.object(value, at);
+        if (o == null) {
+            return Optional.empty();
+        }
+        r.closed(o, at, Set.of("format_of", "when", "kind_field", "kind_value"));
+        Optional<String> formatOf = r.text(o, at, "format_of", 1, 64, false);
+        formatOf.filter(id -> !LOG_TYPE_ID.matcher(id).matches())
+                .ifPresent(id -> r.problem(at + "/format_of", "로그 유형 ID 형식이 아니다"));
+        Optional<String> kindField = r.text(o, at, "kind_field", 1, 128, false);
+        kindField.filter(f -> !KIND_FIELD.matcher(f).matches())
+                .ifPresent(f -> r.problem(at + "/kind_field", "column:<n>·header:<이름>·key:<이름> 꼴이어야 한다"));
+        Optional<String> kindValue = r.text(o, at, "kind_value", 1, 64, false);
+        List<ShapeCondition> when = new ArrayList<>();
+        Optional<Json> list = o.find("when").filter(v -> !(v instanceof JsonNull));
+        if (list.isPresent()) {
+            JsonArray array = r.array(list.get(), at + "/when", 0, MAX_SHAPE_CONDITIONS);
+            for (int i = 0; array != null && i < array.size(); i++) {
+                shapeCondition(r, array.get(i), at + "/when/" + i).ifPresent(when::add);
+            }
+        }
+        return Optional.of(new Selection(formatOf, when, kindField, kindValue));
+    }
+
+    private static Optional<ShapeCondition> shapeCondition(Reader r, Json value, String at) {
+        JsonObject c = r.object(value, at);
+        if (c == null) {
+            return Optional.empty();
+        }
+        r.closed(c, at, Set.of("starts_with", "contains", "within"));
+        Optional<String> startsWith = r.text(c, at, "starts_with", 1, MAX_SHAPE_BYTES, false);
+        Optional<String> contains = r.text(c, at, "contains", 1, MAX_SHAPE_BYTES, false);
+        Optional<Long> within = r.integer(c, at, "within", 1, MAX_SHAPE_WITHIN, false);
+        for (Optional<String> text : List.of(startsWith, contains)) {
+            text.filter(t -> !PRINTABLE.matcher(t).matches())
+                    .ifPresent(t -> r.problem(at, "글자는 출력 가능한 ASCII(0x20~0x7E)여야 한다"));
+        }
+        if (startsWith.isPresent() && contains.isEmpty() && within.isEmpty()) {
+            return Optional.of(new ShapeCondition(startsWith.get(), 0));
+        }
+        if (startsWith.isEmpty() && contains.isPresent() && within.isPresent()) {
+            if (within.get() < contains.get().length()) {
+                r.problem(at + "/within", "within은 contains의 길이 이상이어야 한다");
+                return Optional.empty();
+            }
+            return Optional.of(new ShapeCondition(contains.get(), within.get().intValue()));
+        }
+        r.problem(at, "starts_with 하나, 또는 contains와 within을 함께 적는다");
+        return Optional.empty();
     }
 
     private static FormatOptions options(Reader r, Optional<Json> value) {

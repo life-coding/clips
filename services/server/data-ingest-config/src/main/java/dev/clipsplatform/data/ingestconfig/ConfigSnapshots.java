@@ -128,8 +128,12 @@ public final class ConfigSnapshots {
             deviceItems.add(device(device));
         }
         List<Json> typeItems = new ArrayList<>();
+        Map<Long, List<String>> attached = LogTypeLists.attached(tx);
         for (DeviceType type : DeviceTypes.custom(tx)) {
-            typeItems.add(deviceType(type));
+            // 이관 중 옛 칸(§4.16의 거꾸로): 빌려 쓰는 기본 제공 묶음, 없으면 붙인 첫 유형 = 이관 전 default_log_type_id.
+            // D9 전의 ingest가 읽는 값이 바뀌지 않는다.
+            typeItems.add(deviceType(type, type.defaultLogTypeId()
+                    .or(() -> attached.getOrDefault(type.code(), List.of()).stream().findFirst())));
         }
         List<Json> logTypeItems = new ArrayList<>();
         for (LogTypeStore.ActiveBundle bundle : LogTypeStore.activeBundles(tx)) {
@@ -198,12 +202,12 @@ public final class ConfigSnapshots {
                 .build();
     }
 
-    private static Json deviceType(DeviceType type) {
+    private static Json deviceType(DeviceType type, Optional<String> legacyDefault) {
         return JsonObject.builder()
                 .put("code", type.code())
                 .put("name", type.name())
                 .put("retired", type.retired())
-                .put("default_log_type_id", text(type.defaultLogTypeId()))
+                .put("default_log_type_id", text(legacyDefault))
                 .put("ocsf_device_type_id", type.ocsfDeviceTypeId().map(Json::of).orElse(Json.ofNull()))
                 .build();
     }
