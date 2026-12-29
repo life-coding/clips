@@ -73,6 +73,9 @@ type DeviceCounter struct {
 	EventsTotal    *uint64  `json:"events_total"`
 	EPS            *float64 `json:"eps"`
 	LastReceivedAt *string  `json:"last_received_at"`
+	// ParseFailedTotal·ParsePartialTotal은 선택 항목이다(S33). 이 ingest는 늘 채운다.
+	ParseFailedTotal  *uint64 `json:"parse_failed_total,omitempty"`
+	ParsePartialTotal *uint64 `json:"parse_partial_total,omitempty"`
 }
 
 // UnregisteredTable은 ops-metrics.yaml UnregisteredTable이다.

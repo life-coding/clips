@@ -156,7 +156,7 @@ func TestBuildInstanceAndDefaults(t *testing.T) {
 		t.Fatalf("열 리스너 %v", ids)
 	}
 	d := built.State.Devices.ByID(1)
-	if d.LogTypeID != "xtg-syslog-csv-v1" || d.Parser == nil || d.TZ == nil || d.Enabled {
+	if len(d.LogTypeIDs) != 1 || d.LogTypeIDs[0] != "xtg-syslog-csv-v1" || d.Selector == nil || d.TZ == nil || d.Enabled {
 		t.Fatalf("장비 %+v", d)
 	}
 	if built.State.Revision != 4 || built.State.Catalog.SchemaVersion != 4 || built.ContentMismatch {

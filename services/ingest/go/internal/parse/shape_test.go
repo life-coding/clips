@@ -18,7 +18,7 @@ func mdsSource(t testing.TB, cat *catalog.Catalog) *Source {
 	if pd == nil || pd.Shape == nil {
 		t.Fatal("mds-csv-v3가 없거나 형식 묶음에 들어 있지 않다")
 	}
-	return &Source{Parser: pd, RecvTimeUS: 1, DeviceType: pd.DeviceTypeCodes[0]}
+	return &Source{Selector: selectorOf(t, pd), RecvTimeUS: 1, DeviceType: pd.DeviceTypeCodes[0]}
 }
 
 func TestShapeSelectsParserPerLine(t *testing.T) {
@@ -90,7 +90,7 @@ func TestShapeUnmatchedWithoutDefault(t *testing.T) {
 		t.Fatalf("BuildFrom: %v", err)
 	}
 	pd := cat.ParserByID("cef")
-	src := &Source{Parser: pd, RecvTimeUS: 1, DeviceType: 1}
+	src := &Source{Selector: selectorOf(t, pd), RecvTimeUS: 1, DeviceType: 1}
 	p := New(cat, 1<<20)
 	for _, line := range []string{"plain text", "xCEF:0|a", "<134>" + string(make([]byte, 80)) + "LEEF:"} {
 		_, out := p.AppendRecord(nil, []byte(line), src)

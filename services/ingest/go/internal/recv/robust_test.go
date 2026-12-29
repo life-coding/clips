@@ -75,6 +75,16 @@ func (r testResolver) LogType(id string) (*catalog.Parser, bool) {
 }
 func (r testResolver) DefaultLogType(uint32) (string, *catalog.Parser) { return "", nil }
 
+// Selector는 목록 ID를 그대로 로그 유형 ID로 쓴 고르기 표다(캐시 없음 — 시험용).
+func (r testResolver) Selector(ids []string) (*catalog.Selector, error) {
+	list := make([]catalog.ListEntry, 0, len(ids))
+	for _, id := range ids {
+		p, _ := r.LogType(id)
+		list = append(list, catalog.ListEntry{LogTypeID: id, Parser: p})
+	}
+	return catalog.NewSelector(list)
+}
+
 // testToken은 시험 장비의 HTTP 토큰이다. 명백한 가짜 값(같은 글자 43개)이다.
 var testToken = strings.Repeat("t", 43)
 

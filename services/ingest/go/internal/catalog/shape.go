@@ -1,7 +1,7 @@
 package catalog
 
-// 형식 묶음(S16, docs/spec/ingest-config.md §4.3.1): 한 장비가 로그 종류마다 다른 형식(CSV·LEEF 등)으로 보낼 때, 장비의 로그 유형은
-// 정의 하나를 가리키고 그 정의가 묶음에 들어 있으면 줄 머리의 정해진 바이트 비교로 묶음 안의 정의를 고른다.
+// 형식 묶음(S16, docs/spec/ingest-config.md §4.3.1): 한 장비가 로그 종류마다 다른 형식(CSV·LEEF 등)으로 보낼 때, 콘텐츠 정의들을
+// 묶음 하나로 묶는다. 줄마다 고르는 일은 장비 목록의 고르기 표(selector.go)가 한다 — 묶음 멤버 각각이 형식 칸이다.
 // 정규식·되돌림이 없고 비교 길이에 상한이 있다(적대적 입력, docs/coding-rules.md §3.1). 고르기는 할당하지 않는다.
 
 import (
@@ -45,10 +45,9 @@ func (c *shapeCheck) match(line []byte) bool {
 	return bytes.Contains(head, c.bytes)
 }
 
-// shapeMember는 묶음의 조건 있는 정의 하나다.
+// shapeMember는 묶음의 조건 있는 정의 하나다. 조건은 parser.when이다.
 type shapeMember struct {
 	parser *Parser
-	when   []shapeCheck
 }
 
 // ShapeGroup은 형식 묶음 하나다. 만든 뒤에는 읽기만 한다.
@@ -56,25 +55,6 @@ type ShapeGroup struct {
 	Name    string
 	members []shapeMember // order 순
 	Default *Parser       // when 없는 정의. 없으면 nil
-}
-
-// Select는 줄 머리로 묶음 안의 정의를 고른다. order 순으로 조건이 모두 맞는 첫 정의, 없으면 기본 정의, 그것도 없으면 nil
-// (거절 shape_unmatched). 비교 바이트 상한 = 멤버 8 × 조건 4 × 1024. 할당하지 않는다.
-func (g *ShapeGroup) Select(line []byte) *Parser {
-	for i := range g.members {
-		m := &g.members[i]
-		ok := true
-		for j := range m.when {
-			if !m.when[j].match(line) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return m.parser
-		}
-	}
-	return g.Default
 }
 
 // First는 조건 있는 정의 중 order가 가장 작은 것이다(묶음은 정의 2개 이상·기본 ≤ 1이라 늘 하나 있다). 묶음을 대표할
@@ -89,16 +69,17 @@ func (g *ShapeGroup) First() *Parser {
 // checkShapeOne은 정의 하나 안의 묶음 칸을 본다(생성기 ParserDef.readShape와 같은 규칙). 묶음이 없으면 nil.
 func checkShapeOne(p *schemagen.Parser) error {
 	if p.ShapeGroup == "" {
-		if p.ShapeOrder != 0 || len(p.ShapeWhen) != 0 {
-			return fmt.Errorf("묶음 이름 없이 order·when을 적었다")
+		// 묶음 없이 when만 있는 정의는 사용자 형식 주인의 줄 모양 조건이다(S33 §4.12 — 순서는 장비 목록이 정하므로 order가 없다).
+		if p.ShapeOrder != 0 {
+			return fmt.Errorf("묶음 이름 없이 order를 적었다")
 		}
-		return nil
-	}
-	if !shapeGroupName.MatchString(p.ShapeGroup) {
-		return fmt.Errorf("묶음 이름 %q는 ^[a-z][a-z0-9_-]{0,31}$ 꼴이어야 한다", p.ShapeGroup)
-	}
-	if p.ShapeOrder < 0 || p.ShapeOrder > shapeOrderMax {
-		return fmt.Errorf("묶음 order는 0~%d다", shapeOrderMax)
+	} else {
+		if !shapeGroupName.MatchString(p.ShapeGroup) {
+			return fmt.Errorf("묶음 이름 %q는 ^[a-z][a-z0-9_-]{0,31}$ 꼴이어야 한다", p.ShapeGroup)
+		}
+		if p.ShapeOrder < 0 || p.ShapeOrder > shapeOrderMax {
+			return fmt.Errorf("묶음 order는 0~%d다", shapeOrderMax)
+		}
 	}
 	if len(p.ShapeWhen) > shapeWhenMax {
 		return fmt.Errorf("when은 %d개까지다", shapeWhenMax)
@@ -158,11 +139,7 @@ func linkShapes(parsers []*Parser) error {
 				g.Default = p
 				continue
 			}
-			m := shapeMember{parser: p}
-			for _, c := range p.ShapeWhen {
-				m.when = append(m.when, shapeCheck{bytes: []byte(c.Bytes), within: c.Within})
-			}
-			g.members = append(g.members, m)
+			g.members = append(g.members, shapeMember{parser: p})
 		}
 		sort.Slice(g.members, func(i, j int) bool { return g.members[i].parser.ShapeOrder < g.members[j].parser.ShapeOrder })
 		for _, p := range members {
@@ -187,4 +164,31 @@ func sameCodes(a, b []uint32) bool {
 		}
 	}
 	return true
+}
+
+// linkFormatOf는 format_of 정의를 주인 정의에 잇는다(S33, §4.12). 주인이 표에 있어야 하고, 주인 자신은 format_of가 아니어야
+// 한다(사슬을 두지 않는다 — 형식의 원본은 하나다). 형식 칸 값의 일치는 mapcompile이 옮겨 적으며 보장했다.
+func linkFormatOf(byID map[string]*Parser, formatOf map[string]string) error {
+	ids := make([]string, 0, len(formatOf))
+	for id := range formatOf {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		p, owner := byID[id], byID[formatOf[id]]
+		switch {
+		case p == nil:
+			return fmt.Errorf("format_of 정의 %s가 표에 없다", id)
+		case owner == nil:
+			return fmt.Errorf("파서 %s의 format_of 주인 %s가 표에 없다", id, formatOf[id])
+		case owner == p:
+			return fmt.Errorf("파서 %s가 자기를 format_of로 가리킨다", id)
+		case formatOf[owner.ID] != "":
+			return fmt.Errorf("파서 %s의 format_of 주인 %s도 format_of다 — 주인은 자기 형식을 가진 정의여야 한다", id, owner.ID)
+		case p.Shape != nil || len(p.when) > 0:
+			return fmt.Errorf("파서 %s: format_of 정의는 줄 모양(select.shape)을 갖지 않는다 — 주인의 조건을 쓴다", id)
+		}
+		p.FormatOwner = owner
+	}
+	return nil
 }
