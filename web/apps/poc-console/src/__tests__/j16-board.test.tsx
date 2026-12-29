@@ -182,7 +182,7 @@ describe('보안 관제 탭 (SC2-D15·D16)', () => {
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
     expect(within(tablist).queryByText('DDoS')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /다른 장비 유형/ }));
-    expect(await screen.findByText(/System › Devices/)).toBeTruthy();
+    expect(await screen.findByText(/System › 장비/)).toBeTruthy();
     // 머리 숫자: 고위험 5 (▲ 주의).
     await waitFor(() => expect(within(tabs[2] as HTMLElement).getByText(/주의: 고위험 5/)).toBeTruthy());
     act(() => {

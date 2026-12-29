@@ -1,5 +1,5 @@
 /**
- * Monitor › Devices의 "로그가 들어오고 있나" (J10 → J11: **장비 단위**).
+ * Monitor › 장비 상태의 "로그가 들어오고 있나" (J10 → J11: **장비 단위**).
  *
  * 값은 server의 `GET /api/v1/devices/status`(device-registry.yaml, IC-R10)다. 마지막 수신 시각은 server가 ingest 지표로 모은 값이고
  * (화면이 본 시각이 아니다), server·ingest를 다시 띄워도 ClickHouse 일 요약의 "마지막으로 받은 날"이 남는다.

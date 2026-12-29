@@ -50,6 +50,71 @@ describe('Skeleton', () => {
   });
 });
 
+describe('StatTile — 상태 요약 타일 (2026-12-27)', () => {
+  it('accent는 라벨 앞 점과 색 표시를 붙이고, none은 색 없이 글자 모양만 맞춘다', () => {
+    const { container } = render(<StatTile kpi accent="good" label="수신 중" value="2" />);
+    expect(container.querySelector('.ds-tile--accent-good .ds-tile__dot')).not.toBeNull();
+    cleanup();
+    const plain = render(<StatTile kpi accent="none" label="미등록 출발지" value="3" />);
+    expect(plain.container.querySelector('.ds-tile--accent-none')).not.toBeNull();
+    expect(plain.container.querySelector('.ds-tile__dot')).toBeNull();
+  });
+
+  it('onActivate가 있으면 타일이 단추다: 누르면 부르고, pressed를 알리고, 설명은 툴팁이 된다(단추 안에 다른 단추를 두지 않는다)', () => {
+    const onActivate = vi.fn();
+    render(<StatTile kpi accent="warning" label="끊김" value="1" delta="dc-ddos-01 · 2시간 전부터" hint="끊긴 장비로 거른다" pressed onActivate={onActivate} />);
+    const tile = screen.getByRole('button', { name: /끊김/ });
+    expect(tile.getAttribute('aria-pressed')).toBe('true');
+    expect(tile.getAttribute('title')).toBe('끊긴 장비로 거른다');
+    expect(within(tile).queryByRole('button')).toBeNull();
+    expect(within(tile).getByText('dc-ddos-01 · 2시간 전부터')).toBeTruthy();
+    fireEvent.click(tile);
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('trend는 타일 바탕에 면 그래프를 깔고, 마우스를 올리면 그 자리의 시각·값을 머리 오른쪽에 보인다', () => {
+    const trend = { values: [10, 20, 40, 30], startMs: Date.UTC(2026, 11, 27, 0, 0), stepMs: 60_000, unit: '건/분', period: '최근 1시간' };
+    const { container } = render(<StatTile kpi accent="good" label="수신 중" value="2 / 4대" trend={trend} />);
+    const tile = container.querySelector('.ds-tile--trend') as HTMLElement;
+    expect(tile.querySelector('svg.ds-tile__trend')).not.toBeNull();
+    expect(tile.querySelector('.ds-tile__period')?.textContent).toBe('최근 1시간');
+    // 타일 너비 200에서 가로 150 자리 = 넷 중 마지막 구간.
+    tile.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 90, right: 200, bottom: 90, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.mouseMove(tile, { clientX: 150 });
+    expect(tile.querySelector('.ds-tile__period')?.textContent).toMatch(/^\d{2}:\d{2} · 30건\/분$/);
+    expect(tile.querySelector('.ds-tile__trendmark')).not.toBeNull();
+    fireEvent.mouseLeave(tile);
+    expect(tile.querySelector('.ds-tile__period')?.textContent).toBe('최근 1시간');
+  });
+
+  it('값을 모르거나 점이 하나뿐이면 추이를 그리지 않는다', () => {
+    const trend = { values: [10, 20], startMs: 0, stepMs: 60_000, unit: '건/분', period: '최근 1시간' };
+    const missing = render(<StatTile kpi label="수신 중" value={null} trend={trend} />);
+    expect(missing.container.querySelector('.ds-tile__trend')).toBeNull();
+    cleanup();
+    const single = render(<StatTile kpi label="수신 중" value="2" trend={{ ...trend, values: [10] }} />);
+    expect(single.container.querySelector('.ds-tile__trend')).toBeNull();
+  });
+});
+
+describe('DataTable — 정렬 표시 (2026-12-27)', () => {
+  it('정렬 중인 열만 방향(▲·▼)을 알린다. 정렬하지 않은 열에 늘 보이는 ⇅는 없다', () => {
+    const columns = [
+      { key: 'name', label: '이름' },
+      { key: 'count', label: '건수', numeric: true },
+    ];
+    const rows = [{ key: 'a', values: { name: 'a', count: 1 } }];
+    const { container, rerender } = render(<DataTable columns={columns} rows={rows} empty={<span>없음</span>} sort={null} onSortChange={() => undefined} />);
+    expect(container.textContent).not.toContain('⇅');
+    expect(container.querySelectorAll('th[aria-sort]').length).toBe(0);
+    rerender(<DataTable columns={columns} rows={rows} empty={<span>없음</span>} sort={{ key: 'count', dir: 'desc' }} onSortChange={() => undefined} />);
+    const sorted = container.querySelector('th[aria-sort="descending"]');
+    expect(sorted?.textContent).toContain('건수');
+    expect(sorted?.querySelector('.ds-table__sortmark')?.textContent).toBe('▼');
+    expect(container.querySelectorAll('th[aria-sort]').length).toBe(1);
+  });
+});
+
 describe('DataTable', () => {
   it('HTML처럼 보이는 값을 글자로 그린다 (주입되지 않는다)', () => {
     const hostile = '<img src=x onerror=alert(1)>';

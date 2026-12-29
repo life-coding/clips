@@ -9,7 +9,7 @@
  *   마지막 값을 계속 그리지 않는다.
  *
  * J10: 단계마다 처리량·지연(p99)·오류·버림·큐·적체를 한 칸에 둔다. `onSelect`를 주면 단계가 눌리는 단추가 되고
- * (`aria-pressed`), 화면이 그 단계의 상세를 아래에 바꿔 그린다(System › Ingestion › Status, docs/ui/navigation.md §1).
+ * (`aria-pressed`), 화면이 그 단계의 상세를 아래에 바꿔 그린다(System › 수신 상태, docs/ui/navigation.md §1).
  */
 import {
   COLLECT_STATUS_LABELS,

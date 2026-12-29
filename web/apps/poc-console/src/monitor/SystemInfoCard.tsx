@@ -1,5 +1,5 @@
 /**
- * Monitor › System의 "운영 정보" 카드(OP2 T12, operations.md §4.8 OP-R17): 판·프로파일·Journal 모드·시스템 시간대·최근 백업·마지막 업그레이드.
+ * Monitor › 시스템 상태의 "운영 정보" 카드(OP2 T12, operations.md §4.8 OP-R17): 판·프로파일·Journal 모드·시스템 시간대·최근 백업·마지막 업그레이드.
  *
  * - 값은 server가 설치·업그레이드 명령이 쓴 파일에서 읽는다(`GET /api/v1/system/info`). 모르면(개발 실행) "알 수 없음".
  * - **시스템 시간대**(J40 요청): 보고서 기간·예약 시각을 세는 시간대다. 브라우저 시간대와 다르면 둘 다 적는다 — 화면의 시각은 브라우저 시간대다.
@@ -84,7 +84,7 @@ export function systemInfoItems(info: SystemInfo, nowMs: number = Date.now(), br
     {
       label: '최근 설정 백업',
       value: info.last_backup === null ? '없음' : instantText(info.last_backup.created_at),
-      hint: info.last_backup === null ? '장비 교체에 대비해 System › Backup에서 만들어 둔다' : info.last_backup.id,
+      hint: info.last_backup === null ? '장비 교체에 대비해 System › 설정 백업에서 만들어 둔다' : info.last_backup.id,
       ...(info.last_backup === null ? { tone: 'warning' as const, toneLabel: '백업 없음' } : {}),
     },
   ];

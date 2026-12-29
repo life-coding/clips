@@ -1,5 +1,5 @@
 /**
- * Monitor › Devices (`/monitor/devices`) — 모든 장비의 상태를 **한 표**에(J43, MO-G1): 정상·경고·장애·끊김, 문제 있는 것이 위로.
+ * Monitor › 장비 상태 (`/monitor/devices`) — 모든 장비의 상태를 **한 표**에(J43, MO-G1): 정상·경고·장애·끊김, 문제 있는 것이 위로.
  *
  * 상태 = 수신(`GET /api/v1/devices/status`) + 장비가 로그로 보낸 상태(최근 15분 CPU·메모리, metrics 로그) + 열린 알람(대상이 장비).
  * 판정 규칙은 `monitor/device-health.ts`가 한 곳에 둔다.
@@ -258,7 +258,7 @@ export function MonitorDevicesPage() {
               onRowSelect={(row) => setSelected(Number(row.key))}
               selectedKey={selected === null ? null : String(selected)}
               rowLink={(row) => ({
-                // 그 장비(device_id) + 받은 시각 최근 15분 — System › Devices와 같은 링크(J45).
+                // 그 장비(device_id) + 받은 시각 최근 15분 — System › 장비와 같은 링크(J45).
                 href: deviceLogsHref(Number(row.key)),
                 label: '로그',
               })}
@@ -266,7 +266,7 @@ export function MonitorDevicesPage() {
                 rows.length > 0 ? (
                   <EmptyState icon="shield" title="이 상태의 장비가 없다" detail="위 거르기를 전체로 바꾼다." />
                 ) : (
-                  <EmptyState icon="shield" title="등록한 장비가 없다" detail="System › Devices에서 방화벽·IPS·DDoS 장비를 등록하면 장비별 상태가 여기 보인다.">
+                  <EmptyState icon="shield" title="등록한 장비가 없다" detail="System › 장비에서 방화벽·IPS·DDoS 장비를 등록하면 장비별 상태가 여기 보인다.">
                     <a className="ds-button ds-button--secondary" href={`#${PATHS.devices}`}>
                       장비 등록
                     </a>

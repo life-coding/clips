@@ -384,6 +384,42 @@ a {
   padding: var(--panel-pad-y) var(--panel-pad-x);
 }
 
+/* --- 목록 카드(도구 줄이 있는 표) ---
+   제목 줄을 표에서 떼어 표 위에 따로 둔다(사용자 피드백 2026-12-27: 제목과 그리드가 붙어 있어 답답했다).
+   왼쪽에 제목 · 건수, 오른쪽에 검색·열 설정·주 단추. 테두리 상자는 표만 감싼다.
+   화면마다 고치지 않게 "머리줄에 목록 도구 줄(ListToolbar)이 있는 카드"를 목록 카드로 본다.
+   도구 줄이 없는 표 카드는 `Card list`(ds-card--list)로 같은 모양을 고른다. */
+:is(.ds-card--list, .ds-card:has(> .ds-card__head .ds-listtoolbar)) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+:is(.ds-card--list, .ds-card:has(> .ds-card__head .ds-listtoolbar)) > .ds-card__head {
+  height: auto;
+  min-height: var(--panel-head-height);
+  padding: 0 0 var(--space-2);
+  border-bottom: 0;
+}
+
+/* 건수는 제목 바로 옆에 둔다(오른쪽 끝으로 밀지 않는다). 도구는 오른쪽 끝. */
+:is(.ds-card--list, .ds-card:has(> .ds-card__head .ds-listtoolbar)) > .ds-card__head > .ds-card__meta {
+  margin-left: var(--space-1);
+  flex: none;
+  font-size: var(--font-size-sm);
+}
+
+:is(.ds-card--list, .ds-card:has(> .ds-card__head .ds-listtoolbar)) > .ds-card__head > .ds-card__actions {
+  margin-left: auto;
+}
+
+:is(.ds-card--list, .ds-card:has(> .ds-card__head .ds-listtoolbar)) > .ds-card__body {
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
 /* --- 아이콘·도움말 (J6) ------------------------------------------------- */
 
 .ds-icon {
@@ -629,9 +665,16 @@ a {
   gap: var(--panel-gap);
 }
 
-@media (max-width: 1600px) {
+/* 넷은 되도록 한 줄에 둔다. 좁아지면 2줄(2 + 2), 더 좁으면 4줄 — 외톨이(3 + 1)는 만들지 않는다(사용자 피드백 2026-12-27: 너무 일찍 2줄이 됐다). */
+@media (max-width: 1100px) {
   .ds-grid--tiles-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ds-grid--tiles-4 {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -982,6 +1025,152 @@ a {
   padding: 0 6px;
 }
 
+/* 숫자(와 그 아래 한 줄) + 오른쪽 작은 그림(추이선). */
+.ds-tile__main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ds-tile__figures {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ds-tile__figures .ds-tile__delta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 추이가 깔린 타일(첨부 참고 화면의 "숫자 뒤 면 그래프"): 그래프는 타일 아래쪽 가로 전체, 글자는 그 위. */
+.ds-tile--trend {
+  position: relative;
+  overflow: hidden;
+}
+
+.ds-tile--trend > .ds-tile__head,
+.ds-tile--trend > .ds-tile__main,
+.ds-tile--trend > .ds-tile__hint {
+  position: relative;
+  z-index: 1;
+}
+
+.ds-tile__trend {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 58%;
+  pointer-events: none;
+}
+
+.ds-tile__trendarea {
+  fill: var(--tile-accent, var(--text-muted));
+  opacity: 0.14;
+}
+
+.ds-tile__trendline {
+  fill: none;
+  stroke: var(--tile-accent, var(--text-muted));
+  stroke-width: 1.25;
+  opacity: 0.55;
+}
+
+.ds-tile__trendmark {
+  stroke: var(--text-secondary);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+/* 머리 오른쪽: 평소에는 구간 이름, 마우스가 추이를 가리키면 그 자리의 시각과 값. */
+.ds-tile__period {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ds-tile__period--live {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* 누르는 타일(표 거르기). 단추 기본 모양을 지우고 타일 모양을 그대로 쓴다. 고른 타일은 메인 색 테두리 + 옅은 바탕. */
+button.ds-tile {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+button.ds-tile:hover {
+  border-color: var(--border-strong);
+}
+
+button.ds-tile:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.ds-tile--pressed,
+button.ds-tile.ds-tile--pressed:hover {
+  border-color: var(--accent);
+  background: var(--nav-selected-bg);
+}
+
+/* 상태 요약 타일(accent): 그 상태의 색을 라벨 앞 점과 왼쪽 막대로 늘 칠한다 — 아래 표의 상태 점과 같은 색.
+   라벨은 조금 진하게(상태 이름이 곧 구분이다). tone의 막대보다 뒤에 둬서 accent가 이긴다. */
+.ds-tile--accent {
+  --tile-accent: var(--text-muted);
+  box-shadow: inset 3px 0 0 var(--tile-accent);
+}
+.ds-tile--accent-good {
+  --tile-accent: var(--status-good);
+}
+.ds-tile--accent-warning {
+  --tile-accent: var(--status-warning);
+}
+.ds-tile--accent-serious {
+  --tile-accent: var(--status-serious);
+}
+.ds-tile--accent-critical {
+  --tile-accent: var(--status-critical);
+}
+.ds-tile--accent-info {
+  --tile-accent: var(--accent);
+}
+.ds-tile--accent-muted {
+  --tile-accent: var(--text-muted);
+}
+/* 색 없음: 막대도 점도 없다. 글자 모양만 옆의 상태 타일과 같다. 추이는 무채색으로 그린다. */
+.ds-tile--accent-none {
+  --tile-accent: var(--text-muted);
+  box-shadow: none;
+}
+
+.ds-tile__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tile-accent);
+}
+
+.ds-tile--accent .ds-tile__label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
 .ds-tile__delta {
   font-size: var(--font-size-sm);
   color: var(--text-secondary);
@@ -1027,8 +1216,11 @@ a {
 
 /* KPI 타일: 숫자 단계 중 가장 큰 것. 화면 맨 위 한 줄에만 쓴다. */
 /* J35: KPI 숫자는 스플렁크형 지표 타일(StatCompare)과 같은 무게 — 크고 굵게, 보조 글씨는 ⓘ 뒤에. */
+/* 화면 맨 위 줄의 타일은 바탕(페이지 배경) 위에 직접 놓인다 — 카드와 같은 흰 면으로 올려 내용 영역이 바탕과 갈려 보이게 한다
+   (사용자 피드백 2026-12-27: 가라앉은 면은 라이트 테마에서 페이지 배경과 같은 색이라 타일이 묻혔다). */
 .ds-tile--kpi {
   padding: var(--space-2) var(--space-3) 10px;
+  background: var(--surface-1);
 }
 
 .ds-tile--kpi .ds-tile__value {
@@ -1460,7 +1652,7 @@ a {
   border-color: var(--border-strong);
 }
 
-/* 눌리는 단계(J10 Ingestion › Status): 단추 기본 모양을 걷고 칸 모양을 그대로 쓴다. */
+/* 눌리는 단계(J10 수신 상태): 단추 기본 모양을 걷고 칸 모양을 그대로 쓴다. */
 .ds-flow__stage--button {
   font: inherit;
   color: inherit;

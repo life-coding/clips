@@ -113,7 +113,7 @@ function HiddenTypes({ hidden, openFirst }: { readonly hidden: readonly string[]
             ))}
           </ul>
           <p className="cb-hidden__sub">
-            <a href={`#${PATHS.devices}`}>System › Devices</a>에서 이 유형의 장비를 등록하면 탭이 생긴다.
+            <a href={`#${PATHS.devices}`}>System › 장비</a>에서 이 유형의 장비를 등록하면 탭이 생긴다.
           </p>
         </div>
       </Popover>

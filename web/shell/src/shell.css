@@ -392,6 +392,8 @@
   border-right: 1px solid var(--sidebar-border);
   background: var(--sidebar-bg);
   min-height: 0;
+  /* sticky는 쌓임 맥락을 만든다. 레일에서 뜨는 하위 목록이 본문의 붙박이 표 머리(z-index 1) 위에 오게 한다(상단 막대들보다는 아래). */
+  z-index: 10;
 }
 
 .shell__lnb {
@@ -413,6 +415,55 @@
 
 .shell__lnbsub {
   margin: 2px 0 var(--space-1);
+}
+
+/* 대메뉴 한 줄: 화면 링크 + (2단계가 있으면) 펼침 단추. */
+.shell__lnbrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.shell__lnbrow > .shell__lnbitem {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 2단계가 있는 대메뉴는 줄 전체가 펼침 단추다(button). 링크와 같은 모양이 되게 단추 기본 모양을 지운다. */
+button.shell__lnbitem {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* ⌄·⌃: 지금 펼쳤는지 보이는 표시. 줄 오른쪽 끝. */
+.shell__lnbchevron {
+  margin-left: auto;
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+  color: var(--text-muted);
+}
+
+.shell__lnbitem .shell__lnbchevron.ds-icon {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+/* 하위 화면 목록: 대메뉴 아이콘 가운데에서 내려오는 가는 세로줄에 매단다(아이콘 없이 글자만).
+   세로줄 자리 = 대메뉴 안쪽 여백 + 아이콘 반. 글자는 대메뉴 글자와 같은 자리에서 시작한다. */
+.shell__lnblist > li > .shell__lnbsub,
+.shell__lnblist > li > div > .shell__lnbsub {
+  margin-left: calc(var(--space-3) + var(--nav-icon-size) / 2);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--border-default, var(--border-hairline));
+  gap: 1px;
+}
+
+.shell__lnbsub--group {
+  gap: 1px;
 }
 
 /* 일하는 메뉴와 설정(System) 사이의 가는 구분선. */
@@ -446,34 +497,60 @@
   height: var(--nav-icon-size);
 }
 
-/* 하위 화면: 대메뉴 아이콘 아래로 들인다(아이콘 18px + 사이 12px만큼). 글자는 같은 크기·조금 가볍게. */
+/* 하위 화면: 글자만. 대메뉴 글자(안쪽 여백 12 + 아이콘 18 + 사이 12 = 42px)와 같은 자리에서 시작하게 맞춘다
+   (세로줄 자리 21px + 줄 1px + 목록 여백 8px + 여기 12px). 글자는 조금 작고 가볍게 — 대메뉴와 한눈에 갈린다. */
 .shell__lnbitem--sub {
-  height: var(--nav-sub-row-height);
-  padding-left: calc(var(--space-3) + var(--space-4));
+  height: 30px;
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-sm);
   font-weight: 400;
-}
-
-.shell__lnbitem--sub .ds-icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
 }
 
 .shell__lnbsub--group {
   margin: 0;
 }
 
-/* 대메뉴 안의 묶음 제목(System › Ingestion, 참고 화면 2의 섹션 제목). 누를 수 없는 작은 제목이다. */
-.shell__lnbgrouplabel {
-  display: block;
-  padding: var(--space-2) var(--space-3) 2px calc(var(--space-3) + var(--space-4));
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+/* --- 묶음이 있는 대메뉴(System) ---
+   묶음마다 소제목 + 그 묶음만의 세로줄. 소제목은 대메뉴 글자와 같은 자리에서 시작하고, 화면은 한 칸 들여 세로줄에 매단다.
+   대메뉴 아이콘에서 내려오는 한 줄짜리 세로줄은 쓰지 않는다 — 줄이 묶음마다 끊겨야 덩어리로 보인다. */
+.shell__lnblist > li > .shell__lnbsub.shell__lnbsub--grouped,
+.shell__lnblist > li > div > .shell__lnbsub.shell__lnbsub--grouped {
+  margin-left: calc(var(--space-3) + var(--nav-icon-size) + var(--space-3));
+  padding-left: 0;
+  border-left: 0;
+  gap: var(--space-1);
 }
 
-/* 묶음 안 화면은 한 칸 더 들인다. */
+/* 소제목: 누를 수 없다. 화면 링크보다 작지만 굵고 진하게 — 제목으로 읽히게. */
+.shell__lnbgrouplabel {
+  display: block;
+  padding: 6px 0 3px;
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+/* 묶음의 화면들: 소제목 아래 그 묶음만의 세로줄. */
+.shell__lnbsub--group {
+  margin: 0 0 0 2px;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border-strong);
+  gap: 1px;
+}
+
 .shell__lnbsub--group .shell__lnbitem--sub {
-  padding-left: calc(var(--space-3) + var(--space-4) + var(--space-3));
+  padding: 0 var(--space-2);
+}
+
+/* 묶음 안에서는 목록 여백이 4px다 — "지금 화면" 표시를 그 세로줄 위에 얹는다. */
+.shell__lnbsub--group .shell__lnbitem--sub[aria-current='page']::before {
+  left: calc(-1 * var(--space-1) - 2px);
+}
+
+/* 묶음이 있는 대메뉴에 묶음 밖 화면이 섞이면(콘텐츠 화면 등) 묶음의 화면과 같은 자리에 둔다. */
+.shell__lnbloose .shell__lnbitem--sub {
+  margin-left: calc(2px + 1px + var(--space-1));
+  padding: 0 var(--space-2);
 }
 
 /* 바깥 도구(새 탭) 표시. 글자 끝에 작게 둔다. */
@@ -533,6 +610,15 @@
   left: calc(-1 * var(--space-2));
 }
 
+/* 하위 화면의 "지금 화면" 표시는 세로줄 위에 얹는다(목록 여백 8px + 줄 1px 왼쪽). */
+.shell__lnbitem--sub[aria-current='page']::before {
+  left: calc(-1 * var(--space-2) - 2px);
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 3px;
+}
+
 .shell__sidefoot {
   flex: none;
   padding: var(--space-2) var(--space-4) var(--space-3);
@@ -550,9 +636,7 @@
 
 /* --- 접힌 레일 --- */
 
-.shell--collapsed .shell__target,
-.shell--collapsed .shell__lnbgrouplabel,
-.shell--collapsed .shell__lnbexternal {
+.shell--collapsed .shell__target {
   display: none;
 }
 
@@ -560,26 +644,62 @@
   padding: var(--space-3) var(--space-2) var(--space-2);
 }
 
-.shell--collapsed .shell__lnbitem,
-.shell--collapsed .shell__lnbitem--sub,
-.shell--collapsed .shell__lnbsub--group .shell__lnbitem--sub {
+.shell--collapsed .shell__lnbrow > .shell__lnbitem {
   justify-content: center;
   padding: 0;
 }
 
-/* 하위 화면은 레일에서 한 칸 들여 쓸 자리가 없다. 위아래 얇은 선으로 묶음을 보인다. */
-.shell--collapsed .shell__lnbsub {
-  padding: 2px 0;
-  border-top: 1px solid var(--border-hairline);
-  border-bottom: 1px solid var(--border-hairline);
+/* 레일에서 뜨는 하위 화면 목록. 메뉴 영역은 세로로 넘치면 스크롤이라 그 안에 두면 잘린다 — 화면 기준 자리(fixed)에 띄운다.
+   왼쪽 여백(투명)은 레일과 목록 사이를 이어 마우스가 건너가는 동안 닫히지 않게 한다. */
+.shell__lnbflyout {
+  position: fixed;
+  left: calc(var(--rail-width) - var(--space-2));
+  /* 본문의 붙박이 표 머리·옆 패널보다 위. */
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  padding-left: var(--space-3);
 }
 
-.shell--collapsed .shell__lnbsub--group {
-  border: 0;
+.shell__lnblist > li > .shell__lnbflyout > .shell__lnbsub {
+  min-width: 180px;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-left: 1px solid var(--border-strong);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
-/* 글자는 화면에서만 숨긴다. 링크의 접근성 이름으로 남는다. */
-.shell--collapsed .shell__lnbtext {
+.shell__lnbflyouttitle {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.shell__lnbflyout .shell__lnbitem--sub[aria-current='page']::before {
+  display: none;
+}
+
+.shell__lnblist > li > .shell__lnbflyout > .shell__lnbsub.shell__lnbsub--grouped {
+  margin-left: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+}
+
+/* 레일에서는 대메뉴 아이콘만 보인다. 하위 화면은 마우스를 올리거나 포커스를 두면 오른쪽에 뜬다(shell__lnbflyout). */
+
+/* 글자는 화면에서만 숨긴다. 링크의 접근성 이름으로 남는다. 뜬 목록 안의 글자는 그대로 보인다. */
+.shell--collapsed .shell__lnbrow .shell__lnbtext {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -588,9 +708,9 @@
   white-space: nowrap;
 }
 
-/* 레일 툴팁: 이름을 hover·키보드 포커스 때 오른쪽에 보인다. */
-.shell--collapsed .shell__lnbitem:hover::after,
-.shell--collapsed .shell__lnbitem:focus-visible::after {
+/* 레일 툴팁: 이름을 hover·키보드 포커스 때 오른쪽에 보인다. 하위 목록이 뜨는 대메뉴는 목록 머리가 이름을 알린다. */
+.shell--collapsed .shell__lnbrow > .shell__lnbitem:not(.shell__lnbitem--parent):hover::after,
+.shell--collapsed .shell__lnbrow > .shell__lnbitem:not(.shell__lnbitem--parent):focus-visible::after {
   content: attr(data-label);
   position: absolute;
   left: calc(100% + var(--space-2));
@@ -642,14 +762,12 @@
     padding: var(--space-3) var(--space-2) var(--space-2);
   }
 
-  .shell__lnbitem,
-  .shell__lnbitem--sub,
-  .shell__lnbsub--group .shell__lnbitem--sub {
+  .shell__lnbrow > .shell__lnbitem {
     justify-content: center;
     padding: 0;
   }
 
-  .shell__lnbtext {
+  .shell__lnbrow .shell__lnbtext {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -660,9 +778,7 @@
 
   .shell__target,
   .shell__collapse,
-  .shell__context,
-  .shell__lnbgrouplabel,
-  .shell__lnbexternal {
+  .shell__context {
     display: none;
   }
 }
@@ -719,9 +835,6 @@
   color: var(--text-muted);
 }
 
-.shell__lnbitem--dimmed .ds-icon {
-  opacity: 0.6;
-}
 
 /* ---------------------------------------------------------------- 내 계정 메뉴 (J34, AF-D10) */
 

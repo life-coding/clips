@@ -164,9 +164,9 @@ describe('탭 묶기·주소 (README §4.34)', () => {
     expect(tabTypeCodes({ ...FIREWALL, menu: { section: 'dashboard', order: 20, label: '방화벽' } })).toBeNull();
   });
 
-  it('탭 보드는 메뉴 줄이 되지 않는다 — Analysis는 조사·Statistics만', () => {
+  it('탭 보드는 메뉴 줄이 되지 않는다 — Analysis는 조사·통계만', () => {
     const analysis = mergeContentMenu(NAV_SECTIONS, SUMMARIES).find((section) => section.id === 'analysis');
-    expect(analysis?.screens.map((screen) => screen.label)).toEqual(['조사', 'Statistics']);
+    expect(analysis?.screens.map((screen) => screen.label)).toEqual(['조사', '통계']);
   });
 });
 

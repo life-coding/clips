@@ -139,7 +139,7 @@ afterEach(() => {
   globalThis.location.hash = '';
 });
 
-describe('J36 — System › Devices 옆 패널', () => {
+describe('J36 — System › 장비 옆 패널', () => {
   it('행을 누르면 오른쪽 패널에 상세, 수정·저장하면 PUT 후 같은 패널이 상세로 돌아온다', async () => {
     const fake = installFake('admin');
     globalThis.location.hash = '#/system/devices';
@@ -213,7 +213,7 @@ describe('J36 — System › Devices 옆 패널', () => {
     // 오류 줄은 출발지 IP 칸의 바로 다음 형제다(폼 끝 목록이 아니다).
     const field = within(panel).getByLabelText('출발지 IP').closest('.ds-field');
     expect(field?.nextElementSibling).toBe(error);
-    expect(fake.calls.some((call) => call.method === 'POST')).toBe(false);
+    expect(fake.calls.some((call) => call.method === 'POST' && call.path.startsWith('/api/v1/devices'))).toBe(false);
   });
 
   it('읽기 관리자는 등록·수정·⋯·이 장비 등록이 없고, 패널은 보기만 한다', async () => {
@@ -235,7 +235,7 @@ describe('J36 — System › Devices 옆 패널', () => {
   });
 });
 
-describe('J36 — System › Ingestion › Listeners 옆 패널', () => {
+describe('J36 — System › 리스너 옆 패널', () => {
   it('행의 빈 곳을 눌러도 상세가 열리고, 포트 충돌(409)은 포트 칸 아래에 보인다', async () => {
     const fake = installFake('admin');
     fake.nextListenerProblem = {
@@ -284,7 +284,7 @@ describe('J36 — System › Ingestion › Listeners 옆 패널', () => {
   });
 });
 
-describe('J36 — System › Ingestion › Log types', () => {
+describe('J36 — System › 로그 유형', () => {
   it('상태 타일이 없고(미등록 건수 없음), 초안은 있을 때만 작게, 행을 누르면 옆 패널', async () => {
     installFake('admin');
     globalThis.location.hash = '#/system/ingestion/log-types';

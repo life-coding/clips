@@ -1,5 +1,5 @@
 /**
- * Ingestion › Status·Monitor › System 화면의 "이상 신호"와 "평소 대비 편차" (docs/ui/monitoring-analysis.md §2.3).
+ * 수신 상태·Monitor › 시스템 상태 화면의 "이상 신호"와 "평소 대비 편차" (docs/ui/monitoring-analysis.md §2.3).
  *
  * - 이상한 것이 위로: 신호를 심각한 순으로 줄 세운다. 정상이면 빈 목록이다.
  * - 평소 대비: 서버 이력이 없어서(미결정 O2) **이 화면이 모은 최근 5분 평균**을 평소로 쓴다.
@@ -33,8 +33,8 @@ const STEADY_BAND = 0.1;
 export type SignalTone = 'critical' | 'serious' | 'warning';
 
 /**
- * 신호가 어느 화면의 것인가(J10). `pipeline` = 수신 → 파싱 → Journal → 저장(System › Ingestion › Status),
- * `system` = 어플라이언스 자체(프로세스·디스크·tmpfs, Monitor › System), `all` = 둘 다(지표 스트림 끊김 — 둘 다 비게 된다).
+ * 신호가 어느 화면의 것인가(J10). `pipeline` = 수신 → 파싱 → Journal → 저장(System › 수신 상태),
+ * `system` = 어플라이언스 자체(프로세스·디스크·tmpfs, Monitor › 시스템 상태), `all` = 둘 다(지표 스트림 끊김 — 둘 다 비게 된다).
  */
 export type SignalScope = 'pipeline' | 'system' | 'all';
 
@@ -146,7 +146,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
       scope: 'pipeline',
       tone: 'warning',
       title: `미등록 장비 ${formatNumber(unregistered)}대`,
-      detail: '출발지 IP 기준. 이 출발지의 로그는 장비 없이(device_id = 0) 저장된다 — System › Devices에서 등록하면 이후 로그부터 그 장비로 들어온다.',
+      detail: '출발지 IP 기준. 이 출발지의 로그는 장비 없이(device_id = 0) 저장된다 — System › 장비에서 등록하면 이후 로그부터 그 장비로 들어온다.',
     });
   }
 

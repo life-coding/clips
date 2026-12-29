@@ -241,8 +241,8 @@ function Console({ auth, overlay }: { readonly auth: Auth; readonly overlay: Rea
               source: '파이프라인·시스템 이상 신호',
               // 알람 API를 못 쓸 때: 가장 나쁜 신호가 있는 화면으로 보낸다(J6).
               ...(alerts.systemFirst
-                ? { moreHref: `#${PATHS.monitorSystem}`, moreLabel: 'Monitor › System에서 보기' }
-                : { moreHref: `#${PATHS.ingestionStatus}`, moreLabel: 'Ingestion › Status에서 보기' }),
+                ? { moreHref: `#${PATHS.monitorSystem}`, moreLabel: 'Monitor › 시스템 상태에서 보기' }
+                : { moreHref: `#${PATHS.ingestionStatus}`, moreLabel: '수신 상태에서 보기' }),
             }
       }
     >

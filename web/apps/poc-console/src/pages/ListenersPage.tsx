@@ -1,12 +1,12 @@
 /**
- * System › Ingestion › Listeners (`/system/ingestion/listeners`, J10 → J11. 옛 `/ingest`) — 수신 리스너 관리.
+ * System › 리스너 (`/system/ingestion/listeners`, J10 → J11. 옛 `/ingest`) — 수신 리스너 관리.
  *
  * 리스너 = **어디로** 받나(프로토콜·바인드·포트). 장비 유형·로그 형식은 갖지 않는다(S5, ingest-config.md §4.1 — 장비가 로그 유형을 고른다).
  * S5부터 리스너는 **저장된다**(server PostgreSQL → 설정 스냅샷 → ingest): 추가·수정은 `pending`으로 시작해 ingest가 그 리비전을
  * 적용하면 `listening`(또는 `error`와 이유)이 된다. 중지는 `enabled: false` 수정, 삭제는 저장된 설정에서 뺀다.
  *
- * 행마다 **테스트 로그 보내기**(IC-R16): 그 리스너로만, 최대 1,000건, 100 EPS 이하, udp·tcp만. 큰 부하는 System › Tools › Log generator로 건다.
- * 수신 지표(EPS·장비 유형·모듈·파싱 실패)는 System › Ingestion › Status에 있다.
+ * 행마다 **테스트 로그 보내기**(IC-R16): 그 리스너로만, 최대 1,000건, 100 EPS 이하, udp·tcp만. 큰 부하는 System › 로그 생성기로 건다.
+ * 수신 지표(EPS·장비 유형·모듈·파싱 실패)는 System › 수신 상태에 있다.
  *
  * 페이지 틀: 도구 줄(스트림·목록 수집 상태 · 새로 고침) → 목록 카드(머리줄에 "리스너 추가") → 거르개 → 표.
  *
@@ -446,7 +446,7 @@ function ListenerPanel({
           }
         />
       }
-      hint="리스너는 포트·프로토콜만 갖는다 — 누가 보내는지(장비)와 어떻게 읽는지(로그 유형)는 System › Devices에서 정한다. 저장하면 ingest가 몇 초 안에 반영한다(적용 대기 → 수신 중). TLS 인증서는 설정에 두고 API로 보내지 않는다. tls_profile은 이름만 받는다."
+      hint="리스너는 포트·프로토콜만 갖는다 — 누가 보내는지(장비)와 어떻게 읽는지(로그 유형)는 System › 장비에서 정한다. 저장하면 ingest가 몇 초 안에 반영한다(적용 대기 → 수신 중). TLS 인증서는 설정에 두고 API로 보내지 않는다. tls_profile은 이름만 받는다."
     >
       <DataTable
         label="수신 리스너"
@@ -864,7 +864,7 @@ function TestLogsPanel({ listener, deviceTypes, onSent, onPanel, onClose }: Side
           submit();
         }}
       >
-        <Field label="대상 리스너" hint="이 리스너로만 보낸다. 다른 주소로는 보낼 수 없다 — 큰 부하는 System › Tools의 Log generator로 건다.">
+        <Field label="대상 리스너" hint="이 리스너로만 보낸다. 다른 주소로는 보낼 수 없다 — 큰 부하는 System › 로그 생성기로 건다.">
           <output className="ingest-target">{target}</output>
         </Field>
         <Field label={`건수 (최대 ${TEST_LOGS_MAX_COUNT.toLocaleString('ko-KR')})`}>

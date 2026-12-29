@@ -1,6 +1,6 @@
 /**
  * J10 메뉴 구조 개편: 옛 경로 리다이렉트(앱), Log generator 바로가기 조건, Dashboard·Report 빈 상태,
- * Monitor › Devices(장비 단위 수신, J11). System › Devices 화면은 devices.test.tsx가 본다.
+ * Monitor › 장비 상태(장비 단위 수신, J11). System › 장비 화면은 devices.test.tsx가 본다.
  * 네트워크에 붙지 않는다(AGENTS.md §6).
  */
 import { render, screen, waitFor } from '@testing-library/react';
@@ -37,12 +37,12 @@ beforeEach(() => {
 });
 
 describe('옛 경로 리다이렉트 (앱)', () => {
-  it('옛 #/ingest 는 Listeners로 바뀌고 제목도 새 화면이다', async () => {
+  it('옛 #/ingest 는 리스너로 바뀌고 제목도 새 화면이다', async () => {
     mockFetch({ 'GET /api/v1/ops/pipeline': SNAPSHOT, 'GET /api/v1/ops/listeners': LISTENERS });
     globalThis.location.hash = '#/ingest';
     render(<App />);
     await waitFor(() => expect(globalThis.location.hash).toBe('#/system/ingestion/listeners'));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Listeners');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('리스너');
   });
 
   it('해시가 없으면 기본 화면(Dashboard)이고 빈 상태에서 볼 수 있는 화면으로 이어진다', async () => {
@@ -97,7 +97,7 @@ describe('테스트 로그 상한 (ingestion/test-logs.ts)', () => {
   });
 });
 
-describe('Monitor › Devices — 장비 단위 수신 (J11, IC-R10)', () => {
+describe('Monitor › 장비 상태 — 장비 단위 수신 (J11, IC-R10)', () => {
   it('끊긴 장비가 위로, 그다음 모름·받은 적 없음·수신 중. 요약은 아는 EPS만 더한다', () => {
     const rows = receptionRows(DEVICE_STATUS.devices);
     expect(rows.map((row) => row.name)).toEqual(['dc-ddos-01', 'branch-fw-07', 'hq-fw-01']);
@@ -139,13 +139,13 @@ describe('Monitor › Devices — 장비 단위 수신 (J11, IC-R10)', () => {
   });
 });
 
-describe('J10 수정 — 파이프라인은 Status 한 화면, 어플라이언스는 Monitor › System', () => {
-  it('#/system/health 는 Monitor › System으로 돌린다', async () => {
+describe('J10 수정 — 파이프라인은 Status 한 화면, 어플라이언스는 Monitor › 시스템 상태', () => {
+  it('#/system/health 는 Monitor › 시스템 상태으로 돌린다', async () => {
     mockFetch({ 'GET /api/v1/ops/pipeline': SNAPSHOT });
     globalThis.location.hash = '#/system/health';
     render(<App />);
     await waitFor(() => expect(globalThis.location.hash).toBe('#/monitor/system'));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('System');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('시스템 상태');
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['Monitor']);
   });
 

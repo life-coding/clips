@@ -1,5 +1,5 @@
 /**
- * System › Access › Users (`/system/access/users`, J34, access-forwarding.md ③ AF-D1·D8). 최상위 관리자만 메뉴에 있다.
+ * System › 사용자 (`/system/access/users`, J34, access-forwarding.md ③ AF-D1·D8). 최상위 관리자만 메뉴에 있다.
  *
  * 목록 + 오른쪽 상세(J36 틀 — ListPanel.tsx). 행을 한 번 누르면 옆 패널에 계정 상세가 열리고, 그 안에서 이름·메일 고치기, 종류 바꾸기(세션이
  * 끊긴다는 확인 줄), 잠금 해제, 세션 모두 끊기, 임시 비밀번호 재발급(한 번 보임), 벽걸이 세션 발급(읽기 관리자만), 비활성화(삭제)를 한다.

@@ -1,8 +1,8 @@
 /**
  * 화면들의 동작을 고정한다. 네트워크에 붙지 않는다 (AGENTS.md §6).
  *
- * 확인하는 것은 J1 완료 기준의 항목들이다(J10에서 옛 모니터링은 파이프라인 전 구간 = System › Ingestion › Status,
- * 어플라이언스 상태 = Monitor › System으로 나뉘었다):
+ * 확인하는 것은 J1 완료 기준의 항목들이다(J10에서 옛 모니터링은 파이프라인 전 구간 = System › 수신 상태,
+ * 어플라이언스 상태 = Monitor › 시스템 상태으로 나뉘었다):
  * - Status가 1초 주기로 갱신되고, 끊기면 그 사실이 드러난다.
  * - 검색·통계의 엔진 선택과 비교 모드가 동작하고, 응답 시간·스캔 행 수가 보인다.
  * - 로그 값이 HTML로 해석되지 않는다.
@@ -65,7 +65,7 @@ beforeEach(() => {
   FakeEventSource.reset();
 });
 
-describe('System › Ingestion › Status — 파이프라인 전 구간 (옛 모니터링)', () => {
+describe('System › 수신 상태 — 파이프라인 전 구간 (옛 모니터링)', () => {
   it('스냅샷을 받아 그리고, SSE로 갱신한다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
     render(<IngestionStatusPage />);
@@ -116,7 +116,7 @@ describe('System › Ingestion › Status — 파이프라인 전 구간 (옛 �
     expect(screen.queryAllByText(/11,111/)).toHaveLength(0);
   });
 
-  it('안 띄운 엔진은 Monitor › System에서 "구성에 없음"으로 알리고 끊김으로 세지 않는다', async () => {
+  it('안 띄운 엔진은 Monitor › 시스템 상태에서 "구성에 없음"으로 알리고 끊김으로 세지 않는다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
     render(<MonitorSystemPage />);
     await act(async () => {
@@ -239,7 +239,7 @@ describe('통계 화면', () => {
   });
 });
 
-describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테스트 로그)', () => {
+describe('J10 — System › 리스너 (부하 패널 없음, 테스트 로그)', () => {
   it('리스너 목록을 보여주고 loadgen API를 부르지 않는다', async () => {
     // loadgen 경로를 등록하지 않았다. 화면이 부르면 mockFetch가 던져 테스트가 깨진다.
     mockFetch([
@@ -249,7 +249,7 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
     render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
     expect(screen.queryByText(/부하 생성/)).toBeNull();
-    // loadgen 패널이 없다 — 부하는 System › Tools › Log generator에서 건다(J10).
+    // loadgen 패널이 없다 — 부하는 System › 로그 생성기에서 건다(J10).
     expect(screen.queryByText(/EPS 목표|부하 시작/)).toBeNull();
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     expect(calls.some((url) => url.includes('/loadgen'))).toBe(false);
@@ -294,7 +294,7 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
   });
 });
 
-describe('J10 — System › Ingestion › Status 단계 상세', () => {
+describe('J10 — System › 수신 상태 단계 상세', () => {
   async function open(snapshot: PipelineSnapshot): Promise<void> {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot), route('/api/v1/ingest/config/revision', 'GET', () => REVISION)]);
     render(<IngestionStatusPage />);
@@ -383,8 +383,8 @@ describe('J10 — System › Ingestion › Status 단계 상세', () => {
   });
 });
 
-describe('J10 — Monitor › System (어플라이언스 상태)', () => {
-  it('프로세스·디스크·DB를 보이고, 파이프라인은 요약 카드 하나로 Ingestion › Status에 보낸다', async () => {
+describe('J10 — Monitor › 시스템 상태 (어플라이언스 상태)', () => {
+  it('프로세스·디스크·DB를 보이고, 파이프라인은 요약 카드 하나로 수신 상태에 보낸다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => BLOCKED_SNAPSHOT)]);
     render(<MonitorSystemPage />);
     await act(async () => {
@@ -716,12 +716,12 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
 });
 
 describe('J6 — 전역 바 알림 벨', () => {
-  it('이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다 (옛 #/monitor는 Ingestion › Status로 돌린다)', async () => {
+  it('이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다 (옛 #/monitor는 수신 상태로 돌린다)', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => BLOCKED_SNAPSHOT)]);
     globalThis.location.hash = '#/monitor';
     render(<App />);
     await waitFor(() => expect(globalThis.location.hash).toBe('#/system/ingestion/status'));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Status');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('수신 상태');
     // 첫 스냅샷 전에는 "확인 중"이다(0건 = 정상으로 보이지 않게).
     expect(screen.getByRole('button', { name: '알림: 확인 중' })).toBeTruthy();
     await act(async () => {
@@ -731,7 +731,7 @@ describe('J6 — 전역 바 알림 벨', () => {
     act(() => bell.click());
     const panel = screen.getByRole('region', { name: '알림 목록' });
     expect(panel.textContent).toMatch(/역압/);
-    // 가장 나쁜 신호(역압)가 파이프라인 것이라 Ingestion › Status로 보낸다.
-    expect(within(panel).getByRole('link', { name: 'Ingestion › Status에서 보기' }).getAttribute('href')).toBe('#/system/ingestion/status');
+    // 가장 나쁜 신호(역압)가 파이프라인 것이라 수신 상태로 보낸다.
+    expect(within(panel).getByRole('link', { name: '수신 상태에서 보기' }).getAttribute('href')).toBe('#/system/ingestion/status');
   });
 });

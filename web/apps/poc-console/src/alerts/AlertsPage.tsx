@@ -526,7 +526,7 @@ function ListBody({ feed, rows, compact, selectedAlertId, checked, canManage, on
             다시 시도
           </button>{' '}
           <a className="al-small" href="#/monitor/system">
-            Monitor › System 보기
+            Monitor › 시스템 상태 보기
           </a>
         </div>
         <div style={{ marginTop: 6 }}>

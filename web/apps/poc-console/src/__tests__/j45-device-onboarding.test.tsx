@@ -201,7 +201,7 @@ afterEach(() => {
 });
 
 // 화면 테스트는 첫 렌더(표 + 요청 7개)가 느릴 때가 있고, 첫 로그 도착은 실제 주기(5초)를 기다린다.
-describe('J45 System › Devices — 등록부터 첫 로그까지 한 화면', { timeout: 20_000 }, () => {
+describe('J45 System › 장비 — 등록부터 첫 로그까지 한 화면', { timeout: 20_000 }, () => {
   it('장비 행에 한 줄 진단과 할 일, "로그"는 그 장비(device_id) 검색이다', async () => {
     installFake();
     render(<DevicesPage />);

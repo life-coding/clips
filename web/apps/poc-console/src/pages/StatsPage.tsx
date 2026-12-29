@@ -1,5 +1,5 @@
 /**
- * Analysis › Statistics (`/analysis/stats`) — 통계 빌더(J43, docs/spec/search-stats.md §4.3 SS-R8·SS-R21).
+ * Analysis › 통계 (`/analysis/stats`) — 통계 빌더(J43, docs/spec/search-stats.md §4.3 SS-R8·SS-R21).
  *
  * 문법을 몰라도 쓴다: **무엇을(지표) · 무엇별로(0~2) · 시간으로 나눔 · 기간**을 고르면 IR을 만들고 차트를 추천한다
  * (규칙은 `stats/builder.ts`). 조건 DSL은 선택이다(비우면 전체). 예제 IR·엔진 비교는 화면 도구의 전문가용으로 남긴다.

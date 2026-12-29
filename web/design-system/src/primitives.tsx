@@ -6,7 +6,7 @@
  * - 상태는 색만으로 알리지 않는다. 기호와 라벨을 함께 쓴다.
  * - "데이터 없음"과 "값이 0"을 다른 모양으로 보여준다 (ops-metrics.yaml §지표 수집 상태).
  */
-import type { ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { NO_DATA } from '@web/api-client';
 import { HelpTip } from './HelpTip.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -29,15 +29,21 @@ export interface CardProps {
   /** 1600px 아래(1440 노트북)에서 차지할 칸 수. 없으면 tokens.css의 기본 재배치를 따른다. */
   readonly spanMd?: 4 | 5 | 6 | 7 | 8 | 12;
   readonly children: ReactNode;
+  /**
+   * 목록 카드: 제목 줄을 표 상자 밖 위에 따로 둔다(목록 화면의 표). 머리줄에 `ListToolbar`가 있으면 저절로 이 모양이라 줄 필요가 없다 —
+   * 도구 줄이 없는 표 카드를 같은 화면의 목록 카드와 맞출 때 쓴다.
+   */
+  readonly list?: boolean;
 }
 
 /**
  * 표준 패널(J4). 모든 화면이 같은 머리줄 문법을 쓴다: 제목 · 단위 · (메타) · 동작.
  * 패널 유형(KPI 타일·차트·표·목록)이 달라도 머리줄은 같다 — 화면을 옮겨도 읽는 법이 같게.
  */
-export function Card({ title, hint, unit, meta, actions, span, spanMd, children }: CardProps) {
+export function Card({ title, hint, unit, meta, actions, span, spanMd, list = false, children }: CardProps) {
   const hasHead = title !== undefined || actions !== undefined || meta !== undefined || hint !== undefined;
   const classes = ['ds-card'];
+  if (list) classes.push('ds-card--list');
   if (span !== undefined) classes.push(`ds-span-${span}`);
   if (spanMd !== undefined) classes.push(`ds-span-md-${spanMd}`);
   return (
@@ -77,6 +83,23 @@ export function StatusBadge({ tone, label, title }: StatusBadgeProps) {
   );
 }
 
+/**
+ * 상태 요약 타일의 색. `muted`는 아직 판단할 것이 없는 상태(받은 적 없음), `info`는 강조할 할 일이다.
+ * `none`은 색 없이 같은 글자 모양만 맞춘다 — 상태가 아닌 숫자(예: 미등록 출발지)를 상태 타일 옆에 둘 때 쓴다.
+ */
+export type TileAccent = 'good' | 'warning' | 'serious' | 'critical' | 'info' | 'muted' | 'none';
+
+/** 타일 바탕 추이. `values[i]`는 `startMs + i × stepMs`에서 시작하는 구간의 값이다. */
+export interface TileTrend {
+  readonly values: readonly number[];
+  readonly startMs: number;
+  readonly stepMs: number;
+  /** 값 뒤에 붙일 단위(예: "건/분"). */
+  readonly unit: string;
+  /** 평소에 머리 오른쪽에 적는 구간 이름(예: "최근 1시간"). */
+  readonly period: string;
+}
+
 export interface StatTileProps {
   readonly label: string;
   /**
@@ -93,6 +116,23 @@ export interface StatTileProps {
   readonly tone?: StatusTone;
   /** tone이 있을 때 함께 적는 글자(예: "적체"). 비우면 기호만 그리지 않도록 tone을 무시한다. */
   readonly toneLabel?: string;
+  /**
+   * 이 타일이 세는 **상태의 색**(예: "수신 중" = good, "끊김" = warning). `tone`(지금 문제가 있나)과 다르다 — 값이 0이어도 늘 칠한다.
+   * 아래 표의 상태 점과 같은 색을 주면 요약과 표가 한눈에 이어진다(사용자 피드백 2026-12-27). 라벨 앞 점과 왼쪽 막대로 그린다.
+   * 색만으로 알리지 않는다: 라벨 글자가 상태 이름이다.
+   */
+  readonly accent?: TileAccent;
+  /**
+   * 타일 바탕에 깔 추이(면 그래프). **값이 실제로 움직여 뜻이 있을 때만** 준다 — 늘 같은 값(등록 대수 등)에는 주지 않는다.
+   * 타일 위에 마우스를 올리면 그 자리의 시각과 값을 머리 오른쪽에 보인다(평소에는 `period`).
+   */
+  readonly trend?: TileTrend;
+  /**
+   * 타일을 단추로 만든다(예: 누르면 아래 표를 그 상태로 거른다). `pressed`가 지금 고른 상태다.
+   * 단추 안에는 다른 단추를 둘 수 없어서, 이때 `hint`는 ⓘ가 아니라 타일의 툴팁(title)이 된다.
+   */
+  readonly onActivate?: () => void;
+  readonly pressed?: boolean;
   /** 평소 대비 편차 같은 보조 수치(예: "5분 평균의 3.2배"). 값 아래에 작게 적는다. */
   readonly delta?: string;
   /** KPI 타일(숫자 단계 중 가장 큼). 화면 맨 위 KPI 줄에만 쓴다. */
@@ -112,6 +152,10 @@ export function StatTile({
   hint,
   tone = 'neutral',
   toneLabel,
+  accent,
+  trend,
+  onActivate,
+  pressed = false,
   delta,
   kpi = false,
   href,
@@ -123,11 +167,40 @@ export function StatTile({
   const shownTone = toneLabel === undefined ? 'neutral' : tone;
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   // KPI 줄(J35): 보조 글씨(단위·근거·내역)는 늘 펼치지 않고 라벨 옆 ⓘ로 — 숫자가 먼저 읽히게.
-  const helpHint = kpi && hint !== undefined;
-  return (
-    <div className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}`}>
+  const button = onActivate !== undefined;
+  // 추이 위에서 마우스가 가리키는 구간. 타일 어디에 올려도 가로 자리로 고른다(글자가 추이를 덮고 있어서 추이만 따로 듣지 않는다).
+  const [hoverAt, setHoverAt] = useState<number | null>(null);
+  const shownTrend = trend !== undefined && !missing && trend.values.length > 1 ? trend : null;
+  const trendHandlers =
+    shownTrend === null
+      ? {}
+      : {
+          onMouseMove: (event: MouseEvent<HTMLElement>) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            if (box.width <= 0) return;
+            const ratio = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+            setHoverAt(Math.min(shownTrend.values.length - 1, Math.floor(ratio * shownTrend.values.length)));
+          },
+          onMouseLeave: () => setHoverAt(null),
+        };
+  const hoverValue = shownTrend !== null && hoverAt !== null ? shownTrend.values[hoverAt] : undefined;
+  const helpHint = kpi && hint !== undefined && !button;
+  const className = [
+    'ds-tile',
+    `ds-tile--${shownTone}`,
+    kpi ? 'ds-tile--kpi' : '',
+    accent === undefined ? '' : `ds-tile--accent ds-tile--accent-${accent}`,
+    button ? 'ds-tile--button' : '',
+    shownTrend !== null ? 'ds-tile--trend' : '',
+    button && pressed ? 'ds-tile--pressed' : '',
+  ]
+    .filter((name) => name !== '')
+    .join(' ');
+  const body = (
+    <>
       <span className="ds-tile__head">
         <span className="ds-tile__labelgroup">
+          {accent !== undefined && accent !== 'none' && <span className="ds-tile__dot" aria-hidden="true" />}
           <span className="ds-tile__label">{label}</span>
           {labelExtra}
           {helpHint && <HelpTip label={`${label} 자세히`}>{hint}</HelpTip>}
@@ -138,19 +211,69 @@ export function StatTile({
             {toneLabel}
           </span>
         )}
+        {shownTrend !== null && (
+          <span className={hoverValue === undefined ? 'ds-tile__period' : 'ds-tile__period ds-tile__period--live'}>
+            {hoverValue === undefined || hoverAt === null
+              ? shownTrend.period
+              : `${trendClock(shownTrend.startMs + hoverAt * shownTrend.stepMs)} · ${hoverValue.toLocaleString('ko-KR')}${shownTrend.unit}`}
+          </span>
+        )}
       </span>
-      <span className={missing ? 'ds-tile__value ds-tile__value--nodata' : 'ds-tile__value'}>
-        {missing ? '데이터 없음' : value}
+      {shownTrend !== null && <TrendBackdrop trend={shownTrend} hoverAt={hoverAt} label={`${label} 추이(${shownTrend.period})`} />}
+      <span className="ds-tile__main">
+        <span className="ds-tile__figures">
+          <span className={missing ? 'ds-tile__value ds-tile__value--nodata' : 'ds-tile__value'}>
+            {missing ? '데이터 없음' : value}
+          </span>
+          {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
+        </span>
       </span>
-      {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
-      {hint !== undefined && !helpHint && <span className="ds-tile__hint">{hint}</span>}
+      {hint !== undefined && !helpHint && !button && <span className="ds-tile__hint">{hint}</span>}
       {link !== undefined && (
         <a className="ds-tile__link" href={link}>
           {hrefLabel ?? `${label} 근거 로그 보기`}
         </a>
       )}
       {children}
+    </>
+  );
+  if (button) {
+    return (
+      <button type="button" className={className} aria-pressed={pressed} title={hint} onClick={onActivate} {...trendHandlers}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div className={className} {...trendHandlers}>
+      {body}
     </div>
+  );
+}
+
+/** 시:분(브라우저 시간대). 타일 추이의 가리킨 자리를 읽는 데만 쓴다. */
+function trendClock(ms: number): string {
+  const at = new Date(ms);
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * 타일 바탕의 면 그래프: 타일 아래쪽 가로 전체. 축·눈금이 없다 — 모양(평소처럼 흐르나, 꺼졌나)만 읽는다. 값은 마우스를 올려 읽는다.
+ * 색은 타일의 상태 색(`--tile-accent`)을 따른다.
+ */
+function TrendBackdrop({ trend, hoverAt, label }: { readonly trend: TileTrend; readonly hoverAt: number | null; readonly label: string }) {
+  const width = 200;
+  const height = 40;
+  const max = Math.max(...trend.values, 1e-9);
+  const step = width / (trend.values.length - 1);
+  const points = trend.values.map((value, at) => `${(at * step).toFixed(1)},${(height - 1 - (Math.max(0, value) / max) * (height - 4)).toFixed(1)}`);
+  const markX = hoverAt === null ? null : hoverAt * step;
+  return (
+    <svg className="ds-tile__trend" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
+      <path className="ds-tile__trendarea" d={`M0,${height}L${points.join('L')}L${width},${height}Z`} />
+      <path className="ds-tile__trendline" vectorEffect="non-scaling-stroke" d={`M${points.join('L')}`} />
+      {markX !== null && <line className="ds-tile__trendmark" vectorEffect="non-scaling-stroke" x1={markX} x2={markX} y1={0} y2={height} />}
+    </svg>
   );
 }
 

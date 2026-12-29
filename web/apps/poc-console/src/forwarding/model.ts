@@ -1,5 +1,5 @@
 /**
- * System › Forwarding 화면 규칙(J34, access-forwarding.md ⑥⑦, forwarding.md §4.14). 순수 함수만 둔다 — 테스트 `j34-forwarding.test.tsx`.
+ * System › 로그 전송 화면 규칙(J34, access-forwarding.md ⑥⑦, forwarding.md §4.14). 순수 함수만 둔다 — 테스트 `j34-forwarding.test.tsx`.
  *
  * - 템플릿 4칸(FW-D13 3개 + 빈 규칙). 패널을 열면 **syslog TCP 514가 이미 골라져** 있다(AF-D3).
  * - 화면의 고르기(전체·장비 유형·장비)는 범위 IR(`device_type in […]`·`device_id in […]`)로 바꾼다(forwarding.md §4.6).
@@ -308,7 +308,7 @@ export function countText(value: number | null | undefined): string | null {
 
 /** 옆 패널 첫 상자: 무슨 일 → 할 일(⑥ §1.4). */
 export function situation(metrics: ForwardRuleMetrics | null, rule: Pick<ForwardRule, 'dest'>, nowMs: number): { readonly tone: 'good' | 'warn' | 'bad' | 'info'; readonly title: string; readonly todo: string | null } {
-  if (metrics === null) return { tone: 'info', title: '지표를 받지 못했다 — forwarder가 답하지 않는다', todo: 'Monitor › System에서 forwarder 상태를 본다' };
+  if (metrics === null) return { tone: 'info', title: '지표를 받지 못했다 — forwarder가 답하지 않는다', todo: 'Monitor › 시스템 상태에서 forwarder 상태를 본다' };
   const hold = metrics.hold_ratio ?? 0;
   if (metrics.state === 'reconnecting') {
     const since = metrics.disconnected_since == null ? null : Math.max(0, Math.round((nowMs - Date.parse(metrics.disconnected_since)) / 1000));

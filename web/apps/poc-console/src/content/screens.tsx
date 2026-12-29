@@ -77,7 +77,7 @@ function CompatTabs({ tabs }: { readonly tabs: readonly { readonly tab: string; 
         ))}
       </div>
       {hidden.length > 0 && (
-        <span className="cb-tabs__more" title={`등록된 장비가 없어 숨긴 유형: ${hidden.map((entry) => entry.board.title).join(', ')} — System › Devices에서 등록`}>
+        <span className="cb-tabs__more" title={`등록된 장비가 없어 숨긴 유형: ${hidden.map((entry) => entry.board.title).join(', ')} — System › 장비에서 등록`}>
           ＋ 다른 장비 유형 ({hidden.length})
         </span>
       )}

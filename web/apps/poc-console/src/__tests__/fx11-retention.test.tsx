@@ -1,5 +1,5 @@
 /**
- * FX11 원본 보관 기간 카드(Monitor › System, spec/openapi/system.yaml §7). 네트워크에 붙지 않는다(AGENTS.md §6).
+ * FX11 원본 보관 기간 카드(Monitor › 시스템 상태, spec/openapi/system.yaml §7). 네트워크에 붙지 않는다(AGENTS.md §6).
  *
  * 고정하는 것:
  * - 묶음마다 설정 일수와 실제 보관 일수를 나란히 보이고, 실제가 설정보다 적으면 "설정보다 적음"이다.

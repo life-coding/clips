@@ -1,5 +1,5 @@
 /**
- * System › Devices (`/system/devices`, J10 → J11 → J36) — 관리 장비 등록. 장비 대장 API(device-registry.yaml, S5)에 붙는다.
+ * System › 장비 (`/system/devices`, J10 → J11 → J36) — 관리 장비 등록. 장비 대장 API(device-registry.yaml, S5)에 붙는다.
  *
  * 연결 규칙(docs/ui/navigation.md §3, 수신 설정 명세 docs/spec/ingest-config.md): 장비(누가 보내나: 이름·장비 유형·site·식별 키·
  * 허용 출발지·시간대·토큰) ↔ 로그 유형(어떻게 해석하나: 장비가 고르고, 비우면 장비 유형의 기본값). **장비는 리스너에 묶이지 않는다**(§4.1).
@@ -8,7 +8,7 @@
  *
  * 화면 틀(J36): 타일 4칸 → 표 둘. **행을 누르면 오른쪽 패널**에 상세가 열리고, 그 패널 안에서 수정·저장·취소·토큰·삭제를 한다.
  * "장비 등록"·"이 장비 등록"도 같은 패널이다(ListPanel.tsx — 1600px 이상 밀기, 패널 안 ‹ 뒤로). 읽기 관리자는 바꾸는 단추가 없다.
- * 바꾸는 요청은 server 리비전을 올리고, ingest 반영 여부는 System › Ingestion › Status의 "설정 리비전"에서 본다.
+ * 바꾸는 요청은 server 리비전을 올리고, ingest 반영 여부는 System › 수신 상태의 "설정 리비전"에서 본다.
  * 수신 상태는 5초, 미등록 출발지는 10초마다 다시 읽는다(ops-metrics.yaml 권고 주기와 같다).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -85,6 +85,7 @@ import { DetailList, FieldError, ListPanelHost, PanelCrumbs, confirmDiscard, use
 import { applyState, diagnoseDevice, type Diagnosis, type DiagnosisInputs } from '../devices/diagnosis.ts';
 import { DiagnosisLine, LogCheck } from '../devices/Onboarding.tsx';
 import { deviceLogsHref } from '../devices/links.ts';
+import { useVolumeTrend } from '../devices/useVolumeTrend.ts';
 import './listeners.css';
 
 /** 시간대 칸의 제안 목록(입력은 자유 — IANA 이름이면 받는다). */
@@ -119,6 +120,11 @@ export function DevicesPage() {
   const canChange = useCanChange();
   // 화면을 열 때 한 번 읽는다. 해시가 바뀌면(같은 화면 안 링크) 화면이 다시 마운트되지 않으므로 처음 값으로 충분하다.
   const [unregisteredFirst] = useState(() => wantsUnregistered(globalThis.location?.hash ?? ''));
+  // 요약 타일 바탕의 추이(최근 1시간 수신량). 값이 실제로 움직이는 두 타일에만 둔다.
+  const receiveTrend = useVolumeTrend('registered');
+  const unregisteredTrend = useVolumeTrend('unregistered');
+  // 요약 타일로 고른 수신 상태. 표를 그 상태의 장비로 거른다.
+  const [stateFilter, setStateFilter] = useState<StateFilter | null>(null);
 
   /** 패널을 바꾼다. 폼에 저장하지 않은 변경이 있으면 먼저 묻고, 거절하면 그대로 둔다. */
   const setPanel = useCallback((next: PanelState | null): void => {
@@ -188,6 +194,19 @@ export function DevicesPage() {
   const never = (status.data?.devices ?? []).filter((row) => row.state === 'never').length;
   const unregisteredTotal = unregistered.data?.counters.total ?? null;
   const defaultType = typeList[0]?.code ?? 1;
+  // 요약 타일의 아래 한 줄: 숫자 다음에 바로 궁금한 것 — 누가, 언제부터(사용자 결정 2026-12-27: 정보를 늘리지 않고 뜻이 있는 한 줄로).
+  const statusRows = status.data?.devices ?? [];
+  const totalEps = statusRows.reduce<number | null>((sum, row) => (row.eps == null ? sum : (sum ?? 0) + row.eps), null);
+  const staleLine = whoSince(
+    statusRows.filter((row) => row.state === 'stale').map((row) => ({ name: row.name, sinceMs: row.last_received_at == null ? null : Date.parse(row.last_received_at) })),
+    (elapsed) => `${elapsed} 전부터`,
+  );
+  const createdById = new Map(deviceList.map((device) => [device.id, Date.parse(device.created_at)]));
+  const neverLine = whoSince(
+    statusRows.filter((row) => row.state === 'never').map((row) => ({ name: row.name, sinceMs: createdById.get(row.device_id) ?? null })),
+    (elapsed) => `등록 ${elapsed}째`,
+  );
+  const busiestSource = sources.reduce<UnregisteredSource | null>((top, source) => (top === null || source.event_count > top.event_count ? source : top), null);
 
   const listenerList = listeners.data?.listeners ?? null;
   const config = pipeline.data?.config ?? null;
@@ -231,6 +250,8 @@ export function DevicesPage() {
       statusById={statusById}
       diagnosisById={diagnosisById}
       includeDeleted={includeDeleted}
+      stateFilter={stateFilter}
+      onClearStateFilter={() => setStateFilter(null)}
       canChange={canChange}
       selectedId={panelDeviceId}
       onIncludeDeleted={setIncludeDeleted}
@@ -254,28 +275,48 @@ export function DevicesPage() {
     <ListPanelHost open={panel !== null}>
       <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
         <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
+          {/* 요약 타일의 색은 아래 표의 상태 점과 같다(수신 중 초록·끊김 주황·받은 적 없음 회색). 미등록 출발지는 장비 상태가 아니라서 색을 두지 않는다.
+              상태 타일을 누르면 아래 표를 그 상태로 거른다(다시 누르면 푼다). 바탕 추이는 뜻이 있는 수신량에만 둔다(useVolumeTrend) —
+              타일에 마우스를 올리면 그 시각의 값이 머리 오른쪽에 보인다. */}
           <StatTile
+            kpi
+            accent="good"
             label="수신 중"
-            value={status.data === null ? null : formatNumber(receiving)}
-            hint={devices.data === null ? undefined : `등록 장비 ${formatNumber(active.length)}대 중`}
+            value={status.data === null ? null : devices.data === null ? formatNumber(receiving) : `${formatNumber(receiving)} / ${formatNumber(active.length)}대`}
+            delta={totalEps === null ? undefined : `지금 ${formatNumber(Math.round(totalEps))} eps`}
+            trend={receiveTrend}
+            hint="로그가 들어오고 있는 장비 / 등록 장비. 누르면 아래 표를 수신 중인 장비로 거른다."
+            pressed={stateFilter === 'receiving'}
+            onActivate={() => setStateFilter(stateFilter === 'receiving' ? null : 'receiving')}
           />
           <StatTile
+            kpi
+            accent="warning"
             label="끊김"
             value={status.data === null ? null : formatNumber(stale)}
-            tone={stale > 0 ? 'warning' : 'neutral'}
-            toneLabel={stale > 0 ? '확인' : undefined}
-            hint="받은 적이 있는데 그 장비의 끊김 기준 동안 안 들어온 장비"
+            delta={staleLine ?? undefined}
+            hint={`받은 적이 있는데 그 장비의 끊김 기준 동안 안 들어온 장비. 누르면 아래 표를 끊긴 장비로 거른다.${nameList(statusRows.filter((row) => row.state === 'stale').map((row) => row.name))}`}
+            pressed={stateFilter === 'stale'}
+            onActivate={() => setStateFilter(stateFilter === 'stale' ? null : 'stale')}
           />
           <StatTile
+            kpi
+            accent="muted"
             label="받은 적 없음"
             value={status.data === null ? null : formatNumber(never)}
-            hint="등록 뒤 아직 한 줄도 안 온 장비 — 끊김과 따로 센다"
+            delta={neverLine ?? undefined}
+            hint={`등록 뒤 아직 한 줄도 안 온 장비 — 끊김과 따로 센다. 누르면 아래 표를 그 장비로 거른다.${nameList(statusRows.filter((row) => row.state === 'never').map((row) => row.name))}`}
+            pressed={stateFilter === 'never'}
+            onActivate={() => setStateFilter(stateFilter === 'never' ? null : 'never')}
           />
           <StatTile
+            kpi
+            accent="none"
             label="미등록 출발지"
             value={unregisteredTotal === null ? null : formatNumber(unregisteredTotal)}
-            tone={unregisteredTotal !== null && unregisteredTotal > 0 ? 'warning' : 'neutral'}
-            toneLabel={unregisteredTotal !== null && unregisteredTotal > 0 ? '등록 필요' : undefined}
+            delta={busiestSource === null ? undefined : `가장 많이 ${busiestSource.source_ip} · ${formatNumber(busiestSource.event_count)}건`}
+            trend={unregisteredTrend}
+            hint="등록한 장비와 맞지 않는 출발지에서 로그가 들어오고 있다. 아래 '미등록 출발지' 표에서 장비로 등록한다."
           />
         </section>
         <div className="ds-g12">{unregisteredFirst ? [unregisteredCard, deviceCard] : [deviceCard, unregisteredCard]}</div>
@@ -349,18 +390,52 @@ const DEVICE_COLUMNS: readonly TableColumn[] = [
       return <StatusBadge tone={RECEIVE_TONES[code as keyof typeof RECEIVE_TONES]} label={String(value)} />;
     },
   },
-  // 한 줄 진단(J45): 왜 안 들어오나 + 할 일. 값(글)으로 정렬하고, 그리기는 행이 만든 노드(할 일 단추가 행의 콜백을 쓴다).
-  { key: 'diagnosis', label: '진단', render: (_value, row) => row.values.diagnosis_node as ReactNode },
   // 행을 한 번 누르면(또는 Enter) 옆 패널에 상세가 열린다 — DataTable `onRowSelect`(J38).
   { key: 'name', label: '이름' },
   { key: 'type', label: '장비 유형' },
-  { key: 'site', label: 'site', numeric: true },
-  { key: 'ident', label: '식별 방법' },
   { key: 'match', label: '식별 키' },
-  { key: 'log_type', label: '로그 유형' },
-  { key: 'timezone', label: '시간대' },
   { key: 'last', label: '마지막 수신' },
+  // 한 줄 진단(J45): 왜 안 들어오나 + 할 일. 값(글)으로 정렬하고, 그리기는 행이 만든 노드(할 일 단추가 행의 콜백을 쓴다).
+  { key: 'diagnosis', label: '진단', render: (_value, row) => row.values.diagnosis_node as ReactNode },
+  // 아래 넷은 기본으로 숨긴다 — 가로 스크롤 없이 한눈에 보이게(사용자 결정 2026-12-27). 행을 누르면 옆 패널에 다 있고, ⚙ 열 설정에서 켤 수 있다.
+  { key: 'site', label: 'site', numeric: true, defaultHidden: true },
+  { key: 'ident', label: '식별 방법', defaultHidden: true },
+  { key: 'log_type', label: '로그 유형', defaultHidden: true },
+  { key: 'timezone', label: '시간대', defaultHidden: true },
 ];
+
+/** 요약 타일로 거를 수 있는 수신 상태. */
+type StateFilter = 'receiving' | 'stale' | 'never';
+
+/** 타일 툴팁에 덧붙이는 장비 이름 목록(줄마다 하나, 많으면 앞의 열만). 없으면 빈 글. */
+function nameList(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  const shown = names.slice(0, 10).map((name) => `\n· ${name}`).join('');
+  return `${shown}${names.length > 10 ? `\n… 외 ${names.length - 10}대` : ''}`;
+}
+
+/** 지난 시간을 가장 큰 단위 하나로: 45초 · 12분 · 2시간 · 3일. */
+function elapsedLabel(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds}초`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}분`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}시간`;
+  return `${Math.floor(seconds / 86_400)}일`;
+}
+
+/**
+ * 요약 타일 아래 한 줄: 가장 오래된 장비 이름 + 언제부터(+ "외 n대"). 장비가 없으면 `null`.
+ * 시각을 모르는 장비는 이름만 적는다. 이름은 등록한 사람이 넣은 글이고 React가 글자로만 그린다.
+ */
+function whoSince(items: readonly { readonly name: string; readonly sinceMs: number | null }[], phrase: (elapsed: string) => string): string | null {
+  if (items.length === 0) return null;
+  const sorted = [...items].sort((a, b) => (a.sinceMs ?? Number.POSITIVE_INFINITY) - (b.sinceMs ?? Number.POSITIVE_INFINITY));
+  const first = sorted[0];
+  if (first === undefined) return null;
+  const since = first.sinceMs === null || !Number.isFinite(first.sinceMs) ? '' : ` · ${phrase(elapsedLabel(Date.now() - first.sinceMs))}`;
+  const others = sorted.length > 1 ? ` 외 ${sorted.length - 1}대` : '';
+  return `${first.name}${others}${since}`;
+}
 
 function listenerName(id: string | null | undefined, listeners: readonly Listener[]): string | null {
   if (id == null) return null;
@@ -377,6 +452,8 @@ function DeviceTable({
   statusById,
   diagnosisById,
   includeDeleted,
+  stateFilter,
+  onClearStateFilter,
   canChange,
   selectedId,
   onIncludeDeleted,
@@ -393,6 +470,9 @@ function DeviceTable({
   /** 장비별 한 줄 진단(diagnosis.ts). 삭제한 장비는 `null`. */
   readonly diagnosisById: ReadonlyMap<number, Diagnosis | null>;
   readonly includeDeleted: boolean;
+  /** 요약 타일로 고른 수신 상태. `null`이면 거르지 않는다. */
+  readonly stateFilter: StateFilter | null;
+  readonly onClearStateFilter: () => void;
   /** `false`(읽기 관리자)면 등록·수정·토큰·삭제 단추를 숨긴다. */
   readonly canChange: boolean;
   /** 옆 패널에 열린 장비. 그 행에 띠를 그린다. */
@@ -407,7 +487,8 @@ function DeviceTable({
   readonly onTokens: (device: Device) => void;
   readonly onDelete: (device: Device) => void;
 }) {
-  const cols = useTableColumns('devices', DEVICE_COLUMNS);
+  // 저장 열쇠 v2: 기본 열을 줄였다(2026-12-27). 옛 저장값(열 전부 보임)이 새 기본을 덮지 않게 열쇠를 바꾼다.
+  const cols = useTableColumns('devices.v2', DEVICE_COLUMNS);
   const [filter, setFilter] = useState('');
   const byKey = new Map(devices.map((device) => [String(device.id), device]));
   const rows: readonly TableRow[] = devices.map((device) => {
@@ -438,16 +519,33 @@ function DeviceTable({
     };
   });
   const shownRows = useMemo(
-    () => rows.filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string, (row.values.diagnosis as string | null) ?? ''], filter)),
-    [rows, filter],
+    () =>
+      rows
+        .filter((row) => stateFilter === null || row.values.state_code === stateFilter)
+        .filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string, (row.values.diagnosis as string | null) ?? ''], filter)),
+    [rows, filter, stateFilter],
   );
+  const narrowed = filter !== '' || stateFilter !== null;
 
   return (
     <Card
       span={12}
       title="등록 장비"
       // 개수는 한 곳에서만 적는다(list-screen.md §3.2).
-      meta={filter === '' ? `${formatNumber(rows.length)}대` : `${formatNumber(rows.length)}대 중 ${formatNumber(shownRows.length)}대`}
+      meta={
+        !narrowed ? (
+          `${formatNumber(rows.length)}대`
+        ) : (
+          <>
+            {`${formatNumber(rows.length)}대 중 ${formatNumber(shownRows.length)}대`}
+            {stateFilter !== null && (
+              <button type="button" className="devices-statefilter" onClick={onClearStateFilter} title="상태 거르기 풀기">
+                {RECEIVE_STATE_LABELS[stateFilter]}만 ✕
+              </button>
+            )}
+          </>
+        )
+      }
       hint="식별: 호스트 이름·헤더 장비 ID(켠 장비만, 허용 출발지 안에서) → 출발지 IP(HTTP는 토큰) 순(ingest-config.md §4.2). 장비는 리스너에 묶이지 않는다 — 어느 리스너로 보내도 같은 장비다. 삭제해도 저장된 로그와 검색의 장비 이름은 남는다."
       actions={
         <ListToolbar
@@ -506,6 +604,10 @@ function DeviceTable({
           return <RowActions menuLabel={`${device.name} 동작`} menu={menu} />;
         }}
         empty={
+          // 검색어나 상태 거르기로 0건이 된 것과, 등록한 장비가 정말 없는 것은 다른 말이다.
+          narrowed && rows.length > 0 ? (
+            <EmptyState icon="search" title="조건에 맞는 장비가 없다" detail="검색어나 상태 거르기를 풀면 등록한 장비가 모두 보인다." />
+          ) : (
           <EmptyState icon="hard-drive" title="등록한 장비가 없다" detail="장비를 등록하면 로그가 장비 이름으로 묶이고 장비의 로그 유형·시간대로 읽힌다.">
             {canChange && (
               <Button icon="plus" variant="secondary" onClick={onAdd}>
@@ -513,6 +615,7 @@ function DeviceTable({
               </Button>
             )}
           </EmptyState>
+          )
         }
       />
     </Card>
@@ -538,6 +641,7 @@ function UnregisteredTable({
   const partial = counters !== null && counters.ingests_reporting < counters.ingests_expected;
   return (
     <Card
+      list
       span={12}
       title="미등록 출발지"
       meta={

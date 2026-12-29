@@ -1,5 +1,5 @@
 /**
- * System › Ingestion › Status (`/system/ingestion/status`, J10) — **수신 → 파싱 → Journal → 저장 전 구간을 한 화면에.**
+ * System › 수신 상태 (`/system/ingestion/status`, J10) — **수신 → 파싱 → Journal → 저장 전 구간을 한 화면에.**
  *
  * 사용자 결정(2026-12-06): 파이프라인을 두 화면으로 끊지 않는다. docs/ui/monitoring-analysis.md §2.1(한 화면에서 구성 관계와 상세),
  * §2.2(장애가 나면 그 자리에서 분석)를 따른다. 위에서 아래로:

@@ -1086,7 +1086,7 @@ function DisabledNotice({ board }: { readonly board: ContentBoard }) {
       <div>
         <strong>이 유형의 장비를 등록하면 보입니다</strong> — {names.length > 0 ? `${names} 장비가 아직 없다.` : ''}
         <div className="cb-notice__sub">
-          <a href={`#${PATHS.devices}`}>System › Devices</a>에서 장비를 등록하면 이 화면이 켜진다.
+          <a href={`#${PATHS.devices}`}>System › 장비</a>에서 장비를 등록하면 이 화면이 켜진다.
         </div>
       </div>
     </div>

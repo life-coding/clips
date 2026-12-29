@@ -1,5 +1,5 @@
 /**
- * System › Devices(관리 장비 등록) 화면의 모델 — 장비 대장 API(spec/openapi/device-registry.yaml, S5)에 붙는다(J11).
+ * System › 장비(관리 장비 등록) 화면의 모델 — 장비 대장 API(spec/openapi/device-registry.yaml, S5)에 붙는다(J11).
  *
  * 설계는 docs/ui/navigation.md §3, 규칙은 수신 설정 명세 docs/spec/ingest-config.md: 장비 = **누가** 보내나(이름·장비 유형·site·
  * 식별 키·허용 출발지·로그 유형·시간대·토큰). **장비는 리스너에 묶이지 않는다**(§4.1) — 어느 리스너로 보내도 같은 장비다.
@@ -33,7 +33,7 @@ export const RECEIVE_STATE_LABELS: Record<DeviceReceiveState, string> = {
   unknown: '모름',
 };
 
-/** 미등록 출발지 목록으로 바로 가는 링크(Ingestion › Status·Monitor › Devices의 "미등록 장비" 타일). */
+/** 미등록 출발지 목록으로 바로 가는 링크(수신 상태·Monitor › 장비 상태의 "미등록 장비" 타일). */
 export const UNREGISTERED_HREF = `#${PATHS.devices}?unregistered=1`;
 
 /** 해시에 `unregistered=1`이 있으면 미등록 출발지를 먼저 보인다. 다른 값은 무시한다(사용자가 고칠 수 있는 값이다). */

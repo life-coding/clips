@@ -27,6 +27,11 @@ export interface TableColumn {
   readonly numeric?: boolean;
   /** 정렬할 수 없는 열(동작 칸 등). 기본은 정렬할 수 있다. */
   readonly unsortable?: boolean;
+  /**
+   * 처음에는 숨겨 두는 열(`useTableColumns`). 표는 가로 스크롤 없이 한눈에 보이는 열만 기본으로 두고,
+   * 나머지는 행을 눌러 여는 옆 패널이나 ⚙ 열 설정에서 본다. 사람이 열 설정을 바꾼 뒤에는 그 선택을 따른다.
+   */
+  readonly defaultHidden?: boolean;
   /** 머리 칸 툴팁(열 뜻 한 줄). */
   readonly title?: string;
   /**
@@ -240,7 +245,7 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
                     >
                       {column.label}
                       <span aria-hidden="true" className="ds-table__sortmark">
-                        {active === 'asc' ? '▲' : active === 'desc' ? '▼' : '⇅'}
+                        {active === 'desc' ? '▼' : '▲'}
                       </span>
                     </button>
                   ) : (

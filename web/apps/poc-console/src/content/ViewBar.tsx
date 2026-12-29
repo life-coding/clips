@@ -5,7 +5,7 @@
  *   주소 칸 이름만 다르다(`?tab=` · `?view=`, views.ts `viewParam`) — 옛 공유 링크가 그대로 열리도록.
  * - 탭 이름 옆 머리 숫자(`badge`): `tone` 아이콘(● 위험 · ▲ 주의 · · 알림) + 숫자 + 화면 낭독 문구. 값이 없거나 0이면 그리지 않는다.
  *   통합 탭에서 유형 전용 위젯을 뺀 자리(T2)는 그 유형 탭의 머리 숫자가 "숫자 + 링크" 몫을 한다.
- * - 숨은 보기(장비 없는 유형, SC2-D16)는 줄 끝 흐린 "＋ 다른 장비 유형" 한 칸 — 누르면 목록과 "System › Devices에서 등록" 안내.
+ * - 숨은 보기(장비 없는 유형, SC2-D16)는 줄 끝 흐린 "＋ 다른 장비 유형" 한 칸 — 누르면 목록과 "System › 장비에서 등록" 안내.
  */
 import type { ReactNode } from 'react';
 import { readViz, type ContentBoard, type ContentBoardView } from '@web/api-client';

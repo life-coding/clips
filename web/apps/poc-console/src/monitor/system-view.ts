@@ -1,5 +1,5 @@
 /**
- * Monitor › System의 순수 계산 (J10). 테스트: __tests__/menu-ia.test.tsx.
+ * Monitor › 시스템 상태의 순수 계산 (J10). 테스트: __tests__/menu-ia.test.tsx.
  */
 import type { PipelineSnapshot, ProcessStatus } from '@web/api-client';
 
