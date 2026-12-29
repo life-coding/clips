@@ -12,6 +12,8 @@ import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.device.registry.Device;
 import dev.clipsplatform.device.registry.DeviceToken;
 import dev.clipsplatform.device.registry.IssuedDeviceToken;
+import dev.clipsplatform.device.registry.LogKinds;
+import dev.clipsplatform.device.registry.LogTypeEntry;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +41,10 @@ final class ConfigJson {
                 .put("match", ConfigSnapshots.match(device.match()))
                 .put("log_type_id", text(device.logTypeId()))
                 .put("effective_log_type_id", text(device.effectiveLogTypeId()))
+                .put("log_type_ids", strings(device.logTypeIds()))
+                .put("use_device_type_log_types", device.useDeviceTypeLogTypes())
+                .put("effective_log_types", entries(device.effectiveLogTypes()))
+                .put("log_kinds", kinds(device.logKinds()))
                 .put("timezone", text(device.timezone()))
                 .put("enabled", device.enabled())
                 .put("tokens", new JsonArray(tokens))
@@ -79,6 +85,8 @@ final class ConfigJson {
                 .put("ocsf_device_type_id", type.ocsfDeviceTypeId().map(Json::of).orElse(Json.ofNull()))
                 .put("retired", type.retired())
                 .put("default_log_type_id", text(type.defaultLogTypeId()))
+                .put("log_types", entries(type.logTypes()))
+                .put("log_kinds", kinds(type.logKinds()))
                 .put("revision", type.revision().isPresent() ? Json.of(type.revision().getAsLong()) : Json.ofNull())
                 .build();
     }
@@ -96,6 +104,33 @@ final class ConfigJson {
                 .put("enabled", listener.enabled())
                 .put("target_instance", text(listener.targetInstance()))
                 .put("revision", listener.revision());
+    }
+
+    /** spec LogTypeListEntry 배열(순서 그대로 — ingest가 줄마다 보는 순서다). */
+    static JsonArray entries(List<LogTypeEntry> entries) {
+        List<Json> out = new ArrayList<>(entries.size());
+        for (LogTypeEntry entry : entries) {
+            out.add(JsonObject.builder()
+                    .put("log_type_id", entry.logTypeId())
+                    .put("display_name", text(entry.displayName()))
+                    .put("origin", entry.origin().wire())
+                    .put("via", entry.via().wire())
+                    .put("kinds", entry.kinds())
+                    .build());
+        }
+        return new JsonArray(out);
+    }
+
+    /** spec LogKindSummary. */
+    static JsonObject kinds(LogKinds kinds) {
+        return JsonObject.builder().put("total", kinds.total()).put("builtin", kinds.builtin())
+                .put("custom", kinds.custom()).build();
+    }
+
+    static JsonArray strings(List<String> values) {
+        List<Json> out = new ArrayList<>(values.size());
+        values.forEach(value -> out.add(Json.of(value)));
+        return new JsonArray(out);
     }
 
     static Json text(Optional<String> value) {

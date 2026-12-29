@@ -34,7 +34,13 @@ public final class ConfigRejection extends Exception {
         /** 409 {@code common.conflict}: 초안 revision 충돌, 진행 중인 적용, 이미 활성, 후보에 이미 로그 유형. */
         CONFLICT,
         /** 422 {@code data.ingest.mapping-invalid}: 매핑에 error 수준 문제가 있다. 항목마다 위치. */
-        MAPPING_INVALID
+        MAPPING_INVALID,
+        /** 422 {@code device.registry.unknown-reference}(S33): 장비 유형 목록·붙일 곳의 모르는 로그 유형·장비 유형·장비. */
+        UNKNOWN_REFERENCE,
+        /** 422 {@code device.registry.limit-exceeded}(S33): 목록 상한(IC-N17). */
+        LIMIT_EXCEEDED,
+        /** 409 {@code data.ingest.selection-conflict}(S33): 영향받는 유효 목록의 겹침(ingest-config.md §4.12 R5). 항목마다 어긋난 곳. */
+        SELECTION_CONFLICT
     }
 
     /**

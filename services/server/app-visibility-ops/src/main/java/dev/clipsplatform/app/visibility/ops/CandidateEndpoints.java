@@ -140,6 +140,8 @@ final class CandidateEndpoints implements AutoCloseable {
             problems.add("status");
         }
         Optional<String> format = request.queryParameter("format");
+        // S33: 장비 패널 "로그 확인"의 처음 보는 종류 — 그 장비가 보낸 후보만(IC-R28).
+        Optional<Long> device = Parameters.integer(request, "device_id", 1, 9_007_199_254_740_991L, problems);
         if (!problems.isEmpty()) {
             return Parameters.badRequest(problems, caller.requestId());
         }
@@ -148,6 +150,7 @@ final class CandidateEndpoints implements AutoCloseable {
                 .filter(c -> status.map(c.status::equals).orElse(!"ignored".equals(c.status)))
                 // H13: ingest가 후보의 첫 줄로 정한 형식(옛 ingest면 unknown)으로 거른다.
                 .filter(c -> format.map(c.format::equals).orElse(true))
+                .filter(c -> device.map(id -> c.deviceId == id).orElse(true))
                 .toList();
         int from = Math.min(offset.orElse(0), all.size());
         int to = Math.min(from + limit, all.size());

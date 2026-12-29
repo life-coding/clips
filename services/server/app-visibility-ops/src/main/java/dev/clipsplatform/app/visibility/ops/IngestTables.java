@@ -220,7 +220,7 @@ final class IngestTables implements AutoCloseable {
             // 장비 수 상한(10,000) 밖으로 늘지 않게 — 바뀐 행 덮어쓰기가 표를 키우는 길이다.
             if (id.isPresent() && (merged.containsKey(id.get()) || merged.size() < MAX_DEVICES)) {
                 merged.put(id.get(), new DeviceReceipt(id.get(), count(row, "events_total"), rate(row, "eps"),
-                        time(row, "last_received_at")));
+                        time(row, "last_received_at"), count(row, "parse_failed_total"), count(row, "parse_partial_total")));
             }
         }
         List<DeviceReceipt> devices = new ArrayList<>(merged.values());
@@ -361,8 +361,12 @@ final class IngestTables implements AutoCloseable {
         }
     }
 
+    /**
+     * @param parseFailed (S33) 이 장비의 파싱 실패 누적 수. 옛 ingest는 내지 않는다
+     * @param parsePartial (S33) 일부만 매핑한 누적 수
+     */
     record DeviceReceipt(long deviceId, Optional<Long> eventsTotal, Optional<Double> eps,
-            Optional<Instant> lastReceivedAt) {
+            Optional<Instant> lastReceivedAt, Optional<Long> parseFailed, Optional<Long> parsePartial) {
     }
 
     record Unregistered(List<UnregisteredRow> sources, Optional<Long> limit, long evictedTotal) {

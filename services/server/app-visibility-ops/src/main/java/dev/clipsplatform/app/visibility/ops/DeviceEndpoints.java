@@ -19,6 +19,7 @@ import dev.clipsplatform.device.registry.DeviceQuery;
 import dev.clipsplatform.device.registry.DeviceSpec;
 import dev.clipsplatform.device.registry.IdentMode;
 import dev.clipsplatform.device.registry.IssuedDeviceToken;
+import dev.clipsplatform.device.registry.LogTypeRequest;
 import dev.clipsplatform.device.registry.MatchKeys;
 import dev.clipsplatform.device.registry.RegistryRejection;
 import java.time.Clock;
@@ -59,7 +60,7 @@ final class DeviceEndpoints {
     static final long DEFAULT_UNREGISTERED_LIMIT = 65_536;
 
     private static final Set<String> SPEC_FIELDS = Set.of("name", "device_type_code", "site_id", "ident_mode",
-            "match", "log_type_id", "timezone", "enabled");
+            "match", "log_type_id", "log_type_ids", "use_device_type_log_types", "timezone", "enabled");
     private static final Set<String> MATCH_FIELDS = Set.of("source_ips", "hostnames", "header_ids",
             "allowed_sources");
     private static final Set<String> IDENT_MODES = Set.of("ip", "hostname_first", "header_id_first");
@@ -407,6 +408,14 @@ final class DeviceEndpoints {
                     .put("last_received_date", day.map(d -> Json.of(d.toString())).orElse(Json.ofNull()))
                     .put("stale_after_seconds", Math.max(1, deviceStaleAfter.toSeconds()))
                     .build());
+            // S33: 장비별 파싱 실패·부분 — 옛 ingest는 내지 않는다. 모르면 생략한다(0이 아니다, spec).
+            if (receipt != null && (receipt.parseFailed.isPresent() || receipt.parsePartial.isPresent())) {
+                JsonObject row = rows.remove(rows.size() - 1);
+                Map<String, Json> members = new LinkedHashMap<>(row.members());
+                receipt.parseFailed.ifPresent(v -> members.put("parse_failed_total", Json.of(v)));
+                receipt.parsePartial.ifPresent(v -> members.put("parse_partial_total", Json.of(v)));
+                rows.add(new JsonObject(members));
+            }
         }
         int from = Math.min(offset.orElse(0), rows.size());
         int to = Math.min(from + limit, rows.size());
@@ -484,6 +493,9 @@ final class DeviceEndpoints {
                 if (row.eps().isPresent()) {
                     receipt.eps = Optional.of(receipt.eps.orElse(0.0) + row.eps().get());
                 }
+                // ingest 여럿의 누적 수는 더한다(같은 장비의 줄을 둘이 받으면 각자 센다).
+                row.parseFailed().ifPresent(v -> receipt.parseFailed = Optional.of(receipt.parseFailed.orElse(0L) + v));
+                row.parsePartial().ifPresent(v -> receipt.parsePartial = Optional.of(receipt.parsePartial.orElse(0L) + v));
                 if (row.lastReceivedAt().isPresent() && (receipt.lastReceivedAt.isEmpty()
                         || row.lastReceivedAt().get().isAfter(receipt.lastReceivedAt.get()))) {
                     receipt.lastReceivedAt = row.lastReceivedAt();
@@ -497,6 +509,8 @@ final class DeviceEndpoints {
     private static final class Receipt {
         private Optional<Double> eps = Optional.empty();
         private Optional<Instant> lastReceivedAt = Optional.empty();
+        private Optional<Long> parseFailed = Optional.empty();
+        private Optional<Long> parsePartial = Optional.empty();
     }
 
     // --- 본문 ---------------------------------------------------------------------------------------------
@@ -518,6 +532,7 @@ final class DeviceEndpoints {
         List<String> headerIds = match.strings("header_ids", MatchKeys.MAX_KEYS, 128);
         List<String> allowed = match.strings("allowed_sources", MatchKeys.MAX_KEYS, 43);
         Optional<String> logType = body.text("log_type_id", 1, 64, Optional.of(LOG_TYPE), false);
+        LogTypeRequest logTypes = logTypes(body, logType);
         Optional<String> timezone = body.text("timezone", 1, 64, Optional.of(TIMEZONE), false);
         Optional<Boolean> enabled = body.bool("enabled");
         Optional<ApiResponse> rejected = body.rejection(requestId);
@@ -526,8 +541,28 @@ final class DeviceEndpoints {
         }
         return new Parsed(Optional.of(new DeviceSpec(name.orElseThrow(), type.orElseThrow(), site.orElse(0L),
                 mode.flatMap(IdentMode::of).orElse(IdentMode.IP), new MatchKeys(sourceIps, hostnames, headerIds,
-                        allowed), logType, timezone, enabled.orElse(true))), Optional.empty());
+                        allowed), logTypes, timezone, enabled.orElse(true))), Optional.empty());
     }
+
+    /**
+     * 로그 유형 칸(S33): 새 칸이 있으면 그것, 옛 칸 {@code log_type_id}를 보냈으면(null 포함) 이관 규칙, 아무것도 없으면 "그대로".
+     * 둘을 함께 보낸 요청은 도메인이 400으로 막는다(spec 이관 규칙 "함께 오면 400"). {@code log_type_ids: null}은 빈 목록이다.
+     * 개수 상한(8)은 도메인이 422로 낸다 — 여기서는 터무니없는 크기만 400으로 막는다.
+     */
+    private static LogTypeRequest logTypes(BodyReader body, Optional<String> legacy) {
+        boolean listSent = body.present("log_type_ids") || body.present("use_device_type_log_types");
+        if (!listSent) {
+            return body.present("log_type_id") ? LogTypeRequest.legacy(legacy) : LogTypeRequest.keep();
+        }
+        Optional<java.util.List<String>> ids = body.present("log_type_ids")
+                ? Optional.of(body.strings("log_type_ids", MAX_LOG_TYPE_IDS, 64)) : Optional.empty();
+        LogTypeRequest list = LogTypeRequest.list(body.bool("use_device_type_log_types"), ids);
+        return body.present("log_type_id") ? new LogTypeRequest(true, legacy, list.useDeviceTypeLogTypes(),
+                list.logTypeIds()) : list;
+    }
+
+    /** 본문 모양 검사의 목록 크기 상한. 상한(IC-N17 8개)을 넘는 것은 422로 알리려고 여기서는 넉넉히 둔다. */
+    private static final int MAX_LOG_TYPE_IDS = 64;
 
     private record Parsed(Optional<DeviceSpec> spec, Optional<ApiResponse> rejected) {
     }

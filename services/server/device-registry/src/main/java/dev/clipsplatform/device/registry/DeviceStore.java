@@ -23,15 +23,20 @@ import java.util.Optional;
 final class DeviceStore {
 
     private static final String COLUMNS = "id, tenant_id, site_id, name, device_type_code, ident_mode, log_type_id,"
-            + " timezone, enabled, revision, deleted_at, created_at, updated_at";
+            + " timezone, enabled, revision, deleted_at, created_at, updated_at, use_device_type_log_types";
 
     private DeviceStore() {
     }
 
-    /** 장비 행 하나(키·토큰 전). */
+    /**
+     * 장비 행 하나(키·토큰·목록 전).
+     *
+     * @param logTypeId <b>옛 칸</b>(이관 전 값). 새 쓰기는 늘 비운다 — 이관(§4.16)이 값이 있는 행만 옮기므로 다시 돌려도 같다
+     * @param useDeviceTypeLogTypes 장비 유형 목록을 쓰나(v3)
+     */
     record Row(long id, long tenantId, long siteId, String name, long deviceTypeCode, IdentMode identMode,
             Optional<String> logTypeId, Optional<String> timezone, boolean enabled, long revision,
-            Optional<Instant> deletedAt, Instant createdAt, Instant updatedAt) {
+            Optional<Instant> deletedAt, Instant createdAt, Instant updatedAt, boolean useDeviceTypeLogTypes) {
     }
 
     /** 토큰 행. */
@@ -165,6 +170,62 @@ final class DeviceStore {
         return out;
     }
 
+    /** 장비들에만 붙인 로그 유형(붙인 순). 없는 장비는 빠진다. */
+    static Map<Long, List<String>> logTypes(Connection tx, List<Long> deviceIds) throws SQLException {
+        Map<Long, List<String>> out = new HashMap<>();
+        if (deviceIds.isEmpty()) {
+            return out;
+        }
+        String sql = "SELECT device_id, log_type_id FROM device.device_log_type WHERE device_id = ANY(?)"
+                + " ORDER BY device_id, position";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            Array ids = tx.createArrayOf("bigint", deviceIds.toArray(new Long[0]));
+            statement.setArray(1, ids);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    out.computeIfAbsent(rows.getLong(1), ignored -> new ArrayList<>()).add(rows.getString(2));
+                }
+            } finally {
+                ids.free();
+            }
+        }
+        return out;
+    }
+
+    /** 그 장비에만 붙인 목록을 통째로 바꾼다. */
+    static void replaceLogTypes(Connection tx, long tenantId, long deviceId, List<String> logTypeIds)
+            throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement(
+                "DELETE FROM device.device_log_type WHERE device_id = ?")) {
+            statement.setLong(1, deviceId);
+            statement.executeUpdate();
+        }
+        if (logTypeIds.isEmpty()) {
+            return;
+        }
+        String sql = "INSERT INTO device.device_log_type (tenant_id, device_id, log_type_id, position)"
+                + " VALUES (?, ?, ?, ?)";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            int position = 0;
+            for (String id : logTypeIds) {
+                statement.setLong(1, tenantId);
+                statement.setLong(2, deviceId);
+                statement.setString(3, id);
+                statement.setInt(4, position++);
+                statement.addBatch();
+            }
+            statement.executeBatch();
+        }
+    }
+
+    /** 옛 칸 {@code log_type_id}가 남은 행(삭제된 장비 포함, 번호 순, 잠근다) — 이관(§4.16)이 옮긴다. */
+    static List<Row> legacyLogTypeRows(Connection tx) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement("SELECT " + COLUMNS
+                + " FROM device.device WHERE log_type_id IS NOT NULL ORDER BY id FOR UPDATE")) {
+            return rows(statement);
+        }
+    }
+
     static boolean nameTaken(Connection tx, long tenantId, String name, long exceptId) throws SQLException {
         String sql = "SELECT 1 FROM device.device WHERE tenant_id = ? AND name = ? AND deleted_at IS NULL AND id <> ?";
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
@@ -261,7 +322,7 @@ final class DeviceStore {
     }
 
     static void insert(Connection tx, Row row) throws SQLException {
-        String sql = "INSERT INTO device.device (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO device.device (" + COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
             statement.setLong(1, row.id());
             statement.setLong(2, row.tenantId());
@@ -276,14 +337,15 @@ final class DeviceStore {
             setTime(statement, 11, row.deletedAt());
             setTime(statement, 12, Optional.of(row.createdAt()));
             setTime(statement, 13, Optional.of(row.updatedAt()));
+            statement.setBoolean(14, row.useDeviceTypeLogTypes());
             statement.executeUpdate();
         }
     }
 
     static void update(Connection tx, Row row) throws SQLException {
         String sql = "UPDATE device.device SET site_id = ?, name = ?, device_type_code = ?, ident_mode = ?,"
-                + " log_type_id = ?, timezone = ?, enabled = ?, revision = ?, deleted_at = ?, updated_at = ?"
-                + " WHERE id = ?";
+                + " log_type_id = ?, timezone = ?, enabled = ?, revision = ?, deleted_at = ?, updated_at = ?,"
+                + " use_device_type_log_types = ? WHERE id = ?";
         try (PreparedStatement statement = tx.prepareStatement(sql)) {
             statement.setLong(1, row.siteId());
             statement.setString(2, row.name());
@@ -295,7 +357,8 @@ final class DeviceStore {
             statement.setLong(8, row.revision());
             setTime(statement, 9, row.deletedAt());
             setTime(statement, 10, Optional.of(row.updatedAt()));
-            statement.setLong(11, row.id());
+            statement.setBoolean(11, row.useDeviceTypeLogTypes());
+            statement.setLong(12, row.id());
             statement.executeUpdate();
         }
     }
@@ -404,7 +467,7 @@ final class DeviceStore {
                 IdentMode.of(mode).orElseThrow(() -> new IllegalStateException("DB에 모르는 식별 방법: " + mode)),
                 Optional.ofNullable(rows.getString(7)), Optional.ofNullable(rows.getString(8)), rows.getBoolean(9),
                 rows.getLong(10), instant(rows, 11), instant(rows, 12).orElseThrow(),
-                instant(rows, 13).orElseThrow());
+                instant(rows, 13).orElseThrow(), rows.getBoolean(14));
     }
 
     private static Optional<Instant> instant(ResultSet rows, int column) throws SQLException {

@@ -19,9 +19,14 @@ public final class IngestConfigBackupSection implements BackupSection {
     static final String ACTOR = "system:restore";
 
     private final Clock clock;
+    private final ContentPack content;
 
-    public IngestConfigBackupSection(Clock clock) {
+    /**
+     * @param content 옛 백업 복원의 이관(§4.16 — "장비 유형의 기본인가"를 콘텐츠로 본다)
+     */
+    public IngestConfigBackupSection(Clock clock, ContentPack content) {
         this.clock = clock;
+        this.content = content;
     }
 
     @Override
@@ -38,11 +43,16 @@ public final class IngestConfigBackupSection implements BackupSection {
     public List<BackupTable> tables() {
         return List.of(BackupTable.of("data.listener"), BackupTable.of("data.device_type"), BackupTable.of("data.log_type"),
                 BackupTable.of("data.log_type_version"), BackupTable.of("data.log_type_activation"),
-                BackupTable.of("data.log_type_field"));
+                BackupTable.of("data.log_type_field"), BackupTable.of("data.device_type_log_type"));
     }
 
+    /**
+     * 옛 판 백업(목록 표가 없던 때)은 옛 칸(장비 log_type_id·장비 유형 default_log_type_id)만 담는다 — 복원 뒤 기동 이관과 같은 규칙(§4.16)으로
+     * 목록으로 옮긴다. 새 판 백업은 옛 칸이 비어 있어 아무것도 하지 않는다. 장비 범위(device)의 행도 이미 들어와 있다(모든 범위를 넣은 뒤다).
+     */
     @Override
     public void afterRestore(Connection tx) throws SQLException {
+        LogTypeListMigration.run(tx, content, clock);
         ConfigRevisions.recordRestore(tx, clock.instant(), ACTOR, "설정 복원(백업에서 장비·리스너·로그 유형을 통째로 바꿨다)");
     }
 }
