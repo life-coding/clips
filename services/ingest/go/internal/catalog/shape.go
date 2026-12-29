@@ -77,6 +77,15 @@ func (g *ShapeGroup) Select(line []byte) *Parser {
 	return g.Default
 }
 
+// First는 조건 있는 정의 중 order가 가장 작은 것이다(묶음은 정의 2개 이상·기본 ≤ 1이라 늘 하나 있다). 묶음을 대표할
+// 정의가 필요할 때(장비 유형 기본, 기본 정의가 없는 묶음) 쓴다. 데이터 경로가 아니다.
+func (g *ShapeGroup) First() *Parser {
+	if len(g.members) == 0 {
+		return g.Default
+	}
+	return g.members[0].parser
+}
+
 // checkShapeOne은 정의 하나 안의 묶음 칸을 본다(생성기 ParserDef.readShape와 같은 규칙). 묶음이 없으면 nil.
 func checkShapeOne(p *schemagen.Parser) error {
 	if p.ShapeGroup == "" {
