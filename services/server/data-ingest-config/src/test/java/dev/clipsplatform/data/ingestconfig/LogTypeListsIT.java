@@ -72,8 +72,14 @@ class LogTypeListsIT {
                 true);
     }
 
-    /** kv 매핑 문서에 고르기 키를 붙인 것. */
+    /**
+     * kv 매핑 문서에 고르기 키를 붙인 것. 원천 칸을 7개 둔다 — 기본 제공 xtg 형식(min_fields 6, 종류 칸 5)을 빌리는 유형은 칸이 그만큼
+     * 있어야 ingest가 컴파일한다(server 검사 MappingValidator.checkBuiltinOwnerColumns).
+     */
     private static MappingDocument mapping(String selection) throws Exception {
+        if (selection.contains("format_of")) {
+            return csvMapping(selection);
+        }
         String json = """
                 {"ocsf_version":"1.10.0","format":"kv","format_options":{"envelope":"auto"},
                  "identification":{"conditions":[{"kind":"listener","field":null,"value":"udp:514"}],"priority":100},
@@ -82,9 +88,29 @@ class LogTypeListsIT {
                  "event_class":{"class_uid":4001,"activity":{"mode":"const","activity_id":6,"from":null,"values":null}},
                  "fields":[
                   {"from":["time"],"disposition":"promote","target_path":"time","flat_name":"event_time","transform":"time","time_format":"epoch_s"},
-                  {"from":["src"],"disposition":"promote","target_path":"src_endpoint.ip","flat_name":"src_ip","transform":"copy"}],
+                  {"from":["src"],"disposition":"promote","target_path":"src_endpoint.ip","flat_name":"src_ip","transform":"copy"},
+                  {"from":["c3"],"disposition":"unmapped","transform":"copy"},{"from":["c4"],"disposition":"unmapped","transform":"copy"},
+                  {"from":["c5"],"disposition":"unmapped","transform":"copy"},{"from":["c6"],"disposition":"unmapped","transform":"copy"},
+                  {"from":["c7"],"disposition":"unmapped","transform":"copy"}],
                  "unlisted_fields":"unmapped"}
                 """.formatted(selection.isEmpty() ? "" : "\"selection\":" + selection + ",");
+        return MappingDocument.read(Json.parse(json), "/mapping");
+    }
+
+    /** 기본 제공 xtg CSV 형식을 빌리는 문서: csv, 칸 col_1…col_7(xtg min_fields 6·종류 칸 5를 채운다). */
+    private static MappingDocument csvMapping(String selection) throws Exception {
+        String json = """
+                {"ocsf_version":"1.10.0","format":"csv","format_options":{"envelope":"none","csv_delimiter":",","csv_quote":"none"},
+                 "identification":{"conditions":[{"kind":"listener","field":null,"value":"udp:514"}],"priority":100},
+                 "selection":%s,
+                 "source":{"vendor_name":"Example","product_name":"Gateway","log_name":null,"event_code_from":null},
+                 "event_class":{"class_uid":4001,"activity":{"mode":"const","activity_id":6,"from":null,"values":null}},
+                 "fields":[
+                  {"from":["col_1"],"disposition":"promote","target_path":"time","flat_name":"event_time","transform":"time","time_format":"epoch_s"},
+                  {"from":["col_3"],"disposition":"promote","target_path":"src_endpoint.ip","flat_name":"src_ip","transform":"copy"},
+                  {"from":["col_7"],"disposition":"unmapped","transform":"copy"}],
+                 "unlisted_fields":"unmapped"}
+                """.formatted(selection);
         return MappingDocument.read(Json.parse(json), "/mapping");
     }
 
@@ -264,6 +290,11 @@ class LogTypeListsIT {
         return custom.orElseGet(() -> content.deviceTypes().get(type).defaultLogTypeId().orElseThrow());
     }
 
+    private static JsonObject snapshotDevice(JsonObject snapshot, long deviceId) {
+        return objects(snapshot, "devices").stream()
+                .filter(d -> ((JsonNumber) d.find("id").orElseThrow()).longValue() == deviceId).findFirst().orElseThrow();
+    }
+
     private static List<JsonObject> objects(JsonObject object, String name) {
         return ((JsonArray) object.find(name).orElseThrow()).items().stream().map(JsonObject.class::cast).toList();
     }
@@ -287,6 +318,8 @@ class LogTypeListsIT {
             Device device = config.registry().create(TENANT, device("ATP-1", atp, LogTypeRequest.keep()), ACTOR);
             assertEquals(List.of("mds-csv-v3"), device.effectiveLogTypeIds(), "스냅샷 log_type_ids가 될 목록");
             assertEquals(list.get(0).kinds(), device.logKinds().builtin());
+            assertEquals("[\"mds-csv-v3\"]", snapshotDevice(snapshot(config), device.id()).find("log_type_ids").orElseThrow()
+                    .toJson(), "스냅샷 log_type_ids = mds 묶음 하나(PR 2)");
         }
     }
 
@@ -309,9 +342,22 @@ class LogTypeListsIT {
                 assertEquals(1, device.logKinds().custom());
             }
             JsonObject snapshot = snapshot(config);
+            // H40_SNAPSHOT_DUMP에 파일 경로를 주면 이 스냅샷을 남긴다 — ingest(D9) confsync.Decode·Build로 손 검증할 때 쓴다.
+            String dump = System.getenv("H40_SNAPSHOT_DUMP");
+            if (dump != null && !dump.isBlank()) {
+                java.nio.file.Files.writeString(java.nio.file.Path.of(dump), config.snapshots().latest(-1, Optional.empty()).body());
+            }
             assertEquals(after, ((JsonNumber) snapshot.find("revision").orElseThrow()).longValue());
             assertTrue(objects(snapshot, "log_types").stream().anyMatch(t -> text(t, "log_type_id").orElse("").equals(kind)),
                     "그 리비전의 스냅샷에 새 판이 있다");
+            for (long id : List.of(first, second)) {
+                assertEquals("[\"" + XTG + "\",\"" + kind + "\"]", snapshotDevice(snapshot, id).find("log_type_ids")
+                        .orElseThrow().toJson(), "같은 스냅샷에 그 유형의 모든 장비의 새 목록(PR 2)");
+            }
+            JsonObject parser = (JsonObject) objects(snapshot, "log_types").stream()
+                    .filter(t -> text(t, "log_type_id").orElse("").equals(kind)).findFirst().orElseThrow()
+                    .find("parser").orElseThrow();
+            assertEquals("\"" + XTG + "\"", parser.find("format_of").orElseThrow().toJson(), "묶음은 주인 형식을 가리킨다");
             // LogType.attachments: 장비 유형 NGFW, 쓰는 장비 둘.
             JsonObject logType = (JsonObject) config.logTypes().detail(kind).orElseThrow().find("log_type").orElseThrow();
             JsonObject attachments = (JsonObject) logType.find("attachments").orElseThrow();
