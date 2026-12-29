@@ -24,8 +24,10 @@ const (
 )
 
 type parserJSON struct {
-	ID     string `json:"id"`
-	Select *struct {
+	ID string `json:"id"`
+	// FormatOf는 같은 형식의 주인 로그 유형 ID다(S33, ingest-config.yaml LogTypeBundle "고르기 키"). 사용자 묶음에만 있다.
+	FormatOf *string `json:"format_of"`
+	Select   *struct {
 		DeviceTypes   json.RawMessage `json:"device_types"`
 		FormatVersion string          `json:"format_version"`
 		// Shape는 형식 묶음이다(S16, ingest-config.md §4.3.1). 없으면 묶음에 들지 않는다.
@@ -94,12 +96,16 @@ func (r *parserReader) singleByte(key, s string) byte {
 }
 
 // readParser는 파서 정의 JSON 하나를 읽는다. user면 사용자 등록 상한(id 모양, max_fields 등)도 본다.
+// owner는 format_of의 주인 정의다(Build가 풀어 넘긴다). format_of가 있는데 owner가 nil이면 이유를 남긴다.
 // 실패하면 nil과 함께 이유를 ps에 남긴다.
-func readParser(raw []byte, where string, limit int, user bool, ps *problems) *schemagen.Parser {
+func readParser(raw []byte, where string, limit int, user bool, owner *schemagen.Parser, ps *problems) *schemagen.Parser {
 	var pj parserJSON
 	if err := decodeDoc(raw, &pj, limit); err != nil {
 		ps.add(where, "%v", err)
 		return nil
+	}
+	if pj.FormatOf != nil {
+		return readFormatOf(&pj, where, user, owner, ps)
 	}
 	if pj.ID == "" || pj.Select == nil || pj.Framing == nil || pj.Body == nil || pj.Limits == nil {
 		ps.add(where, "id·select·framing·body·limits가 모두 있어야 한다")
@@ -154,13 +160,21 @@ func (r *parserReader) readShape(p *schemagen.Parser, pj *parserJSON) {
 	if sh == nil {
 		return
 	}
-	if sh.Group == "" || sh.Order == nil {
+	switch {
+	case r.user && sh.Group == "" && sh.Order == nil:
+		// 사용자 형식 주인의 줄 모양 조건(S33, ingest-config.yaml LogTypeBundle "고르기 키"): 순서는 장비 목록이 정하므로 group·order가
+		// 없다. 조건 없는 주인이면 shape를 빼낸다.
+		if len(sh.When) == 0 {
+			r.fail("select.shape.when은 1개 이상이다(조건이 없으면 shape를 빼낸다)")
+		}
+	case sh.Group == "" || sh.Order == nil:
 		r.fail("select.shape에는 group과 order가 있어야 한다")
 		return
-	}
-	p.ShapeGroup, p.ShapeOrder = sh.Group, *sh.Order
-	if sh.When != nil && len(sh.When) == 0 {
-		r.fail("select.shape.when은 1개 이상이다(기본 정의면 when을 빼낸다)")
+	default:
+		p.ShapeGroup, p.ShapeOrder = sh.Group, *sh.Order
+		if sh.When != nil && len(sh.When) == 0 {
+			r.fail("select.shape.when은 1개 이상이다(기본 정의면 when을 빼낸다)")
+		}
 	}
 	for i, w := range sh.When {
 		switch {
@@ -384,4 +398,76 @@ func (r *parserReader) distinct(aName string, a byte, bName string, b byte) {
 	if a == b {
 		r.fail("%s와 %s가 같은 바이트다", aName, bName)
 	}
+}
+
+// readFormatOf는 format_of 정의를 읽는다(S33, ingest-config.md §4.12 "같은 형식의 유형", IC-D33). 형식(framing·body·limits·
+// module_id_source)은 주인 것을 그대로 옮긴다 — 두 곳에 적으면 콘텐츠가 올라갈 때 어긋나므로 이 정의에 다시 적으면 거절한다.
+//
+// 예외 하나: body에 module_id_source "const:<logId>"만 적으면 이 정의가 그 형식 칸의 **받는 쪽**이다(종류 칸 값이 없는 유형,
+// 계약 "module_id_source: const:<logId>면 받는 쪽"). 그 밖의 body 칸은 거절한다.
+func readFormatOf(pj *parserJSON, where string, user bool, owner *schemagen.Parser, ps *problems) *schemagen.Parser {
+	if pj.ID == "" {
+		ps.add(where, "id가 있어야 한다")
+		return nil
+	}
+	where = where + " / " + pj.ID
+	before := len(ps.list)
+	r := &parserReader{where: where, body: pj.Body, ps: ps, user: user}
+	if !user {
+		r.fail("format_of는 사용자 묶음에만 쓴다(콘텐츠 정의는 자기 형식을 가진다)")
+		return nil
+	}
+	if !validID(pj.ID) {
+		r.fail("파서 id는 1~%d바이트 [A-Za-z0-9_-]다: %s", MaxIDBytes, quote(pj.ID))
+	}
+	if pj.Framing != nil || pj.Limits != nil {
+		r.fail("format_of 정의는 framing·limits를 적지 않는다 — 주인 %s의 형식을 쓴다", quote(*pj.FormatOf))
+	}
+	if pj.Select != nil && pj.Select.Shape != nil {
+		r.fail("format_of 정의는 select.shape를 적지 않는다 — 줄 모양은 주인의 조건이다")
+	}
+	for k := range pj.Body {
+		if k != "module_id_source" && !isComment(k) {
+			r.fail("format_of 정의는 body.%s를 적지 않는다 — 주인 %s의 형식을 쓴다(받는 쪽이면 module_id_source const:만)", k, quote(*pj.FormatOf))
+		}
+	}
+	if owner == nil {
+		r.fail("format_of 주인 %s가 이 판에 없다(사용자 유형이면 스냅샷의 log_types, 기본 제공이면 콘텐츠 팩 파서 id)", quote(*pj.FormatOf))
+		return nil
+	}
+	p := *owner
+	p.ID = pj.ID
+	p.DeviceTypes = nil
+	p.ShapeGroup, p.ShapeOrder, p.ShapeWhen = "", 0, nil
+	if pj.Select != nil {
+		types, err := textList(pj.Select.DeviceTypes)
+		if err != nil {
+			r.fail("select.device_types: %v", err)
+		}
+		p.DeviceTypes = types
+		if pj.Select.FormatVersion != "" {
+			if !validToken(pj.Select.FormatVersion) {
+				r.fail("select.format_version은 1~%d바이트, 제어문자 없음이다", MaxIDBytes)
+			}
+			p.FormatVersion = pj.Select.FormatVersion
+		}
+	}
+	if pj.DefaultTimezone != nil {
+		p.DefaultTimezone = *pj.DefaultTimezone
+	}
+	if _, ok := pj.Body["module_id_source"]; ok {
+		src := r.text("module_id_source", "")
+		kind, value, _ := strings.Cut(src, ":")
+		if kind != "const" || value == "" {
+			r.fail("format_of 정의의 module_id_source는 받는 쪽 'const:<logId>'만 쓴다 — 종류 칸은 주인의 것이다")
+		}
+		p.ModuleSource, p.ModuleName, p.ModuleColumn = schemagen.ModuleSourceConst, value, -1
+	} else if owner.ModuleSource == schemagen.ModuleSourceConst {
+		// 주인이 받는 쪽(종류 칸 없음)이면 그 형식에 종류를 더 나눌 수 없다(§4.12 R4).
+		r.fail("format_of 주인 %s에 종류 칸이 없다(module_id_source const) — 주인의 새 판에서 종류 칸을 정한다", quote(*pj.FormatOf))
+	}
+	if len(ps.list) > before || ps.truncated {
+		return nil
+	}
+	return &p
 }

@@ -82,8 +82,8 @@ type localSrc struct {
 }
 
 type localDev struct {
-	count uint64
-	last  int64
+	count, failed, partial uint64
+	last                   int64
 }
 
 // NewLocal은 일꾼용 누적을 만든다.
@@ -115,8 +115,10 @@ func (l *Local) NoteUnregistered(addr netip.Addr, hostname []byte, listener stri
 	}
 }
 
-// NoteDevice는 등록 장비로 식별한 줄 하나를 센다.
-func (l *Local) NoteDevice(id uint64, recvUS int64) {
+// NoteDevice는 등록 장비로 식별한 줄 하나를 센다. failed는 그 줄이 파싱 실패(FLAG_PARSE_FAILED — 처음 보는 종류·형식 포함)였는가,
+// partial은 일부만 매핑했는가(FLAG_PARSE_PARTIAL)다(ops-metrics.yaml DeviceCounter.parse_failed_total·parse_partial_total, S33).
+// 지표 이름은 하나이고 장비는 행으로만 가른다(ADR-0009 — 장비별 지표 이름을 만들지 않는다).
+func (l *Local) NoteDevice(id uint64, recvUS int64, failed, partial bool) {
 	e, ok := l.dev[id]
 	if !ok {
 		if l.dused < len(l.dpl) {
@@ -126,10 +128,16 @@ func (l *Local) NoteDevice(id uint64, recvUS int64) {
 			l.dpl = append(l.dpl, e)
 		}
 		l.dused++
-		e.count, e.last = 0, recvUS
+		e.count, e.failed, e.partial, e.last = 0, 0, 0, recvUS
 		l.dev[id] = e
 	}
 	e.count++
+	if failed {
+		e.failed++
+	}
+	if partial {
+		e.partial++
+	}
 	if recvUS > e.last {
 		e.last = recvUS
 	}
@@ -175,6 +183,8 @@ func (l *Local) Flush(u *Unregistered, d *Devices) {
 				d.m[id] = e
 			}
 			e.count += le.count
+			e.failed += le.failed
+			e.partial += le.partial
 			if le.last > e.last {
 				// 바뀜 표시는 초가 넘어갈 때만 한다 — 같은 초 안에 여러 번 받은 장비가 매번 "바뀐" 행이 되지 않게
 				// (ops-metrics.yaml "바뀐 장비만"). 배치마다 장비당 나눗셈 두 번뿐이라 이벤트 경로 비용은 그대로다.
@@ -288,12 +298,15 @@ func (u *Unregistered) Snapshot() []Source {
 type DeviceCount struct {
 	DeviceID uint64
 	Count    uint64
-	EPS      float64
-	LastSeen time.Time
+	// Failed·Partial은 파싱 실패·일부 매핑 줄 수다(누적).
+	Failed, Partial uint64
+	EPS             float64
+	LastSeen        time.Time
 }
 
 type devEntry struct {
-	count, prev uint64
+	count, prev     uint64
+	failed, partial uint64
 	// changed는 last의 초가 마지막으로 바뀐 세대(Devices.gen)다. 0이면 아직 표시한 적 없다.
 	changed uint64
 	last    int64
@@ -365,7 +378,8 @@ func (d *Devices) Since(cursor string) (rows []DeviceCount, changed bool, next s
 		if ok && e.changed <= since {
 			continue
 		}
-		out = append(out, DeviceCount{DeviceID: id, Count: e.count, EPS: e.eps, LastSeen: time.UnixMicro(e.last).UTC()})
+		out = append(out, DeviceCount{DeviceID: id, Count: e.count, Failed: e.failed, Partial: e.partial, EPS: e.eps,
+			LastSeen: time.UnixMicro(e.last).UTC()})
 	}
 	next = d.boot + "-" + strconv.FormatUint(d.gen, 10)
 	d.mu.Unlock()

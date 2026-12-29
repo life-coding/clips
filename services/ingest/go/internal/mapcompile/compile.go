@@ -59,6 +59,8 @@ type unit struct {
 	ownDicts   []string              // 출력할 사전(콘텐츠 팩: 전부, 등록 묶음: 묶음의 것)
 	fieldIDs   *fieldLedger
 	moduleIDs  *moduleLedger
+	// formatOf는 format_of 정의 → 주인 파서 id다(사용자 묶음만).
+	formatOf map[string]string
 }
 
 // Compiled는 컴파일 결과다. 생성 코드(schemagen)와 같은 모양의 표 조각이고 catalog.Tables로 합친다.
@@ -72,7 +74,9 @@ type Compiled struct {
 	IntDicts    map[string]schemagen.IntDict
 	StringDicts map[string]schemagen.StringDict
 	// Expands는 펼치기가 있는 모듈의 표다(schemagen.ModuleExpands와 같은 모양, spec/journal/expand.md).
-	Expands  map[schemagen.ModuleID]schemagen.Expand
+	Expands map[schemagen.ModuleID]schemagen.Expand
+	// FormatOf는 format_of 정의 → 주인 파서 id다(S33, catalog.Tables.FormatOf). 없으면 nil.
+	FormatOf map[string]string
 	fieldIDs map[schemagen.FieldID]string
 }
 
@@ -99,6 +103,7 @@ func (r *Reference) compile(u *unit, ps *problems) *Compiled {
 	for _, id := range u.parserIDs {
 		c.out.Parsers = append(c.out.Parsers, *u.parsers[id])
 	}
+	c.out.FormatOf = u.formatOf
 	var remaining []schemagen.Column
 	var remainingOwner []string
 	for _, key := range u.moduleKeys {

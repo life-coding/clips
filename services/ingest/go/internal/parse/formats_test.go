@@ -131,7 +131,7 @@ func TestFormatParser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cat := formatCatalog(t, tc.parser, tc.mods)
 			p := New(cat, 1<<20)
-			src := &Source{Parser: cat.Parsers[0], RecvTimeUS: 1, DeviceType: 1}
+			src := &Source{Selector: selectorOf(t, cat.Parsers[0]), RecvTimeUS: 1, DeviceType: 1}
 			buf, out := p.AppendRecord(nil, []byte(tc.line), src)
 			rec := decode(t, buf)
 			if out.Failed != tc.failed || (tc.failed && out.Reason != tc.reason) {

@@ -17,6 +17,9 @@ type deviceTableResp struct {
 			DeviceID       uint64  `json:"device_id"`
 			EventsTotal    *uint64 `json:"events_total"`
 			LastReceivedAt *string `json:"last_received_at"`
+			// S33: 장비별 파싱 실패·일부 매핑(선택 항목 — 이 ingest는 늘 채운다).
+			ParseFailedTotal  *uint64 `json:"parse_failed_total"`
+			ParsePartialTotal *uint64 `json:"parse_partial_total"`
 		} `json:"by_device"`
 		ByDeviceMode   string `json:"by_device_mode"`
 		ByDeviceCursor string `json:"by_device_cursor"`
@@ -80,6 +83,27 @@ func TestMetricsDevicesSince(t *testing.T) {
 		changed.Ingest.ByDeviceCursor == cur {
 		t.Fatalf("바뀐 장비만: %+v", changed.Ingest)
 	}
+	if r := changed.Ingest.ByDevice[0]; r.ParseFailedTotal == nil || *r.ParseFailedTotal != 0 || r.ParsePartialTotal == nil {
+		t.Fatalf("장비별 파싱 실패 칸: %+v", r)
+	}
+
+	// DDOS 장비가 읽지 못하는 줄(칸 수 부족)을 보낸다: 장비별 parse_failed_total이 오른다(IC-R28, S33).
+	bad, derr := net.Dial("tcp", a.addr("ddos-tcp"))
+	if derr != nil {
+		t.Fatal(derr)
+	}
+	if _, werr := bad.Write([]byte("not a dpx line\n")); werr != nil {
+		t.Fatal(werr)
+	}
+	_ = bad.Close()
+	waitFor(t, "DDOS 장비 파싱 실패", func() bool {
+		for _, r := range getDevices(t, a, "").Ingest.ByDevice {
+			if r.DeviceID == 2 && r.ParseFailedTotal != nil && *r.ParseFailedTotal == 1 {
+				return true
+			}
+		}
+		return false
+	})
 
 	// 모르는 커서(재시작 전·다른 instance): 표 전체로 물러선다.
 	if m := getDevices(t, a, "ZZZZ-1"); m.Ingest.ByDeviceMode != "full" || len(m.Ingest.ByDevice) != 2 {

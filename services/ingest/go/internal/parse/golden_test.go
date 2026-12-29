@@ -85,7 +85,7 @@ func testCatalog(t testing.TB) *catalog.Catalog {
 // sourceFor는 골든과 같은 맥락이다: 파서 정의의 첫 장비 종류, 테넌트·사이트·장비 0.
 func sourceFor(t testing.TB, cat *catalog.Catalog, mod *catalog.Module) *Source {
 	t.Helper()
-	return &Source{Parser: mod.Parser, RecvTimeUS: 1, DeviceType: mod.Parser.DeviceTypeCodes[0]}
+	return &Source{Selector: selectorOf(t, mod.Parser), RecvTimeUS: 1, DeviceType: mod.Parser.DeviceTypeCodes[0]}
 }
 
 func moduleByKey(t testing.TB, cat *catalog.Catalog, key string) *catalog.Module {
@@ -360,4 +360,14 @@ func mustJSON(t *testing.T, raw json.RawMessage, into any) {
 	if err := dec.Decode(into); err != nil {
 		t.Fatalf("기대값 %s 해석 실패: %v", raw, err)
 	}
+}
+
+// selectorOf는 정의 하나만 든 유효 목록의 고르기 표다(형식 묶음이면 묶음 멤버 모두가 형식 칸 — 장비 유형 기본과 같다).
+func selectorOf(t testing.TB, p *catalog.Parser) *catalog.Selector {
+	t.Helper()
+	s, err := catalog.NewSelector([]catalog.ListEntry{{LogTypeID: p.ID, Parser: p}})
+	if err != nil {
+		t.Fatalf("고르기 표 %s: %v", p.ID, err)
+	}
+	return s
 }

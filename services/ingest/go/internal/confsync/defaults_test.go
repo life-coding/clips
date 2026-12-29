@@ -80,14 +80,18 @@ func TestATPDeviceTypeDefaultReadsBody(t *testing.T) {
 		t.Fatal(f)
 	}
 	d := built.State.Devices.ByID(7)
-	if d == nil || d.Parser == nil {
+	if d == nil || d.Selector == nil {
 		t.Fatalf("ATP 장비에 로그 유형이 풀리지 않았다: %+v", d)
 	}
-	if d.LogTypeID != builtinDefaults["ATP"] {
-		t.Fatalf("로그 유형 %q", d.LogTypeID)
+	if len(d.LogTypeIDs) != 1 || d.LogTypeIDs[0] != builtinDefaults["ATP"] {
+		t.Fatalf("로그 유형 %q", d.LogTypeIDs)
+	}
+	// 옛 규칙의 장비 유형 기본 = 그 장비 유형의 콘텐츠 정의 전부(형식 묶음 mds 하나 — 형식 칸 둘, D9 §5.2 #5).
+	if d.Selector.Formats() != 2 {
+		t.Fatalf("형식 칸 %d개, 기대 2(mds-leef2-v1, mds-csv-v3)", d.Selector.Formats())
 	}
 	p := parse.New(built.State.Catalog, 1<<20)
-	src := &parse.Source{Parser: d.Parser, DeviceID: d.ID, DeviceType: d.DeviceType, RecvTimeUS: 1}
+	src := &parse.Source{Selector: d.Selector, DeviceID: d.ID, DeviceType: d.DeviceType, RecvTimeUS: 1}
 	for module, line := range map[string][]byte{"1001": goldenInput(t, "1001"), "vmCallback": goldenInput(t, "vmCallback")} {
 		_, out := p.AppendRecord(nil, line, src)
 		if out.Failed || out.Module == nil || out.Module.Key != module {

@@ -237,7 +237,34 @@ public record ParserDef(
             throw new UncheckedIOException("파서 정의 디렉터리 읽기 실패: " + parsersDir, e);
         }
         checkShapeGroups(loaded.values());
+        checkDeviceTypeUnits(loaded.values());
         return Content.ordered(loaded);
+    }
+
+    /**
+     * 한 장비 유형을 다루는 콘텐츠 정의가 둘 이상이면 모두 **같은 형식 묶음**이어야 한다(ingest-config.md §4.11 "기본 제공 묶음 정하기",
+     * IC-D31). 기본 제공 묶음 = 그 장비 유형의 콘텐츠 정의 전부라서, 묶음 밖의 정의 둘은 줄마다 고를 수 없다(조건 없는 형식 칸 둘 —
+     * §4.12 R5-a). ingest(confsync)와 server(ContentPack)가 이 전제로 장비 유형 기본을 푼다.
+     *
+     * @throws IllegalStateException 규칙 위반
+     */
+    static void checkDeviceTypeUnits(java.util.Collection<ParserDef> defs) {
+        Map<String, java.util.Set<String>> units = new java.util.TreeMap<>();
+        Map<String, List<String>> owners = new java.util.TreeMap<>();
+        for (ParserDef d : defs) {
+            String unit = d.shape() != null ? "형식 묶음 '" + d.shape().group() + "'" : "정의 '" + d.id() + "'";
+            for (String type : d.deviceTypes()) {
+                units.computeIfAbsent(type, t -> new java.util.TreeSet<>()).add(unit);
+                owners.computeIfAbsent(type, t -> new java.util.ArrayList<>()).add(d.id());
+            }
+        }
+        units.forEach((type, u) -> {
+            if (u.size() > 1) {
+                throw new IllegalStateException("장비 유형 '" + type + "'을 다루는 콘텐츠 정의 " + owners.get(type)
+                        + "가 한 형식 묶음이 아니다(" + String.join(", ", u) + ") — 둘 이상이면 같은 select.shape.group으로 묶는다"
+                        + "(ingest-config.md §4.11)");
+            }
+        });
     }
 
     /**
