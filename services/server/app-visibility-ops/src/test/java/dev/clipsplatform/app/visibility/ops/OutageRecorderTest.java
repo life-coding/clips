@@ -108,9 +108,9 @@ class OutageRecorderTest {
     /** 장비 1·2의 마지막 수신(null = 표에 없음). */
     private void received(Instant collectedAt, Instant first, Instant second) {
         List<IngestTables.DeviceReceipt> rows = new ArrayList<>();
-        rows.add(new IngestTables.DeviceReceipt(1, Optional.empty(), Optional.empty(), Optional.ofNullable(first)));
+        rows.add(new IngestTables.DeviceReceipt(1, Optional.empty(), Optional.empty(), Optional.ofNullable(first), Optional.empty(), Optional.empty()));
         if (second != null) {
-            rows.add(new IngestTables.DeviceReceipt(2, Optional.empty(), Optional.empty(), Optional.of(second)));
+            rows.add(new IngestTables.DeviceReceipt(2, Optional.empty(), Optional.empty(), Optional.of(second), Optional.empty(), Optional.empty()));
         }
         tables.set(List.of(new IngestTables.Tables(new ScrapeTarget("ingest", Optional.empty(), Optional.empty()),
                 Optional.empty(), Optional.of(collectedAt), Optional.of(rows), Optional.empty(), Optional.empty())));

@@ -8,6 +8,10 @@ package dev.clipsplatform.data.ingestconfig.mapping;
 //
 // | 매핑 문서 | 묶음 |
 // | 로그 유형 하나 | 모듈 하나(키 user_<module_id>), 파서 정의 하나(module_id_source const:<logId>) |
+// | (S33) selection.format_of | 파서 format_of = 그 주인. 자기 framing·body·limits·module_id_source를 적지 않는다(두 곳에 적으면 어긋난다, IC-D33) |
+// | (S33) selection.kind_value | 모듈 logId = 그 값(콘텐츠와 같은 뜻 — 종류 칸 값). 없으면 지금처럼 로그 유형 ID |
+// | (S33) selection.kind_field | 자기 형식일 때 module_id_source = 그 칸(column:<n>·header:·key:). 없으면 const:<logId>(받는 쪽) |
+// | (S33) selection.when | 자기 형식일 때만 select.shape.when(group·order 없이 — 순서는 장비 목록이 정한다) |
 // | format·format_options | body.kind(delimited·kv·json·cef·leef)와 구분자·따옴표·중복 키·JSON 배열 |
 // | envelope | framing(auto → syslog, none, syslog_rfc3164·5424는 required) |
 // | fields promote | common(공통 필드) 또는 category_fields(카테고리 필드) 줄. 대상 이름 = 카탈로그 flat_name |
@@ -16,8 +20,8 @@ package dev.clipsplatform.data.ingestconfig.mapping;
 // | dict_values | 묶음 사전 표 하나(target_field = 대상) |
 // | event_class | ocsf 블록. activity field 방식은 사전 표(target_field activity_id) |
 //
-// 엔진 형식으로 옮길 수 없는 것(식별 조건, path_only의 OCSF 경로, event_code_from, unlisted_fields)은 버린다 — 장비가
-// 로그 유형을 고르므로(ingest-config.md §4.3) 식별 조건은 엔진에서 쓰이지 않는다. H11.md 남은 문제에 적었다.
+// 엔진 형식으로 옮길 수 없는 것(식별 조건, path_only의 OCSF 경로, event_code_from, unlisted_fields)은 버린다 — 줄마다 고르는
+// 키는 selection이고(ingest-config.md §4.12) 식별 조건(identification.conditions)은 엔진에서 쓰이지 않는다(IC-D33).
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
@@ -27,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** 변환기. 상태가 없고 스레드 안전하다. */
@@ -94,6 +99,8 @@ public final class BundleConverter {
         MappingContent.OcsfClass eventClass = content.ocsfClass(mapping.classUid())
                 .orElseThrow(() -> new ConversionException("지원하지 않는 OCSF class"));
         String moduleKey = "user_" + ids.moduleId();
+        // 종류 칸 값(S33): 모듈의 logId = 그 값. 형식 주인의 종류 칸에서 이 값이면 이 유형이다(§4.12 R2·R3).
+        String logId = mapping.selection().flatMap(MappingDocument.Selection::kindValue).orElse(logTypeId);
         String parserId = "user-" + ids.moduleId() + "-v" + version;
         List<String> columns = SourceColumns.of(mapping);
         for (String column : columns) {
@@ -127,13 +134,13 @@ public final class BundleConverter {
                 .put("category_fields", new JsonArray(categoryFields))
                 .build();
         return JsonObject.builder()
-                .put("parser", parser(parserId, version, logTypeId, mapping))
-                .put("log_schema", logSchema(moduleKey, logTypeId, columns))
+                .put("parser", parser(parserId, version, logId, mapping))
+                .put("log_schema", logSchema(moduleKey, logId, columns, moduleColumn(mapping)))
                 .put("mappings", new JsonArray(List.of(mappingDoc)))
                 .put("dictionaries", new JsonArray(dictionaries))
                 .put("field_ids", fieldIds(moduleKey, ids, columns))
                 .put("module_ids", JsonObject.builder().put("modules", new JsonArray(List.of(JsonObject.builder()
-                        .put("module_id", ids.moduleId()).put("module", moduleKey).put("source_log_id", logTypeId)
+                        .put("module_id", ids.moduleId()).put("module", moduleKey).put("source_log_id", logId)
                         .build()))).build())
                 .build();
     }
@@ -195,8 +202,35 @@ public final class BundleConverter {
     }
 
     /** 파서 정의 하나(D3 parserJSON). 장비 유형은 비운다 — 장비가 로그 유형을 직접 고른다(IC-R6). */
-    private static JsonObject parser(String parserId, int version, String logTypeId, MappingDocument mapping)
+    private static JsonObject parser(String parserId, int version, String logId, MappingDocument mapping)
             throws ConversionException {
+        Optional<MappingDocument.Selection> selection = mapping.selection();
+        Optional<String> formatOf = selection.flatMap(MappingDocument.Selection::formatOf);
+        JsonObject.Builder select = JsonObject.builder().put("device_types", new JsonArray(List.of()))
+                .put("format_version", "v" + version);
+        if (formatOf.isPresent()) {
+            // 주인의 형식을 그대로 쓴다 — 형식 칸을 적으면 ingest 컴파일이 거절한다(ingest-config.yaml LogTypeBundle).
+            // 종류 칸 값이 없으면 받는 쪽이다: body에 module_id_source const:<logId> 하나만 적는다(D9 parserdef의 같은 규칙).
+            JsonObject.Builder out = JsonObject.builder()
+                    .put("id", parserId)
+                    .put("version", version)
+                    .put("select", select.build())
+                    .put("format_of", formatOf.get());
+            if (selection.flatMap(MappingDocument.Selection::kindValue).isEmpty()) {
+                out.put("body", JsonObject.builder().put("module_id_source", "const:" + logId).build());
+            }
+            return out.put("default_timezone", "UTC").build();
+        }
+        List<MappingDocument.ShapeCondition> when = selection.map(MappingDocument.Selection::when).orElse(List.of());
+        if (!when.isEmpty()) {
+            List<Json> checks = new ArrayList<>();
+            for (MappingDocument.ShapeCondition condition : when) {
+                checks.add(condition.within() == 0
+                        ? JsonObject.builder().put("starts_with", condition.bytes()).build()
+                        : JsonObject.builder().put("contains", condition.bytes()).put("within", condition.within()).build());
+            }
+            select.put("shape", JsonObject.builder().put("when", new JsonArray(checks)).build());
+        }
         MappingDocument.FormatOptions o = mapping.options();
         JsonObject.Builder body = JsonObject.builder();
         switch (mapping.format()) {
@@ -228,7 +262,8 @@ public final class BundleConverter {
                     .put("min_fields", SourceColumns.LEEF_HEADER.size() - 1);
             default -> throw new ConversionException("본문 형식을 정하지 않았다");
         }
-        body.put("duplicate_key", o.duplicateKey()).put("module_id_source", "const:" + logTypeId);
+        body.put("duplicate_key", o.duplicateKey()).put("module_id_source",
+                selection.flatMap(MappingDocument.Selection::kindField).orElse("const:" + logId));
         String envelope = o.envelope();
         String framing = switch (envelope) {
             case "none" -> "none";
@@ -239,8 +274,7 @@ public final class BundleConverter {
         return JsonObject.builder()
                 .put("id", parserId)
                 .put("version", version)
-                .put("select", JsonObject.builder().put("device_types", new JsonArray(List.of()))
-                        .put("format_version", "v" + version).build())
+                .put("select", select.build())
                 .put("framing", JsonObject.builder().put("kind", framing)
                         .put("required", envelope.startsWith("syslog_")).build())
                 .put("body", body.build())
@@ -250,12 +284,35 @@ public final class BundleConverter {
                 .build();
     }
 
-    /** 원천 칸(log-schema.json 모양). 값 변환은 매핑이 대상 타입으로 하므로 칸은 모두 글자다. */
-    private static JsonObject logSchema(String moduleKey, String logTypeId, List<String> columns) {
+    /**
+     * 종류 칸이 칸 번호(column:N)면 그 번호. 형식을 빌리면 기본 제공 주인의 번호, 자기 형식이면 {@code kind_field}. 아니면 -1.
+     * 사용자 주인의 번호는 여기서 모른다 — 그 주인의 묶음이 표시를 가진다.
+     */
+    private static int moduleColumn(MappingDocument mapping) {
+        Optional<MappingDocument.Selection> selection = mapping.selection();
+        Optional<String> owner = selection.flatMap(MappingDocument.Selection::formatOf);
+        if (owner.isPresent()) {
+            return dev.clipsplatform.data.schema.Parsers.PARSERS.stream().filter(p -> p.id().equals(owner.get()))
+                    .filter(p -> p.moduleSource() == dev.clipsplatform.data.schema.Parsers.ModuleSource.COLUMN)
+                    .mapToInt(dev.clipsplatform.data.schema.Parsers.Parser::moduleColumn).findFirst().orElse(-1);
+        }
+        return selection.flatMap(MappingDocument.Selection::kindField).filter(f -> f.startsWith("column:"))
+                .map(f -> Integer.parseInt(f.substring("column:".length()))).orElse(-1);
+    }
+
+    /**
+     * 원천 칸(log-schema.json 모양). 값 변환은 매핑이 대상 타입으로 하므로 칸은 모두 글자다. 종류 칸 자리에는 원천과 같은 표시
+     * {@code searchIndex: module}을 단다 — ingest가 module_id_source column:N 칸이 로그 종류 칸인지 이것으로 본다(D9 mapcompile).
+     */
+    private static JsonObject logSchema(String moduleKey, String logTypeId, List<String> columns, int moduleColumn) {
         List<Json> fields = new ArrayList<>();
-        for (String column : columns) {
-            fields.add(JsonObject.builder().put("section", "body").put("fieldName", column).put("type", "string")
-                    .build());
+        for (int i = 0; i < columns.size(); i++) {
+            JsonObject.Builder field = JsonObject.builder().put("section", "body").put("fieldName", columns.get(i))
+                    .put("type", "string");
+            if (i == moduleColumn) {
+                field.put("searchIndex", "module");
+            }
+            fields.add(field.build());
         }
         return JsonObject.builder().put(moduleKey, JsonObject.builder().put("logId", logTypeId)
                 .put("fields", new JsonArray(fields)).build()).build();

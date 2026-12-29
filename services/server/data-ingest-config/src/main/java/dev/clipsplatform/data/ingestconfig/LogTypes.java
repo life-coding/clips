@@ -25,6 +25,7 @@ import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.data.schema.Modules;
 import dev.clipsplatform.data.schema.Parsers;
 import dev.clipsplatform.device.registry.ConfigChangeLog;
+import dev.clipsplatform.device.registry.DeviceRegistry;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.security.SecureRandom;
 import java.sql.Connection;
@@ -52,7 +53,8 @@ public final class LogTypes {
     private static final String VERSION_COLUMNS = "log_type_id, version, state, edit_revision, based_on_version,"
             + " mapping::text, samples::text, issues::text, created_at, created_by, comment";
     private static final String ACTIVATION_COLUMNS = "id, log_type_id, version, previous_version, kind, status,"
-            + " config_revision, requested_at, applied_at, requested_by, comment, detail";
+            + " config_revision, requested_at, applied_at, requested_by, comment, detail, attach_scope,"
+            + " attach_device_type_code, attach_device_id";
 
     /** spec Activation.detail·comment 길이. */
     private static final int MAX_TEXT = 512;
@@ -64,10 +66,17 @@ public final class LogTypes {
     private final BundleConverter converter;
     private final Clock clock;
     private final List<JsonObject> builtins;
+    private final ContentPack pack;
+    private final DeviceRegistry registry;
     private final SecureRandom random = new SecureRandom();
 
+    /**
+     * @param pack 콘텐츠 팩(기본 제공 묶음 — 붙인 곳·겹침 검사)
+     * @param registry 장비 대장(장비에만 붙이기, 영향받는 유효 목록 찾기)
+     */
     @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "데이터 소스·서비스는 server 전체가 함께 쓰는 공유 객체다(스레드 안전). 복사할 수 있는 값이 아니다")
-    public LogTypes(DataSource dataSource, ConfigChangeLog changeLog, MappingContent content, Clock clock) {
+    public LogTypes(DataSource dataSource, ConfigChangeLog changeLog, MappingContent content, Clock clock,
+            ContentPack pack, DeviceRegistry registry) {
         this.dataSource = dataSource;
         this.changeLog = changeLog;
         this.content = content;
@@ -75,6 +84,52 @@ public final class LogTypes {
         this.converter = new BundleConverter(content);
         this.clock = clock;
         this.builtins = builtins(content);
+        this.pack = pack;
+        this.registry = registry;
+    }
+
+    /**
+     * 적용할 때 붙일 곳(log-onboarding.yaml LogTypeAttach, ingest-config.md §4.14).
+     *
+     * @param scope 붙이는 곳
+     * @param deviceTypeCode {@code DEVICE_TYPE}일 때만
+     * @param deviceId {@code DEVICE}일 때만
+     */
+    public record Attach(Scope scope, Optional<Long> deviceTypeCode, Optional<Long> deviceId) {
+
+        /** spec {@code scope}. */
+        public enum Scope {
+            DEVICE_TYPE("device_type"),
+            DEVICE("device"),
+            NONE("none");
+
+            private final String wire;
+
+            Scope(String wire) {
+                this.wire = wire;
+            }
+
+            public String wire() {
+                return wire;
+            }
+
+            static Optional<Scope> of(String wire) {
+                for (Scope scope : values()) {
+                    if (scope.wire.equals(wire)) {
+                        return Optional.of(scope);
+                    }
+                }
+                return Optional.empty();
+            }
+        }
+
+        public Attach {
+            boolean typeOk = (scope == Scope.DEVICE_TYPE) == deviceTypeCode.isPresent();
+            boolean deviceOk = (scope == Scope.DEVICE) == deviceId.isPresent();
+            if (!typeOk || !deviceOk) {
+                throw new IllegalArgumentException("scope " + scope.wire + "에 맞는 칸만 준다");
+            }
+        }
     }
 
     public MappingContent content() {
@@ -94,19 +149,19 @@ public final class LogTypes {
      * @param text 표시 이름·제품·로그 이름 부분 일치(대소문자 무시)
      */
     public List<JsonObject> list(Optional<String> origin, Optional<String> text) {
-        List<JsonObject> all = new ArrayList<>();
-        if (origin.isEmpty() || "builtin".equals(origin.get())) {
-            all.addAll(builtins);
-        }
-        if (origin.isEmpty() || "custom".equals(origin.get())) {
-            all.addAll(Tx.read(dataSource, "로그 유형 목록", tx -> {
-                List<JsonObject> out = new ArrayList<>();
+        List<JsonObject> all = Tx.read(dataSource, "로그 유형 목록", tx -> {
+            Attachments attachments = attachments(tx);
+            List<JsonObject> out = new ArrayList<>();
+            if (origin.isEmpty() || "builtin".equals(origin.get())) {
+                builtins.forEach(builtin -> out.add(attachments.decorate(builtin)));
+            }
+            if (origin.isEmpty() || "custom".equals(origin.get())) {
                 for (Row row : rows(tx, Optional.empty(), false)) {
-                    out.add(logType(row, summaryVersion(tx, row)));
+                    out.add(attachments.decorate(logType(row, summaryVersion(tx, row))));
                 }
-                return out;
-            }));
-        }
+            }
+            return out;
+        });
         if (text.isEmpty()) {
             return all;
         }
@@ -118,10 +173,61 @@ public final class LogTypes {
     public Optional<JsonObject> detail(String id) {
         Optional<JsonObject> builtin = builtin(id);
         if (builtin.isPresent()) {
-            return Optional.of(JsonObject.builder().put("log_type", builtin.get())
+            JsonObject decorated = Tx.read(dataSource, "로그 유형 조회", tx -> attachments(tx).decorate(builtin.get()));
+            return Optional.of(JsonObject.builder().put("log_type", decorated)
                     .put("active", builtinVersion(builtin.get())).put("draft", Json.ofNull()).build());
         }
         return Tx.read(dataSource, "로그 유형 조회", tx -> detail(tx, id));
+    }
+
+    /**
+     * 로그 유형마다 붙은 곳(spec LogType.attachments, IC-R29 "어디에 붙었나")과 종류 수(LogType.kinds). 요청 하나 안에서만 산다.
+     */
+    private final class Attachments {
+        private final Map<String, java.util.Set<Long>> types = new LinkedHashMap<>();
+        private final Map<String, List<Long>> devices = new LinkedHashMap<>();
+        private final Map<String, Integer> counts = new LinkedHashMap<>();
+
+        /** 내장 정의는 그 정의가 든 기본 제공 묶음의 붙은 곳을 보인다(장비 목록은 묶음 ID로 저장된다). */
+        JsonObject decorate(JsonObject logType) {
+            String id = text(logType, "id");
+            boolean builtinType = "builtin".equals(text(logType, "origin"));
+            String key = builtinType ? pack.bundleOf(id).map(ContentPack.BuiltinBundle::id).orElse(id) : id;
+            Map<String, Json> members = new LinkedHashMap<>(logType.members());
+            List<Json> codes = new ArrayList<>();
+            types.getOrDefault(key, java.util.Set.of()).stream().sorted().forEach(code -> codes.add(Json.of(code)));
+            List<Json> ids = new ArrayList<>();
+            devices.getOrDefault(key, List.of()).forEach(device -> ids.add(Json.of(device)));
+            members.put("attachments", JsonObject.builder()
+                    .put("device_type_codes", new JsonArray(codes))
+                    .put("device_ids", new JsonArray(ids))
+                    .put("device_count", counts.getOrDefault(key, 0))
+                    .build());
+            // 사용자 유형은 종류 하나. 내장 정의는 그 정의가 다루는 모듈 수(묶음의 수는 정의들의 합이다).
+            members.put("kinds", Json.of(builtinType
+                    ? Modules.MODULES.stream().filter(m -> m.parserId().equals(id)).count() : 1L));
+            return new JsonObject(members);
+        }
+    }
+
+    private Attachments attachments(Connection tx) throws SQLException {
+        LogTypeLists lists = LogTypeLists.load(tx, pack);
+        Attachments out = new Attachments();
+        for (DeviceType type : pack.deviceTypes().values()) {
+            for (ContentPack.BuiltinBundle bundle : pack.bundlesOf(type.code())) {
+                out.types.computeIfAbsent(bundle.id(), k -> new java.util.TreeSet<>()).add(type.code());
+            }
+        }
+        LogTypeLists.attached(tx).forEach((code, ids) -> ids.forEach(id ->
+                out.types.computeIfAbsent(id, k -> new java.util.TreeSet<>()).add(code)));
+        for (dev.clipsplatform.device.registry.DeviceLogTypes device : registry.logTypeLists(tx, Optional.empty())) {
+            device.logTypeIds().forEach(id -> out.devices.computeIfAbsent(id, k -> new ArrayList<>()).add(device.deviceId()));
+            for (dev.clipsplatform.device.registry.LogTypeEntry entry : lists.device(device.deviceTypeCode(),
+                    device.useDeviceTypeLogTypes(), device.logTypeIds())) {
+                out.counts.merge(entry.logTypeId(), 1, Integer::sum);
+            }
+        }
+        return out;
     }
 
     /** {@code VersionListResponse}(새 것부터). 없으면 빈 값. */
@@ -279,19 +385,40 @@ public final class LogTypes {
      * @throws ConfigRejection 404 없다, 409 진행 중인 적용·이미 활성·내장, 422 매핑 오류(항목마다 위치)
      */
     public JsonObject activate(String id, int version, Optional<String> comment, String actor) throws ConfigRejection {
+        return activate(id, version, comment, Optional.empty(), 0, actor);
+    }
+
+    /**
+     * 버전을 적용하고 붙일 곳에 붙인다(IC-R25): 적용·붙이기·설정 리비전 +1이 <b>한 트랜잭션</b>이다 — 새 판과 붙인 목록이 같은 스냅샷으로
+     * ingest에 간다. 붙이기 전에, 이 유형이 든(또는 들게 될) 유효 목록마다 새 판의 고르기 키로 §4.12 R5를 본다. 이미 붙은 곳도 본다 —
+     * 새 판이 키를 바꿨을 수 있다(§4.14 되돌리기). 하나라도 어긋나면 적용도 하지 않는다(활성판 그대로).
+     *
+     * @param attach 붙일 곳. 비거나 {@code NONE}이면 붙이지 않는다(옛 동작, IC-Q41)
+     * @param tenantId 호출자 테넌트(장비에만 붙일 때 장비를 찾는 범위, ADR-0002)
+     * @throws ConfigRejection 400 되돌리기에 붙일 곳, 404, 409 진행 중·이미 활성·내장·겹침({@code SELECTION_CONFLICT}),
+     *     422 매핑 오류·모르는 붙일 곳({@code UNKNOWN_REFERENCE})·상한({@code LIMIT_EXCEEDED})
+     */
+    public JsonObject activate(String id, int version, Optional<String> comment, Optional<Attach> attach, long tenantId,
+            String actor) throws ConfigRejection {
         rejectBuiltin(id);
+        Optional<Attach> target = attach.filter(a -> a.scope() != Attach.Scope.NONE);
         return Tx.write(dataSource, changeLog, "매핑 적용", tx -> {
             Row row = rowForUpdate(tx, id);
-            JsonObject target = versionRow(tx, id, version, true)
+            JsonObject versionDoc = versionRow(tx, id, version, true)
                     .orElseThrow(() -> new ConfigRejection(ConfigRejection.Kind.NOT_FOUND, "그 버전이 없다"));
             if (hasPending(tx, id)) {
                 throw new ConfigRejection(ConfigRejection.Kind.CONFLICT, "이 로그 유형에 진행 중인 적용이 있다");
             }
-            String state = text(target, "state");
+            String state = text(versionDoc, "state");
             if ("active".equals(state)) {
                 throw new ConfigRejection(ConfigRejection.Kind.CONFLICT, "버전 " + version + "은 이미 활성이다");
             }
-            MappingDocument mapping = mapping(target);
+            if (target.isPresent() && !"draft".equals(state)) {
+                // spec: 되돌리기(inactive 판)에서는 attach를 받지 않는다 — 붙인 곳은 그대로다.
+                throw new ConfigRejection(ConfigRejection.Kind.INVALID, "되돌리기에는 붙일 곳(attach)을 주지 않는다",
+                        List.of(ConfigRejection.Item.at("/attach", "되돌리기(inactive 판)에서는 받지 않는다")));
+            }
+            MappingDocument mapping = mapping(versionDoc);
             List<MappingValidator.Issue> errors = validator.validate(mapping).stream()
                     .filter(MappingValidator.Issue::error).toList();
             if (!errors.isEmpty()) {
@@ -308,9 +435,14 @@ public final class LogTypes {
                 // 검사를 통과한 문서는 변환된다. 여기 오면 검사와 변환이 어긋난 결함이다 — 적용을 거절한다.
                 throw new ConfigRejection(ConfigRejection.Kind.MAPPING_INVALID, "묶음으로 바꿀 수 없다: " + e.getMessage());
             }
-            long revision = changeLog.record(tx, actor, "로그 유형 " + id + " 버전 " + version + " 적용");
+            LogTypeLists lists = LogTypeLists.load(tx, pack).withActive(id, row.displayName(), mapping.selection());
+            Planned planned = planAttach(tx, lists, id, target, tenantId);
+            checkAffected(tx, planned, id, target, mapping);
+            long revision = changeLog.record(tx, actor, "로그 유형 " + id + " 버전 " + version + " 적용"
+                    + target.map(a -> " + 붙이기(" + a.scope().wire() + ")").orElse(""));
             OffsetDateTime now = now();
             setStates(tx, id, Optional.of(version), row.activeVersion());
+            writeAttach(tx, id, target, planned, tenantId, revision, actor);
             try (PreparedStatement statement = tx.prepareStatement(
                     "UPDATE data.log_type_version SET bundle = ?::jsonb WHERE log_type_id = ? AND version = ?")) {
                 statement.setString(1, bundle.toJson());
@@ -330,7 +462,7 @@ public final class LogTypes {
             }
             String activationId = "act-" + HexFormat.of().formatHex(randomBytes());
             try (PreparedStatement statement = tx.prepareStatement("INSERT INTO data.log_type_activation ("
-                    + ACTIVATION_COLUMNS + ") VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NULL, ?, ?, NULL)")) {
+                    + ACTIVATION_COLUMNS + ") VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NULL, ?, ?, NULL, ?, ?, ?)")) {
                 statement.setString(1, activationId);
                 statement.setString(2, id);
                 statement.setInt(3, version);
@@ -340,6 +472,9 @@ public final class LogTypes {
                 statement.setObject(7, now);
                 statement.setString(8, actor);
                 Tx.setText(statement, 9, comment.map(LogTypes::clip));
+                Tx.setText(statement, 10, target.map(a -> a.scope().wire()));
+                setLong(statement, 11, target.flatMap(Attach::deviceTypeCode));
+                setLong(statement, 12, target.flatMap(Attach::deviceId));
                 statement.executeUpdate();
             }
             return new Tx.Committed<>(activationById(tx, activationId), revision);
@@ -610,7 +745,7 @@ public final class LogTypes {
                 ? versionRow(tx, id, row.activeVersion().get(), false) : Optional.empty();
         Optional<JsonObject> draft = row.draftVersion().isPresent()
                 ? versionRow(tx, id, row.draftVersion().get(), false) : Optional.empty();
-        return Optional.of(JsonObject.builder().put("log_type", logType(row, active.or(() -> draft)))
+        return Optional.of(JsonObject.builder().put("log_type", attachments(tx).decorate(logType(row, active.or(() -> draft))))
                 .put("active", active.map(v -> (Json) v).orElse(Json.ofNull()))
                 .put("draft", draft.map(v -> (Json) v).orElse(Json.ofNull())).build());
     }
@@ -715,7 +850,7 @@ public final class LogTypes {
         int previous = rows.getInt(4);
         Json previousVersion = rows.wasNull() ? Json.ofNull() : Json.of(previous);
         OffsetDateTime appliedAt = rows.getObject(9, OffsetDateTime.class);
-        return JsonObject.builder()
+        JsonObject out = JsonObject.builder()
                 .put("id", rows.getString(1))
                 .put("log_type_id", rows.getString(2))
                 .put("version", rows.getInt(3))
@@ -728,6 +863,162 @@ public final class LogTypes {
                 .put("comment", Optional.ofNullable(rows.getString(11)).map(Json::of).orElse(Json.ofNull()))
                 .put("detail", Optional.ofNullable(rows.getString(12)).map(Json::of).orElse(Json.ofNull()))
                 .build();
+        String scope = rows.getString(13);
+        if (scope == null) {
+            // spec Activation.attach: 붙이지 않았으면 생략.
+            return out;
+        }
+        JsonObject.Builder attach = JsonObject.builder().put("scope", scope);
+        long code = rows.getLong(14);
+        if (!rows.wasNull()) {
+            attach.put("device_type_code", code);
+        }
+        long device = rows.getLong(15);
+        if (!rows.wasNull()) {
+            attach.put("device_id", device);
+        }
+        Map<String, Json> members = new LinkedHashMap<>(out.members());
+        members.put("attach", attach.build());
+        return new JsonObject(members);
+    }
+
+    // --- 붙이기 (v3, ingest-config.md §4.14) ----------------------------------------------------------------
+
+    /**
+     * 붙인 뒤의 모습.
+     *
+     * @param lists 붙인 뒤의 목록 표(새 판이 활성인 것으로 본다)
+     * @param device 장비에만 붙일 때 그 장비의 붙인 뒤 목록 칸
+     */
+    private record Planned(LogTypeLists lists, Optional<dev.clipsplatform.device.registry.DeviceLogTypes> device) {
+    }
+
+    /**
+     * 붙일 곳을 확인하고 붙인 뒤의 표를 만든다(아직 쓰지 않는다).
+     *
+     * @throws ConfigRejection 422 없는(폐기된) 장비 유형·없는(삭제된) 장비, 상한
+     */
+    private Planned planAttach(Connection tx, LogTypeLists lists, String id, Optional<Attach> target, long tenantId)
+            throws SQLException, ConfigRejection {
+        if (target.isEmpty()) {
+            return new Planned(lists, Optional.empty());
+        }
+        Attach attach = target.get();
+        if (attach.scope() == Attach.Scope.DEVICE_TYPE) {
+            long code = attach.deviceTypeCode().orElseThrow();
+            boolean live = code <= ContentPack.MAX_BUILTIN_CODE
+                    ? Optional.ofNullable(pack.deviceTypes().get(code)).filter(t -> !t.retired()).isPresent()
+                    : DeviceTypes.custom(tx).stream().anyMatch(t -> t.code() == code && !t.retired());
+            if (!live) {
+                throw new ConfigRejection(ConfigRejection.Kind.UNKNOWN_REFERENCE, "붙일 장비 유형이 없거나 폐기됐다",
+                        List.of(ConfigRejection.Item.at("/attach/device_type_code", "없거나 폐기된 장비 유형이다")));
+            }
+            List<String> next = new ArrayList<>(lists.attachedTo(code));
+            if (!next.contains(id)) {
+                next.add(id);
+            }
+            DeviceTypes.attachable(lists, next, "/attach");
+            return new Planned(lists.withAttached(code, next), Optional.empty());
+        }
+        dev.clipsplatform.device.registry.DeviceLogTypes current;
+        try {
+            current = registry.logTypeListForUpdate(tx, tenantId, attach.deviceId().orElseThrow());
+        } catch (dev.clipsplatform.device.registry.RegistryRejection e) {
+            throw new ConfigRejection(ConfigRejection.Kind.UNKNOWN_REFERENCE, "붙일 장비가 없거나 삭제됐다",
+                    List.of(ConfigRejection.Item.at("/attach/device_id", "없거나 삭제된 장비다")));
+        }
+        List<String> next = new ArrayList<>(current.logTypeIds());
+        if (!next.contains(id)) {
+            next.add(id);
+        }
+        if (next.size() > DeviceRegistry.MAX_DEVICE_LOG_TYPES) {
+            throw new ConfigRejection(ConfigRejection.Kind.LIMIT_EXCEEDED, "장비에만 붙인 로그 유형은 "
+                    + DeviceRegistry.MAX_DEVICE_LOG_TYPES + "개까지다(IC-N17)");
+        }
+        return new Planned(lists, Optional.of(new dev.clipsplatform.device.registry.DeviceLogTypes(current.deviceId(),
+                current.tenantId(), current.deviceTypeCode(), current.useDeviceTypeLogTypes(), next)));
+    }
+
+    /**
+     * 이 유형이 든 유효 목록마다 §4.12 R5(IC-R31): 붙인 뒤의 모든 장비 목록과, 이 유형을 붙인 장비 유형 목록 자체. 같은 목록은 한 번만 본다.
+     * 상한도 겹침으로 알린다(spec: 적용의 거절은 {@code 409 data.ingest.selection-conflict}).
+     *
+     * @throws ConfigRejection {@code SELECTION_CONFLICT}
+     */
+    private void checkAffected(Connection tx, Planned planned, String id, Optional<Attach> target,
+            MappingDocument mapping) throws SQLException, ConfigRejection {
+        LogTypeLists lists = planned.lists();
+        Map<List<String>, String> distinct = new LinkedHashMap<>();
+        Map<Long, List<String>> attached = new LinkedHashMap<>();
+        for (DeviceType type : pack.deviceTypes().values()) {
+            attached.put(type.code(), lists.attachedTo(type.code()));
+        }
+        for (DeviceType type : DeviceTypes.custom(tx)) {
+            attached.put(type.code(), lists.attachedTo(type.code()));
+        }
+        attached.forEach((code, ids) -> {
+            if (ids.contains(id)) {
+                distinct.putIfAbsent(ids(lists.device(code, true, List.of())), "장비 유형 " + code + " 목록");
+            }
+        });
+        for (dev.clipsplatform.device.registry.DeviceLogTypes device : registry.logTypeLists(tx, Optional.empty())) {
+            List<String> deviceOnly = planned.device().filter(d -> d.deviceId() == device.deviceId())
+                    .map(dev.clipsplatform.device.registry.DeviceLogTypes::logTypeIds).orElse(device.logTypeIds());
+            List<String> effective = ids(lists.device(device.deviceTypeCode(), device.useDeviceTypeLogTypes(), deviceOnly));
+            if (effective.contains(id)) {
+                distinct.putIfAbsent(effective, "장비 " + device.deviceId());
+            }
+        }
+        List<dev.clipsplatform.device.registry.SelectionIssue> issues = new ArrayList<>();
+        distinct.forEach((ids, where) -> lists.issues(ids, Map.of(id, mapping.selection()))
+                .forEach(issue -> issues.add(issue.in(where))));
+        if (!issues.isEmpty()) {
+            List<ConfigRejection.Item> items = new ArrayList<>();
+            issues.stream().limit(100).forEach(issue -> items.add(ConfigRejection.Item.at(
+                    target.isPresent() ? "/attach" : "/version", issue.reason())));
+            throw new ConfigRejection(ConfigRejection.Kind.SELECTION_CONFLICT,
+                    "이 판을 적용하면 로그 유형 목록이 줄마다 고르는 규칙(ingest-config.md §4.12 R5)과 겹친다 — 적용하지 않았다", items);
+        }
+    }
+
+    private static List<String> ids(List<dev.clipsplatform.device.registry.LogTypeEntry> entries) {
+        return entries.stream().map(dev.clipsplatform.device.registry.LogTypeEntry::logTypeId).toList();
+    }
+
+    /** 붙인 곳을 쓴다(같은 트랜잭션, 같은 리비전). */
+    private void writeAttach(Connection tx, String id, Optional<Attach> target, Planned planned, long tenantId,
+            long revision, String actor) throws SQLException, ConfigRejection {
+        if (target.isEmpty()) {
+            return;
+        }
+        Attach attach = target.get();
+        if (attach.scope() == Attach.Scope.DEVICE_TYPE) {
+            long code = attach.deviceTypeCode().orElseThrow();
+            DeviceTypes.writeAttached(tx, code, planned.lists().attachedTo(code), actor, clock);
+            if (code > ContentPack.MAX_BUILTIN_CODE) {
+                try (PreparedStatement statement = tx.prepareStatement(
+                        "UPDATE data.device_type SET revision = ? WHERE code = ?")) {
+                    statement.setLong(1, revision);
+                    statement.setLong(2, code);
+                    statement.executeUpdate();
+                }
+            }
+            return;
+        }
+        try {
+            registry.attachLogType(tx, tenantId, attach.deviceId().orElseThrow(), id, revision);
+        } catch (dev.clipsplatform.device.registry.RegistryRejection e) {
+            // planAttach가 같은 잠금 안에서 이미 봤다. 여기 오면 검사와 쓰기가 어긋난 결함이다.
+            throw new ConfigRejection(ConfigRejection.Kind.UNKNOWN_REFERENCE, "붙일 장비를 쓸 수 없다: " + e.getMessage());
+        }
+    }
+
+    private static void setLong(PreparedStatement statement, int index, Optional<Long> value) throws SQLException {
+        if (value.isPresent()) {
+            statement.setLong(index, value.get());
+        } else {
+            statement.setNull(index, Types.BIGINT);
+        }
     }
 
     /** spec LogType. 요약 칸(출처·class·형식)은 활성(없으면 초안) 매핑에서 온다. */

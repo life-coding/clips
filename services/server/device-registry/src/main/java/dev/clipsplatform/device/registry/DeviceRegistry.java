@@ -35,6 +35,9 @@ public final class DeviceRegistry {
     /** spec: 장비당 활성 토큰 2개(교체하는 동안 둘). */
     public static final int MAX_ACTIVE_TOKENS = 2;
 
+    /** spec DeviceSpec.log_type_ids·ingest-config.md IC-N17(IC-D40): 장비에만 붙인 로그 유형 8개. */
+    public static final int MAX_DEVICE_LOG_TYPES = NormalizedSpec.MAX_DEVICE_LOG_TYPES;
+
     /** spec common.yaml Cursor.maxLength. 넘는 커서는 우리가 만든 것이 아니다. */
     private static final int MAX_CURSOR_CHARS = 4096;
 
@@ -127,17 +130,21 @@ public final class DeviceRegistry {
     public Device create(long tenantId, DeviceSpec spec, String actor) throws RegistryRejection {
         NormalizedSpec normalized = NormalizedSpec.of(spec);
         return write("장비 등록", tx -> {
-            normalized.checkReferences(references.view(tx), tenantId);
+            DeviceReferences.View view = references.view(tx);
+            normalized.checkReferences(view, tenantId);
             if (DeviceStore.countLive(tx) >= maxDevices) {
                 throw new RegistryRejection(RegistryRejection.Kind.LIMIT_EXCEEDED,
                         "장비 수 상한(" + maxDevices + "대)에 닿았다");
             }
             checkConflicts(tx, tenantId, normalized, 0);
+            Lists lists = chooseLists(normalized.spec(), Optional.empty(), view);
+            checkLists(view, normalized.spec().deviceTypeCode(), lists);
             long id = DeviceStore.nextId(tx);
             Instant now = now();
             long revision = changeLog.record(tx, actor, "장비 등록 " + id);
-            DeviceStore.insert(tx, row(id, tenantId, normalized, revision, Optional.empty(), now, now));
+            DeviceStore.insert(tx, row(id, tenantId, normalized, lists, revision, Optional.empty(), now, now));
             DeviceStore.replaceKeys(tx, tenantId, id, normalized.keys());
+            DeviceStore.replaceLogTypes(tx, tenantId, id, lists.deviceOnly());
             return new Committed<>(assembleOne(tx, DeviceStore.find(tx, tenantId, id, false).orElseThrow()),
                     revision);
         });
@@ -155,12 +162,22 @@ public final class DeviceRegistry {
         return write("장비 수정", tx -> {
             DeviceStore.Row current = liveRowForUpdate(tx, tenantId, id);
             Device before = assembleOne(tx, current);
-            normalized.checkReferences(references.view(tx), tenantId);
+            DeviceReferences.View view = references.view(tx);
+            normalized.checkReferences(view, tenantId);
             checkConflicts(tx, tenantId, normalized, id);
+            Lists lists = chooseLists(normalized.spec(), Optional.of(new Lists(before.useDeviceTypeLogTypes(),
+                    before.logTypeIds())), view);
+            // IC-R31: 목록이 바뀌는 저장만 겹침을 본다. 이름만 고친 장비가, 콘텐츠가 올라 생긴 남의 겹침 때문에 막히지 않게.
+            List<String> next = ids(view.effectiveLogTypes(normalized.spec().deviceTypeCode(), lists.useDeviceType(),
+                    lists.deviceOnly()));
+            if (!next.equals(before.effectiveLogTypeIds()) || !lists.deviceOnly().equals(before.logTypeIds())) {
+                checkLists(view, normalized.spec().deviceTypeCode(), lists);
+            }
             long revision = changeLog.record(tx, actor, "장비 수정 " + id);
-            DeviceStore.update(tx, row(id, tenantId, normalized, revision, Optional.empty(), current.createdAt(),
+            DeviceStore.update(tx, row(id, tenantId, normalized, lists, revision, Optional.empty(), current.createdAt(),
                     now()));
             DeviceStore.replaceKeys(tx, tenantId, id, normalized.keys());
+            DeviceStore.replaceLogTypes(tx, tenantId, id, lists.deviceOnly());
             Device after = assembleOne(tx, DeviceStore.find(tx, tenantId, id, false).orElseThrow());
             return new Committed<>(new DeviceChange(before, after), revision);
         });
@@ -187,7 +204,8 @@ public final class DeviceRegistry {
             DeviceStore.revokeTokens(tx, id, Optional.empty(), now);
             DeviceStore.update(tx, new DeviceStore.Row(current.id(), current.tenantId(), current.siteId(),
                     current.name(), current.deviceTypeCode(), current.identMode(), current.logTypeId(),
-                    current.timezone(), current.enabled(), revision, Optional.of(now), current.createdAt(), now));
+                    current.timezone(), current.enabled(), revision, Optional.of(now), current.createdAt(), now,
+                    current.useDeviceTypeLogTypes()));
             return new Committed<>(Optional.of(before), revision);
         });
     }
@@ -248,11 +266,13 @@ public final class DeviceRegistry {
         List<Long> ids = rows.stream().map(DeviceStore.Row::id).toList();
         Map<Long, MatchKeys> keys = DeviceStore.keys(tx, ids);
         Map<Long, List<DeviceStore.TokenRow>> tokenRows = DeviceStore.tokens(tx, ids);
+        Map<Long, List<String>> logTypes = DeviceStore.logTypes(tx, ids);
         DeviceReferences.View view = references.view(tx);
         List<RegisteredDevice> out = new ArrayList<>(rows.size());
         for (DeviceStore.Row row : rows) {
             List<DeviceStore.TokenRow> active = tokenRows.getOrDefault(row.id(), List.of());
-            Device device = device(row, keys.getOrDefault(row.id(), MatchKeys.none()), active, view);
+            Device device = device(row, keys.getOrDefault(row.id(), MatchKeys.none()), active,
+                    logTypes.getOrDefault(row.id(), List.of()), view);
             out.add(new RegisteredDevice(device, active.stream()
                     .map(token -> new TokenDigest(token.token().id(), token.sha256())).toList()));
         }
@@ -279,14 +299,19 @@ public final class DeviceRegistry {
      */
     public void insertSeed(Connection tx, SeedDevice seed, long revision) throws SQLException, RegistryRejection {
         NormalizedSpec normalized = NormalizedSpec.of(seed.spec());
-        normalized.checkReferences(references.view(tx), seed.tenantId());
+        DeviceReferences.View view = references.view(tx);
+        normalized.checkReferences(view, seed.tenantId());
         checkConflicts(tx, seed.tenantId(), normalized, seed.id());
         if (DeviceStore.find(tx, seed.tenantId(), seed.id(), false).isPresent()) {
             throw new RegistryRejection(RegistryRejection.Kind.KEY_CONFLICT, "같은 번호의 장비가 이미 있다");
         }
+        Lists lists = chooseLists(normalized.spec(), Optional.empty(), view);
+        checkLists(view, normalized.spec().deviceTypeCode(), lists);
         Instant now = now();
-        DeviceStore.insert(tx, row(seed.id(), seed.tenantId(), normalized, revision, Optional.empty(), now, now));
+        DeviceStore.insert(tx, row(seed.id(), seed.tenantId(), normalized, lists, revision, Optional.empty(), now,
+                now));
         DeviceStore.replaceKeys(tx, seed.tenantId(), seed.id(), normalized.keys());
+        DeviceStore.replaceLogTypes(tx, seed.tenantId(), seed.id(), lists.deviceOnly());
         DeviceStore.advanceIdsPast(tx, seed.id());
     }
 
@@ -306,7 +331,8 @@ public final class DeviceRegistry {
             throws SQLException {
         DeviceStore.update(tx, new DeviceStore.Row(current.id(), current.tenantId(), current.siteId(), current.name(),
                 current.deviceTypeCode(), current.identMode(), current.logTypeId(), current.timezone(),
-                current.enabled(), revision, current.deletedAt(), current.createdAt(), now));
+                current.enabled(), revision, current.deletedAt(), current.createdAt(), now,
+                current.useDeviceTypeLogTypes()));
     }
 
     private static void checkConflicts(Connection tx, long tenantId, NormalizedSpec normalized, long exceptId)
@@ -324,23 +350,25 @@ public final class DeviceRegistry {
         }
     }
 
-    private static DeviceStore.Row row(long id, long tenantId, NormalizedSpec normalized, long revision,
+    /** 새 쓰기는 옛 칸 {@code log_type_id}를 늘 비운다 — 목록이 기준이고, 이관을 다시 돌려도 이 행을 건드리지 않게. */
+    private static DeviceStore.Row row(long id, long tenantId, NormalizedSpec normalized, Lists lists, long revision,
             Optional<Instant> deletedAt, Instant createdAt, Instant updatedAt) {
         DeviceSpec spec = normalized.spec();
         return new DeviceStore.Row(id, tenantId, spec.siteId(), normalized.name(), spec.deviceTypeCode(),
-                spec.identMode(), spec.logTypeId(), spec.timezone(), spec.enabled(), revision, deletedAt, createdAt,
-                updatedAt);
+                spec.identMode(), Optional.empty(), spec.timezone(), spec.enabled(), revision, deletedAt, createdAt,
+                updatedAt, lists.useDeviceType());
     }
 
     private List<Device> assemble(Connection tx, List<DeviceStore.Row> rows) throws SQLException {
         List<Long> ids = rows.stream().map(DeviceStore.Row::id).toList();
         Map<Long, MatchKeys> keys = DeviceStore.keys(tx, ids);
         Map<Long, List<DeviceStore.TokenRow>> tokenRows = DeviceStore.tokens(tx, ids);
+        Map<Long, List<String>> logTypes = DeviceStore.logTypes(tx, ids);
         DeviceReferences.View view = references.view(tx);
         List<Device> out = new ArrayList<>(rows.size());
         for (DeviceStore.Row row : rows) {
             out.add(device(row, keys.getOrDefault(row.id(), MatchKeys.none()),
-                    tokenRows.getOrDefault(row.id(), List.of()), view));
+                    tokenRows.getOrDefault(row.id(), List.of()), logTypes.getOrDefault(row.id(), List.of()), view));
         }
         return out;
     }
@@ -350,14 +378,200 @@ public final class DeviceRegistry {
     }
 
     private static Device device(DeviceStore.Row row, MatchKeys keys, List<DeviceStore.TokenRow> tokenRows,
-            DeviceReferences.View view) {
+            List<String> deviceOnly, DeviceReferences.View view) {
         Optional<DeviceTypeRef> type = view.deviceType(row.deviceTypeCode());
-        // IC-R6: 장비에 직접 정한 로그 유형 → 장비 유형의 기본. 둘 다 없으면 봉투만 읽는다(§4.3 3단계).
-        Optional<String> effective = row.logTypeId().or(() -> type.flatMap(DeviceTypeRef::defaultLogTypeId));
+        // v3 §4.11: 유효 목록 = (장비 유형 목록을 쓰면) 장비 유형 목록 + 장비에만 붙인 것. 푸는 일은 data 계층 한 곳이 한다(IC-D31).
+        List<LogTypeEntry> effective = view.effectiveLogTypes(row.deviceTypeCode(), row.useDeviceTypeLogTypes(),
+                deviceOnly);
         return new Device(row.id(), row.tenantId(), row.siteId(), row.name(), row.deviceTypeCode(),
-                type.map(DeviceTypeRef::name), row.identMode(), keys, row.logTypeId(), effective, row.timezone(),
-                row.enabled(), tokenRows.stream().map(DeviceStore.TokenRow::token).toList(), row.deletedAt(),
-                row.createdAt(), row.updatedAt(), row.revision());
+                type.map(DeviceTypeRef::name), row.identMode(), keys, legacyLogTypeId(row, deviceOnly),
+                effective.stream().findFirst().map(LogTypeEntry::logTypeId), row.useDeviceTypeLogTypes(), deviceOnly,
+                effective, LogKinds.of(effective), row.timezone(), row.enabled(),
+                tokenRows.stream().map(DeviceStore.TokenRow::token).toList(), row.deletedAt(), row.createdAt(),
+                row.updatedAt(), row.revision());
+    }
+
+    /**
+     * 옛 칸 {@code log_type_id}(이관 중 응답·스냅샷): §4.16 이관의 거꾸로다. 장비 유형 목록을 쓰지 않는 장비만 첫 유형을 내고, 그 밖에는
+     * 비운다("장비 유형 기본"). 이관한 장비는 이관 전 값과 같은 값을 내므로 옛 ingest가 읽는 종류가 바뀌지 않는다.
+     *
+     * <p>옛 칸으로 나타낼 수 없는 목록(장비 유형 목록 + 장비에만 붙인 것)은 비운다 — D9 전의 ingest는 장비 유형 기본만 읽는다.
+     */
+    private static Optional<String> legacyLogTypeId(DeviceStore.Row row, List<String> deviceOnly) {
+        return row.useDeviceTypeLogTypes() ? Optional.empty() : deviceOnly.stream().findFirst();
+    }
+
+    // --- 로그 유형 목록 (v3, ingest-config.md §4.11·§4.16) -----------------------------------------------------
+
+    /**
+     * 저장할 목록 칸.
+     *
+     * @param useDeviceType 장비 유형 목록을 쓰나
+     * @param deviceOnly 장비에만 붙인 것(정규화한 ID, 붙인 순)
+     */
+    private record Lists(boolean useDeviceType, List<String> deviceOnly) {
+
+        Lists {
+            deviceOnly = List.copyOf(deviceOnly);
+        }
+    }
+
+    /**
+     * 요청 → 저장할 목록. 새 칸이 오면 그것(빠진 칸은 지금 값, 등록이면 기본), 옛 칸이 오면 §4.16 이관 규칙, 아무것도 오지 않으면
+     * 지금 값(등록이면 장비 유형 목록만).
+     */
+    private static Lists chooseLists(DeviceSpec spec, Optional<Lists> current, DeviceReferences.View view) {
+        LogTypeRequest request = spec.logTypes();
+        Lists base = current.orElse(new Lists(true, List.of()));
+        if (request.legacySent()) {
+            return fromLegacy(request.legacyLogTypeId().flatMap(view::canonicalLogTypeId), spec.deviceTypeCode(), view);
+        }
+        if (!request.listSent()) {
+            return base;
+        }
+        List<String> ids = request.logTypeIds().map(list -> canonical(list, view)).orElse(base.deviceOnly());
+        return new Lists(request.useDeviceTypeLogTypes().orElse(base.useDeviceType()), ids);
+    }
+
+    /**
+     * §4.16 이관 규칙 하나(API의 옛 칸과 기동 이관이 같이 쓴다): 없거나 그 장비 유형 목록에 이미 있으면 "장비 유형 목록 쓰기",
+     * 아니면 "장비 유형 목록을 쓰지 않음 + [X]" — 그 장비는 X 하나만 읽고 있었다(지금 동작을 지킨다, IC-D32).
+     */
+    private static Lists fromLegacy(Optional<String> logTypeId, long deviceTypeCode, DeviceReferences.View view) {
+        if (logTypeId.isEmpty() || view.inDeviceTypeList(deviceTypeCode, logTypeId.get())) {
+            return new Lists(true, List.of());
+        }
+        return new Lists(false, List.of(logTypeId.get()));
+    }
+
+    /** 묶음 멤버 → 묶음 ID로 바꾸고, 바꾼 뒤 겹친 것은 앞의 것만 둔다. 모르는 ID는 참조 검사가 이미 막았다. */
+    private static List<String> canonical(List<String> ids, DeviceReferences.View view) {
+        List<String> out = new ArrayList<>();
+        for (String id : ids) {
+            String canonical = view.canonicalLogTypeId(id).orElse(id);
+            if (!out.contains(canonical)) {
+                out.add(canonical);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 새 유효 목록의 상한·겹침(IC-N17·IC-R31). 상한은 422, 겹침은 409 — 항목마다 이유(겹친 유형·종류 칸 값).
+     *
+     * @throws RegistryRejection {@code LIMIT_EXCEEDED}, {@code SELECTION_CONFLICT}
+     */
+    private static void checkLists(DeviceReferences.View view, long deviceTypeCode, Lists lists)
+            throws RegistryRejection {
+        List<String> effective = ids(view.effectiveLogTypes(deviceTypeCode, lists.useDeviceType(), lists.deviceOnly()));
+        rejectIssues(view.selectionIssues(effective), "/log_type_ids");
+    }
+
+    /**
+     * 겹침·상한 문제를 거절로 바꾼다. data 계층이 장비 유형 목록·적용 검사에서도 같은 모양을 쓴다.
+     *
+     * @param pointer 요청 본문에서 목록 칸의 위치
+     * @throws RegistryRejection 문제가 있으면. 상한이 하나라도 있으면 {@code LIMIT_EXCEEDED}, 아니면 {@code SELECTION_CONFLICT}
+     */
+    public static void rejectIssues(List<SelectionIssue> issues, String pointer) throws RegistryRejection {
+        if (issues.isEmpty()) {
+            return;
+        }
+        List<RegistryRejection.Item> items = new ArrayList<>();
+        issues.stream().limit(MAX_ISSUE_ITEMS).forEach(issue -> items.add(RegistryRejection.Item.at(pointer,
+                issue.reason())));
+        boolean limit = issues.stream().anyMatch(issue -> issue.kind() == SelectionIssue.Kind.LIMIT);
+        throw limit
+                ? new RegistryRejection(RegistryRejection.Kind.LIMIT_EXCEEDED,
+                        "로그 유형 목록이 상한(유효 목록 32·형식 칸 8, IC-N17)을 넘는다", items)
+                : new RegistryRejection(RegistryRejection.Kind.SELECTION_CONFLICT,
+                        "로그 유형 목록이 줄마다 고르는 규칙(ingest-config.md §4.12 R5)과 겹친다", items);
+    }
+
+    /** spec common.yaml Problem.errors 상한에 맞춘 문제 항목 수. */
+    private static final int MAX_ISSUE_ITEMS = 100;
+
+    private static List<String> ids(List<LogTypeEntry> entries) {
+        return entries.stream().map(LogTypeEntry::logTypeId).toList();
+    }
+
+    /**
+     * 삭제되지 않은 장비의 목록 칸(모든 테넌트, 번호 순). 호출자 트랜잭션에서 읽는다 — 장비 유형 목록을 바꾸거나 적용으로 붙일 때
+     * 영향받는 유효 목록을 찾는 데 쓴다(§4.14).
+     *
+     * @param deviceTypeCode 빈 값이면 모든 장비 유형
+     */
+    public List<DeviceLogTypes> logTypeLists(Connection tx, Optional<Long> deviceTypeCode) throws SQLException {
+        List<DeviceStore.Row> rows = DeviceStore.live(tx, Optional.empty()).stream()
+                .filter(row -> deviceTypeCode.isEmpty() || row.deviceTypeCode() == deviceTypeCode.get()).toList();
+        Map<Long, List<String>> logTypes = DeviceStore.logTypes(tx, rows.stream().map(DeviceStore.Row::id).toList());
+        List<DeviceLogTypes> out = new ArrayList<>(rows.size());
+        for (DeviceStore.Row row : rows) {
+            out.add(new DeviceLogTypes(row.id(), row.tenantId(), row.deviceTypeCode(), row.useDeviceTypeLogTypes(),
+                    logTypes.getOrDefault(row.id(), List.of())));
+        }
+        return out;
+    }
+
+    /**
+     * 장비 하나의 목록 칸(삭제되지 않은 것). 호출자 트랜잭션에서 읽고 행을 잠근다(뒤이어 {@link #attachLogType}을 부른다).
+     *
+     * @throws RegistryRejection 없다({@code NOT_FOUND}), 삭제됐다({@code DELETED})
+     */
+    public DeviceLogTypes logTypeListForUpdate(Connection tx, long tenantId, long id)
+            throws SQLException, RegistryRejection {
+        DeviceStore.Row row = liveRowForUpdate(tx, tenantId, id);
+        return new DeviceLogTypes(row.id(), row.tenantId(), row.deviceTypeCode(), row.useDeviceTypeLogTypes(),
+                DeviceStore.logTypes(tx, List.of(id)).getOrDefault(id, List.of()));
+    }
+
+    /**
+     * 그 장비에만 로그 유형 하나를 더 붙인다(적용 + 붙이기, ingest-config.md IC-R25). 호출자가 잠금·리비전·겹침 검사·커밋을 맡는다
+     * — 새 판의 고르기 키로 겹침을 봐야 해서 검사는 data 계층이 한다. 이미 붙어 있으면 바꾸지 않는다(멱등).
+     *
+     * @return 붙인 뒤의 목록 칸
+     * @throws RegistryRejection 없다·삭제됐다, 장비에만 붙인 것이 8개(IC-N17, {@code LIMIT_EXCEEDED})
+     */
+    public DeviceLogTypes attachLogType(Connection tx, long tenantId, long id, String logTypeId, long revision)
+            throws SQLException, RegistryRejection {
+        DeviceLogTypes current = logTypeListForUpdate(tx, tenantId, id);
+        if (current.logTypeIds().contains(logTypeId)) {
+            return current;
+        }
+        if (current.logTypeIds().size() >= NormalizedSpec.MAX_DEVICE_LOG_TYPES) {
+            throw new RegistryRejection(RegistryRejection.Kind.LIMIT_EXCEEDED,
+                    "장비에만 붙인 로그 유형은 " + NormalizedSpec.MAX_DEVICE_LOG_TYPES + "개까지다(IC-N17)");
+        }
+        List<String> next = new ArrayList<>(current.logTypeIds());
+        next.add(logTypeId);
+        DeviceStore.replaceLogTypes(tx, tenantId, id, next);
+        DeviceStore.Row row = DeviceStore.find(tx, tenantId, id, false).orElseThrow();
+        touch(tx, row, revision, now());
+        return new DeviceLogTypes(id, tenantId, current.deviceTypeCode(), current.useDeviceTypeLogTypes(), next);
+    }
+
+    /**
+     * 이관(ingest-config.md §4.16): 옛 칸 {@code log_type_id}가 남은 장비를 목록으로 옮기고 옛 칸을 비운다. 호출자가 잠금·커밋을 맡는다.
+     * 장비 유형 쪽 이관(사용자 장비 유형의 기본 → 붙인 목록)을 <b>먼저</b> 끝낸 {@code view}를 받는다 — "기본인가"를 그 목록으로 본다.
+     *
+     * <p>다시 돌려도 같다: 옮긴 행은 옛 칸이 비어 다시 고르지 않는다. 유효 목록은 이관 전 규칙(장비 → 장비 유형 기본)과 같은 종류를
+     * 읽는다 — 리비전을 올리지 않는다(스냅샷의 옛 칸 값이 그대로다).
+     *
+     * @return 옮긴 장비 수
+     */
+    public static int migrateLegacyLogTypes(Connection tx, DeviceReferences.View view) throws SQLException {
+        List<DeviceStore.Row> rows = DeviceStore.legacyLogTypeRows(tx);
+        for (DeviceStore.Row row : rows) {
+            String legacy = row.logTypeId().orElseThrow();
+            // 모르는 ID(지운 사용자 유형 등)도 그대로 옮긴다 — 지금 그 장비가 가리키는 값을 지키고, 유효 목록이 적용된 유형만 담는다.
+            Lists lists = fromLegacy(Optional.of(view.canonicalLogTypeId(legacy).orElse(legacy)), row.deviceTypeCode(),
+                    view);
+            DeviceStore.update(tx, new DeviceStore.Row(row.id(), row.tenantId(), row.siteId(), row.name(),
+                    row.deviceTypeCode(), row.identMode(), Optional.empty(), row.timezone(), row.enabled(),
+                    row.revision(), row.deletedAt(), row.createdAt(), row.updatedAt(), lists.useDeviceType()));
+            DeviceStore.replaceLogTypes(tx, row.tenantId(), row.id(), lists.deviceOnly());
+        }
+        return rows.size();
     }
 
     /** DB 정밀도(마이크로초)로 자른 지금. 돌려준 값과 다시 읽은 값이 같게. */

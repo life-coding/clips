@@ -250,9 +250,10 @@ final class LogTypeEndpoints {
         if (parsed.rejected().isPresent()) {
             return parsed.rejected().get();
         }
-        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("version", "comment"));
+        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("version", "comment", "attach"));
         Optional<Long> version = body.integer("version", 1, Integer.MAX_VALUE, true);
         Optional<String> comment = body.text("comment", 0, 512, Optional.empty(), false);
+        Optional<LogTypes.Attach> attach = attach(body);
         Optional<ApiResponse> rejected = body.rejection(caller.requestId());
         if (rejected.isPresent()) {
             return rejected.get();
@@ -262,12 +263,42 @@ final class LogTypeEndpoints {
             JsonObject activation = audit.change(who(caller), JsonObject.class,
                     row -> Optional.of(entry("ingest.log-type.activate", id, displayName,
                             Optional.of(activeVersion(row.find("previous_version"))), Optional.of(row))),
-                    () -> logTypes.activate(id, version.orElseThrow().intValue(), comment, caller.actor()));
+                    () -> logTypes.activate(id, version.orElseThrow().intValue(), comment, attach, caller.tenantId(),
+                            caller.actor()));
             return new ApiResponse(202, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()),
                     activation.toJson());
         } catch (ConfigRejection e) {
             return ConfigProblems.of(e, caller.requestId());
         }
+    }
+
+    /**
+     * spec LogTypeAttach(S33): {@code scope}에 맞는 칸만 — 빠지거나 남으면 400. 생략하면 붙이지 않는다(IC-D41).
+     */
+    private static Optional<LogTypes.Attach> attach(BodyReader body) {
+        if (!body.has("attach")) {
+            return Optional.empty();
+        }
+        BodyReader attach = body.child("attach").closed(Set.of("scope", "device_type_code", "device_id"));
+        Optional<String> scope = attach.oneOf("scope", Set.of("device_type", "device", "none"), true);
+        Optional<Long> code = attach.integer("device_type_code", 1, 4_294_967_295L, false);
+        Optional<Long> device = attach.integer("device_id", 1, 9_007_199_254_740_991L, false);
+        if (scope.isEmpty()) {
+            return Optional.empty();
+        }
+        LogTypes.Attach.Scope kind = switch (scope.get()) {
+            case "device_type" -> LogTypes.Attach.Scope.DEVICE_TYPE;
+            case "device" -> LogTypes.Attach.Scope.DEVICE;
+            default -> LogTypes.Attach.Scope.NONE;
+        };
+        boolean typeOk = (kind == LogTypes.Attach.Scope.DEVICE_TYPE) == code.isPresent();
+        boolean deviceOk = (kind == LogTypes.Attach.Scope.DEVICE) == device.isPresent();
+        if (!typeOk || !deviceOk) {
+            // spec: 필요한 칸이 없거나 남는 칸이 있으면 400. 위치를 남기려고 필수 칸 검사를 한 번 더 부른다.
+            attach.text(typeOk ? "device_id" : "device_type_code", 1, 1, Optional.empty(), true);
+            return Optional.empty();
+        }
+        return Optional.of(new LogTypes.Attach(kind, code, device));
     }
 
     private ApiResponse preview(ApiRequest request, Caller caller) {

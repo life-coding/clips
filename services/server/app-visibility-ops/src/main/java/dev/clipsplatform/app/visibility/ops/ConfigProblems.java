@@ -28,6 +28,7 @@ final class ConfigProblems {
             case IDENT_MODE_INCOMPLETE -> OpsProblems.DEVICE_IDENT_INCOMPLETE;
             case UNKNOWN_REFERENCE -> OpsProblems.DEVICE_UNKNOWN_REFERENCE;
             case LIMIT_EXCEEDED -> OpsProblems.DEVICE_LIMIT_EXCEEDED;
+            case SELECTION_CONFLICT -> OpsProblems.SELECTION_CONFLICT;
         };
         List<ProblemItem> items = new ArrayList<>();
         for (RegistryRejection.Item item : rejection.items()) {
@@ -50,6 +51,9 @@ final class ConfigProblems {
             case DEVICE_TYPE_REJECTED -> OpsProblems.DEVICE_TYPE_REJECTED;
             case CONFLICT -> OpsProblems.CONFLICT;
             case MAPPING_INVALID -> OpsProblems.MAPPING_INVALID;
+            case UNKNOWN_REFERENCE -> OpsProblems.DEVICE_UNKNOWN_REFERENCE;
+            case LIMIT_EXCEEDED -> OpsProblems.DEVICE_LIMIT_EXCEEDED;
+            case SELECTION_CONFLICT -> OpsProblems.SELECTION_CONFLICT;
         };
         List<ProblemItem> items = new ArrayList<>();
         for (ConfigRejection.Item item : rejection.items()) {

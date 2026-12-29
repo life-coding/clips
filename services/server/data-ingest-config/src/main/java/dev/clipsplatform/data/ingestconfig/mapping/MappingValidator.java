@@ -8,6 +8,7 @@ package dev.clipsplatform.data.ingestconfig.mapping;
 // 2. D3 컴파일러(services/ingest/go/internal/mapcompile)가 거절할 것 — 적용했는데 ingest에서 컴파일 실패로 돌아오지 않게
 //    server가 미리 막는다(시각 형식은 transforms.json의 것만, 사전은 keep_raw만, 분류 필드는 ocsf 블록으로, 카테고리 하나)
 
+import dev.clipsplatform.data.schema.Parsers;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -65,6 +66,9 @@ public final class MappingValidator {
             add(issues, "/format", "error", "본문 형식을 정해야 적용할 수 있다(엔진은 형식대로 가른다)");
         }
         checkConditions(mapping, issues);
+        mapping.selection().ifPresent(selection -> checkSelection(selection, issues));
+        mapping.selection().flatMap(MappingDocument.Selection::formatOf)
+                .ifPresent(owner -> checkBuiltinOwnerColumns(owner, mapping, issues));
         Map<String, Integer> flatNames = new LinkedHashMap<>();
         boolean timeMapped = false;
         Set<String> categoriesUsed = new LinkedHashSet<>();
@@ -172,6 +176,52 @@ public final class MappingValidator {
         if (product.isEmpty() || UNKNOWN_SOURCE.equals(product)) {
             add(issues, "/source/product_name", "error",
                     "제품 이름(metadata.product.name)을 적는다 — OCSF 1.10.0은 name·uid 중 하나가 있어야 한다");
+        }
+    }
+
+    /**
+     * 고르기 키(S33, ingest-config.md §4.12)의 뜻 검사. 목록 안의 겹침(R5)은 붙이는 곳마다 다르므로 여기서 보지 않는다 — 적용·붙이기가 본다.
+     */
+    private static void checkSelection(MappingDocument.Selection selection, List<Issue> issues) {
+        if (selection.formatOf().isPresent()) {
+            // spec SelectionKey: format_of를 주면 형식·줄 모양·종류 칸은 주인 것이다. 적힌 값은 쓰지 않는다.
+            if (!selection.when().isEmpty()) {
+                add(issues, "/selection/when", "warning", "format_of를 주면 줄 모양 조건은 형식 주인의 것을 쓴다 — 이 값은 쓰지 않는다");
+            }
+            if (selection.kindField().isPresent()) {
+                add(issues, "/selection/kind_field", "warning", "format_of를 주면 종류 칸은 형식 주인의 것을 쓴다 — 이 값은 쓰지 않는다");
+            }
+            return;
+        }
+        if (selection.kindValue().isPresent() && selection.kindField().isEmpty()) {
+            add(issues, "/selection/kind_value", "error",
+                    "자기 형식의 유형이 종류 칸 값을 가지려면 종류 칸(kind_field)을 정한다");
+        }
+    }
+
+    /**
+     * 기본 제공 형식을 빌릴 때(format_of) 원천 칸이 주인의 칸 규칙을 채우나. ingest는 주인의 형식(min_fields·종류 칸 번호)을 이 유형의 원천 칸에
+     * 얹어 컴파일하고, 모자라면 그 스냅샷 전체를 거절한다(D9 mapcompile — 시험으로 확인). 적용 전에 여기서 막는다.
+     * 사용자 유형 주인은 그 주인의 판을 알아야 해서 여기서 보지 않는다(ingest가 본다).
+     */
+    private static void checkBuiltinOwnerColumns(String owner, MappingDocument mapping, List<Issue> issues) {
+        Optional<Parsers.Parser> parser = Parsers.PARSERS.stream().filter(p -> p.id().equals(owner)).findFirst();
+        if (parser.isEmpty()) {
+            return;
+        }
+        if (parser.get().body() != Parsers.BodyKind.DELIMITED) {
+            return;
+        }
+        if (!"csv".equals(mapping.format())) {
+            // 구분자 형식은 칸 위치가 뜻이다 — 원천 칸을 col_N으로 적어야 주인의 칸 번호(종류 칸 등)와 맞는다.
+            add(issues, "/format", "error", "형식 주인 " + owner + "이 구분자 형식이라 이 유형도 csv(칸 col_N)로 적는다");
+            return;
+        }
+        int columns = SourceColumns.of(mapping).size();
+        int needed = Math.max(parser.get().minFields(), parser.get().moduleColumn() + 1);
+        if (columns < needed) {
+            add(issues, "/selection/format_of", "error", "형식 주인 " + owner + "의 줄은 칸이 " + needed
+                    + "개 이상이다 — 원천 칸을 " + needed + "개 이상 적는다(지금 " + columns + "개)");
         }
     }
 

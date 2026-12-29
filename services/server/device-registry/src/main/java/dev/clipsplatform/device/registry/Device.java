@@ -17,8 +17,12 @@ import java.util.Optional;
  * @param deviceTypeName 장비 유형 ID(예 {@code NGFW}). 사전에 없으면 빈 값
  * @param identMode 식별 방법
  * @param match 정규화한 식별 키. 삭제된 장비는 비어 있다(키가 풀렸다)
- * @param logTypeId 장비에 직접 정한 로그 유형
- * @param effectiveLogTypeId 실제로 쓰는 로그 유형(장비 → 장비 유형 기본)
+ * @param logTypeId <b>이관 중 옛 칸</b>: 장비 유형 목록을 쓰지 않는 장비의 첫 유형(ingest-config.md §4.16의 거꾸로). 그 밖에는 빈 값
+ * @param effectiveLogTypeId <b>이관 중 옛 칸</b>: 유효 목록의 첫 유형
+ * @param useDeviceTypeLogTypes 장비 유형 목록을 쓰나
+ * @param logTypeIds 그 장비에만 붙인 유형(붙인 순)
+ * @param effectiveLogTypes 유효 목록(server가 푼 것, ingest가 줄마다 보는 순서)
+ * @param logKinds 유효 목록의 종류 수
  * @param timezone IANA 시간대
  * @param enabled 사용 여부
  * @param tokens 활성 토큰(원문 없음)
@@ -29,15 +33,23 @@ import java.util.Optional;
  */
 public record Device(long id, long tenantId, long siteId, String name, long deviceTypeCode,
         Optional<String> deviceTypeName, IdentMode identMode, MatchKeys match, Optional<String> logTypeId,
-        Optional<String> effectiveLogTypeId, Optional<String> timezone, boolean enabled, List<DeviceToken> tokens,
-        Optional<Instant> deletedAt, Instant createdAt, Instant updatedAt, long revision) {
+        Optional<String> effectiveLogTypeId, boolean useDeviceTypeLogTypes, List<String> logTypeIds,
+        List<LogTypeEntry> effectiveLogTypes, LogKinds logKinds, Optional<String> timezone, boolean enabled,
+        List<DeviceToken> tokens, Optional<Instant> deletedAt, Instant createdAt, Instant updatedAt, long revision) {
 
     public Device {
+        logTypeIds = List.copyOf(logTypeIds);
+        effectiveLogTypes = List.copyOf(effectiveLogTypes);
         tokens = List.copyOf(tokens);
     }
 
     /** 삭제됨으로 표시되지 않았다. */
     public boolean live() {
         return deletedAt.isEmpty();
+    }
+
+    /** 유효 목록의 ID(순서 그대로). 스냅샷 {@code SnapshotDevice.log_type_ids}. */
+    public List<String> effectiveLogTypeIds() {
+        return effectiveLogTypes.stream().map(LogTypeEntry::logTypeId).toList();
     }
 }

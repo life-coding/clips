@@ -23,7 +23,7 @@ public final class DeviceBackupSection implements BackupSection {
     @Override
     public List<BackupTable> tables() {
         return List.of(BackupTable.of("device.device"), BackupTable.of("device.device_match_key"),
-                BackupTable.of("device.device_token"));
+                BackupTable.of("device.device_token"), BackupTable.of("device.device_log_type"));
     }
 
     @Override

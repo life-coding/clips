@@ -9,6 +9,7 @@ import dev.clipsplatform.app.visibility.report.ReportBackupSection;
 import dev.clipsplatform.data.alerting.AlertingBackupSection;
 import dev.clipsplatform.data.alerting.SecretBox;
 import dev.clipsplatform.data.forwarding.ForwardingBackupSection;
+import dev.clipsplatform.data.ingestconfig.ContentPack;
 import dev.clipsplatform.data.ingestconfig.IngestConfigBackupSection;
 import dev.clipsplatform.data.query.saved.SavedSearchBackupSection;
 import dev.clipsplatform.device.registry.DeviceBackupSection;
@@ -50,7 +51,8 @@ final class BackupAssembly {
      * @param iamRestored 계정 범위 복원이 커밋된 뒤 — 떠 있는 server가 보안 정책을 바로 다시 읽게
      */
     static List<BackupSection> sections(Clock clock, Runnable iamRestored) {
-        return List.of(new IamBackupSection(iamRestored), new DeviceBackupSection(), new IngestConfigBackupSection(clock),
+        return List.of(new IamBackupSection(iamRestored), new DeviceBackupSection(), new IngestConfigBackupSection(clock,
+                ContentPack.load()),
                 new AlertingBackupSection(), new ForwardingBackupSection(), new SavedSearchBackupSection(),
                 new ReportBackupSection());
     }
