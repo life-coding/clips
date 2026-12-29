@@ -8,6 +8,8 @@ package verify
 // 구현이 끝나 옛 칸을 지울 때 이 시험의 "이관 중" 부분을 함께 고친다.
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -125,5 +127,26 @@ func TestS33AttachAndListPaths(t *testing.T) {
 	}
 	if !found {
 		t.Error("listCandidates에 device_id 거르기가 없다 (IC-R28)")
+	}
+}
+
+// TestS33ProblemTypesAreRegistered는 S33 계약이 쓰는 문제 유형이 common.yaml 등록부(info.description §1)에 있는지 본다.
+// 등록부에 없으면 클라이언트가 type으로 가르는 분기(겹침 이유 보이기)의 근거가 없다 — S33 판이 빠뜨렸던 것(H40 남은 문제 1).
+func TestS33ProblemTypesAreRegistered(t *testing.T) {
+	common, err := os.ReadFile(filepath.Join(openapiDir(), "common.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"device-registry.yaml", "log-onboarding.yaml", "ingest-config.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(openapiDir(), file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "data.ingest.selection-conflict") {
+			t.Errorf("%s가 data.ingest.selection-conflict를 쓰지 않는다(S33 계약)", file)
+		}
+	}
+	if !strings.Contains(string(common), "| `urn:problem:data.ingest.selection-conflict` | 409 |") {
+		t.Error("common.yaml 등록부에 urn:problem:data.ingest.selection-conflict(409)가 없다")
 	}
 }
