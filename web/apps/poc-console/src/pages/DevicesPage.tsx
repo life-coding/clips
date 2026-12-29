@@ -488,7 +488,7 @@ function DeviceTable({
   readonly onDelete: (device: Device) => void;
 }) {
   // 저장 열쇠 v2: 기본 열을 줄였다(2026-12-27). 옛 저장값(열 전부 보임)이 새 기본을 덮지 않게 열쇠를 바꾼다.
-  const cols = useTableColumns('devices.v2', DEVICE_COLUMNS);
+  const cols = useTableColumns('devices.v2', DEVICE_COLUMNS, { groupable: true });
   const [filter, setFilter] = useState('');
   const byKey = new Map(devices.map((device) => [String(device.id), device]));
   const rows: readonly TableRow[] = devices.map((device) => {
@@ -580,6 +580,7 @@ function DeviceTable({
         sort={cols.sort}
         onSortChange={cols.onSortChange}
         onReorder={cols.onReorder}
+        control={cols.control}
         onRowActivate={(row) => {
           // 두 번 누르면 바로 수정(설정 목록 공통, list-screen.md §5.4). 읽기 관리자는 상세만.
           const device = byKey.get(row.key);

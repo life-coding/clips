@@ -189,6 +189,7 @@ export function BackupPage() {
                 sort={cols.sort}
                 onSortChange={cols.onSortChange}
                 onReorder={cols.onReorder}
+        control={cols.control}
                 selectedKey={current?.id ?? null}
                 onRowSelect={(row) => {
                   setCreating(false);

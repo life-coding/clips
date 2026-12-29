@@ -8,7 +8,8 @@
  *   (허용 스킴 검사가 필요하면 `safeHttpUrl`을 쓴다.) 드릴다운 링크(`rowLink`)는 화면이 검증된 상태로
  *   만든 **같은 앱 안의 해시**만 받는다 — `#`으로 시작하지 않으면 그리지 않는다.
  */
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { ColumnMenu, EMPTY_VALUE_LABEL } from './ColumnMenu.tsx';
 import { Flyout, Tabs } from './Flyout.tsx';
 import { Icon } from './icons.tsx';
 import { sanitizeCell } from './sanitize.ts';
@@ -39,6 +40,40 @@ export interface TableColumn {
    * 그려진 모양이 아니라 값으로 정렬해야 결과가 예측된다.
    */
   readonly render?: (value: unknown, row: TableRow) => ReactNode;
+}
+
+/** 열 하나의 거르기. `values`는 고른 값만 남기고(값 종류가 적은 열), `text`는 그 글자가 들어 있는 행만 남긴다(대소문자 무시). */
+export type ColumnFilter =
+  | { readonly kind: 'values'; readonly values: readonly string[] }
+  | { readonly kind: 'text'; readonly text: string };
+
+/**
+ * 표의 열 상태와 바꾸개(`useTableColumns`가 준다). 주면 열 머리에 `⋮` 메뉴와 너비 조절 손잡이가 생긴다:
+ * 정렬 · 이 열로 거르기 · 왼쪽에 고정 · 이 열로 묶기 · 옮기기 · 숨기기 · 열 보이기 (2026-12-29).
+ */
+export interface TableControl {
+  /** 전체 열(숨긴 것 포함), 정한 순서로. */
+  readonly all: readonly TableColumn[];
+  readonly hidden: ReadonlySet<string>;
+  readonly toggleHidden: (key: string) => void;
+  readonly move: (key: string, delta: -1 | 1) => void;
+  /** 사람이 끌어 정한 열 너비(px). 없는 열은 내용에 맞춘다. */
+  readonly widths: Readonly<Record<string, number>>;
+  readonly setWidth: (key: string, width: number | null) => void;
+  /** 왼쪽에 고정한 열(고정한 순서). 가로로 스크롤해도 남는다. */
+  readonly pinned: readonly string[];
+  readonly togglePinned: (key: string) => void;
+  readonly filters: Readonly<Record<string, ColumnFilter>>;
+  readonly setFilter: (key: string, filter: ColumnFilter | null) => void;
+  readonly clearFilters: () => void;
+  /** 묶은 열. `null`이면 묶지 않는다. */
+  readonly groupBy: string | null;
+  readonly setGroupBy: (key: string | null) => void;
+  /** 이 표에서 "이 열로 묶기"를 쓸 수 있나(화면이 정한다). */
+  readonly groupable: boolean;
+  /** 이 표에서 열 거르기를 쓸 수 있나. 서버가 쪽을 나눠 주는 표는 끈다 — 받은 쪽만 걸러 틀린 결과를 보인다. */
+  readonly filterable: boolean;
+  readonly reset: () => void;
 }
 
 export interface TableRow {
@@ -108,7 +143,29 @@ export interface DataTableProps {
   readonly rowClassName?: (row: TableRow) => string | undefined;
   /** 표의 이름(보조 기술). */
   readonly label?: string;
+  /** 열 상태와 바꾸개(`useTableColumns().control`). 주면 열 머리 메뉴·너비 조절·열 거르기·고정·묶기가 켜진다. */
+  readonly control?: TableControl;
 }
+
+/** 칸의 글(거르기·묶기가 보는 값). 빈 값은 빈 글이다. */
+function cellText(row: TableRow, key: string): string {
+  return sanitizeCell(row.values[key]) ?? '';
+}
+
+/** 열 거르기를 모두 지나는 행만 남긴다. */
+function filterRows(rows: readonly TableRow[], filters: Readonly<Record<string, ColumnFilter>>): readonly TableRow[] {
+  const entries = Object.entries(filters);
+  if (entries.length === 0) return rows;
+  return rows.filter((row) =>
+    entries.every(([key, filter]) => {
+      const text = cellText(row, key);
+      return filter.kind === 'values' ? filter.values.includes(text) : text.toLowerCase().includes(filter.text.toLowerCase());
+    }),
+  );
+}
+
+/** 끌어 조절할 때의 가장 좁은 열 너비(px). 더 좁으면 머리 글자와 메뉴 단추가 겹친다. */
+const MIN_COLUMN_WIDTH = 64;
 
 /** 행 안에서 누르면 행 고르기가 아닌 것(체크박스·`⋯`·링크·정렬 단추·메뉴). */
 const INTERACTIVE = 'button, a, input, select, textarea, label, summary, [role="menu"], [role="menuitem"], [role="dialog"]';
@@ -120,20 +177,53 @@ function insideControl(target: EventTarget, row: Element): boolean {
   return hit !== null && hit !== row && row.contains(hit);
 }
 
-function Cell({ value, numeric }: { readonly value: unknown; readonly numeric?: boolean }) {
+function Cell({
+  value,
+  numeric,
+  className = '',
+  style,
+}: {
+  readonly value: unknown;
+  readonly numeric?: boolean;
+  /** 덧붙일 클래스(고정 열 등). 앞에 빈칸을 둔 채로 온다. */
+  readonly className?: string;
+  readonly style?: { width?: number; minWidth?: number; maxWidth?: number; left?: number };
+}) {
   const text = sanitizeCell(value);
+  const classes = `${numeric === true ? 'td--numeric' : ''}${className}`.trim() || undefined;
   if (text === null) {
     // 명세에서 `null`은 "값이 없다"다. 빈 칸으로 두면 0과 섞인다.
     return (
-      <td className={numeric === true ? 'td--numeric' : undefined}>
+      <td className={classes} style={style}>
         <span className="ds-nodata">—</span>
       </td>
     );
   }
   return (
-    <td className={numeric === true ? 'td--numeric' : undefined} title={text}>
+    <td className={classes} style={style} title={text}>
       {text}
     </td>
+  );
+}
+
+function toggled(current: ReadonlySet<string>, value: string): ReadonlySet<string> {
+  const next = new Set(current);
+  if (next.has(value)) next.delete(value);
+  else next.add(value);
+  return next;
+}
+
+/** 묶음 머리 한 줄: 값 · 건수, 누르면 그 묶음을 접고 편다. 값은 적대적 입력에서 온 글자라 글자로만 그린다. */
+function GroupRow({ value, count, span, open, onToggle }: { readonly value: string; readonly count: number; readonly span: number; readonly open: boolean; readonly onToggle: () => void }) {
+  return (
+    <tr className="ds-table__group">
+      <td colSpan={span}>
+        <button type="button" className="ds-table__grouptoggle" aria-expanded={open} onClick={onToggle}>
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span> {value === '' ? EMPTY_VALUE_LABEL : value}
+          <span className="ds-table__groupcount">{count.toLocaleString('ko-KR')}</span>
+        </button>
+      </td>
+    </tr>
   );
 }
 
@@ -148,24 +238,120 @@ function LinkCell({ link }: { readonly link: RowLink | null }) {
   );
 }
 
-export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTitle, selection, pageSize = 0, sort = null, onSortChange, onReorder, onRowActivate, onRowSelect, selectedKey = null, rowClassName, label }: DataTableProps) {
+export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLink, rowActions, detailTitle, selection, pageSize: givenPageSize = 0, sort = null, onSortChange, onReorder, onRowActivate, onRowSelect, selectedKey = null, rowClassName, label, control }: DataTableProps) {
   const [opened, setOpened] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const body = useRef<HTMLTableSectionElement | null>(null);
+  // 열 머리 메뉴: 어느 열인지와 띄울 자리.
+  const [menu, setMenu] = useState<{ readonly key: string; readonly left: number; readonly top: number } | null>(null);
+  // 접어 둔 묶음(묶은 값).
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  // 고정한 열의 왼쪽 자리(px). 앞의 고정 열 너비를 재서 쌓는다.
+  const heads = useRef(new Map<string, HTMLTableCellElement>());
+  const [pinLeft, setPinLeft] = useState<Readonly<Record<string, number>>>({});
 
-  const sorted = sortRows(rows, sort);
+  // 고정한 열은 앞으로 모은다(고정한 순서).
+  const pinnedKeys = control === undefined ? [] : control.pinned.filter((key) => givenColumns.some((column) => column.key === key));
+  const columns =
+    pinnedKeys.length === 0
+      ? givenColumns
+      : [
+          ...pinnedKeys.map((key) => givenColumns.find((column) => column.key === key)).filter((column): column is TableColumn => column !== undefined),
+          ...givenColumns.filter((column) => !pinnedKeys.includes(column.key)),
+        ];
+  const pinnedSignature = pinnedKeys.join('|');
+  const widthSignature = control === undefined ? '' : JSON.stringify(control.widths);
+  useLayoutEffect(() => {
+    if (pinnedSignature === '') {
+      setPinLeft((current) => (Object.keys(current).length === 0 ? current : {}));
+      return;
+    }
+    const next: Record<string, number> = {};
+    let left = 0;
+    for (const key of pinnedSignature.split('|')) {
+      next[key] = left;
+      left += heads.current.get(key)?.offsetWidth ?? 0;
+    }
+    setPinLeft((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+  }, [pinnedSignature, widthSignature, givenColumns.length]);
+
+  const filters = control?.filterable === true ? control.filters : {};
+  const rows = filterRows(givenRows, filters);
+  const filterKeys = Object.keys(filters);
+  // 묶기: 묶은 열의 값 차례로 먼저 세우고, 그 안에서 고른 정렬을 따른다. 묶었을 때는 쪽을 나누지 않는다(묶음이 쪽 사이에서 끊기지 않게).
+  const groupColumn = control?.groupBy == null ? undefined : control.all.find((column) => column.key === control.groupBy);
+  const groupKey = groupColumn?.key ?? null;
+  const pageSize = groupKey === null ? givenPageSize : 0;
+  const ordered = sortRows(rows, sort);
+  const sorted =
+    groupKey === null
+      ? ordered
+      : [...ordered].sort((a, b) => cellText(a, groupKey).localeCompare(cellText(b, groupKey), 'ko'));
+  const groupCounts = new Map<string, number>();
+  if (groupKey !== null) for (const row of sorted) groupCounts.set(cellText(row, groupKey), (groupCounts.get(cellText(row, groupKey)) ?? 0) + 1);
   const pages = pageSize > 0 ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
   // 거르기로 행이 줄면 보던 쪽이 사라질 수 있다. 그때는 마지막 쪽으로 당긴다.
   const current = Math.min(page, pages - 1);
   useEffect(() => {
     if (page !== current) setPage(current);
   }, [page, current]);
-  const shown = pageSize > 0 ? sorted.slice(current * pageSize, current * pageSize + pageSize) : sorted;
+  const paged = pageSize > 0 ? sorted.slice(current * pageSize, current * pageSize + pageSize) : sorted;
+  // 접어 둔 묶음의 행은 그리지 않는다(묶음 머리는 남는다).
+  const shown = groupKey === null ? paged : paged.filter((row) => !collapsed.has(cellText(row, groupKey)));
 
-  if (rows.length === 0) return <>{empty}</>;
+  // 받은 행이 없으면 화면이 준 빈 상태를 그린다. 열 거르기로 0건이 된 것은 다르다 — 표 머리를 남겨 거르기를 풀 수 있게 한다.
+  if (givenRows.length === 0) return <>{empty}</>;
 
-  const expandable = rows.some((row) => row.detail !== undefined);
-  const openRow = opened === null ? undefined : rows.find((row) => row.key === opened);
+  const expandable = givenRows.some((row) => row.detail !== undefined);
+  const openRow = opened === null ? undefined : givenRows.find((row) => row.key === opened);
+  const menuColumn = menu === null || control === undefined ? undefined : control.all.find((column) => column.key === menu.key);
+  /** 그 열의 값 종류(거르기 전 전체 행에서). */
+  const distinct = (key: string): readonly string[] => [...new Set(givenRows.map((row) => cellText(row, key)))].sort((a, b) => a.localeCompare(b, 'ko'));
+  const columnStyle = (key: string): { width?: number; minWidth?: number; maxWidth?: number; left?: number } | undefined => {
+    const width = control?.widths[key];
+    const left = pinLeft[key];
+    if (width === undefined && left === undefined) return undefined;
+    return { ...(width === undefined ? {} : { width, minWidth: width, maxWidth: width }), ...(left === undefined ? {} : { left }) };
+  };
+  const pinClass = (key: string): string => (pinnedKeys.includes(key) ? ' ds-table__pinned' : '');
+  const startResize = (event: PointerEvent<HTMLSpanElement>, key: string): void => {
+    if (control === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    const startX = event.clientX;
+    const startWidth = heads.current.get(key)?.offsetWidth ?? MIN_COLUMN_WIDTH;
+    handle.setPointerCapture?.(event.pointerId);
+    const onMove = (move: globalThis.PointerEvent): void => {
+      const width = Math.round(startWidth + move.clientX - startX);
+      if (Number.isFinite(width)) control.setWidth(key, Math.max(MIN_COLUMN_WIDTH, width));
+    };
+    const onUp = (): void => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  };
+  // 그릴 차례: 묶지 않으면 행만, 묶으면 묶음마다 머리 한 줄 + (접지 않았으면) 그 묶음의 행. 한 목록으로 펴서 그려야
+  // 묶음을 접고 펴도 머리 줄이 같은 자리의 같은 요소로 남는다(포커스가 달아나지 않는다).
+  type Item = { readonly kind: 'group'; readonly value: string; readonly count: number } | { readonly kind: 'row'; readonly row: TableRow; readonly index: number };
+  const items: Item[] = [];
+  if (groupKey === null) {
+    shown.forEach((row, index) => items.push({ kind: 'row', row, index }));
+  } else {
+    let index = 0;
+    for (const [value, count] of groupCounts) {
+      items.push({ kind: 'group', value, count });
+      if (collapsed.has(value)) continue;
+      for (const row of shown) {
+        if (cellText(row, groupKey) === value) items.push({ kind: 'row', row, index: index++ });
+      }
+    }
+  }
+  const columnCount = columns.length + (selection !== undefined ? 1 : 0) + (expandable ? 1 : 0) + (rowActions !== undefined ? 1 : 0) + (rowLink !== undefined ? 1 : 0);
   const batchActive = selection !== undefined && selection.selected.size > 0;
   // 머리 체크박스는 **거른 뒤 전체**를 켜고 끈다(지금 쪽만이 아니다). 분모를 일괄 동작 바가 적는다.
   const allKeys = rows.map((row) => row.key);
@@ -183,7 +369,7 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
       event.preventDefault();
       const nextIndex = Math.max(0, Math.min(shown.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
       const next = shown[nextIndex];
-      body.current?.querySelectorAll<HTMLTableRowElement>(':scope > tr')[nextIndex]?.focus();
+      body.current?.querySelectorAll<HTMLTableRowElement>(':scope > tr[data-row-key]')[nextIndex]?.focus();
       if (next !== undefined && next !== row && selectedKey !== null) onRowSelect(next);
     }
   };
@@ -194,6 +380,29 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
 
   return (
     <div className="ds-table-wrap">
+      {control !== undefined && (filterKeys.length > 0 || groupColumn !== undefined) && (
+        <div className="ds-table__chips" role="group" aria-label="적용한 거르기와 묶기">
+          {groupColumn !== undefined && (
+            <button type="button" className="ds-table__chip" onClick={() => control.setGroupBy(null)} title="묶기 풀기">
+              묶음: {groupColumn.label} <span aria-hidden="true">✕</span>
+            </button>
+          )}
+          {filterKeys.map((key) => {
+            const filter = filters[key];
+            const column = control.all.find((entry) => entry.key === key);
+            if (filter === undefined || column === undefined) return null;
+            const what = filter.kind === 'values' ? filter.values.map((value) => (value === '' ? EMPTY_VALUE_LABEL : value)).join(', ') : `"${filter.text}" 포함`;
+            return (
+              <button key={key} type="button" className="ds-table__chip" onClick={() => control.setFilter(key, null)} title="이 거르기 풀기">
+                {column.label}: {what} <span aria-hidden="true">✕</span>
+              </button>
+            );
+          })}
+          <span className="ds-table__chipcount">
+            {givenRows.length.toLocaleString('ko-KR')}개 중 {rows.length.toLocaleString('ko-KR')}개
+          </span>
+        </div>
+      )}
       <table className="ds-table" aria-label={label}>
         <thead>
           <tr>
@@ -217,11 +426,35 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
               const classes = ['ds-table__th'];
               if (column.numeric === true) classes.push('th--numeric');
               if (onReorder !== undefined) classes.push('ds-table__th--movable');
+              if (pinnedKeys.includes(column.key)) classes.push('ds-table__pinned');
+              if (control !== undefined) classes.push('ds-table__th--menu');
+              if (filters[column.key] !== undefined) classes.push('ds-table__th--filtered');
+              const sortButton = sortable ? (
+                <button
+                  type="button"
+                  className="ds-table__sort"
+                  // 누를 때마다 오름 → 내림 → 없음으로 돈다. "없음"이 있어야 원래 차례로 돌아올 수 있다.
+                  onClick={() => onSortChange(active === 'asc' ? { key: column.key, dir: 'desc' } : active === 'desc' ? null : { key: column.key, dir: 'asc' })}
+                  title={active === 'asc' ? '내림차순으로' : active === 'desc' ? '정렬 풀기' : '오름차순으로'}
+                >
+                  {column.label}
+                  <span aria-hidden="true" className="ds-table__sortmark">
+                    {active === 'desc' ? '▼' : '▲'}
+                  </span>
+                </button>
+              ) : (
+                column.label
+              );
               return (
                 <th
                   key={column.key}
+                  ref={(node) => {
+                    if (node === null) heads.current.delete(column.key);
+                    else heads.current.set(column.key, node);
+                  }}
                   scope="col"
                   className={classes.join(' ')}
+                  style={columnStyle(column.key)}
                   title={column.title}
                   aria-sort={active === null ? undefined : active === 'asc' ? 'ascending' : 'descending'}
                   draggable={onReorder !== undefined}
@@ -235,21 +468,42 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
                     if (moved !== '' && moved !== column.key) onReorder?.(moved, column.key);
                   }}
                 >
-                  {sortable ? (
-                    <button
-                      type="button"
-                      className="ds-table__sort"
-                      // 누를 때마다 오름 → 내림 → 없음으로 돈다. "없음"이 있어야 원래 차례로 돌아올 수 있다.
-                      onClick={() => onSortChange(active === 'asc' ? { key: column.key, dir: 'desc' } : active === 'desc' ? null : { key: column.key, dir: 'asc' })}
-                      title={active === 'asc' ? '내림차순으로' : active === 'desc' ? '정렬 풀기' : '오름차순으로'}
-                    >
-                      {column.label}
-                      <span aria-hidden="true" className="ds-table__sortmark">
-                        {active === 'desc' ? '▼' : '▲'}
-                      </span>
-                    </button>
+                  {control === undefined ? (
+                    sortButton
                   ) : (
-                    column.label
+                    <>
+                      <span className="ds-table__thbox">
+                        {sortButton}
+                        <button
+                          type="button"
+                          className="ds-table__menubutton"
+                          aria-label={`${column.label} 열 메뉴`}
+                          aria-haspopup="dialog"
+                          aria-expanded={menu?.key === column.key}
+                          title={filters[column.key] !== undefined ? '열 메뉴 (거르는 중)' : '열 메뉴'}
+                          onClick={(event) => {
+                            const box = event.currentTarget.getBoundingClientRect();
+                            setMenu(menu?.key === column.key ? null : { key: column.key, left: box.left, top: box.bottom + 4 });
+                          }}
+                        >
+                          <span aria-hidden="true">⋮</span>
+                        </button>
+                      </span>
+                      {/* 너비 조절 손잡이: 끌면 너비가 바뀌고, 두 번 누르면 내용에 맞춘 너비로 돌아간다. 머리 끌어 옮기기와 섞이지 않게 끌기 시작을 막는다. */}
+                      <span
+                        className="ds-table__resize"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`${column.label} 열 너비 조절`}
+                        draggable
+                        onDragStart={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                        }}
+                        onPointerDown={(event) => startResize(event, column.key)}
+                        onDoubleClick={() => control.setWidth(column.key, null)}
+                      />
+                    </>
                   )}
                 </th>
               );
@@ -259,7 +513,31 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
           </tr>
         </thead>
         <tbody ref={body}>
-          {shown.map((row, index) => (
+          {rows.length === 0 && control !== undefined && (
+            <tr className="ds-table__norows">
+              <td colSpan={columnCount}>
+                거르기에 맞는 행이 없다.{' '}
+                <button type="button" className="ds-table__chip" onClick={control.clearFilters}>
+                  거르기 모두 풀기
+                </button>
+              </td>
+            </tr>
+          )}
+          {items.map((item) => {
+            if (item.kind === 'group') {
+              return (
+                <GroupRow
+                  key={`group:${item.value}`}
+                  value={item.value}
+                  count={item.count}
+                  span={columnCount}
+                  open={!collapsed.has(item.value)}
+                  onToggle={() => setCollapsed((current) => toggled(current, item.value))}
+                />
+              );
+            }
+            const { row, index } = item;
+            return (
             <tr
               key={row.key}
               className={
@@ -314,9 +592,9 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
               )}
               {columns.map((column) =>
                 column.render === undefined ? (
-                  <Cell key={column.key} value={row.values[column.key]} numeric={column.numeric} />
+                  <Cell key={column.key} value={row.values[column.key]} numeric={column.numeric} className={pinClass(column.key)} style={columnStyle(column.key)} />
                 ) : (
-                  <td key={column.key} className={column.numeric === true ? 'td--numeric' : undefined}>
+                  <td key={column.key} className={`${column.numeric === true ? 'td--numeric' : ''}${pinClass(column.key)}`.trim() || undefined} style={columnStyle(column.key)}>
                     {column.render(row.values[column.key], row)}
                   </td>
                 ),
@@ -328,7 +606,8 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
               )}
               {rowLink !== undefined && <LinkCell link={rowLink(row)} />}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
       {pageSize > 0 && pages > 1 && (
@@ -346,6 +625,17 @@ export function DataTable({ columns, rows, empty, rowLink, rowActions, detailTit
             다음
           </button>
         </nav>
+      )}
+      {menu !== null && menuColumn !== undefined && control !== undefined && (
+        <ColumnMenu
+          column={menuColumn}
+          control={control}
+          values={distinct(menuColumn.key)}
+          sort={sort}
+          onSortChange={onSortChange}
+          anchor={menu}
+          onClose={() => setMenu(null)}
+        />
       )}
       {openRow?.detail !== undefined && (
         <RecordFlyout

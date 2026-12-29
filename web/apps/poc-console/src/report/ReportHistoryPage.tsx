@@ -151,6 +151,7 @@ export function ReportHistoryPage() {
                 sort={cols.sort}
                 onSortChange={cols.onSortChange}
                 onReorder={cols.onReorder}
+        control={cols.control}
                 selectedKey={current?.id ?? null}
                 onRowSelect={(row) => setSelected(row.key === selected ? null : row.key)}
                 empty={runs.pending ? '읽는 중…' : '이력이 없다.'}

@@ -211,6 +211,7 @@ export function ChannelsPage() {
                 sort={cols.sort}
                 onSortChange={cols.onSortChange}
                 onReorder={cols.onReorder}
+        control={cols.control}
                 selectedKey={panel !== null && panel.kind !== 'new' ? panel.channelId : null}
                 onRowSelect={(row) => {
                   if (panel?.kind === 'view' && panel.channelId === row.key) return;

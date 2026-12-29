@@ -4,10 +4,11 @@
  * 특히 두 가지: "데이터 없음"과 0을 섞지 않는다, 로그 값을 HTML로 해석하지 않는다.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { ApiError } from '@web/api-client';
 import type { PipelineSnapshot, SearchMeta, StatsMeta } from '@web/api-client';
 import { DataTable } from '../DataTable.tsx';
+import { useTableColumns } from '../useTableColumns.tsx';
 import { PipelineFlow } from '../PipelineFlow.tsx';
 import { ProblemView } from '../ProblemView.tsx';
 import { QueryMetaBar } from '../QueryMetaBar.tsx';
@@ -94,6 +95,59 @@ describe('StatTile — 상태 요약 타일 (2026-12-27)', () => {
     cleanup();
     const single = render(<StatTile kpi label="수신 중" value="2" trend={{ ...trend, values: [10] }} />);
     expect(single.container.querySelector('.ds-tile__trend')).toBeNull();
+  });
+});
+
+describe('DataTable — 열 너비·고정 (2026-12-29)', () => {
+  function Harness() {
+    const cols = useTableColumns('test.grid', [
+      { key: 'name', label: '이름' },
+      { key: 'count', label: '건수', numeric: true },
+    ]);
+    return (
+      <DataTable
+        columns={cols.columns}
+        rows={[{ key: 'a', values: { name: 'a', count: 1 } }]}
+        empty={<span>없음</span>}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        control={cols.control}
+      />
+    );
+  }
+
+  it('너비 손잡이를 끌면 그 열의 너비가 정해지고(가장 좁은 너비 아래로는 안 간다), 두 번 누르면 내용에 맞춘 너비로 돌아간다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.grid');
+    render(<Harness />);
+    const handle = screen.getByRole('separator', { name: '이름 열 너비 조절' });
+    const head = screen.getByRole('columnheader', { name: /이름/ });
+    Object.defineProperty(head, 'offsetWidth', { configurable: true, value: 120 });
+    // jsdom에는 PointerEvent가 없어 좌표가 실리지 않는다. 같은 이름의 MouseEvent로 좌표를 싣는다.
+    const pointer = (type: string, clientX: number): void => {
+      act(() => {
+        handle.dispatchEvent(new MouseEvent(type, { clientX, bubbles: true, cancelable: true }));
+      });
+    };
+    pointer('pointerdown', 100);
+    pointer('pointermove', 160);
+    expect(head.style.width).toBe('180px');
+    pointer('pointermove', -400);
+    expect(head.style.width).toBe('64px');
+    pointer('pointerup', -400);
+    fireEvent.doubleClick(handle);
+    expect(head.style.width).toBe('');
+  });
+
+  it('왼쪽에 고정하면 그 열이 맨 앞으로 오고 고정 표시가 붙는다. 열 메뉴에는 "열 설정" 톱니가 하던 일(열 보이기)이 있다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.grid');
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '건수 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: '건수 열 메뉴' }));
+    expect(menu.getByLabelText('이름')).toBeTruthy();
+    fireEvent.click(menu.getByRole('button', { name: '왼쪽에 고정' }));
+    const heads = screen.getAllByRole('columnheader');
+    expect(heads[0]?.textContent).toContain('건수');
+    expect(heads[0]?.className).toContain('ds-table__pinned');
   });
 });
 

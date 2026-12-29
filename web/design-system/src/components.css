@@ -1348,3 +1348,300 @@ span.ds-pill__label {
   gap: var(--space-2);
   font-size: var(--font-size-sm);
 }
+
+/* --- 열 머리 메뉴 · 너비 조절 · 고정 · 묶기 · 열 거르기 (2026-12-29) ------------------------------- */
+
+.ds-table__th--menu {
+  position: sticky;
+  padding-right: calc(var(--table-cell-padding-x) + 2px);
+}
+
+.ds-table__thbox {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ds-table th.th--numeric .ds-table__thbox {
+  justify-content: flex-end;
+}
+
+.ds-table__thbox > .ds-table__sort {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* `⋮`: 평소에는 숨기고(머리가 복잡해 보이지 않게) 머리에 마우스·포커스가 가거나 메뉴가 열렸을 때 보인다.
+   그 열을 거르는 중이면 늘 보이고 메인 색이다 — 행이 왜 줄었는지 머리에서 알 수 있게. */
+.ds-table__menubutton {
+  flex: none;
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.ds-table__th--menu:hover .ds-table__menubutton,
+.ds-table__menubutton:focus-visible,
+.ds-table__menubutton[aria-expanded='true'],
+.ds-table__th--filtered .ds-table__menubutton {
+  opacity: 1;
+}
+
+.ds-table__menubutton:hover,
+.ds-table__menubutton[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ds-table__th--filtered .ds-table__menubutton {
+  color: var(--accent);
+}
+
+/* 너비 조절 손잡이: 머리 오른쪽 가장자리의 가는 띠. 마우스를 올리면 선이 보인다. */
+.ds-table__resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.ds-table__resize::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 3px;
+  width: 1px;
+  background: var(--border-strong);
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.ds-table__th--menu:hover .ds-table__resize::after,
+.ds-table__resize:hover::after {
+  opacity: 1;
+}
+
+.ds-table__resize:hover::after {
+  width: 2px;
+  right: 2px;
+  background: var(--accent);
+}
+
+/* 고정한 열: 가로로 스크롤해도 왼쪽에 남는다. 뒤의 칸이 비치지 않게 바탕을 칠하고 오른쪽에 가는 선을 둔다. */
+.ds-table td.ds-table__pinned {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface-1);
+  box-shadow: inset -1px 0 0 var(--border-strong);
+}
+
+.ds-table th.ds-table__pinned {
+  z-index: 2;
+  box-shadow: inset -1px 0 0 var(--border-strong);
+}
+
+.ds-table tbody tr:nth-child(even) td.ds-table__pinned {
+  background: color-mix(in srgb, var(--grid-zebra) 100%, var(--surface-1));
+}
+
+/* 적용한 거르기·묶기: 표 위 한 줄. 알약을 누르면 그것만 푼다. */
+.ds-table__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--table-cell-padding-x);
+  border-bottom: 1px solid var(--grid-line);
+  background: var(--surface-1);
+}
+
+.ds-table__chip {
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--nav-selected-bg);
+  color: var(--nav-selected-fg);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.ds-table__chip:hover {
+  background: var(--surface-hover);
+}
+
+.ds-table__chipcount {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-table__norows td {
+  padding: var(--space-4) var(--table-cell-padding-x);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* 묶음 머리 줄. */
+.ds-table tbody tr.ds-table__group,
+.ds-table tbody tr.ds-table__group:hover {
+  background: var(--grid-head-bg);
+}
+
+.ds-table__group td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  max-width: none;
+}
+
+.ds-table__grouptoggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ds-table__groupcount {
+  margin-left: var(--space-1);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+/* 열 메뉴(화면 기준 자리). */
+.ds-colmenu {
+  position: fixed;
+  z-index: 300;
+  width: 220px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  color: var(--text-primary);
+  text-align: left;
+  white-space: normal;
+}
+
+.ds-colmenu__group {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1) 0;
+}
+
+.ds-colmenu__group + .ds-colmenu__group {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ds-colmenu__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.ds-colmenu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-3);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-colmenu__item:hover:not(:disabled),
+.ds-colmenu__item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.ds-colmenu__item:disabled {
+  color: var(--text-muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+.ds-colmenu__item[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ds-colmenu__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.ds-colmenu__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.ds-colmenu__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px var(--space-3);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.ds-colmenu__check:hover {
+  background: var(--surface-hover);
+}
+
+.ds-colmenu__input {
+  margin: 2px var(--space-3) var(--space-1);
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+}
