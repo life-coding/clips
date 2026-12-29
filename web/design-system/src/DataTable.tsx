@@ -9,7 +9,7 @@
  *   만든 **같은 앱 안의 해시**만 받는다 — `#`으로 시작하지 않으면 그리지 않는다.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
-import { ColumnMenu, EMPTY_VALUE_LABEL } from './ColumnMenu.tsx';
+import { ColumnMenu, EMPTY_VALUE_LABEL, type ValueCount } from './ColumnMenu.tsx';
 import { Flyout, Tabs } from './Flyout.tsx';
 import { Icon } from './icons.tsx';
 import { sanitizeCell } from './sanitize.ts';
@@ -305,8 +305,12 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
   const expandable = givenRows.some((row) => row.detail !== undefined);
   const openRow = opened === null ? undefined : givenRows.find((row) => row.key === opened);
   const menuColumn = menu === null || control === undefined ? undefined : control.all.find((column) => column.key === menu.key);
-  /** 그 열의 값 종류(거르기 전 전체 행에서). */
-  const distinct = (key: string): readonly string[] => [...new Set(givenRows.map((row) => cellText(row, key)))].sort((a, b) => a.localeCompare(b, 'ko'));
+  /** 그 열의 값 종류와 건수(거르기 전 전체 행에서). 많이 나온 값부터, 같으면 글자 차례. */
+  const distinct = (key: string): readonly ValueCount[] => {
+    const counts = new Map<string, number>();
+    for (const row of givenRows) counts.set(cellText(row, key), (counts.get(cellText(row, key)) ?? 0) + 1);
+    return [...counts.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, 'ko'));
+  };
   const columnStyle = (key: string): { width?: number; minWidth?: number; maxWidth?: number; left?: number } | undefined => {
     const width = control?.widths[key];
     const left = pinLeft[key];

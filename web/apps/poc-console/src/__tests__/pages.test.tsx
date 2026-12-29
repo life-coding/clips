@@ -638,7 +638,10 @@ describe('목록 화면 공통 패턴 — 표 정렬·열 설정 (2026-12-17)', 
       screen.getByRole('button', { name: '바인드 열 메뉴' }).click();
     });
     await act(async () => {
-      within(screen.getByRole('dialog', { name: '바인드 열 메뉴' })).getByRole('button', { name: '이 열 숨기기' }).click();
+      // "이 열 숨기기"를 따로 두지 않는다 — 열 보이기 목록에서 지금 열(색으로 표시)을 끈다.
+      const menu = within(screen.getByRole('dialog', { name: '바인드 열 메뉴' }));
+      expect(menu.getByLabelText('바인드').closest('label')?.getAttribute('aria-current')).toBe('true');
+      menu.getByLabelText('바인드').click();
     });
     await waitFor(() => expect(screen.queryByRole('columnheader', { name: /바인드/u })).toBeNull());
     // 다른 열의 메뉴에서 다시 켠다("열 보이기"에는 숨긴 열도 있다).

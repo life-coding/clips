@@ -1536,14 +1536,13 @@ span.ds-pill__label {
   font-weight: 500;
 }
 
-/* 열 메뉴(화면 기준 자리). */
+/* 열 메뉴(화면 기준 자리). 짧게: 한 줄 도구 + 거르기 + 열 보이기. 안쪽에 따로 스크롤을 두지 않는다(스크롤이 두 겹이면 어지럽다). */
 .ds-colmenu {
   position: fixed;
   z-index: 300;
-  width: 220px;
-  max-height: min(70vh, 520px);
+  width: 232px;
+  max-height: calc(100vh - 16px);
   overflow-y: auto;
-  padding: var(--space-1) 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
@@ -1555,13 +1554,76 @@ span.ds-pill__label {
   white-space: normal;
 }
 
+/* 한 줄 도구: 정렬 ▲▼ · 옮기기 ←→ · 고정 · 묶기. */
+.ds-colmenu__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.ds-colmenu__seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ds-colmenu__seg > .ds-colmenu__tool {
+  border: 0;
+  border-radius: 0;
+}
+
+.ds-colmenu__seg > .ds-colmenu__tool + .ds-colmenu__tool {
+  border-left: 1px solid var(--border-strong);
+}
+
+.ds-colmenu__tool {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ds-colmenu__tool--text {
+  font-size: var(--font-size-xs);
+}
+
+.ds-colmenu__tool:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ds-colmenu__tool:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.ds-colmenu__tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ds-colmenu__tool[aria-pressed='true'] {
+  background: var(--nav-selected-bg);
+  border-color: var(--accent);
+  color: var(--nav-selected-fg);
+  font-weight: 600;
+}
+
 .ds-colmenu__group {
   display: flex;
   flex-direction: column;
-  padding: var(--space-1) 0;
-}
-
-.ds-colmenu__group + .ds-colmenu__group {
+  padding: var(--space-1) 0 var(--space-2);
   border-top: 1px solid var(--border-hairline);
 }
 
@@ -1576,32 +1638,26 @@ span.ds-pill__label {
 }
 
 .ds-colmenu__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 5px var(--space-3);
+  margin: 2px var(--space-2) 0;
+  padding: 4px var(--space-2);
   border: 0;
+  border-radius: var(--radius-sm);
   background: none;
-  color: inherit;
+  color: var(--accent);
   font: inherit;
+  font-size: var(--font-size-xs);
   text-align: left;
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 
-.ds-colmenu__item:hover:not(:disabled),
+.ds-colmenu__item:hover,
 .ds-colmenu__item:focus-visible {
   background: var(--surface-hover);
   outline: none;
 }
 
-.ds-colmenu__item:disabled {
-  color: var(--text-muted);
-  cursor: default;
-  opacity: 0.6;
-}
-
 .ds-colmenu__item[aria-pressed='true'] {
-  color: var(--accent);
   font-weight: 600;
 }
 
@@ -1619,8 +1675,6 @@ span.ds-pill__label {
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 200px;
-  overflow-y: auto;
 }
 
 .ds-colmenu__check {
@@ -1629,11 +1683,39 @@ span.ds-pill__label {
   gap: var(--space-2);
   padding: 3px var(--space-3);
   cursor: pointer;
-  overflow-wrap: anywhere;
 }
 
 .ds-colmenu__check:hover {
   background: var(--surface-hover);
+}
+
+/* 지금 메뉴를 연 열: 색과 굵기로(색만이 아니게) 표시한다. */
+.ds-colmenu__check--current {
+  background: var(--nav-selected-bg);
+  color: var(--nav-selected-fg);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ds-colmenu__value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-colmenu__count {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-colmenu__note {
+  padding: 2px var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
 }
 
 .ds-colmenu__input {

@@ -151,6 +151,40 @@ describe('DataTable — 열 너비·고정 (2026-12-29)', () => {
   });
 });
 
+describe('열 메뉴 — 값이 많은 열의 거르기 (2026-12-29)', () => {
+  function Many() {
+    const cols = useTableColumns('test.many', [{ key: 'ip', label: '출발지' }]);
+    // 40가지 값: 10.0.0.1은 5건, 나머지는 1건씩.
+    const rows = [
+      ...Array.from({ length: 5 }, (_, at) => ({ key: `top${at}`, values: { ip: '10.0.0.1' } })),
+      ...Array.from({ length: 39 }, (_, at) => ({ key: `r${at}`, values: { ip: `172.16.0.${at + 1}` } })),
+    ];
+    return <DataTable columns={cols.columns} rows={rows} empty={<span>없음</span>} control={cols.control} label="많은 값" />;
+  }
+
+  it('목록은 길어지지 않는다: 많이 나온 값부터 몇 개만 보이고, 찾는 칸으로 좁히거나 넣은 글자로 한 번에 거른다', () => {
+    globalThis.localStorage?.removeItem?.('clips.table.test.many');
+    render(<Many />);
+    fireEvent.click(screen.getByRole('button', { name: '출발지 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: '출발지 열 메뉴' }));
+    // 40가지 가운데 여섯 줄만, 많이 나온 값이 먼저. 나머지는 몇 가지인지 알린다.
+    const boxes = (): HTMLElement[] => menu.getAllByRole('checkbox').filter((box) => box.closest('.ds-colmenu__check--current') === null && box.closest('label')?.querySelector('.ds-colmenu__count') !== null);
+    expect(boxes()).toHaveLength(6);
+    expect(boxes()[0]?.closest('label')?.textContent).toContain('10.0.0.1');
+    expect(menu.getByText(/외 34가지/)).toBeTruthy();
+    // 찾는 칸으로 좁힌다.
+    fireEvent.change(menu.getByLabelText('출발지 값 찾기'), { target: { value: '172.16.0.39' } });
+    expect(boxes()).toHaveLength(1);
+    fireEvent.click(boxes()[0] as HTMLElement);
+    expect(screen.getByRole('table', { name: '많은 값' }).querySelectorAll('tbody tr').length).toBe(1);
+    // 넣은 글자가 들어 있는 행 전부로 거른다(값을 하나하나 고르지 않아도 된다).
+    fireEvent.change(menu.getByLabelText('출발지 값 찾기'), { target: { value: '172.16.0.1' } });
+    fireEvent.click(menu.getByRole('button', { name: /가 들어 있는 행 모두/ }));
+    // 172.16.0.1, .10~.19 = 11행
+    expect(screen.getByRole('table', { name: '많은 값' }).querySelectorAll('tbody tr').length).toBe(11);
+  });
+});
+
 describe('DataTable — 정렬 표시 (2026-12-27)', () => {
   it('정렬 중인 열만 방향(▲·▼)을 알린다. 정렬하지 않은 열에 늘 보이는 ⇅는 없다', () => {
     const columns = [
