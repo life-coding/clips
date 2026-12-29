@@ -27,20 +27,46 @@ type Base struct {
 // NewBase는 콘텐츠 팩 표로 바닥을 만든다.
 func NewBase(t catalog.Tables, cat *catalog.Catalog, ref *mapcompile.Reference) *Base {
 	b := &Base{Tables: t, Catalog: cat, Ref: ref, defaultParser: map[uint32]string{}}
-	seen := map[uint32]int{}
+	// 형식 묶음(S16)의 정의들은 한 단위로 센다 — 장비가 묶음의 어느 정의를 가리켜도 줄마다 묶음이 고르므로 같은 로그 유형이다.
+	// server(data-ingest-config ContentPack)가 같은 규칙으로 기본을 보인다(S33 §5.2 #5: 둘이 달라 ATP 본문을 못 읽었다).
+	units := map[uint32]map[string]*catalog.Parser{}
 	for _, p := range cat.Parsers {
 		for _, code := range p.DeviceTypeCodes {
-			seen[code]++
+			if units[code] == nil {
+				units[code] = map[string]*catalog.Parser{}
+			}
+			units[code][unitKey(p)] = unitDefault(p)
+		}
+	}
+	for code, u := range units {
+		if len(u) != 1 {
+			// 한 장비 유형을 서로 다른 단위 둘이 다루면 어느 것이 기본인지 추측하지 않는다 — 장비에 로그 유형을 직접 정해야 한다.
+			continue
+		}
+		for _, p := range u {
 			b.defaultParser[code] = p.ID
 		}
 	}
-	for code, n := range seen {
-		if n != 1 {
-			// 한 장비 유형을 콘텐츠 파서 둘이 다루면 어느 것이 기본인지 추측하지 않는다 — 장비에 로그 유형을 직접 정해야 한다.
-			delete(b.defaultParser, code)
-		}
-	}
 	return b
+}
+
+// unitKey는 기본을 셀 때의 단위다: 형식 묶음이면 묶음 이름, 아니면 정의 id. 둘은 글자 모양이 겹칠 수 있어 앞에 표시를 붙인다.
+func unitKey(p *catalog.Parser) string {
+	if p.Shape != nil {
+		return "group:" + p.Shape.Name
+	}
+	return "parser:" + p.ID
+}
+
+// unitDefault는 단위의 대표 정의다: 묶음이면 묶음의 기본 정의(when 없음), 기본이 없으면 order가 가장 작은 정의(같으면 id 순).
+func unitDefault(p *catalog.Parser) *catalog.Parser {
+	if p.Shape == nil {
+		return p
+	}
+	if p.Shape.Default != nil {
+		return p.Shape.Default
+	}
+	return p.Shape.First()
 }
 
 // resolver는 한 판의 로그 유형 ID → 파서다(devtable.Resolver).

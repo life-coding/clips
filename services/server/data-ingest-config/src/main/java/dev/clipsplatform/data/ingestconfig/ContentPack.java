@@ -55,15 +55,57 @@ public record ContentPack(int schemaVersion, Map<Long, DeviceType> deviceTypes, 
             throw new IllegalStateException("콘텐츠의 장비 유형 사전을 읽지 못했다", e);
         }
         List<String> logTypes = new ArrayList<>();
-        Map<String, String> defaultByTypeName = new LinkedHashMap<>();
         for (Parsers.Parser parser : Parsers.PARSERS) {
             logTypes.add(parser.id());
-            // 장비 유형의 기본 로그 유형 = 그 유형을 선택 키로 가진 첫 파서 정의(IC-R6 2단계). 지금은 유형마다 하나다.
+        }
+        return of(text, FieldIds.SCHEMA_VERSION, logTypes, builtinDefaults(Parsers.PARSERS, Parsers.SHAPES));
+    }
+
+    /**
+     * 장비 유형 이름 → 기본 로그 유형(IC-R6 2단계). ingest {@code confsync.NewBase}와 **같은 규칙**이다 — 둘이 다르면 화면이 보이는
+     * 로그 유형과 ingest가 읽는 것이 어긋난다(S33 §5.2 #5: ATP 본문을 못 읽었다).
+     *
+     * <p>형식 묶음(S16)의 정의들은 한 단위로 센다(장비가 묶음의 어느 정의를 가리켜도 줄마다 묶음이 고른다). 장비 유형을 다루는 단위가
+     * 하나면 그 단위의 대표 정의가 기본이다: 묶음이면 기본 정의({@code when} 없음), 없으면 {@code order}가 가장 작은 정의. 단위가 둘
+     * 이상이면 기본이 없다(추측하지 않는다).
+     */
+    static Map<String, String> builtinDefaults(List<Parsers.Parser> parsers, Map<String, Parsers.Shape> shapes) {
+        Map<String, Map<String, String>> units = new LinkedHashMap<>();
+        for (Parsers.Parser parser : parsers) {
+            Parsers.Shape shape = shapes.get(parser.id());
+            String unit = shape == null ? "parser:" + parser.id() : "group:" + shape.group();
+            String representative = shape == null ? parser.id() : groupRepresentative(parsers, shapes, shape.group());
             for (String typeName : parser.deviceTypes()) {
-                defaultByTypeName.putIfAbsent(typeName, parser.id());
+                units.computeIfAbsent(typeName, k -> new LinkedHashMap<>()).put(unit, representative);
             }
         }
-        return of(text, FieldIds.SCHEMA_VERSION, logTypes, defaultByTypeName);
+        Map<String, String> out = new LinkedHashMap<>();
+        units.forEach((typeName, byUnit) -> {
+            if (byUnit.size() == 1) {
+                out.put(typeName, byUnit.values().iterator().next());
+            }
+        });
+        return out;
+    }
+
+    private static String groupRepresentative(List<Parsers.Parser> parsers, Map<String, Parsers.Shape> shapes,
+            String group) {
+        String best = null;
+        int bestOrder = Integer.MAX_VALUE;
+        for (Parsers.Parser parser : parsers) {
+            Parsers.Shape shape = shapes.get(parser.id());
+            if (shape == null || !shape.group().equals(group)) {
+                continue;
+            }
+            if (shape.when().isEmpty()) {
+                return parser.id();
+            }
+            if (shape.order() < bestOrder || shape.order() == bestOrder && parser.id().compareTo(best) < 0) {
+                best = parser.id();
+                bestOrder = shape.order();
+            }
+        }
+        return best;
     }
 
     /**
