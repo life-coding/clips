@@ -30,7 +30,7 @@ export interface TableColumn {
   readonly unsortable?: boolean;
   /**
    * 처음에는 숨겨 두는 열(`useTableColumns`). 표는 가로 스크롤 없이 한눈에 보이는 열만 기본으로 두고,
-   * 나머지는 행을 눌러 여는 옆 패널이나 ⚙ 열 설정에서 본다. 사람이 열 설정을 바꾼 뒤에는 그 선택을 따른다.
+   * 나머지는 행을 눌러 여는 옆 패널이나 열 머리 `⋮` 메뉴의 열 보이기에서 켠다. 사람이 열 설정을 바꾼 뒤에는 그 선택을 따른다.
    */
   readonly defaultHidden?: boolean;
   /** 머리 칸 툴팁(열 뜻 한 줄). */
@@ -40,6 +40,11 @@ export interface TableColumn {
    * 그려진 모양이 아니라 값으로 정렬해야 결과가 예측된다.
    */
   readonly render?: (value: unknown, row: TableRow) => ReactNode;
+  /**
+   * 정렬에 쓸 값의 열쇠(같은 행의 `values` 안). 칸에 적는 글(`1,234` · `12 MB` · `심각`)이 크기·순서와 다를 때
+   * 원래 수나 순위를 따로 둔다. 없으면 `values[key]`로 정렬한다. 거르기·묶기는 늘 `values[key]`(보이는 글)를 쓴다.
+   */
+  readonly sortBy?: string;
 }
 
 /** 열 하나의 거르기. `values`는 고른 값만 남기고(값 종류가 적은 열), `text`는 그 글자가 들어 있는 행만 남긴다(대소문자 무시). */
@@ -74,6 +79,8 @@ export interface TableControl {
   /** 이 표에서 열 거르기를 쓸 수 있나. 서버가 쪽을 나눠 주는 표는 끈다 — 받은 쪽만 걸러 틀린 결과를 보인다. */
   readonly filterable: boolean;
   readonly reset: () => void;
+  /** 열 보이기 목록 아래 한 줄(예: 검색 결과 표 — "열 더하기는 왼쪽 필드 목록에서"). */
+  readonly columnsNote?: string;
 }
 
 export interface TableRow {
@@ -145,6 +152,13 @@ export interface DataTableProps {
   readonly label?: string;
   /** 열 상태와 바꾸개(`useTableColumns().control`). 주면 열 머리 메뉴·너비 조절·열 거르기·고정·묶기가 켜진다. */
   readonly control?: TableControl;
+  /**
+   * 정렬을 바깥(서버)이 한다. 받은 차례 그대로 그리고, 머리의 정렬 표시와 `onSortChange`만 쓴다 —
+   * 검색 결과처럼 받은 한 쪽만 다시 정렬하면 전체 결과의 차례와 어긋난다.
+   */
+  readonly manualSort?: boolean;
+  /** 표에 더할 클래스(검색 결과의 행 밀도 등). */
+  readonly className?: string;
 }
 
 /** 칸의 글(거르기·묶기가 보는 값). 빈 값은 빈 글이다. */
@@ -239,7 +253,7 @@ function LinkCell({ link }: { readonly link: RowLink | null }) {
   );
 }
 
-export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLink, rowActions, detailTitle, selection, pageSize: givenPageSize = 0, sort = null, onSortChange, onReorder, onRowActivate, onRowSelect, selectedKey = null, rowClassName, label, control }: DataTableProps) {
+export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLink, rowActions, detailTitle, selection, pageSize: givenPageSize = 0, sort = null, onSortChange, onReorder, onRowActivate, onRowSelect, selectedKey = null, rowClassName, label, control, manualSort = false, className }: DataTableProps) {
   const [opened, setOpened] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const body = useRef<HTMLTableSectionElement | null>(null);
@@ -283,9 +297,11 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
   const groupColumn = control?.groupBy == null ? undefined : control.all.find((column) => column.key === control.groupBy);
   const groupKey = groupColumn?.key ?? null;
   const pageSize = groupKey === null ? givenPageSize : 0;
-  const ordered = sortRows(rows, sort);
+  const sortColumn = sort === null ? undefined : (control?.all ?? givenColumns).find((column) => column.key === sort.key);
+  const ordered = manualSort ? rows : sortRows(rows, sort, sortColumn?.sortBy);
+  // 묶은 열로 정렬 중이면 묶음도 그 차례다(심각도 ▼ → 심각 묶음이 먼저 — `sortBy`가 순위를 준다). 아니면 묶음 값의 글자 차례.
   const sorted =
-    groupKey === null
+    groupKey === null || sort?.key === groupKey
       ? ordered
       : [...ordered].sort((a, b) => cellText(a, groupKey).localeCompare(cellText(b, groupKey), 'ko'));
   const groupCounts = new Map<string, number>();
@@ -413,7 +429,7 @@ export function DataTable({ columns: givenColumns, rows: givenRows, empty, rowLi
           </span>
         </div>
       )}
-      <table className={groupKey === null ? 'ds-table' : 'ds-table ds-table--grouped'} aria-label={label}>
+      <table className={['ds-table', groupKey === null ? '' : 'ds-table--grouped', className ?? ''].filter((name) => name !== '').join(' ')} aria-label={label}>
         <thead>
           <tr>
             {groupKey !== null && (
@@ -731,13 +747,14 @@ function sortKeyOf(value: unknown): { readonly empty: boolean; readonly num: num
   return { empty: false, num: text.trim() !== '' && Number.isFinite(num) ? num : null, text };
 }
 
-/** 정렬. `sort`가 없으면 받은 차례 그대로다(원래 차례로 돌아올 수 있어야 한다). */
-function sortRows(rows: readonly TableRow[], sort: TableSort | null): readonly TableRow[] {
+/** 정렬. `sort`가 없으면 받은 차례 그대로다(원래 차례로 돌아올 수 있어야 한다). `by`는 열의 `sortBy`(정렬용 값의 열쇠). */
+function sortRows(rows: readonly TableRow[], sort: TableSort | null, by: string | undefined): readonly TableRow[] {
   if (sort === null) return rows;
   const sign = sort.dir === 'asc' ? 1 : -1;
+  const key = by ?? sort.key;
   return [...rows].sort((a, b) => {
-    const left = sortKeyOf(a.values[sort.key]);
-    const right = sortKeyOf(b.values[sort.key]);
+    const left = sortKeyOf(a.values[key]);
+    const right = sortKeyOf(b.values[key]);
     // 빈 값은 오름·내림과 무관하게 뒤로. "비어 있음"은 크기가 아니다.
     if (left.empty !== right.empty) return left.empty ? 1 : -1;
     if (left.empty) return 0;

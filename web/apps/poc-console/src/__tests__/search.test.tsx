@@ -682,6 +682,39 @@ describe('검색 화면 — J8 (Discover 방식: 정렬·밀도·플라이아웃
     expect(statsOf('count')).toHaveLength(1);
   });
 
+  it('결과 표의 열은 왼쪽 필드 목록과 한 상태다: 표에서 끄면 왼쪽에서도 빠지고, 왼쪽에서 넣으면 표에 생긴다. 거르기·묶기는 없다 (2026-12-29)', async () => {
+    mockApi();
+    await openPage();
+    const results = screen.getByRole('table', { name: '검색 결과' });
+    const heads = (): string[] => within(results).getAllByRole('columnheader').map((head) => (head.textContent ?? '').replace(/[⋮▲▼]/g, ''));
+    expect(heads()).toEqual(['event_time', 'device_type', 'src_ip', 'action']);
+    expect(screen.getAllByRole('button', { name: 'src_ip 컬럼 빼기' }).length).toBeGreaterThan(0);
+    await act(async () => {
+      screen.getByRole('button', { name: 'src_ip 열 메뉴' }).click();
+    });
+    const menu = within(screen.getByRole('dialog', { name: 'src_ip 열 메뉴' }));
+    // 쓸 수 있는 것만: 정렬 · 옮기기 · 고정 · 열 보이기. 거르기·묶기는 검색 조건이 한다.
+    expect(menu.queryByRole('button', { name: '이 열로 묶기' })).toBeNull();
+    expect(menu.queryByText('거르기')).toBeNull();
+    expect(menu.getByText('열 더하기는 왼쪽 필드 목록에서')).toBeTruthy();
+    await act(async () => {
+      menu.getByRole('button', { name: '앞으로 옮기기' }).click();
+    });
+    expect(heads()).toEqual(['event_time', 'src_ip', 'device_type', 'action']);
+    await act(async () => {
+      menu.getByLabelText('src_ip').click();
+    });
+    expect(heads()).toEqual(['event_time', 'device_type', 'action']);
+    // 왼쪽 "선택한 필드"에서도 빠졌다 — 같은 상태다.
+    expect(screen.queryAllByRole('button', { name: 'src_ip 컬럼 빼기' })).toHaveLength(0);
+    await act(async () => {
+      (screen.getAllByRole('button', { name: 'src_ip 컬럼 넣기' })[0] as HTMLElement).click();
+    });
+    expect(heads()).toEqual(['event_time', 'device_type', 'action', 'src_ip']);
+    // 너비 손잡이가 있다(다른 표와 같다).
+    expect(within(results).getByRole('separator', { name: 'src_ip 열 너비 조절' })).toBeTruthy();
+  });
+
   it('행 밀도를 바꾸면 표 클래스가 바뀐다', async () => {
     mockApi();
     await openPage();
@@ -697,8 +730,10 @@ describe('검색 화면 — J8 (Discover 방식: 정렬·밀도·플라이아웃
   it('문서 플라이아웃은 표·JSON 탭과 앞뒤 문서 이동이 있다', async () => {
     mockApi();
     await openPage();
+    // 펼치기 단추 칸은 없앴다(2026-12-29 — 다른 목록 표처럼 행을 누르면 옆 패널이 열린다).
+    const results = screen.getByRole('table', { name: '검색 결과' });
     await act(async () => {
-      (screen.getAllByRole('button', { name: '로그 상세 보기' })[0] as HTMLElement).click();
+      (within(results).getAllByRole('row')[1] as HTMLElement).click();
     });
     const detail = screen.getByRole('complementary', { name: '로그 상세' });
     expect(within(detail).getByText(/^1 \//)).toBeTruthy();

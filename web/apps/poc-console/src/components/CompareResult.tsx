@@ -13,7 +13,7 @@ import {
   type CompareEngineResult,
   type CompareResponse,
 } from '@web/api-client';
-import { Card, DataTable, StatusBadge, type StatusTone } from '@web/design-system';
+import { Card, DataTable, StatusBadge, useTableColumns, type StatusTone, type TableColumn } from '@web/design-system';
 
 const STATUS_LABELS: Record<CompareEngineResult['status'], string> = {
   ok: '실행했다',
@@ -46,7 +46,19 @@ function matchBadge(response: CompareResponse) {
   );
 }
 
+/** 엔진 비교 표의 열. 엔진은 둘셋뿐이라 열 거르기·묶기는 끈다(정렬·옮기기·너비·열 보이기만). */
+const COMPARE_COLUMNS: readonly TableColumn[] = [
+  { key: 'engine', label: '엔진' },
+  { key: 'status', label: '상태' },
+  { key: 'took_ms', label: '응답 시간(ms)', numeric: true, sortBy: 'took_ms_n' },
+  { key: 'scanned_rows', label: '스캔 행', numeric: true, sortBy: 'scanned_rows_n' },
+  { key: 'returned_rows', label: '반환 행', numeric: true, sortBy: 'returned_rows_n' },
+  { key: 'from_rollup', label: '집계 원천' },
+  { key: 'note', label: '비고' },
+];
+
 export function CompareResult({ response }: { readonly response: CompareResponse }) {
+  const cols = useTableColumns('engine-compare', COMPARE_COLUMNS, { filterable: false });
   const fastest = response.engines
     .filter((entry) => entry.status === 'ok' && entry.took_ms != null)
     .sort((a, b) => (a.took_ms ?? 0) - (b.took_ms ?? 0))[0];
@@ -63,15 +75,12 @@ export function CompareResult({ response }: { readonly response: CompareResponse
         </p>
       )}
       <DataTable
-        columns={[
-          { key: 'engine', label: '엔진' },
-          { key: 'status', label: '상태' },
-          { key: 'took_ms', label: '응답 시간(ms)', numeric: true },
-          { key: 'scanned_rows', label: '스캔 행', numeric: true },
-          { key: 'returned_rows', label: '반환 행', numeric: true },
-          { key: 'from_rollup', label: '집계 원천' },
-          { key: 'note', label: '비고' },
-        ]}
+        label="엔진 비교"
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         rows={response.engines.map((entry) => ({
           key: entry.engine,
           values: {
@@ -79,8 +88,11 @@ export function CompareResult({ response }: { readonly response: CompareResponse
             status: STATUS_LABELS[entry.status],
             // null은 "모른다"다. 0으로 보여주지 않는다.
             took_ms: entry.took_ms == null ? null : formatNumber(entry.took_ms),
+            took_ms_n: entry.took_ms ?? null,
             scanned_rows: entry.scanned_rows == null ? null : formatNumber(entry.scanned_rows),
+            scanned_rows_n: entry.scanned_rows ?? null,
             returned_rows: entry.returned_rows == null ? null : formatNumber(entry.returned_rows),
+            returned_rows_n: entry.returned_rows ?? null,
             from_rollup:
               entry.from_rollup == null
                 ? null

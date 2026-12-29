@@ -155,6 +155,7 @@ export function BackupPage() {
       <Page status={backups.error === null ? undefined : <ProblemView error={backups.error} />}>
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="설정 백업"
             meta={backups.data === null ? undefined : `${list.length} / 보관 ${backups.data.keep}개`}

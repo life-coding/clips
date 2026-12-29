@@ -287,6 +287,27 @@ describe('Monitor › 알람 화면', () => {
     expect(within(foot).getByRole('button', { name: '해결…' })).toBeTruthy();
   });
 
+  it('표 동작(2026-12-29): 심각도는 순위로 정렬하고, 열 메뉴에 묶기는 있고 열 거르기는 없다(받은 알람만 있어 알약·찾기 칸이 거른다)', async () => {
+    globalThis.localStorage?.removeItem?.('clips.table.alerts');
+    installFake('admin');
+    renderPage();
+    const table = await screen.findByRole('table', { name: '알람 목록' });
+    await within(table).findByText('A-1042');
+    const ids = (): string[] => within(table).getAllByRole('row').slice(1).map((row) => row.querySelector('.al-mono')?.textContent ?? '');
+    // 처음: 처리 안 됨(발생) → 심각도 차례(compareAlerts). 높음(발생)이 심각(담당)보다 위.
+    expect(ids()).toEqual(['A-1042', 'A-1041']);
+    fireEvent.click(screen.getByRole('button', { name: '심각도 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: '심각도 열 메뉴' }));
+    fireEvent.click(menu.getByRole('button', { name: '내림차순 정렬' }));
+    // 글자 차례(심각 < 높음)가 아니라 순위로: 심각이 위.
+    expect(ids()).toEqual(['A-1041', 'A-1042']);
+    expect(menu.getByRole('button', { name: '이 열로 묶기' })).toBeTruthy();
+    expect(menu.queryByText('거르기')).toBeNull();
+    // 기본 열: 처음·조건·담당은 숨겨 두고 열 보이기에서 켠다.
+    expect(within(table).queryByRole('columnheader', { name: /^담당/ })).toBeNull();
+    expect((menu.getByLabelText('담당') as HTMLInputElement).checked).toBe(false);
+  });
+
   it('주의 상자(CF-D13): 상세의 caution 문장을 그대로 보이고, null이면 상자가 없다', async () => {
     installFake('admin');
     renderPage();

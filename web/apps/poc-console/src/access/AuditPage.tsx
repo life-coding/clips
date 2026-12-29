@@ -69,7 +69,8 @@ export function AuditPage() {
   const [selected, setSelected] = useState<string | null>(null);
   // 기간은 화면을 열 때·기간을 바꿀 때 잡는다(목록이 다시 읽혀도 끝 시각이 흔들리지 않게).
   const [range, setRange] = useState(() => lastHours(Date.now(), 24));
-  const cols = useTableColumns('access-audit', COLUMNS);
+  // 감사 기록은 server가 쪽을 나눠 준다(앞 1000건, `has_more`) — 받은 것만 거르면 틀린 답이라 열 거르기는 끈다. 거르기는 위 거르기 줄이 server에 묻는다.
+  const cols = useTableColumns('access-audit', COLUMNS, { filterable: false });
 
   const base = useRequest(useCallback((signal: AbortSignal, from: string, to: string, out: string, who: string) => listAuditEvents({ from, to, ...(out === '' ? {} : { outcome: out as AuditOutcome }), ...(who === '' ? {} : { actor_id: who }), limit: LIST_LIMIT }, { signal }), []));
   const filtered = useRequest(
@@ -125,6 +126,7 @@ export function AuditPage() {
       <Page status={loadError === null ? undefined : <ProblemView error={loadError} />}>
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="감사 기록"
             meta={`${formatNumber(events.length)}건${truncated ? ` (앞 ${formatNumber(LIST_LIMIT)}건)` : ''}`}

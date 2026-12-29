@@ -163,7 +163,7 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
     <div className="ds-g12">
 
       {tab === 'candidates' ? (
-        <Card title="미등록 후보" span={12} meta={candidates.pending ? '갱신 중' : undefined}>
+        <Card list title="미등록 후보" span={12} meta={candidates.pending ? '갱신 중' : undefined}>
           {candidates.error !== null && <ProblemView error={candidates.error} />}
           {ignore.error !== null && <ProblemView error={ignore.error} />}
           {candidates.data === null && candidates.error === null ? (
@@ -189,7 +189,6 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
           actions={
             <ListToolbar
               search={{ value: typeFilter, onChange: setTypeFilter, fields: '이름 · 출처 · OCSF class · 형식', total: logTypeRows.length, shown: shownLogTypes.length }}
-              actions={logTypeCols.settings}
             />
           }
         >
@@ -230,9 +229,13 @@ function candidateHref(candidate: Candidate): string {
   return viewHref(candidate.log_type_id === null ? { kind: 'candidate', candidateId: candidate.id } : { kind: 'logType', logTypeId: candidate.log_type_id });
 }
 
-/** 후보 표의 열. 후보는 server가 정한 차례(마지막으로 본 순)로 보인다 — 정렬·열 설정은 두지 않는다. */
+/**
+ * 후보 표의 열. 처음에는 server가 정한 차례(마지막으로 본 순)이고, 열 머리를 누르면 정렬한다(누르기 세 번째에 원래 차례로).
+ * 기본 여섯 — 리스너·처음은 숨겨 두고 열 머리 `⋮`에서 켠다.
+ */
 const CANDIDATE_COLUMNS: readonly TableColumn[] = [
-  { key: 'status', label: '상태', render: (value) => <StatusBadge tone={STATUS_TONES[value as CandidateStatus]} label={STATUS_LABELS[value as CandidateStatus]} /> },
+  // 칸 값은 라벨(거르기·묶기가 그 글을 보인다), 배지 색은 코드로.
+  { key: 'status', label: '상태', render: (value, row) => <StatusBadge tone={STATUS_TONES[row.values.status_code as CandidateStatus]} label={String(value)} /> },
   { key: 'format', label: '형식' },
   // 헤더 패턴은 장비가 보낸 값에서 나왔다 — 제어문자를 다듬어 글자로만 그린다.
   {
@@ -247,7 +250,7 @@ const CANDIDATE_COLUMNS: readonly TableColumn[] = [
       );
     },
   },
-  { key: 'listener', label: '리스너' },
+  { key: 'listener', label: '리스너', defaultHidden: true },
   {
     key: 'senders',
     label: '송신지',
@@ -262,7 +265,7 @@ const CANDIDATE_COLUMNS: readonly TableColumn[] = [
     },
   },
   { key: 'count', label: '건수', numeric: true, render: (value) => formatNumber(value as number) },
-  { key: 'first', label: '처음' },
+  { key: 'first', label: '처음', defaultHidden: true },
   { key: 'last', label: '마지막' },
 ];
 
@@ -280,11 +283,14 @@ function CandidateTable({
   readonly onOpen: (id: string) => void;
   readonly onIgnore: (id: string) => void;
 }) {
+  // 후보 목록은 server가 쪽을 나눠 준다(PageInfo) — 받은 쪽만 거르면 틀린 답이라 열 거르기는 끈다.
+  const cols = useTableColumns('log-candidates', CANDIDATE_COLUMNS, { filterable: false });
   const rows: readonly TableRow[] = candidates.map((candidate) => ({
     key: candidate.id,
     values: {
       candidate,
-      status: candidate.status,
+      status: STATUS_LABELS[candidate.status],
+      status_code: candidate.status,
       format: FORMAT_LABELS[candidate.format],
       signature: candidate.signature,
       listener: `${candidate.listener.protocol}:${candidate.listener.port}`,
@@ -298,7 +304,11 @@ function CandidateTable({
   return (
     <DataTable
       label="미등록 후보"
-      columns={CANDIDATE_COLUMNS}
+      columns={cols.columns}
+      sort={cols.sort}
+      onSortChange={cols.onSortChange}
+      onReorder={cols.onReorder}
+      control={cols.control}
       rows={rows}
       selectedKey={selectedId}
       onRowSelect={(row) => onOpen(row.key)}

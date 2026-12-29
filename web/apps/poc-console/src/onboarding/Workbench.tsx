@@ -58,6 +58,8 @@ import {
   type StatusTone,
   Page,
   ToolbarSlot,
+  useTableColumns,
+  type TableColumn,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
 import { useSessionState } from '../alerts/data.ts';
@@ -535,19 +537,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
       {logTypeId !== null && (
         <Card title="버전·적용 이력" span={6} spanMd={12}>
           {activations.error !== null && <ProblemView error={activations.error} />}
-          <DataTable
-            columns={[
-              { key: 'version', label: '버전', numeric: true },
-              { key: 'state', label: '상태' },
-              { key: 'created', label: '만든 시각' },
-              { key: 'comment', label: '메모' },
-            ]}
-            rows={(versions.data?.versions ?? []).map((version) => ({
-              key: String(version.version),
-              values: { version: version.version, state: VERSION_LABELS[version.state], created: formatTimestamp(version.created_at), comment: version.comment },
-            }))}
-            empty={<EmptyState title="버전이 없다" />}
-          />
+          <VersionTable versions={versions.data?.versions ?? []} />
           <ul className="ob-history" aria-label="적용 이력">
             {(activations.data?.activations ?? []).map((activation) => (
               <li key={activation.id}>
@@ -638,7 +628,45 @@ function SampleTable({
   );
 }
 
+/** 미리보기 결과 표의 열. 결과는 고른 표본 전부라 열 거르기를 켜고, 상태(성공·부분·실패)로 묶어 본다. */
+const PREVIEW_COLUMNS: readonly TableColumn[] = [
+  { key: 'status', label: '상태' },
+  { key: 'type_uid', label: 'type_uid', numeric: true },
+  { key: 'event_time', label: '시각' },
+  { key: 'src_ip', label: '출발지' },
+  { key: 'dst_ip', label: '목적지' },
+  { key: 'errors', label: '오류' },
+];
+
+const VERSION_COLUMNS: readonly TableColumn[] = [
+  { key: 'version', label: '버전', numeric: true },
+  { key: 'state', label: '상태' },
+  { key: 'created', label: '만든 시각' },
+  { key: 'comment', label: '메모' },
+];
+
+/** 버전 표. 버전은 몇 개뿐이라 열 거르기는 끈다(정렬·옮기기·너비·열 보이기만). */
+function VersionTable({ versions }: { readonly versions: Awaited<ReturnType<typeof listMappingVersions>>['versions'] }) {
+  const cols = useTableColumns('mapping-versions', VERSION_COLUMNS, { filterable: false });
+  return (
+    <DataTable
+      label="버전"
+      columns={cols.columns}
+      sort={cols.sort}
+      onSortChange={cols.onSortChange}
+      onReorder={cols.onReorder}
+      control={cols.control}
+      rows={versions.map((version) => ({
+        key: String(version.version),
+        values: { version: version.version, state: VERSION_LABELS[version.state], created: formatTimestamp(version.created_at), comment: version.comment },
+      }))}
+      empty={<EmptyState title="버전이 없다" />}
+    />
+  );
+}
+
 function PreviewCard({ preview, sampleCount, busy, canChange, onRun }: { readonly preview: PreviewResponse | null; readonly sampleCount: number; readonly busy: boolean; readonly canChange: boolean; readonly onRun: () => void }) {
+  const cols = useTableColumns('mapping-preview', PREVIEW_COLUMNS, { groupable: true });
   const summary = preview?.summary;
   return (
     <Card
@@ -666,14 +694,12 @@ function PreviewCard({ preview, sampleCount, busy, canChange, onRun }: { readonl
       {preview !== null && (
         <div className="ob-scroll-lg">
         <DataTable
-          columns={[
-            { key: 'status', label: '상태' },
-            { key: 'type_uid', label: 'type_uid', numeric: true },
-            { key: 'event_time', label: '시각' },
-            { key: 'src_ip', label: '출발지' },
-            { key: 'dst_ip', label: '목적지' },
-            { key: 'errors', label: '오류' },
-          ]}
+          label="미리보기 결과"
+          columns={cols.columns}
+          sort={cols.sort}
+          onSortChange={cols.onSortChange}
+          onReorder={cols.onReorder}
+          control={cols.control}
           rows={preview.rows.map((row) => ({
             key: row.sample_id,
             values: {

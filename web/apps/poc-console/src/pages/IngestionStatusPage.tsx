@@ -47,7 +47,9 @@ import {
   ProblemView,
   StatTile,
   StatusBadge,
+  useTableColumns,
   type StatusTone,
+  type TableColumn,
   type TableRow,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
@@ -369,7 +371,25 @@ function topNote(snapshot: PipelineSnapshot | null): string {
   return topN === null ? '분포' : `상위 ${topN}개 — 잘렸을 수 있다`;
 }
 
+/**
+ * 리스너별 지표. 기본 여섯 열(가로 스크롤 없이) — 프로세스·누적 건수·누적 바이트·연결 수는 숨겨 두고 열 머리 `⋮`에서 켠다.
+ * 리스너는 몇 개뿐이라 열 거르기는 끈다. 숫자 칸은 읽기 좋은 글로 그리고 정렬은 원래 수(`sortBy`)로 한다.
+ */
+const LISTENER_METRIC_COLUMNS: readonly TableColumn[] = [
+  { key: 'id', label: '리스너' },
+  { key: 'process', label: '프로세스', defaultHidden: true },
+  { key: 'protocol', label: '프로토콜' },
+  { key: 'port', label: '포트', numeric: true },
+  { key: 'eps', label: 'EPS', numeric: true, sortBy: 'eps_n' },
+  { key: 'bytes_per_sec', label: '바이트/s', numeric: true, sortBy: 'bytes_per_sec_n' },
+  { key: 'received_events_total', label: '수신 건수', numeric: true, sortBy: 'received_events_total_n', defaultHidden: true },
+  { key: 'received_bytes_total', label: '수신 바이트', numeric: true, sortBy: 'received_bytes_total_n', defaultHidden: true },
+  { key: 'udp_dropped_total', label: 'UDP drop', numeric: true, sortBy: 'udp_dropped_total_n' },
+  { key: 'connections', label: '연결 수', numeric: true, sortBy: 'connections_n', defaultHidden: true },
+];
+
 function ListenerTable({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
+  const cols = useTableColumns('ingest-listener-metrics', LISTENER_METRIC_COLUMNS, { filterable: false });
   const rows: readonly TableRow[] = (snapshot?.ingest?.listeners ?? []).map((listener) => ({
     key: `${processId(listener) ?? ''}/${listener.id}`,
     values: {
@@ -378,29 +398,29 @@ function ListenerTable({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
       protocol: listener.protocol ?? null,
       port: listener.port ?? null,
       eps: formatNumber(listener.eps),
+      eps_n: listener.eps,
       bytes_per_sec: formatBytesPerSec(listener.bytes_per_sec),
+      bytes_per_sec_n: listener.bytes_per_sec,
       received_events_total: formatNumber(listener.received_events_total),
+      received_events_total_n: listener.received_events_total,
       received_bytes_total: formatBytes(listener.received_bytes_total),
+      received_bytes_total_n: listener.received_bytes_total,
       // UDP가 아닌 리스너는 "해당 없음"이라 null이다. 0으로 보여주면 거짓이다.
       udp_dropped_total: listener.udp_dropped_total == null ? null : formatNumber(listener.udp_dropped_total),
+      udp_dropped_total_n: listener.udp_dropped_total ?? null,
       connections: listener.connections == null ? null : formatNumber(listener.connections),
+      connections_n: listener.connections ?? null,
     },
   }));
   return (
     <Card span={8} spanMd={12} title="리스너별">
       <DataTable
-        columns={[
-          { key: 'id', label: '리스너' },
-          { key: 'process', label: '프로세스' },
-          { key: 'protocol', label: '프로토콜' },
-          { key: 'port', label: '포트', numeric: true },
-          { key: 'eps', label: 'EPS', numeric: true },
-          { key: 'bytes_per_sec', label: '바이트/s', numeric: true },
-          { key: 'received_events_total', label: '수신 건수', numeric: true },
-          { key: 'received_bytes_total', label: '수신 바이트', numeric: true },
-          { key: 'udp_dropped_total', label: 'UDP drop', numeric: true },
-          { key: 'connections', label: '연결 수', numeric: true },
-        ]}
+        label="리스너별"
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         rows={rows}
         empty={<EmptyState icon="radio" title="리스너 지표 없음" detail="ingest 프로세스의 수집 상태를 확인한다." />}
       />
@@ -408,8 +428,25 @@ function ListenerTable({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
   );
 }
 
+const DEVICE_TYPE_DIST_COLUMNS: readonly TableColumn[] = [
+  { key: 'label', label: '장비 유형' },
+  { key: 'eps', label: 'EPS', numeric: true, sortBy: 'eps_n' },
+  { key: 'events_total', label: '누적', numeric: true, sortBy: 'events_total_n' },
+];
+
+const MODULE_DIST_COLUMNS: readonly TableColumn[] = [
+  { key: 'label', label: '모듈' },
+  { key: 'log_type', label: '로그 유형' },
+  { key: 'eps', label: 'EPS', numeric: true, sortBy: 'eps_n' },
+  { key: 'events_total', label: '누적', numeric: true, sortBy: 'events_total_n' },
+  { key: 'failed', label: '실패', numeric: true, sortBy: 'failed_n' },
+  { key: 'partial', label: '일부만', numeric: true, sortBy: 'partial_n' },
+];
+
 /** 장비 유형별·모듈별 분포. 행에서 그 유형·모듈의 최근 15분 검색으로 내려간다(P2). */
 function Distribution({ snapshot, kind }: { readonly snapshot: PipelineSnapshot | null; readonly kind: 'deviceType' | 'module' }) {
+  // 분포는 server가 상위 N개만 준다(잘렸을 수 있다) — 받은 것만 거르면 틀린 답이라 열 거르기는 끈다.
+  const cols = useTableColumns(kind === 'deviceType' ? 'ingest-by-device-type' : 'ingest-by-module', kind === 'deviceType' ? DEVICE_TYPE_DIST_COLUMNS : MODULE_DIST_COLUMNS, { filterable: false });
   const ingest = snapshot?.ingest;
   const recent = (scope: Partial<typeof EMPTY_SCOPE>) =>
     drilldownHash({ timeRange: recentRange(DRILLDOWN_SECONDS), scope: { ...EMPTY_SCOPE, ...scope } });
@@ -418,7 +455,7 @@ function Distribution({ snapshot, kind }: { readonly snapshot: PipelineSnapshot 
       ? (ingest?.by_device_type ?? []).map((entry) => ({
           key: String(entry.device_type),
           // 코드값 사전이 없으면 라벨이 null이다. 코드만 보여준다.
-          values: { label: entry.label ?? String(entry.device_type), eps: formatNumber(entry.eps), events_total: formatNumber(entry.events_total) },
+          values: { label: entry.label ?? String(entry.device_type), eps: formatNumber(entry.eps), eps_n: entry.eps, events_total: formatNumber(entry.events_total), events_total_n: entry.events_total },
         }))
       : (ingest?.by_module ?? []).map((entry) => ({
           key: String(entry.module_id),
@@ -426,26 +463,24 @@ function Distribution({ snapshot, kind }: { readonly snapshot: PipelineSnapshot 
             label: entry.label ?? String(entry.module_id),
             log_type: entry.log_type_id ?? null,
             eps: formatNumber(entry.eps),
+            eps_n: entry.eps,
             events_total: formatNumber(entry.events_total),
+            events_total_n: entry.events_total,
             // 모르면(구버전 ingest) 빈칸 — 0으로 그리지 않는다(common.yaml §6).
             failed: entry.parse_failed_total == null ? null : formatNumber(entry.parse_failed_total),
+            failed_n: entry.parse_failed_total ?? null,
             partial: entry.parse_partial_total == null ? null : formatNumber(entry.parse_partial_total),
+            partial_n: entry.parse_partial_total ?? null,
           },
         }));
   return (
     <DataTable
-      columns={[
-        { key: 'label', label: kind === 'deviceType' ? '장비 유형' : '모듈' },
-        ...(kind === 'module' ? [{ key: 'log_type', label: '로그 유형' }] : []),
-        { key: 'eps', label: 'EPS', numeric: true },
-        { key: 'events_total', label: '누적', numeric: true },
-        ...(kind === 'module'
-          ? [
-              { key: 'failed', label: '실패', numeric: true },
-              { key: 'partial', label: '일부만', numeric: true },
-            ]
-          : []),
-      ]}
+      label={kind === 'deviceType' ? '장비 유형별' : '모듈별'}
+      columns={cols.columns}
+      sort={cols.sort}
+      onSortChange={cols.onSortChange}
+      onReorder={cols.onReorder}
+      control={cols.control}
       rows={rows}
       rowLink={(row) => ({
         href: recent(kind === 'deviceType' ? { deviceTypes: [Number(row.key)] } : { modules: [Number(row.key)] }),
@@ -501,7 +536,17 @@ function formatTimestampShort(iso: string): string {
  * 설정 리비전(IC-R15): server 리비전과 ingest마다 적용한 리비전. 스냅샷의 요약(`config`)을 바로 그리고, 마지막 폴링·실패 이유 같은
  * 자세한 값은 `GET /api/v1/ingest/config/revision`을 5초마다 읽어 채운다(읽지 못하면 요약만 보인다).
  */
+const REVISION_COLUMNS: readonly TableColumn[] = [
+  { key: 'process', label: 'ingest' },
+  { key: 'applied', label: '적용 리비전', numeric: true },
+  { key: 'source', label: '출처' },
+  { key: 'polled', label: '마지막 확인' },
+  { key: 'error', label: '실패 이유' },
+];
+
 function RevisionCard({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
+  // ingest는 몇 개뿐이다 — 열 거르기는 뜻이 없어 끈다.
+  const cols = useTableColumns('config-revision', REVISION_COLUMNS, { filterable: false });
   const detail = useRequest(useCallback((signal: AbortSignal) => getConfigRevision({ signal }), []));
   const { run } = detail;
   useEffect(() => {
@@ -547,13 +592,12 @@ function RevisionCard({ snapshot }: { readonly snapshot: PipelineSnapshot | null
     >
       {detail.error !== null && summary === undefined && <ProblemView error={detail.error} />}
       <DataTable
-        columns={[
-          { key: 'process', label: 'ingest' },
-          { key: 'applied', label: '적용 리비전', numeric: true },
-          { key: 'source', label: '출처' },
-          { key: 'polled', label: '마지막 확인' },
-          { key: 'error', label: '실패 이유' },
-        ]}
+        label="설정 리비전"
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         rows={rows}
         rowActions={(row) => {
           const state = states.get(row.key) ?? 'unknown';
@@ -566,22 +610,32 @@ function RevisionCard({ snapshot }: { readonly snapshot: PipelineSnapshot | null
 }
 
 /** DB 상태(IC-R11). server가 직접 검사한 연결 상태다. 복제·백업은 범위 밖(단계 2). */
+const DB_COLUMNS: readonly TableColumn[] = [
+  { key: 'kind', label: 'DB' },
+  { key: 'latency', label: '응답', numeric: true, sortBy: 'latency_n' },
+  { key: 'connections', label: '연결', numeric: true },
+  { key: 'checked', label: '검사' },
+];
+
 function DatabaseCard({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
+  // DB는 둘뿐이다 — 열 거르기는 뜻이 없어 끈다.
+  const cols = useTableColumns('databases', DB_COLUMNS, { filterable: false });
   const databases = snapshot?.databases ?? [];
   return (
     <Card span={5} spanMd={12} title="DB" hint="server가 10초쯤마다 가벼운 질의 한 번으로 검사한다. 연결 수는 server의 연결 풀 기준이다.">
       <DataTable
-        columns={[
-          { key: 'kind', label: 'DB' },
-          { key: 'latency', label: '응답', numeric: true },
-          { key: 'connections', label: '연결', numeric: true },
-          { key: 'checked', label: '검사' },
-        ]}
+        label="DB"
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        control={cols.control}
         rows={databases.map((db) => ({
           key: db.kind,
           values: {
             kind: db.kind === 'postgresql' ? 'PostgreSQL (설정)' : 'ClickHouse (로그)',
             latency: known(formatMillis(db.latency_ms)),
+            latency_n: db.latency_ms ?? null,
             connections: db.connections_in_use == null ? null : `${formatNumber(db.connections_in_use)}${db.connections_max == null ? '' : ` / ${formatNumber(db.connections_max)}`}`,
             checked: db.checked_at == null ? null : formatTimestampShort(db.checked_at),
           },

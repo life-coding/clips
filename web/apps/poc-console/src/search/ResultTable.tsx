@@ -1,10 +1,10 @@
 /**
  * 문서 표와 문서 플라이아웃 (docs/ui/search.md §3.7, J8 Discover 방식).
  *
- * 표:
+ * 표(`DataTable` — 다른 목록 표와 같은 머리·메뉴·너비 조절, 2026-12-29):
  * - 열은 범위 프리셋의 `default_columns`(사용자가 바꾸면 그 목록). `severity`·`action`은 배지, 코드값은 라벨.
- * - 맨 앞 칸의 펼치기 버튼(또는 행 누르기)으로 오른쪽 플라이아웃을 연다.
- * - 열 머리를 누르면 열 메뉴: 오름·내림차순 정렬(서버 `sort`), 왼쪽·오른쪽으로 옮기기, 열 빼기.
+ * - 행을 누르면(또는 Enter) 오른쪽 플라이아웃을 연다. 연 채로 ↑↓를 누르면 다음 문서로 옮긴다.
+ * - 열 머리를 누르면 정렬(서버 `sort`), `⋮`는 열 메뉴: 정렬 · 옮기기 · 왼쪽 고정 · 열 보이기. 머리 오른쪽 가장자리를 끌면 너비.
  * - 행 밀도(촘촘·보통·넓게)는 표 클래스가 정한다.
  *
  * 플라이아웃: 표·JSON 두 탭. 표 탭은 공통 → 카테고리 → 장비 고유 → 원본(raw) 순서이고, 필드마다 포함·제외 필터와 열 넣기·빼기가 있다.
@@ -12,9 +12,9 @@
  *
  * 셀 값은 적대적 입력이다. `FieldValue`가 다듬은 글자만 넣는다. JSON 탭도 글자 노드다(해석하지 않는다).
  */
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatDateTime, type FieldDescriptor, type LogRow } from '@web/api-client';
-import { Button, Flyout, Icon, MenuList, Popover, Tabs, sanitizeCell, usePopover, type MenuItem } from '@web/design-system';
+import { Button, DataTable, Flyout, Icon, Tabs, sanitizeCell, type TableColumn, type TableControl, type TableRow, type TableSort } from '@web/design-system';
 import { severityTone, type DictionaryMap } from './catalog.ts';
 import { FieldValue } from './FieldValue.tsx';
 import type { ChipValue } from './query.ts';
@@ -44,6 +44,10 @@ export interface ResultTableProps {
   readonly onSort?: (sort: SortChoice | null) => void;
   readonly onMoveColumn: (name: string, delta: -1 | 1) => void;
   readonly onRemoveColumn: (name: string) => void;
+  /** 머리를 끌어 옮긴 뒤의 열 순서. 없으면 끌어 옮기기를 두지 않는다(메뉴의 ←→는 남는다). */
+  readonly onReorderColumns?: (next: readonly string[]) => void;
+  /** 열 메뉴의 "기본값": 고른 열을 범위 프리셋의 기본 열로 되돌린다. */
+  readonly onResetColumns?: () => void;
 }
 
 /**
@@ -57,135 +61,134 @@ export function resultRowClass(severity: unknown, selected: boolean): string | u
   return classes.length === 0 ? undefined : classes.join(' ');
 }
 
-/** 기본 정렬(정렬을 고르지 않았을 때)이 보이는 열. 서버 기본이 `event_time` 내림차순이다. */
-const DEFAULT_SORT: SortChoice = { field: 'event_time', order: 'desc' };
+/** 열 너비·고정은 탭과 무관하게 이 브라우저에 남긴다(다른 표와 같은 자리 — `clips.table.<열쇠>`). 열 순서·고른 열은 검색 상태가 들고 있다. */
+const LAYOUT_KEY = 'clips.table.search-results';
+/** 저장값은 사람이 고칠 수 있는 바깥 입력이다 — 이 범위 밖의 너비는 버린다(useTableColumns와 같은 범위). */
+const WIDTH_MIN = 40;
+const WIDTH_MAX = 2000;
+/** 필드 이름 길이 상한. 저장값의 열쇠도 바깥 입력이라 지나치게 긴 것은 버린다. */
+const FIELD_NAME_MAX = 256;
 
-function ColumnHeader({
-  name,
-  index,
-  count,
-  field,
-  props,
-}: {
-  readonly name: string;
-  readonly index: number;
-  readonly count: number;
-  readonly field: FieldDescriptor | undefined;
-  readonly props: ResultTableProps;
-}) {
-  const popover = usePopover();
-  const shownSort = props.sort ?? (props.onSort === undefined ? null : DEFAULT_SORT);
-  const sorted = shownSort?.field === name ? shownSort.order : null;
-  const sortable = props.onSort !== undefined;
-  const items: MenuItem[] = [];
-  if (sortable && props.onSort !== undefined) {
-    const onSort = props.onSort;
-    items.push(
-      { key: 'asc', label: '오름차순 정렬', icon: 'arrow-up', onSelect: () => onSort({ field: name, order: 'asc' }), pressed: sorted === 'asc' },
-      { key: 'desc', label: '내림차순 정렬', icon: 'arrow-down', onSelect: () => onSort({ field: name, order: 'desc' }), pressed: sorted === 'desc' },
-    );
-    if (props.sort?.field === name) {
-      items.push({ key: 'reset', label: '기본 정렬로 (최신순)', icon: 'arrow-up-down', onSelect: () => onSort(null) });
-    }
-  }
-  items.push(
-    { key: 'left', label: '왼쪽으로 옮기기', icon: 'chevron-left', disabled: index === 0, onSelect: () => props.onMoveColumn(name, -1) },
-    { key: 'right', label: '오른쪽으로 옮기기', icon: 'chevron-right', disabled: index === count - 1, onSelect: () => props.onMoveColumn(name, 1) },
-    { key: 'remove', label: '열 빼기', icon: 'x', onSelect: () => props.onRemoveColumn(name) },
-  );
-  return (
-    <th
-      scope="col"
-      aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
-      title={field?.description ?? undefined}
-    >
-      <button
-        ref={popover.anchor}
-        type="button"
-        className="disc-grid__head"
-        aria-label={`${name} 열 메뉴`}
-        aria-haspopup="dialog"
-        aria-expanded={popover.open}
-        onClick={popover.toggle}
-      >
-        <span className="disc-grid__headname">{name}</span>
-        {sorted !== null && <Icon name={sorted === 'asc' ? 'arrow-up' : 'arrow-down'} size="sm" />}
-      </button>
-      <Popover open={popover.open} onClose={popover.close} anchor={popover.anchor} label={`${name} 열 동작`}>
-        <MenuList
-          items={items.map((item) => ({
-            ...item,
-            onSelect: () => {
-              popover.close();
-              item.onSelect();
-            },
-          }))}
-        />
-      </Popover>
-    </th>
-  );
+interface Layout {
+  readonly widths: Readonly<Record<string, number>>;
+  readonly pinned: readonly string[];
 }
 
+function readLayout(): Layout {
+  try {
+    const raw: unknown = JSON.parse(globalThis.localStorage?.getItem(LAYOUT_KEY) ?? '{}');
+    if (typeof raw !== 'object' || raw === null) return { widths: {}, pinned: [] };
+    const record = raw as { readonly widths?: unknown; readonly pinned?: unknown };
+    const widths: Record<string, number> = {};
+    if (typeof record.widths === 'object' && record.widths !== null) {
+      for (const [key, width] of Object.entries(record.widths)) {
+        if (key.length <= FIELD_NAME_MAX && typeof width === 'number' && Number.isFinite(width) && width >= WIDTH_MIN && width <= WIDTH_MAX) widths[key] = width;
+      }
+    }
+    const pinned = Array.isArray(record.pinned) ? record.pinned.filter((key): key is string => typeof key === 'string' && key.length <= FIELD_NAME_MAX) : [];
+    return { widths, pinned };
+  } catch {
+    // 저장값이 깨졌어도 표는 떠야 한다.
+    return { widths: {}, pinned: [] };
+  }
+}
+
+/** 열 너비·왼쪽 고정. 순서·보이기는 검색 상태(왼쪽 필드 목록과 한 상태)라 여기서 들지 않는다. */
+function useLayout(): { readonly layout: Layout; readonly setLayout: (next: (current: Layout) => Layout) => void } {
+  const [layout, setState] = useState<Layout>(readLayout);
+  useEffect(() => {
+    try {
+      globalThis.localStorage?.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    } catch {
+      // 사생활 모드 등으로 저장이 막혀도 표는 그대로 돈다.
+    }
+  }, [layout]);
+  return { layout, setLayout: setState };
+}
+
+const NOOP = (): void => undefined;
+const NO_HIDDEN: ReadonlySet<string> = new Set();
+const NO_FILTERS = {};
+
+/**
+ * 검색 결과 표. 다른 목록 표와 같은 `DataTable`이다 — 열 머리 `⋮` 메뉴(정렬 · 옮기기 · 고정 · 열 보이기), 머리 끌어 옮기기, 열 너비 끌어 조절,
+ * 정렬 표시(정렬 중인 열에만 ▲▼)가 같다. 다른 점(docs/ui/list-screen.md "검색 결과 표"):
+ * - **열은 왼쪽 필드 목록과 한 상태다.** 표에서 열을 끄면(열 보이기) 왼쪽 "선택한 필드"에서도 빠지고, 왼쪽에서 더하면 표에 생긴다.
+ *   그래서 열 보이기 목록에는 지금 보이는 열만 있다 — 더하기는 왼쪽 필드 목록이 한다.
+ * - **정렬은 서버가 한다**(`manualSort`). 받은 한 쪽만 다시 섞으면 전체 결과의 차례와 어긋난다. 정렬을 풀면 서버 기본(최신순)이다.
+ * - **열 거르기·묶기는 없다.** 결과는 수억 건일 수 있고 받은 쪽은 그 일부다 — 거르기는 위 검색 조건과 값 누르기(포함·제외)가 한다.
+ */
 export function ResultTable(props: ResultTableProps) {
-  const { rows, columns, fieldsByName, dictionaries, selected, onSelect, density } = props;
+  const { rows, columns, fieldsByName, dictionaries, selected, onSelect, density, sort, onSort, onMoveColumn, onRemoveColumn, onReorderColumns, onResetColumns } = props;
+  const { layout, setLayout } = useLayout();
+  const tableColumns = useMemo<readonly TableColumn[]>(
+    () =>
+      columns.map((name) => ({
+        key: name,
+        label: name,
+        title: fieldsByName.get(name)?.description ?? undefined,
+        render: (value: unknown) => <FieldValue name={name} field={fieldsByName.get(name)} value={value} dictionaries={dictionaries} />,
+      })),
+    [columns, fieldsByName, dictionaries],
+  );
+  const tableRows = useMemo<readonly TableRow[]>(() => rows.map((row, index) => ({ key: String(index), values: row.fields })), [rows]);
+  const control: TableControl = {
+    all: tableColumns,
+    hidden: NO_HIDDEN,
+    // 열 보이기에서 끄면 고른 필드에서 뺀다(왼쪽 목록에서도 빠진다).
+    toggleHidden: onRemoveColumn,
+    move: onMoveColumn,
+    widths: layout.widths,
+    setWidth: (key, width) =>
+      setLayout((current) => {
+        const { [key]: _dropped, ...rest } = current.widths;
+        return { ...current, widths: width === null ? rest : { ...rest, [key]: width } };
+      }),
+    pinned: layout.pinned,
+    togglePinned: (key) => setLayout((current) => ({ ...current, pinned: current.pinned.includes(key) ? current.pinned.filter((entry) => entry !== key) : [...current.pinned, key] })),
+    filters: NO_FILTERS,
+    setFilter: NOOP,
+    clearFilters: NOOP,
+    groupBy: null,
+    setGroupBy: NOOP,
+    groupable: false,
+    filterable: false,
+    reset: () => {
+      setLayout(() => ({ widths: {}, pinned: [] }));
+      onResetColumns?.();
+      onSort?.(null);
+    },
+    columnsNote: '열 더하기는 왼쪽 필드 목록에서',
+  };
+  const tableSort: TableSort | null = sort === null ? null : { key: sort.field, dir: sort.order };
   return (
     <div className="disc-grid__scroll">
-      <table className={`ds-table search-results disc-grid disc-grid--${density}`}>
-        <thead>
-          <tr>
-            <th scope="col" className="ds-table__control" aria-label="상세" />
-            {columns.map((name, index) => (
-              <ColumnHeader
-                key={name}
-                name={name}
-                index={index}
-                count={columns.length}
-                field={fieldsByName.get(name)}
-                props={props}
-              />
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr
-              // 행 식별자가 명세에 없다. 같은 페이지 안에서는 순서가 안정적이다.
-              key={index}
-              className={resultRowClass(row.fields['severity'], index === selected)}
-              aria-selected={index === selected}
-              tabIndex={0}
-              onClick={() => onSelect(index === selected ? null : index)}
-              onKeyDown={(event) => {
-                if (event.target !== event.currentTarget) return;
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  onSelect(index === selected ? null : index);
-                }
-              }}
-            >
-              <td className="ds-table__control">
-                <button
-                  type="button"
-                  className="ds-iconbutton ds-iconbutton--sm"
-                  aria-label="로그 상세 보기"
-                  tabIndex={-1}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSelect(index === selected ? null : index);
-                  }}
-                >
-                  <Icon name="maximize-2" size="sm" />
-                </button>
-              </td>
-              {columns.map((name) => (
-                <td key={name}>
-                  <FieldValue name={name} field={fieldsByName.get(name)} value={row.fields[name]} dictionaries={dictionaries} />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable
+        label="검색 결과"
+        className={`search-results disc-grid disc-grid--${density}`}
+        columns={tableColumns}
+        rows={tableRows}
+        empty={null}
+        manualSort
+        sort={tableSort}
+        onSortChange={onSort === undefined ? undefined : (next) => onSort(next === null ? null : { field: next.key, order: next.dir })}
+        onReorder={
+          onReorderColumns === undefined
+            ? undefined
+            : (key, before) => {
+                const rest = columns.filter((name) => name !== key);
+                const at = before === null ? rest.length : rest.indexOf(before);
+                if (at >= 0) onReorderColumns([...rest.slice(0, at), key, ...rest.slice(at)]);
+              }
+        }
+        control={control}
+        selectedKey={selected === null ? null : String(selected)}
+        onRowSelect={(row) => {
+          const index = Number(row.key);
+          onSelect(index === selected ? null : index);
+        }}
+        rowClassName={(row) => resultRowClass(row.values['severity'], false)}
+      />
     </div>
   );
 }

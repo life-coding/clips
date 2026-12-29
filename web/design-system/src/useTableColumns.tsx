@@ -32,6 +32,15 @@ export interface TableColumnsOptions {
   readonly filterable?: boolean;
 }
 
+/**
+ * 정한 순서에 지금 열을 맞춘다: 없어진 열은 빼고, 새로 생긴 열은 뒤에 붙인다. 통계 결과처럼 질의마다 열이 바뀌는 표가 있다 —
+ * 처음 본 열만 들고 있으면 새 열이 보이지 않는다.
+ */
+function reconcile(order: readonly string[], keys: readonly string[]): readonly string[] {
+  const kept = order.filter((key) => keys.includes(key));
+  return kept.length === order.length && kept.length === keys.length ? order : [...kept, ...keys.filter((key) => !kept.includes(key))];
+}
+
 function read(key: string): Stored {
   try {
     const raw = window.localStorage.getItem(`clips.table.${key}`);
@@ -59,12 +68,12 @@ export function useTableColumns(storageKey: string, all: readonly TableColumn[],
   const saved = useRef<Stored | null>(null);
   saved.current ??= read(storageKey);
 
-  const [order, setOrder] = useState<readonly string[]>(() => {
-    const keys = all.map((column) => column.key);
-    const kept = (saved.current?.order ?? []).filter((key) => keys.includes(key));
-    // 새 판에서 열이 늘면 저장값에 없다 — 뒤에 붙인다(사라지지 않게).
-    return [...kept, ...keys.filter((key) => !kept.includes(key))];
-  });
+  // 새 판에서 열이 늘면 저장값에 없다 — 뒤에 붙인다(사라지지 않게).
+  const [storedOrder, setOrder] = useState<readonly string[]>(() => reconcile(saved.current?.order ?? [], all.map((column) => column.key)));
+  const allKeys = useMemo(() => all.map((column) => column.key), [all]);
+  const order = useMemo(() => reconcile(storedOrder, allKeys), [storedOrder, allKeys]);
+  const keysRef = useRef(allKeys);
+  keysRef.current = allKeys;
   // 저장값이 없으면(처음 보는 표) 열이 정한 기본 숨김을 따른다. 사람이 한 번이라도 바꿨으면 그 선택이 이긴다.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(
     () => new Set(saved.current?.hidden ?? all.filter((column) => column.defaultHidden === true).map((column) => column.key)),
@@ -101,7 +110,8 @@ export function useTableColumns(storageKey: string, all: readonly TableColumn[],
   );
 
   const onReorder = useCallback((key: string, before: string | null) => {
-    setOrder((current) => {
+    setOrder((stored) => {
+      const current = reconcile(stored, keysRef.current);
       const rest = current.filter((entry) => entry !== key);
       const at = before === null ? rest.length : rest.indexOf(before);
       if (at < 0) return current;
@@ -110,7 +120,8 @@ export function useTableColumns(storageKey: string, all: readonly TableColumn[],
   }, []);
 
   const move = useCallback((key: string, delta: -1 | 1) => {
-    setOrder((current) => {
+    setOrder((stored) => {
+      const current = reconcile(stored, keysRef.current);
       const at = current.indexOf(key);
       const to = at + delta;
       if (at < 0 || to < 0 || to >= current.length) return current;

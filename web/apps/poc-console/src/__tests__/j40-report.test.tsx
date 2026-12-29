@@ -255,7 +255,8 @@ describe('Report › 이력', () => {
     expect(within(panel).getByText(/질의 시간 초과/)).toBeTruthy();
     expect(within(panel).getByText('2026-12-07 ~ 2026-12-13')).toBeTruthy();
     expect(within(panel).getByRole('link', { name: '같은 조건으로 열기' }).getAttribute('href')).toBe(reopenHref(failed));
-    expect(screen.getAllByText('주간 보안 요약').length).toBeGreaterThan(0);
+    // 만든 주체 열은 기본으로 숨긴다(2026-12-29) — 옆 패널 머리에 "run · 예약 이름"으로 있다.
+    expect(within(panel).getAllByText(/주간 보안 요약/).length).toBeGreaterThan(0);
     fireEvent.click(within(panel).getByRole('button', { name: '다시 시도' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === '/api/v1/reports/runs/run3/retry')).toBe(true));
     await waitFor(() => expect(globalThis.location.hash).toBe('#/report/history?run=run9'), { timeout: 4000 });

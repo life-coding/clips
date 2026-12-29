@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BACKGROUND_HEADERS, formatNumber, formatTimestamp, listAlerts, listDeviceReceiveStatus, listDeviceTypes, listUnregisteredSources } from '@web/api-client';
-import { Button, Card, DataTable, EmptyState, Page, ProblemView, SegmentedControl, StatTile, StatusBadge, ToolbarSlot } from '@web/design-system';
+import { Button, Card, DataTable, EmptyState, Page, ProblemView, SegmentedControl, StatTile, StatusBadge, ToolbarSlot, useTableColumns, type TableColumn } from '@web/design-system';
 import { PATHS } from '@web/shell';
 import { deviceLogsHref } from '../devices/links.ts';
 import { useRequest } from '../hooks/useRequest.ts';
@@ -24,6 +24,7 @@ import { DevicePanel } from '../monitor/DevicePanel.tsx';
 import { ListPanelHost } from './ListPanel.tsx';
 import {
   HEALTH_LABELS,
+  HEALTH_RANK,
   HEALTH_TONES,
   RESOURCE_WINDOW_MS,
   alertsByDevice,
@@ -51,7 +52,25 @@ function clockOf(ms: number): string {
   return [at.getHours(), at.getMinutes(), at.getSeconds()].map((part) => String(part).padStart(2, '0')).join(':');
 }
 
+/**
+ * 장비 상태 표의 열. 아홉 열 모두 기본으로 보인다 — 숫자 열이 좁아 1440 폭에서도 가로 스크롤이 없고, CPU·메모리는 이 화면이 보는 상태 그 자체다.
+ * 상태는 나쁜 순위(`HEALTH_RANK`)로 정렬한다 — 오름차순이 "문제 있는 것이 위로"다. 칸 글은 거르기·묶기가 읽는 값이다.
+ */
+const HEALTH_COLUMNS: readonly TableColumn[] = [
+  { key: 'health', label: '상태', sortBy: 'health_rank', render: (value, row) => <StatusBadge tone={HEALTH_TONES[row.values.health_code as DeviceHealth]} label={String(value)} /> },
+  { key: 'name', label: '장비' },
+  { key: 'type', label: '장비 유형' },
+  { key: 'eps', label: 'EPS', numeric: true, sortBy: 'eps_n' },
+  { key: 'last', label: '마지막 수신' },
+  { key: 'cpu', label: 'CPU', numeric: true, title: '최근 15분 최고', sortBy: 'cpu_n' },
+  { key: 'memory', label: '메모리', numeric: true, title: '최근 15분 최고', sortBy: 'memory_n' },
+  { key: 'alerts', label: '열린 알람', numeric: true, sortBy: 'alerts_n' },
+  { key: 'reason', label: '원인' },
+];
+
 export function MonitorDevicesPage() {
+  // 장비 목록은 다 받는다(1000대 상한 안) — 열 거르기를 켠다. 상태·유형으로 묶어 본다.
+  const cols = useTableColumns('monitor-devices', HEALTH_COLUMNS, { groupable: true });
   // 폴링하는 값은 실패해도 마지막 값을 남긴다(KEEP) — 한 번의 실패로 장애 장비가 '정상'으로, 표가 '불러오는 중'으로 떨어지지 않게.
   const status = useRequest(useCallback((signal: AbortSignal) => listDeviceReceiveStatus({ limit: 1000 }, { signal, headers: BACKGROUND_HEADERS }), []), KEEP);
   const unregistered = useRequest(useCallback((signal: AbortSignal) => listUnregisteredSources({ limit: 1 }, { signal, headers: BACKGROUND_HEADERS }), []), KEEP);
@@ -199,6 +218,7 @@ export function MonitorDevicesPage() {
         </section>
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="장비 상태"
             meta={problems > 0 ? `문제 ${formatNumber(problems)}대 — 위로` : '문제 있는 것이 위로'}
@@ -221,36 +241,29 @@ export function MonitorDevicesPage() {
           >
             <DataTable
               label="장비 상태"
-              columns={[
-                {
-                  key: 'health',
-                  label: '상태',
-                  render: (_value, row) => {
-                    const found = shown.find((entry) => String(entry.device.device_id) === row.key);
-                    return found === undefined ? null : <StatusBadge tone={HEALTH_TONES[found.health]} label={HEALTH_LABELS[found.health]} />;
-                  },
-                },
-                { key: 'name', label: '장비' },
-                { key: 'type', label: '장비 유형' },
-                { key: 'eps', label: 'EPS', numeric: true },
-                { key: 'last', label: '마지막 수신' },
-                { key: 'cpu', label: 'CPU', numeric: true, title: '최근 15분 최고' },
-                { key: 'memory', label: '메모리', numeric: true, title: '최근 15분 최고' },
-                { key: 'alerts', label: '열린 알람', numeric: true },
-                { key: 'reason', label: '원인' },
-              ]}
+              columns={cols.columns}
+              sort={cols.sort}
+              onSortChange={cols.onSortChange}
+              onReorder={cols.onReorder}
+              control={cols.control}
               rows={shown.map((row) => ({
                 key: String(row.device.device_id),
                 values: {
                   health: HEALTH_LABELS[row.health],
+                  health_code: row.health,
+                  health_rank: HEALTH_RANK[row.health],
                   name: row.device.name,
                   type: deviceTypeLabel(typeList, row.device.device_type_code),
                   // 모르는 EPS는 0이 아니다(common.yaml §6) — 빈칸으로 둔다.
                   eps: row.device.eps == null ? null : formatNumber(row.device.eps),
+                  eps_n: row.device.eps ?? null,
                   last: lastReceived(row.device, formatTimestamp),
                   cpu: row.resources?.cpu == null ? null : `${row.resources.cpu.toFixed(0)}%`,
+                  cpu_n: row.resources?.cpu ?? null,
                   memory: row.resources?.memory == null ? null : `${row.resources.memory.toFixed(0)}%`,
+                  memory_n: row.resources?.memory ?? null,
                   alerts: row.alerts.open === 0 ? null : formatNumber(row.alerts.open),
+                  alerts_n: row.alerts.open === 0 ? null : row.alerts.open,
                   // 가장 나쁜 이유 하나 + 더 있으면 개수(나머지는 옆 패널 첫 칸).
                   reason: row.reasons.length === 0 ? null : row.reasons.length === 1 ? row.reasons[0] : `${row.reasons[0]} 외 ${row.reasons.length - 1}`,
                 },

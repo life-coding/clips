@@ -164,6 +164,7 @@ export function MaintenancePage() {
         )}
         <div className="ds-g12">
           <Card
+            list
             span={12}
             title="유지보수 창"
             meta={windows.data === null ? undefined : `${list.length}개${active > 0 ? ` · 진행 중 ${active}` : ''}`}

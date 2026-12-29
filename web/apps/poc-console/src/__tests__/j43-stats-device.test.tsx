@@ -323,6 +323,14 @@ describe('Monitor › 장비 상태 한 표 + 옆 패널', () => {
     expect(names).toEqual(['hq-fw-01', 'dc-ddos-01', 'branch-fw-07']);
     expect(within(table).getByText('42%')).toBeTruthy();
     expect(within(table).getByText('열린 알람 1건 · 최고 심각도 심각')).toBeTruthy();
+    // 상태 열은 글자가 아니라 나쁜 순위로 정렬한다(2026-12-29): 오름차순 = 문제 있는 것이 위로, 내림차순 = 거꾸로.
+    fireEvent.click(screen.getByRole('button', { name: '상태 열 메뉴' }));
+    const menu = within(screen.getByRole('dialog', { name: '상태 열 메뉴' }));
+    fireEvent.click(menu.getByRole('button', { name: '내림차순 정렬' }));
+    const after = within(table).getAllByRole('row').slice(1).map((row) => row.querySelectorAll('td')[1]?.textContent);
+    expect(after).toEqual(['branch-fw-07', 'dc-ddos-01', 'hq-fw-01']);
+    // 장비 상태는 상태·유형으로 묶어 본다.
+    expect(menu.getByRole('button', { name: '이 열로 묶기' })).toBeTruthy();
   });
 
   it('FX8: 받은 적 없음은 끊김과 따로 센다(요약 타일 다섯)', async () => {
